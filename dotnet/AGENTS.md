@@ -21,8 +21,16 @@ Integration tests (`Category=Integration`, 16 today, including 3 end-to-end agen
 citing R-026/R-027) run against a pinned Atlas-local container, started lazily, one per test process — so the full
 loop is safe to run in parallel with other clones. With Docker unavailable they fail fast with a clear message;
 setting `MONGODB_URI` points them at an existing deployment instead (CI's weekly real-Atlas job does this).
-Per-feature CI filters: `integration-memory`, `integration-history`, `integration-rag`, `integration-rag-search`,
-`integration-rag-hybrid`, `integration-index-management`, `integration-persistence`, `integration-ingestion`.
+Per-feature `--filter` category values: `integration-memory`, `integration-history`, `integration-rag` (the
+`integration-rag-vector` job in `.github/workflows/dotnet-integration.yml`), `integration-rag-search`,
+`integration-rag-hybrid`, `integration-index-management`, `integration-persistence`.
+
+The integration-test contract (both types live in `tests/MongoDB.AgentFramework.Tests/Infrastructure/`):
+
+- Tag the test `[Trait("Category", "Integration")]` (plus its per-feature category above).
+- `await AtlasLocalFixture.EnsureStartedAsync()` before reading `MongoTestEnvironment.Uri`; the container starts
+  lazily, so the unit-only loop never needs Docker.
+- Create the test database with `MongoTestEnvironment.CreateDatabaseName(...)` and drop it in `DisposeAsync`.
 
 Coverage (coverlet; writes one `coverage.cobertura.xml` per test project and target framework):
 

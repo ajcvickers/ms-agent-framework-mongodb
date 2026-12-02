@@ -27,11 +27,28 @@ backup_dir=$(mktemp -d)
 cp "$TESTS_PROJECT" "$backup_dir/tests.csproj"
 cp ./Directory.Packages.props "$backup_dir/Directory.Packages.props"
 
+# NuGet config file names this script writes (dotnet/nuget.config) or a restore may leave behind (a stray
+# dotnet/NuGet.Config has been seen). Any pre-existing file under any of these names must survive the run unchanged.
+nuget_config_names=(nuget.config NuGet.Config nuget.Config NuGet.config)
+nuget_config_backups=()
+for name in "${nuget_config_names[@]}"; do
+  if [ -f "./$name" ]; then
+    cp "./$name" "$backup_dir/$name"
+    nuget_config_backups+=("$name")
+  fi
+done
+
 restore_changes() {
   echo "Reverting changes made for the smoke tests"
   cp "$backup_dir/tests.csproj" "$TESTS_PROJECT"
   cp "$backup_dir/Directory.Packages.props" ./Directory.Packages.props
-  rm -f ./nuget.config
+  # Remove any NuGet config this run created, then restore any pre-existing one untouched.
+  for name in "${nuget_config_names[@]}"; do
+    rm -f "./$name"
+  done
+  for name in "${nuget_config_backups[@]}"; do
+    cp "$backup_dir/$name" "./$name"
+  done
   rm -rf "$backup_dir"
 }
 trap restore_changes EXIT

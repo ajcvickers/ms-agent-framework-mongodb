@@ -14,15 +14,7 @@ API surface, package metadata, and symbols/SourceLink are implemented.
 | RAG (Vector/FullText/HybridRrf) | Packageable | See [RAG contracts, typed filters, Vector Search (ANN/ENN), FullText, and HybridRrf](#rag-contracts-typed-filters-vector-search-annenn-fulltext-and-hybridrrf) below. |
 | Index Management | Packageable | See [Index Management](#index-management) below. |
 | Workflow Checkpoint Store | Packageable, complete | Derives from the real public `JsonCheckpointStore` extension point; see [Workflow Checkpoint Store](#workflow-checkpoint-store) below. |
-| Session Store | **Compatibility-blocked, non-1.0-complete** | No public session-hosting persistence contract exists yet upstream; see [Session Store](#session-store) below. |
-
-Because Session Store cannot yet implement a real framework interface, this
-package **cannot claim a 1.0 release** even though every other area is
-packageable. 1.0 is gated on an upstream Agent Framework session-hosting
-contract becoming public, not on anything in this repository.
-
-No package version described in this README has been published to NuGet.org yet, and no `dotnet-v*` tag has been
-created.
+| Session Store | Packageable | Facade over the public `AIAgent` session-serialization surface; MAF 1.28 provides `AgentSessionStore` and adopting it is tracked as R-045. See [Session Store](#session-store) below. |
 
 ## Supported frameworks
 
@@ -166,14 +158,14 @@ sample's authorized session should be removed. See the
 
 ## Session Store
 
-`Microsoft.Agents.AI.Abstractions` (verified 1.13.0 through 1.16.0; see
+`Microsoft.Agents.AI.Abstractions` (tested at MAF 1.28; see
 [contract verification](https://github.com/mongodb/mongo-maf-provider/blob/main/docs/development/persistence/dotnet-contract-research.md))
-exposes no public session-hosting persistence contract, so
-`MongoDBAgentSessionStore` is a **compatibility-blocked, non-1.0-complete**
-facade over the public `AIAgent.SerializeSessionAsync`/`DeserializeSessionAsync`
-serialization surface rather than an implementation of a framework interface --
-there is none to implement yet. The package depends on Agent Framework 1.28.0
-or later; there is no upper bound and no runtime version check.
+provides a public (experimental) `AgentSessionStore` from MAF 1.22.0.
+`MongoDBAgentSessionStore` is currently a facade over the public
+`AIAgent.SerializeSessionAsync`/`DeserializeSessionAsync` serialization surface;
+deriving it from `AgentSessionStore` is tracked as R-045. The package depends
+on Agent Framework 1.28.0 or later; there is no upper bound and no runtime
+version check.
 
 ```csharp
 await using var store = new MongoDBAgentSessionStore(
@@ -263,7 +255,7 @@ and the
 
 ## Workflow Checkpoint Store
 
-`Microsoft.Agents.AI.Workflows` (verified 1.13.0 through 1.16.0; see
+`Microsoft.Agents.AI.Workflows` (tested at MAF 1.28; see
 [contract verification](https://github.com/mongodb/mongo-maf-provider/blob/main/docs/development/persistence/dotnet-checkpoint-contract-research.md))
 publishes a real public checkpoint-storage extension point,
 `Microsoft.Agents.AI.Workflows.Checkpointing.JsonCheckpointStore`, and
