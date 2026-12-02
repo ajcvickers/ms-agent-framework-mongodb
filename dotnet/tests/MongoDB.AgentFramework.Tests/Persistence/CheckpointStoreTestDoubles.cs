@@ -315,7 +315,7 @@ internal class CheckpointCollectionProxy : DispatchProxy
     /// normalize both overloads onto the same handling.
     /// </summary>
     private static object?[] StripSession(object?[] args) =>
-        args is [IClientSessionHandle, .. object?[] rest] ? rest : args;
+        args is [IClientSessionHandle, ..] ? args.Skip(1).ToArray() : args;
 
     public static IMongoCollection<BsonDocument> Create(CheckpointCollectionState state)
     {

@@ -1,9 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFrameworks>net11.0;net10.0;net8.0</TargetFrameworks>
+    <TargetFrameworks>net11.0;net10.0;net8.0;$(NetFrameworkTfm)</TargetFrameworks>
     <OutputType>Exe</OutputType>
-    <!-- xUnit1051: Use TestContext.Current.CancellationToken (xunit v3 analyzer); suppressed as in the MEVD test stack. -->
-    <NoWarn>$(NoWarn);xUnit1051</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
@@ -26,6 +24,21 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+  </ItemGroup>
+
+  <!--
+    net472 (Windows only, ../Directory.Build.props). IsExternalInit is compiled in here too: this project sees the
+    library's internal copy (InternalsVisibleTo) and Docker.DotNet's, and a definition in source avoids the
+    ambiguity (CS8356). DispatchProxy, which the test doubles use, is a package on .NET Framework.
+  -->
+  <PropertyGroup>
+    <InjectIsExternalInitOnLegacy>true</InjectIsExternalInitOnLegacy>
+  </PropertyGroup>
+
+  <Import Project="$(MSBuildThisFileDirectory)..\..\eng\LegacySupport.props" />
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net472'">
+    <PackageReference Include="System.Reflection.DispatchProxy" />
   </ItemGroup>
 
   <ItemGroup>

@@ -2,8 +2,9 @@
 set -o errexit  # Exit the script with error if any of the commands fail
 
 # The SDK version comes from global.json so that CI and local builds use the same one. The test projects run on
-# net11.0, which the SDK provides, and on net10.0 and net8.0, whose runtimes are installed alongside it. The library's
-# other targets only need targeting packs, which restore downloads.
+# net11.0, which the SDK provides, and on net10.0 and net8.0, whose runtimes are installed alongside it. On Windows
+# they also run on net472, using the host's .NET Framework; its reference assemblies come from a package that restore
+# downloads.
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 

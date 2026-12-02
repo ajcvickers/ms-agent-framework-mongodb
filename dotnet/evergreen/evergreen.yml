@@ -346,8 +346,9 @@ tasks:
       - func: generate-ssdlc-report
 
 buildvariants:
-  # Builds every target framework and runs the unit tests. The Atlas Local image is Linux-only, so the integration
-  # tests run on Ubuntu.
+  # Builds every target framework and runs the unit tests, including on net472, which the test project targets on
+  # Windows only (NetFrameworkTfm, dotnet/tests/Directory.Build.props). The Atlas Local image is Linux-only, so the
+  # integration tests run on Ubuntu.
   - name: windows-unit-tests
     display_name: "Windows unit tests"
     run_on: windows-2022-latest-small

@@ -6,8 +6,6 @@
     -->
     <TargetFrameworks>net11.0;net10.0</TargetFrameworks>
     <OutputType>Exe</OutputType>
-    <!-- xUnit1051: Use TestContext.Current.CancellationToken (xunit v3 analyzer); suppressed as in the MEVD test stack. -->
-    <NoWarn>$(NoWarn);xUnit1051</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

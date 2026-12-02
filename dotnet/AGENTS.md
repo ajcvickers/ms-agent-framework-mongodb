@@ -50,8 +50,9 @@ temporarily edits the test project and `Directory.Packages.props` and restores t
 ## Dependencies
 
 The library's runtime dependencies (`Microsoft.Agents.AI.Abstractions`, `Microsoft.Agents.AI.Workflows`,
-`Microsoft.Extensions.AI.Abstractions`, `Microsoft.Extensions.Logging.Abstractions`, `MongoDB.Driver`) are bare
-versions in `Directory.Packages.props`. A bare version is a minimum with no upper bound: the floor is the oldest version
+`Microsoft.Extensions.AI.Abstractions`, `Microsoft.Extensions.Logging.Abstractions`, `MongoDB.Driver`, and for `net472`
+only `Microsoft.Bcl.AsyncInterfaces`, `System.Text.Json`, `System.Threading.Tasks.Extensions` and
+`System.Diagnostics.DiagnosticSource`) are bare versions in `Directory.Packages.props`. A bare version is a minimum with no upper bound: the floor is the oldest version
 we compile and test against, and what apps get by default, since NuGet picks the lowest version that satisfies every
 constraint. Apps can always take a newer or patched version themselves. There is no runtime version check. Policy (D3,
 `docs/worklog.md` L-021):
@@ -60,16 +61,18 @@ constraint. Apps can always take a newer or patched version themselves. There is
 2. We test at the floors on every pull request. Every Monday,
    `.github/workflows/dotnet-agent-framework-compatibility.yml` tests the latest stable and preview MAF (both
    `Microsoft.Agents.AI.*` packages at one version), each with the latest stable `Microsoft.Extensions.AI.Abstractions`,
-   `Microsoft.Extensions.Logging.Abstractions` and `MongoDB.Driver`. It sets them through the
-   `AgentFrameworkVersion`, `ExtensionsAIVersion`, `ExtensionsLoggingVersion` and `MongoDBDriverVersion` properties,
-   which default to the floors, so the floors don't move.
+   `Microsoft.Extensions.Logging.Abstractions` and `MongoDB.Driver`, and the latest stable `net472`-only packages. It
+   sets them through the `AgentFrameworkVersion`, `ExtensionsAIVersion`, `ExtensionsLoggingVersion`,
+   `MongoDBDriverVersion`, `BclAsyncInterfacesVersion`, `SystemTextJsonVersion`, `TasksExtensionsVersion` and
+   `DiagnosticSourceVersion` properties, which default to the floors, so the floors don't move.
 3. A security fix in a dependency means raising its floor in a patch release.
 4. Otherwise a floor moves only when we need a newer API, not on every upstream release. Dependabot version updates are
    ignored for these packages (`.github/dependabot.yml`); test and build packages still get them.
 
 A floor can't be lower than what another floor requires transitively: restore fails with NU1605 (a package downgrade,
 an error here). Today Agent Framework 1.28.0 requires `Microsoft.Extensions.AI.Abstractions` 10.11.0 and
-`Microsoft.Extensions.Logging.Abstractions` 10.0.13, which set those two floors.
+`Microsoft.Extensions.Logging.Abstractions` 10.0.13, which set those two floors; the `net472`-only floors are the
+versions Agent Framework 1.28.0 requires on `net472` (10.0.13, and 4.6.3 for `System.Threading.Tasks.Extensions`).
 
 A vulnerable floor fails restore (NuGetAudit, NU1901-NU1904, as errors) and the audit in
 `.github/workflows/dotnet-security.yml`. To ship a security fix:
@@ -96,9 +99,15 @@ A vulnerable floor fails restore (NuGetAudit, NU1901-NU1904, as errors) and the 
 
 - SDK pinned to `11.0.100` by `global.json`. Package versions go in `Directory.Packages.props` (central package
   management; `PackageReference`s are versionless). Shared build settings in `Directory.Build.props`.
-- Library features: `src/MongoDB.AgentFramework/<Feature>/`.
-- Tests are xUnit v3 on VSTest. `tests/MongoDB.AgentFramework.Tests` targets `net11.0;net10.0;net8.0`;
-  `tests/IngestionSamples.Tests` targets `net11.0;net10.0`.
+- Library features: `src/MongoDB.AgentFramework/<Feature>/`. The library targets `net11.0;net10.0;net8.0;net472`.
+- `net472` compiles against internal shims in `src/LegacySupport/` (compiler attributes, `TimeProvider`, and BCL
+  members such as `ArgumentNullException.ThrowIfNull` as C# 14 extension members), wired by
+  `eng/LegacySupport.props` and compiled only for `net472`. Use a modern BCL API freely; if the `net472` build
+  breaks, add a shim there rather than `#if` in feature code. Test-only shims: `tests/MongoDB.AgentFramework.Tests/LegacySupport/`.
+- Tests are xUnit v3 on VSTest. `tests/MongoDB.AgentFramework.Tests` targets `net11.0;net10.0;net8.0`, plus
+  `net472` on Windows only (`$(NetFrameworkTfm)`, `tests/Directory.Build.props`); `tests/IngestionSamples.Tests`
+  targets `net11.0;net10.0`. To compile the `net472` tests on macOS/Linux (they can't run there), pass
+  `-p:NetFrameworkTfm=net472`.
 - Test doubles sit beside the tests that use them, `tests/MongoDB.AgentFramework.Tests/<Feature>/*TestDoubles.cs`
   (e.g. `History/HistoryTestDoubles.cs`); `tests/IngestionSamples.Tests` uses `Fake*.cs`.
 - End-to-end tests: `tests/MongoDB.AgentFramework.Tests/EndToEnd/`.

@@ -70,8 +70,9 @@ jobs:
             dotnet/artifacts/packages/*.nupkg
             dotnet/artifacts/packages/*.snupkg
 
-  # Windows coverage until the Evergreen project's Windows variant is live. Windows runners can't run the Linux-only
-  # Atlas Local image, so this job runs the unit tests only.
+  # Windows coverage until the Evergreen project's Windows variant is live. On Windows the test project also targets
+  # net472 (NetFrameworkTfm, dotnet/tests/Directory.Build.props), so this is where the library's .NET Framework build
+  # is tested. Windows runners can't run the Linux-only Atlas Local image, so this job runs the unit tests only.
   windows:
     name: Windows unit tests
     runs-on: windows-latest

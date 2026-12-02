@@ -388,3 +388,74 @@ Resolved today: `Microsoft.Extensions.AI.Abstractions` 11.0.1, `Microsoft.Extens
 and the unit tests passed on every test TFM. The 11.x Microsoft.Extensions packages emit "doesn't support net8.0/net9.0"
 MSBuild warnings, which don't fail the build. Rule 2 in `dotnet/AGENTS.md` and the `dependabot.yml` comment now say
 exactly what runs weekly.
+
+### L-025 · 2026-12-02 · decision · D1: target `net11.0`, `net10.0`, `net8.0` and `net472` (R-001, R-003)
+
+The library targets `net11.0;net10.0;net8.0;net472`, the same as `mongo-mevd-provider` (`1fe2bf8`). `net11.0` is the
+current release and MEAI already ships `net11.0` assets (R-001). `net10.0` is the current LTS. `net472` serves MAF's
+.NET Framework users (R-003); `netstandard2.0` is impossible (L-004). `net9.0` is dropped. Support dates, checked
+today against Microsoft's .NET support policy page and `releases-index.json`: .NET 8 (LTS) and .NET 9 (STS) both
+reached end of support on 2026-11-10 (9's STS support was extended to 24 months, so it ended the same day as 8);
+.NET 10 (LTS) and .NET 11 (STS) are supported until 2028-11-14. So `net8.0` is now out of support too. It stays
+anyway, as in MEVD: MAF 1.28 still ships `net8.0` assets, apps still on .NET 8 or 9 keep a matching build, and it costs
+one more test TFM. Revisit when MAF drops `net8.0`. No ADR covered target frameworks, so none is revised.
+
+### L-026 · 2026-12-02 · change · Target `net11.0`, `net10.0`, `net8.0` and `net472` (L-025, R-001, R-003, L-004)
+
+The library's `TargetFrameworks` is now `net11.0;net10.0;net8.0;net472`. The package has `lib/net11.0`, `lib/net10.0`,
+`lib/net8.0` and `lib/net472`.
+
+`net472` shims follow MEVD. `dotnet/eng/LegacySupport.props` compiles folders of `dotnet/src/LegacySupport/` into the
+`net472` build only, each switched on by an `Inject*OnLegacy` property that the library csproj sets before importing it.
+MEVD sets these in `src/Directory.Build.props`; there is one source project here, so they sit in its csproj. Copied
+from MEVD: `CallerAttributes`, `DiagnosticAttributes` (for `[NotNull]`) and `IsExternalInit`. MEVD's `SystemIndex`,
+`TrimAttributes` and `UnreachableException` are not copied, because the build doesn't need them (`System.Index` comes
+from `Microsoft.Bcl.Memory`, which MAF brings in). Added: `RequiredMembers` (`required` members), `TimeProvider`
+(`GetUtcNow` and `System` only, for `MongoDBRAGProvider`'s internal clock) and `BclPolyfills`. `BclPolyfills` uses
+C# 14 extension members to add, with the .NET signatures, the static or instance members the code calls:
+`ArgumentNullException.ThrowIfNull` (47 call sites), `SHA256.HashData`, `HMACSHA256.HashData`, `Convert.ToHexString`,
+`float`/`double.IsFinite`, `Enum.GetValues<T>`, `string.Join(char, ...)`, `string.Create(IFormatProvider, ...)`,
+`string.StartsWith(char)`, `Stopwatch.GetElapsedTime`, `ValueTask.CompletedTask`, `Stream.Write(ReadOnlySpan<byte>)`,
+`KeyValuePair.Deconstruct`, `Enumerable.TakeLast` and a `CryptographicOperations.FixedTimeEquals` copied from the
+runtime. So feature code has no `#if`. Two call sites changed instead, with the same result on every target: an array
+range (`segments[..(i + 1)]` needs `RuntimeHelpers.GetSubArray`) became `string.Join(".", segments, 0, i + 1)`, and the
+`Dictionary` copy constructor that takes an `IEnumerable` became `ToDictionary`. All the shims are internal.
+
+`net472`-only `PackageReference`s, at the versions MAF 1.28.0's `.NETFramework4.7.2` dependency groups require (from the
+`Microsoft.Agents.AI.Abstractions`/`Workflows` 1.28.0 nuspecs): `Microsoft.Bcl.AsyncInterfaces` 10.0.13,
+`System.Text.Json` 10.0.13, `System.Threading.Tasks.Extensions` 4.6.3 and `System.Diagnostics.DiagnosticSource`
+10.0.13. Like the other floors (L-024), each is an overridable property (`BclAsyncInterfacesVersion`,
+`SystemTextJsonVersion`, `TasksExtensionsVersion`, `DiagnosticSourceVersion`). Fixed versions would have failed the weekly
+compatibility run straight away: with today's latest `Microsoft.Extensions.AI.Abstractions` 11.0.1 and
+`Microsoft.Extensions.Logging.Abstractions` 11.0.0, the `net472` restore failed with NU1605 (they need
+`System.Text.Json`, `Microsoft.Bcl.AsyncInterfaces` and `DiagnosticSource` 11.0.0). The workflow now resolves and
+passes the latest stable of all four. `.github/dependabot.yml` ignores version updates for them, like the other floors.
+
+Tests: `dotnet/tests/Directory.Build.props` (as MEVD's `test/Directory.Build.props`) sets `NetFrameworkTfm` to `net472`
+on Windows only and now holds the `xUnit1051` suppression that both test csprojs used to repeat. Only that one
+suppression moved; MEVD's other test settings are not needed here. `MongoDB.AgentFramework.Tests` targets
+`net11.0;net10.0;net8.0;$(NetFrameworkTfm)`. `IngestionSamples.Tests` stays `net11.0;net10.0` (its sample is
+`net10.0`-only). For `net472` the test project also compiles `IsExternalInit`, because it sees both the library's copy
+(through `InternalsVisibleTo`) and Docker.DotNet's (CS8356). It also references `System.Reflection.DispatchProxy`
+4.8.2 for the test doubles, and has test-only shims in `tests/MongoDB.AgentFramework.Tests/LegacySupport/` (non-generic
+`TaskCompletionSource`, `Task.WaitAsync`, `Order`, `File.ReadAllTextAsync`, `ValueTask.FromResult`,
+`DateTimeOffset.UnixEpoch`, `RandomNumberGenerator.GetBytes`, `Array.Clear(Array)`, `Type.GetMethod` by generic
+arity). Two test lines changed on every target: `IReadOnlySet<string>` became `ISet<string>`, and an array slice
+pattern became `Skip(1)`. `PackageSmokeTest` targets `net11.0;net10.0;net8.0`. It has no `net472` target because the
+compatibility workflow runs on Linux.
+
+CI: on Windows (Evergreen's `windows-unit-tests` variant and the `windows-latest` job in `dotnet-build.yml`), the
+existing `Category!=Integration` run now includes `net472`. Atlas Local needs Linux containers, so integration tests
+stay on Ubuntu. No script needed a TFM change: `run-tests.sh` runs the solution on every test TFM, and the
+`install-dependencies.sh` runtime list was already `10.0`/`8.0` (Task 6). Only comments changed. `9.0.x` is dropped
+from the `setup-dotnet` steps in `dotnet-integration.yml`, `dotnet-security.yml` (two jobs) and
+`dotnet-agent-framework-compatibility.yml`, because nothing targets `net9.0` now (L-012 kept it for `net9.0`).
+Docs: `dotnet/README.md` "Supported frameworks", `dotnet/AGENTS.md`, `dotnet/CHANGELOG.md`.
+
+Verified on macOS. The `net472` library builds with warnings as errors, and the `net472` test project compiles with
+`-p:NetFrameworkTfm=net472`. The `net472` tests could not be run: there is no Windows machine, and they first run on
+Windows CI. Full suite (Docker, `MONGODB_URI` unset): 983 passed and 2 skipped (R-026/R-027) on each of
+net11.0/net10.0/net8.0, and 129 ingestion tests passed on each of net11.0/net10.0. Pack (`0.1.0-preview.1-ci.6e04add`) has all four `lib/` folders,
+and the `net472` dependency group lists the four BCL packages. Smoke passed 11 and skipped 2 on each of
+net11.0/net10.0/net8.0. `PackageSmokeTest` passed on each of net11.0/net10.0/net8.0. With the weekly run's floated
+versions, the solution restored and built (including `net472` tests) and the unit tests passed.

@@ -12,6 +12,15 @@
     <ExtensionsAIVersion Condition="'$(ExtensionsAIVersion)' == ''">10.11.0</ExtensionsAIVersion>
     <ExtensionsLoggingVersion Condition="'$(ExtensionsLoggingVersion)' == ''">10.0.13</ExtensionsLoggingVersion>
     <MongoDBDriverVersion Condition="'$(MongoDBDriverVersion)' == ''">3.14.1</MongoDBDriverVersion>
+    <!--
+      net472 only: the BCL packages the library compiles against on .NET Framework, at the versions
+      Microsoft.Agents.AI.Abstractions/Workflows 1.28.0 depend on for net472 (their nuspecs). Floors and
+      overridable like the others, so the weekly run can raise them with MEAI/Logging (which need newer ones).
+    -->
+    <BclAsyncInterfacesVersion Condition="'$(BclAsyncInterfacesVersion)' == ''">10.0.13</BclAsyncInterfacesVersion>
+    <SystemTextJsonVersion Condition="'$(SystemTextJsonVersion)' == ''">10.0.13</SystemTextJsonVersion>
+    <TasksExtensionsVersion Condition="'$(TasksExtensionsVersion)' == ''">4.6.3</TasksExtensionsVersion>
+    <DiagnosticSourceVersion Condition="'$(DiagnosticSourceVersion)' == ''">10.0.13</DiagnosticSourceVersion>
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="Microsoft.Agents.AI" Version="$(AgentFrameworkVersion)" />
@@ -20,6 +29,10 @@
     <PackageVersion Include="Microsoft.Extensions.AI.Abstractions" Version="$(ExtensionsAIVersion)" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="$(ExtensionsLoggingVersion)" />
     <PackageVersion Include="MongoDB.Driver" Version="$(MongoDBDriverVersion)" />
+    <PackageVersion Include="Microsoft.Bcl.AsyncInterfaces" Version="$(BclAsyncInterfacesVersion)" />
+    <PackageVersion Include="System.Text.Json" Version="$(SystemTextJsonVersion)" />
+    <PackageVersion Include="System.Threading.Tasks.Extensions" Version="$(TasksExtensionsVersion)" />
+    <PackageVersion Include="System.Diagnostics.DiagnosticSource" Version="$(DiagnosticSourceVersion)" />
     <PackageVersion Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" />
     <PackageVersion Include="Microsoft.SourceLink.GitHub" Version="10.0.401" />
     <PackageVersion Include="xunit.v3" Version="3.2.2" />
@@ -28,5 +41,6 @@
     <PackageVersion Include="JunitXml.TestLogger" Version="7.1.0" />
     <PackageVersion Include="coverlet.collector" Version="6.0.4" />
     <PackageVersion Include="Testcontainers" Version="4.17.0" />
+    <PackageVersion Include="System.Reflection.DispatchProxy" Version="4.8.2" />
   </ItemGroup>
 </Project>
