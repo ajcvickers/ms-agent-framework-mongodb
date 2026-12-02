@@ -9,8 +9,10 @@ informed: [Contributors]
 
 # Release features through staged quality gates
 
-> **.NET status (2026-12-02):** Revised for .NET by Task 8 of the fundamentals plan, which moves packaging, CI and
-> release to Evergreen. Still stands for Python.
+> **.NET status (2026-12-02):** Superseded for .NET by the Evergreen pipeline in `dotnet/evergreen/` (D5, L-019,
+> L-020). The .NET package's quality gates are its Evergreen variants (Windows and Ubuntu tests, pack and sign, and on a
+> `dotnet-v*` tag smoke tests against the packed package, NuGet push and SSDLC reports) plus the GitHub pull-request
+> build, not the staged gates below. Still stands for Python.
 
 ## Context and Problem Statement
 

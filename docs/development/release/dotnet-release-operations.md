@@ -1,5 +1,10 @@
 # .NET release operations
 
+> **Superseded (2026-12-02):** .NET packaging, CI and release moved to Evergreen
+> ([`dotnet/evergreen/README.md`](../../../dotnet/evergreen/README.md); L-019, L-020 in the
+> [decision log](../../worklog.md)). The GitHub release, attestation and SBOM workflows and the PowerShell
+> package-verification scripts this page describes were removed. Kept as background.
+
 This is the operator guide for implementation-map
 [slice 20](../../spec/implementation-map.md). The normative policy is
 [version control and release strategy](version-control-and-release-strategy.md);

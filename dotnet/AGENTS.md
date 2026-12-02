@@ -30,6 +30,23 @@ Coverage (coverlet; writes one `coverage.cobertura.xml` per test project and tar
 dotnet test MongoDB.AgentFramework.slnx --collect:"XPlat Code Coverage" --results-directory /tmp/af-coverage
 ```
 
+## CI and packaging scripts
+
+Evergreen runs the scripts in `evergreen/` (see `evergreen/README.md`); they also run locally, from the repository
+root, with `MONGODB_URI` unset:
+
+```bash
+bash dotnet/evergreen/generate-version.sh                  # e.g. 0.1.0-preview.1-ci.<sha> until a dotnet-v* tag exists
+TEST_SUITE=unit bash dotnet/evergreen/run-tests.sh         # unit tests, every test TFM, ~15 s
+TEST_SUITE=integration bash dotnet/evergreen/run-tests.sh  # plus integration tests (Docker), ~35 s
+PACKAGE_VERSION=$(bash dotnet/evergreen/generate-version.sh) bash dotnet/evergreen/pack-packages.sh
+PACKAGE_VERSION=<same version> bash dotnet/evergreen/run-smoke-tests.sh  # integration tests against the package
+```
+
+JUnit results go to `dotnet/artifacts/test-results/`, packages to `dotnet/artifacts/nuget/`. The smoke script
+temporarily edits the test project and `Directory.Packages.props` and restores them on exit. Releases are
+`dotnet-v<version>` tags; signing, NuGet push and SSDLC reports only run on Evergreen.
+
 ## Rules
 
 - Leave `MONGODB_URI` unset when running tests; each test process starts its own container.

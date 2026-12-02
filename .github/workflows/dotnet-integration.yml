@@ -23,12 +23,11 @@ name: .NET credentialed integration tests
 # executed at least one test, since an unrestored project or a mistyped/impossible `--filter` can both otherwise
 # "succeed" having run zero tests.
 #
-# Supply-chain note: actions pinned exactly as in dotnet-security.yml/dotnet-quality.yml.
+# Supply-chain note: actions pinned exactly as in dotnet-security.yml.
 on:
   push:
     branches:
       - main
-      - build/dotnet-packaging-release
   schedule:
     - cron: "23 7 * * 1"
   workflow_dispatch:

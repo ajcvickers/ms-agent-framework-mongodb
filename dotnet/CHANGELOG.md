@@ -8,11 +8,8 @@ Python `agent-framework-mongodb` distribution (see
 [compatibility and migration](../docs/spec/compatibility-migration.md)).
 
 No version listed below has been published to NuGet.org, and no `dotnet-v*`
-git tag has been created. Publishing is gated on
-[ADR 0013](../docs/decisions/0013-establish-project-and-publishing-governance.md)
-(project and publishing governance), which remains `proposed`. See the
-[.NET packaging and release engineering guide](../docs/development/release/dotnet-packaging-release.md)
-for full detail.
+git tag has been created. Releases are published by Evergreen when a
+`dotnet-v<version>` tag is pushed; see [evergreen/README.md](evergreen/README.md).
 
 ## [Unreleased]
 
@@ -40,33 +37,23 @@ establish a public API compatibility baseline in the SemVer sense -- see
 - Finalized NuGet package metadata: authors, license (MIT), project/
   repository URLs, tags, release notes, README embedding, symbol packages
   (`.snupkg`), and SourceLink (`Microsoft.SourceLink.GitHub`).
-- Deterministic, reproducible package builds and an automated
-  package-content allowlist test guaranteeing no sample/test/internal
-  assembly ever leaks into the shipped package.
+- Deterministic package builds.
 - A pre-1.0 Roslyn PublicAPI analyzer baseline
   (`PublicAPI.Shipped.txt`/`PublicAPI.Unshipped.txt`).
-- A clean, isolated NuGet consumer smoke test constructing every public
-  feature area from the packed `.nupkg`.
-- SHA-pinned CI workflows: `dotnet-quality.yml` (restore/format/build/test/
-  pack/package-smoke/sample builds), `dotnet-integration.yml` (credentialed
-  MongoDB integration test categories, gated, never on `pull_request`),
-  `dotnet-sbom-provenance.yml` (credential-free SPDX + CycloneDX SBOM,
-  checksum manifest; holds no elevated permissions and is safe against
-  untrusted fork pull requests), and `dotnet-release-attestation.yml`
-  (custom SLSA v1.0 provenance attestation binding the attested package to an
-  independently ancestry-validated commit SHA, triggered exclusively by
-  `workflow_run` reacting to `dotnet-sbom-provenance.yml` so its privileged
-  job graph is always sourced from the default branch; rebuilds and
-  re-verifies the package fresh from that validated commit before generating
-  and attesting the predicate; documented-but-disabled NuGet signing step).
+- Evergreen packaging and release (`dotnet/evergreen/`), modelled on
+  `mongo-mevd-provider`: Windows and Ubuntu test variants, an
+  Authenticode-signed (Garasign) package on every commit, and on a
+  `dotnet-v*` tag smoke tests against the packed package, NuGet push and
+  SSDLC reports. A minimal GitHub Actions pull-request build
+  (`dotnet-build.yml`), plus `dotnet-integration.yml` (weekly real-Atlas
+  integration tests), `dotnet-security.yml` and
+  `dotnet-agent-framework-compatibility.yml`.
 
 ### Known limitations
 
 - Session Store cannot yet implement a real framework interface (no public
   upstream contract exists); the package cannot claim a 1.0 release while
   this remains true.
-- No owner-confirmed publishing identity, security contact, support
-  channel, or signing certificate exists yet (ADR 0013 `proposed`).
 - Five sample scenarios from `docs/spec/samples.md`
   (`OnDemandRetrievalTool`, `WorkflowRetrieval`, `MemoryAndRAG`,
   `StructuredMetadataRetrieval`, standalone `MongoDBDocumentLoader`) are not

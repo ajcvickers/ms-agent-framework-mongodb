@@ -1,5 +1,10 @@
 # .NET packaging and release engineering
 
+> **Superseded (2026-12-02):** .NET packaging, CI and release moved to Evergreen
+> ([`dotnet/evergreen/README.md`](../../../dotnet/evergreen/README.md); L-019, L-020 in the
+> [decision log](../../worklog.md)). The GitHub release, attestation and SBOM workflows and the PowerShell
+> package-verification scripts this page describes were removed. Kept as background.
+
 This document describes implementation-map
 [slice 20](../../spec/implementation-map.md) (.NET only), governed by
 [packages.md](../../spec/packages.md), [quality-release.md](../../spec/quality-release.md),

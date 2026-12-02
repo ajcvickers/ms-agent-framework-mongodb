@@ -253,3 +253,52 @@ in `HistoryTestDoubles.cs` mutated the shared `List<BsonDocument>` without the `
 method uses, so a concurrent insert and delete corrupted the list. Both deletes now take the gate (the fix the
 `FindAsync` comment records was applied to the same class of bug); 15 consecutive fast-loop runs pass. Relates to
 L-003, Task 7 of the fundamentals plan.
+
+### L-019 · 2026-12-02 · decision · D5: Evergreen packaging, CI and release (R-010)
+
+Carries out L-007 for packaging and release. The .NET package gets an Evergreen project modelled on
+`mongo-mevd-provider` (copied from its HEAD `005f782`): Windows and Ubuntu test variants, pack with Garasign
+Authenticode signing on every commit, and on a `dotnet-v<version>` tag smoke tests against the packed package, NuGet
+push and SSDLC reports. Release tags keep the `dotnet-v` prefix because the Python package shares the repository; the
+git tag alias is `^dotnet-v.*`. GitHub Actions keeps a minimal pull-request build like MEVD's `Build.yml`, plus the
+security, weekly real-Atlas integration and Agent Framework compatibility workflows. This retires the bespoke GitHub
+release, attestation and SBOM workflows and the PowerShell scripts behind them (R-010), and supersedes ADRs 0011 and
+0013 for .NET (both still stand for Python). MEVD's manual MyGet push variant is left out. The user creates the
+Evergreen project and its variables, as for MEVD; until it is live, `dotnet-build.yml` is the gate.
+
+### L-020 · 2026-12-02 · change · Evergreen packaging and release; minimal PR build (L-019, R-010)
+
+`dotnet/evergreen/` holds MEVD's `evergreen.yml`, `README.md` and scripts, adapted: each script changes to `dotnet/`
+first (via `BASH_SOURCE`, since Evergreen sources some of them); solution, project and package names are this
+package's; `generate-version.sh` reads `dotnet-v*` tags and falls back to the csproj `<Version>` plus
+`-ci.<short sha>`; product and repository names are `mongo-maf-provider` (L-009); `dotnet/sbom.json` is the CycloneDX
+skeleton the SSDLC task augments, as in MEVD. Deliberate differences from MEVD:
+
+- `run-tests.sh` runs the whole solution with `Category!=Integration` (`TEST_SUITE=unit`) and then
+  `Category=Integration` (`TEST_SUITE=integration`), on every test target framework rather than net11.0 only (L-017),
+  and fails if a run reports "No test matches the given testcase filter". JUnit file names add `{framework}` so the
+  per-framework runs don't overwrite each other.
+- `install-dependencies.sh` also installs the .NET 10 and 8 runtimes, which the net10.0/net8.0 test targets need.
+- `run-smoke-tests.sh` runs `Category=Integration` from `tests/MongoDB.AgentFramework.Tests` (integration and
+  end-to-end tests) on every test target framework against the packed package, and first evicts that package version
+  from the global packages folder so a local re-run can't pick up a stale copy.
+
+`.github/workflows/dotnet-build.yml` replaces `dotnet-quality.yml`: restore, Release build, unit and integration tests,
+pack and upload on Ubuntu, plus a Windows unit-test job until Task 10; path-filtered to `dotnet/**`, actions pinned to
+MEVD's SHAs. Removed: `dotnet-quality.yml`, `dotnet-release.yml`, `dotnet-release-attestation.yml`,
+`dotnet-sbom-provenance.yml` and 34 of the 43 files in `dotnet/scripts/`. Kept, because
+`dotnet-agent-framework-compatibility.yml` and `dotnet-integration.yml` use them: `assert-trx-executed.ps1`,
+`resolve-agent-framework-versions.ps1`, `verify-agent-framework-compatibility.ps1`, `AgentFrameworkCompatibility.ps1`,
+`TrxResults.ps1` and their four `*.tests.ps1`, and `tests/PackageSmokeTest` (the compatibility script builds it). The
+retired `build/dotnet-packaging-release` branch was dropped from the integration and security workflow triggers.
+Docs: release sections of `dotnet/README.md`, `CONTRIBUTING.md`, `dotnet/CHANGELOG.md`, `dotnet/AGENTS.md` (local
+script commands) and the .NET parts of `docs/release/github-repository-configuration.md`; superseded banners on the
+.NET release pages in `docs/development/release/`; ADRs 0011 and 0013 marked superseded for .NET.
+
+Verified locally (Docker, `MONGODB_URI` unset): version `0.1.0-preview.1-ci.bb0227d`; unit run green (980 tests on each of
+net11.0/net10.0/net8.0, 126 ingestion tests on each of net11.0/net10.0); integration run green (13 per framework, 2 of
+them skipped for R-026/R-027, plus 3 ingestion tests per framework); pack produced the
+`.nupkg` and `.snupkg`; smoke run 11 passed / 2 skipped on each of net11.0/net10.0/net8.0 against the package, and the
+working tree was unchanged afterwards. `evergreen validate` reports the config valid (no project specified, so project
+settings and aliases weren't checked). Signing, push and SSDLC need Evergreen credentials. Pending: the user creates
+the Evergreen project; record here when it goes live and its first patch build passes.

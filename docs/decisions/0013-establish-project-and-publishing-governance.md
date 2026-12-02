@@ -9,8 +9,10 @@ informed: [Contributors]
 
 # Establish project and publishing governance
 
-> **.NET status (2026-12-02):** Revised for .NET by Task 8 of the fundamentals plan, which moves packaging, CI and
-> release to Evergreen. Still proposed for Python.
+> **.NET status (2026-12-02):** Superseded for .NET by the Evergreen pipeline in `dotnet/evergreen/` (D5, L-019,
+> L-020). The .NET package is signed (Garasign Authenticode) and pushed to NuGet.org under MongoDB's NuGet publishing
+> identity by Evergreen's tag-driven release, as MongoDB's other .NET packages are; the publishing identity and
+> approvals below are not needed for .NET. Still proposed for Python.
 
 ## Context and Problem Statement
 
