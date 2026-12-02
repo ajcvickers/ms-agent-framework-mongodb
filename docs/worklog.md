@@ -233,3 +233,23 @@ that rationale. Full suite (`dotnet test MongoDB.AgentFramework.slnx`, Release):
 991 passed / 2 skipped on each of `net8.0`/`net10.0`/`net11.0`; `IngestionSamples.Tests` 129 passed on each of
 `net10.0`/`net11.0`; ~31 s wall. Fast loop (`--framework net11.0 --filter "Category!=Integration"`): 1,106 passed
 in ~5 s. Relates to R-005, D1.
+
+### L-018 · 2026-12-02 · change · Agent inner-loop instructions (and a History test-double flake fix)
+
+`dotnet/AGENTS.md` documents the inner loop for coding agents with the commands and times measured in Tasks 3 to 6,
+and `dotnet/CLAUDE.md` is the one-line `@AGENTS.md` pointer. It records the fast loop (`dotnet test
+MongoDB.AgentFramework.slnx --framework net11.0 --filter "Category!=Integration"`, ~5 s, 1,106 tests, no Docker), the
+full loop (`dotnet test MongoDB.AgentFramework.slnx`, needs Docker, one Atlas-local container per test process, safe
+to run in parallel), coverage (`--collect:"XPlat Code Coverage"`), the rules (leave `MONGODB_URI` unset; no failing
+or newly skipped tests; every skip cites an `R-NNN`; log decisions and changes in this file; revise or supersede any
+ADR a change overturns; don't edit `docs/spec/` for .NET-only changes; follow `mongo-mevd-provider` for build, test
+and release conventions), and where things live (features, `*TestDoubles.cs` beside their tests, `EndToEnd/`, the
+`PublicAPI.*.txt` baseline).
+
+Step 2 (run every command) found the fast loop flaky:
+`MongoDBChatHistoryBehaviorTests.ConcurrentBatchesReceiveUniqueMonotonicSequences` failed about one run in three
+with a `NullReferenceException` in `HistoryCollectionProxy.Matches`. Root cause: `DeleteOneAsync`/`DeleteManyAsync`
+in `HistoryTestDoubles.cs` mutated the shared `List<BsonDocument>` without the `State.LockedAsync` gate every sibling
+method uses, so a concurrent insert and delete corrupted the list. Both deletes now take the gate (the fix the
+`FindAsync` comment records was applied to the same class of bug); 15 consecutive fast-loop runs pass. Relates to
+L-003, Task 7 of the fundamentals plan.
