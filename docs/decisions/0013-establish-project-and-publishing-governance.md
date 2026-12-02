@@ -9,6 +9,9 @@ informed: [Contributors]
 
 # Establish project and publishing governance
 
+> **.NET status (2026-12-02):** Revised for .NET by Task 8 of the fundamentals plan, which moves packaging, CI and
+> release to Evergreen. Still proposed for Python.
+
 ## Context and Problem Statement
 
 The repository has an MIT license but cannot publish supported packages without named maintainers, publishing identities, security response, and contribution policy.

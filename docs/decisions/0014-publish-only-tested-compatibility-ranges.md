@@ -9,6 +9,9 @@ informed: [Contributors]
 
 # Publish only tested compatibility ranges
 
+> **.NET status (2026-12-02):** Revised for .NET by Task 9 of the fundamentals plan, which moves to minimum-only
+> dependency ranges rather than upper bounds. Still stands for Python.
+
 ## Context and Problem Statement
 
 Agent Framework, drivers, runtimes, MongoDB server versions, and Search deployment capabilities evolve independently. Static assumptions would overstate support.

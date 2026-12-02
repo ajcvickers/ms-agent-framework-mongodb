@@ -644,6 +644,31 @@ public sealed class MongoDBRAGProviderSearchTests
         await Assert.ThrowsAsync<MongoDBRetrievalException>(() => provider.SearchAsync("blue widgets"));
     }
 
+    [Theory]
+    [InlineData(MongoDBSearchMode.VectorAnn)]
+    [InlineData(MongoDBSearchMode.VectorEnn)]
+    [InlineData(MongoDBSearchMode.FullText)]
+    [InlineData(MongoDBSearchMode.HybridRrf)]
+    public async Task SearchNeverCreatesAnIndex(MongoDBSearchMode mode)
+    {
+        // Retrieval is read-only with respect to index management: validating the configured index(es) must never
+        // create one. Only the explicit MongoDBRAGIndexManager provisioning methods create indexes.
+        var state = new RAGCollectionState
+        {
+            Results = [new BsonDocument { { "_id", "chunk-1" }, { "text", "chunk" }, { "_ragScore", 0.5 } }],
+            SearchIndexes = [RAGIndexFixtures.ValidVectorIndex(), RAGIndexFixtures.ValidSearchIndex()],
+        };
+        var options = new MongoDBRAGProviderOptions { SearchMode = mode };
+        MongoDBRAGProvider provider = mode == MongoDBSearchMode.FullText
+            ? CreateFullTextProvider(state, options)
+            : CreateProvider(state, options: options);
+
+        await provider.SearchAsync("blue widgets");
+
+        Assert.Equal(0, state.CreateOneCallCount);
+        Assert.Null(state.CreatedSearchIndex);
+    }
+
     private static MongoDBRAGProvider CreateProvider(
         RAGCollectionState state,
         RecordingEmbeddingGenerator? embeddings = null,

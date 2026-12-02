@@ -87,3 +87,29 @@ The repository's final home is `https://github.com/mongodb/mongo-maf-provider`, 
 The local clone now has `origin` = `https://github.com/ajcvickers/ms-agent-framework-mongodb` (the user's fork, which
 we can push to) and `upstream` = `mongodb-developer/ms-agent-framework-mongodb` (read-only for us). All three `main`s
 are at `7ca92cd`. Work branches push to `origin`, and only when the user asks.
+
+### L-011 · 2026-12-02 · change · Specs reference-only for .NET; key behaviour rules pinned in tests
+
+Carries out L-005 as amended by L-006. `docs/spec/README-dotnet.md` and the pointer at the top of
+`docs/spec/README.md` are committed. `.github/copilot-instructions.md` scopes its spec-canonical and requirement
+language governance to Python and adds a ".NET sources of truth" section; `docs/decisions/README.md` scopes its
+precedence rule the same way. The behaviour rules that matter are now pinned by tests:
+
+- **RAG never builds a pipeline from model-generated input** (the query text appears only as the `$search` `text.query`
+  value, never as a field name, filter or stage): new
+  `RAG/RAGPipelineBuilderTests.Query_text_appears_only_as_the_search_query_value_and_never_as_a_field_name_filter_or_stage`.
+- **Scope and tenant filters are inside `$vectorSearch.filter` / `$search` `compound.filter`, never a later `$match`**:
+  existing `RAG/RAGSecurityTests` (three pipeline tests that assert no `$match`) and
+  `Memory/MongoDBMemoryBehaviorTests.SearchPlacesScopeInsideAnnOrEnnStage`.
+- **Runtime providers never create indexes during retrieval or persistence**: new
+  `RAG/MongoDBRAGProviderSearchTests.SearchNeverCreatesAnIndex` and
+  `Memory/MongoDBMemoryBehaviorTests.StoreAndSearchNeverCreateTheVectorSearchIndex` (R-017's explicit
+  `EnsureVectorSearchIndexAsync` is a separate provisioning method).
+- **Connection strings and credentials never appear in exception messages or logs**: existing Observability
+  sentinel-secret telemetry tests, e.g.
+  `Observability/MongoDBTelemetryTests.TrackAsync_WhenActionThrows_ClassifiesErrorCategoryAndNeverLeaksMessage` and the
+  per-feature `..._WhenDriverThrowsWithSentinelSecret_NeverLeaksSecret...` tests.
+
+ADR triage (all 18 listed with status in `docs/decisions/README.md`): 0011 and 0013 revised for .NET by Task 8's move
+to Evergreen; 0012 and 0018 revised for .NET by R-045 and Task 9; 0014 revised for .NET by Task 9. Each carries a
+".NET status" line and still holds for Python where applicable; the other 13 stand.

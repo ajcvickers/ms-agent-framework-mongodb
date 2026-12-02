@@ -9,6 +9,9 @@ informed: [Contributors]
 
 # Version-gate persistence contracts
 
+> **.NET status (2026-12-02):** Revised for .NET by R-045 (MAF now ships a public `AgentSessionStore`) and Task 9 of
+> the fundamentals plan, which removes the runtime framework-version gate. Still stands for Python.
+
 ## Context and Problem Statement
 
 Persistence stores serialize complete framework state, so dependency compatibility and public serialization contracts
