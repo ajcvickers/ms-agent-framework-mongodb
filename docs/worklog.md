@@ -459,3 +459,23 @@ net11.0/net10.0/net8.0, and 129 ingestion tests passed on each of net11.0/net10.
 and the `net472` dependency group lists the four BCL packages. Smoke passed 11 and skipped 2 on each of
 net11.0/net10.0/net8.0. `PackageSmokeTest` passed on each of net11.0/net10.0/net8.0. With the weekly run's floated
 versions, the solution restored and built (including `net472` tests) and the unit tests passed.
+
+### L-027 · 2026-12-02 · change · Strong-name the assembly (R-004, L-008, MEVD 89e6851)
+
+The library and every other project under `dotnet/` are now strong-named with the MongoDB C# driver's checked-in key,
+copied from `mongo-mevd-provider` as `dotnet/MongoDB.Driver.snk` (MEVD commit 89e6851, "Strong-name the assembly with
+the MongoDB C# driver key"). `dotnet/Directory.Build.props` sets `SignAssembly`, `AssemblyOriginatorKeyFile` and the
+`MongoPublicKey` property exactly as MEVD's commit does. Both `InternalsVisibleTo` entries carry
+`Key="$(MongoPublicKey)"`: the library's to `MongoDB.AgentFramework.Tests`, and `samples/IngestionSamples`'s to
+`IngestionSamples.Tests` (the sample's test doubles implement its internal interfaces, so that entry is a real friend
+reference in a signed assembly). Tests use `System.Reflection.DispatchProxy`, not Moq/Castle, so no
+`DynamicProxyGenAssembly2` entry was added. `AssemblyVersion` is left at its default, as MEVD does; the plan brief's
+major-only `AssemblyVersion` is not applied (a deliberate follow-MEVD difference). The public key token
+`94992a530f44e321` — the same identity as `MongoDB.Driver` and `MongoDB.VectorData` — is recorded in
+`dotnet/CHANGELOG.md`, and the never-change rule in `dotnet/AGENTS.md` and `dotnet/evergreen/README.md`. This must
+land before the first release: adding or changing the key afterwards is a binary break (L-008, R-004).
+
+Verified on macOS: the public key token is `94992A530F44E321` on every target (net11.0/net10.0/net8.0/net472). Full
+suite (Docker, `MONGODB_URI` unset): 983 passed and 2 skipped (R-026/R-027) on each of net11.0/net10.0/net8.0, and 129
+ingestion tests passed on each of net11.0/net10.0. Pack `0.1.0-preview.1-ci.4d43bfe` has all four `lib/` folders; smoke
+passed 11 and skipped 2 on each of net11.0/net10.0/net8.0.

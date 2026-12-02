@@ -16,8 +16,11 @@ provider's setup. The repository also holds the Python package, so the scripts l
 | Package Push (nuget) | Verify signature, push to nuget.org | git tag only, after pack and smoke tests |
 | SSDLC Reports | Papertrail trace, augmented SBOM, SSDLC compliance report | git tag only, after nuget push |
 
-The NuGet package is signed (Authenticode, via Garasign). `sbom.json` in `dotnet/` is the CycloneDX skeleton that
-the SSDLC task augments through Kondukto. MEVD's manual MyGet push variant is not included.
+Assemblies are strong-named with `MongoDB.Driver.snk`, the MongoDB C# driver's key, which is checked in (as
+Microsoft's [strong naming guidance](https://learn.microsoft.com/dotnet/standard/library-guidance/strong-naming)
+suggests for open-source libraries). Never change or remove this key: that changes the assembly identity and breaks
+compiled consumers. The NuGet package is additionally signed (Authenticode, via Garasign). `sbom.json` in `dotnet/` is
+the CycloneDX skeleton that the SSDLC task augments through Kondukto. MEVD's manual MyGet push variant is not included.
 
 ## Versioning and releasing
 

@@ -74,7 +74,7 @@
   <Import Project="$(MSBuildThisFileDirectory)..\..\eng\LegacySupport.props" />
 
   <ItemGroup>
-    <InternalsVisibleTo Include="MongoDB.AgentFramework.Tests" />
+    <InternalsVisibleTo Include="MongoDB.AgentFramework.Tests" Key="$(MongoPublicKey)" />
   </ItemGroup>
 
   <ItemGroup>

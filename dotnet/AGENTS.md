@@ -98,7 +98,9 @@ A vulnerable floor fails restore (NuGetAudit, NU1901-NU1904, as errors) and the 
 ## Where things live
 
 - SDK pinned to `11.0.100` by `global.json`. Package versions go in `Directory.Packages.props` (central package
-  management; `PackageReference`s are versionless). Shared build settings in `Directory.Build.props`.
+  management; `PackageReference`s are versionless). Shared build settings in `Directory.Build.props`, which also
+  strong-names the assembly with the checked-in `MongoDB.Driver.snk` (the MongoDB C# driver's key, public key token
+  `94992a530f44e321`). Never change or remove that key: it is part of the assembly identity.
 - Library features: `src/MongoDB.AgentFramework/<Feature>/`. The library targets `net11.0;net10.0;net8.0;net472`.
 - `net472` compiles against internal shims in `src/LegacySupport/` (compiler attributes, `TimeProvider`, and BCL
   members such as `ArgumentNullException.ThrowIfNull` as C# 14 extension members), wired by

@@ -5,7 +5,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="IngestionSamples.Tests" />
+    <InternalsVisibleTo Include="IngestionSamples.Tests" Key="$(MongoPublicKey)" />
   </ItemGroup>
 
   <ItemGroup>
