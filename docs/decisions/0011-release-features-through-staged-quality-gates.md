@@ -9,6 +9,9 @@ informed: [Contributors]
 
 # Release features through staged quality gates
 
+> **.NET status (2026-12-02):** Revised for .NET by Task 8 of the fundamentals plan, which moves packaging, CI and
+> release to Evergreen. Still stands for Python.
+
 ## Context and Problem Statement
 
 Memory, exact History, each RAG mode, Session Store, and Workflow Checkpoint Store have different capability and
