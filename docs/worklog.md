@@ -122,3 +122,16 @@ installed. Every `actions/setup-dotnet` step in the seven `dotnet-*.yml` workflo
 `global-json-file: dotnet/global.json`; the runtime-version lists (`8.0.x`, `9.0.x`, `10.0.x`) are kept because the
 library and `PackageSmokeTest` still target `net8.0`/`net9.0`/`net10.0`, and the SDK-only `10.0.x` entries in the
 version-resolve, release-coordinator, and NuGet-publish jobs are dropped now that the SDK comes from `global.json`.
+
+### L-013 · 2026-12-02 · change · Shared build props, central package management, CA2007 (R-006, R-020)
+
+`dotnet/Directory.Build.props` now holds the settings every project shares (`LangVersion`, `Nullable`,
+`ImplicitUsings`, `TreatWarningsAsErrors`, `AnalysisLevel latest`, `IsPackable false`, CI-conditional
+`ContinuousIntegrationBuild`, `EmbedUntrackedSources`), and `dotnet/Directory.Packages.props` declares every package
+version centrally, so `PackageReference`s no longer carry `Version=`. The `$(AgentFrameworkVersion)` default moved
+here from the two projects that repeated it, so the compatibility-matrix `-p:AgentFrameworkVersion=...` override
+still flows through central package management. `tests/PackageSmokeTest` opts out
+(`ManagePackageVersionsCentrally=false`) because it consumes the packed package as an ordinary NuGet consumer.
+`AnalysisLevel latest` added no new warnings, so it stayed. Library-only analyzer rules moved to
+`dotnet/src/.editorconfig`, which also promotes CA2007 (`ConfigureAwait(false)`) to an error for library code only;
+`dotnet/.editorconfig` is the new top-most file (`root = true`).

@@ -8,11 +8,13 @@
       that it compiles against the newest one.
     -->
     <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
-    <IsPackable>false</IsPackable>
-    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <NoWarn>MAAI001</NoWarn>
+    <!--
+      This project sits outside the solution and consumes the packed MongoDB.AgentFramework package exactly as an
+      ordinary NuGet consumer would, so it keeps its own explicit package versions rather than participating in
+      the repository's central package management (Directory.Packages.props).
+    -->
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
     <AgentFrameworkVersion Condition="'$(AgentFrameworkVersion)' == ''"></AgentFrameworkVersion>
   </PropertyGroup>
 
