@@ -105,6 +105,7 @@ jobs:
           dotnet test tests/MongoDB.AgentFramework.Tests/MongoDB.AgentFramework.Tests.csproj \
             --configuration Release \
             --no-restore \
+            --framework net11.0 \
             --filter "Category=${{ matrix.category }}" \
             --logger "console;verbosity=normal" \
             --logger "trx;LogFileName=${{ matrix.job }}.trx" \

@@ -311,8 +311,8 @@ NuGet picks the lowest version that satisfies every constraint; apps can always 
 without waiting for us. Policy: (1) a floor is the lowest version we test that has no known vulnerability; (2) we test
 at the floors on every pull request and at the latest versions weekly; (3) a security fix in a dependency means
 raising its floor in a patch release; (4) floors otherwise move only when we need a newer API, not on every upstream
-release. Floors: MAF (`Microsoft.Agents.AI.Abstractions`, `Microsoft.Agents.AI.Workflows`, and the test-only
-`Microsoft.Agents.AI`) `1.28.0`; `Microsoft.Extensions.AI.Abstractions` `10.11.0` (MAF 1.28's minimum);
+release. Floors: MAF (`Microsoft.Agents.AI.Abstractions` and `Microsoft.Agents.AI.Workflows`) `1.28.0`;
+`Microsoft.Extensions.AI.Abstractions` `10.11.0` (MAF 1.28's minimum);
 `Microsoft.Extensions.Logging.Abstractions` `10.0.13`, not the planned `10.0.9`, because
 `Microsoft.Agents.AI.Workflows` 1.28.0 requires at least 10.0.13 and a lower floor is an NU1605 downgrade error;
 `MongoDB.Driver` `3.14.1` (its latest). Written down in `dotnet/AGENTS.md`, "Dependencies". Revises ADR 0014 for .NET
@@ -508,3 +508,54 @@ GitHub Actions build that are not live yet, and its relative links (`../docs/...
 absolute `https://github.com/mongodb/mongo-maf-provider/...` links. The stale comments in `tests/PackageSmokeTest/`
 that named the deleted `verify-package.ps1` and `ConsumerCacheVerification.ps1` now describe
 `scripts/verify-agent-framework-compatibility.ps1`, the only thing that drives that project.
+
+### L-029 · 2026-12-02 · change · Address final branch-review findings (R-001, R-002, R-003, R-008, R-009, R-012, R-045, R-046)
+
+One fix wave for the final whole-branch review; no library behaviour change.
+
+Release-facing docs. `dotnet/README.md` drops the "no version published, no `dotnet-v*` tag" sentence and the "1.0
+gated on an upstream session-hosting contract" paragraph, which were false at the floor. Its Status table and Session
+Store/Checkpoint sections no longer say MAF has "no public session-hosting persistence contract" or that the stores are
+"verified 1.13.0 through 1.16.0": they now say the stores are tested at MAF 1.28, that MAF 1.28 ships a public
+`AgentSessionStore`, and that adopting it is tracked as R-045. `dotnet/CHANGELOG.md` folds the never-published
+`[Unreleased]` entries into `[0.1.0-preview.1]` (the version in the csproj was never published), drops its own "no
+version published" sentence, corrects the Session Store known limitation the same way, and fixes the two stale
+`github.com/mongo/ms-agent-framework-mongodb` links to `https://github.com/mongodb/mongo-maf-provider` (R-008, R-009,
+R-045, R-046).
+
+CI. `.github/workflows/dotnet-integration.yml` adds `--framework net11.0` to the test step, so each matrix leg runs one
+TFM against the shared real Atlas cluster instead of all three concurrently (3x self-provisioned `aftest_*` databases
+and search indexes, TRX overwritten per TFM). `.github/workflows/dotnet-build.yml` adds `timeout-minutes: 30` to both
+jobs and `python/tests/contracts/fixtures/**` to both path filters, because the test project consumes
+`python/tests/contracts/fixtures/history_contract.json`.
+
+`dotnet/evergreen/run-smoke-tests.sh` backs up any pre-existing `dotnet/nuget.config` (any case variant) before it
+starts and restores it from the trap, and the trap removes every NuGet config variant the run created. Previously it
+overwrote a pre-existing `nuget.config` and deleted it on exit, and a stray `dotnet/NuGet.Config` was seen after some
+runs.
+
+Dependencies. `dotnet/Directory.Packages.props` drops the unreferenced `Microsoft.Agents.AI` `PackageVersion` (R-012
+removed the last reference); `.github/dependabot.yml` drops the exact-name ignore for it, keeping the
+`Microsoft.Agents.AI.*` pattern; L-023's "test-only `Microsoft.Agents.AI`" floor note is corrected (R-002, R-012).
+RS0026/RS0027 move from `dotnet/src/.editorconfig` to `<NoWarn>` in the library csproj, so they are suppressed when
+the project is built through a symlinked path (they fired from `/tmp` -> `/private/tmp`).
+
+Docs. `dotnet/AGENTS.md` documents the integration-test contract (`await AtlasLocalFixture.EnsureStartedAsync()` before
+reading `MongoTestEnvironment.Uri`, `MongoTestEnvironment.CreateDatabaseName(...)` dropped in `DisposeAsync`,
+`[Trait("Category", "Integration")]`; both types in `tests/MongoDB.AgentFramework.Tests/Infrastructure/`) and corrects
+the per-feature list to `--filter` category values (there is no `integration-ingestion` job; `integration-rag` is the
+`integration-rag-vector` job). `docs/spec/README-dotnet.md` records R-001/R-002/R-003 as resolved (L-023, L-026). The
+csproj's `<Version>` comment no longer cites `docs/spec` or a session-contract gate. ADR 0012's .NET status line cites
+L-022 instead of "Task 9". `CONTRIBUTING.md`'s .NET release steps now require bumping `PackageSmokeTest`'s
+`MongoDB.AgentFramework` package version with `<Version>`, and confirming the commit to be tagged has green Evergreen
+and GitHub Actions runs before tagging (releases do not gate on the Windows or unit-test variants, as in MEVD)
+(R-001, R-003, R-009, R-045).
+
+Verified on macOS (Docker, `MONGODB_URI` unset): `dotnet build MongoDB.AgentFramework.slnx` succeeds with 0 warnings,
+and the same library build from a symlinked path (`/tmp/af-symlink-check`) is also 0 warnings (with `-p:NoWarn=`
+overridden the RS0026/RS0027 errors reappear, proving the analyzer runs there). Fast loop (`--framework net11.0
+--filter "Category!=Integration"`): 972 + 126 passed, 0 failed. Pack `0.1.0-preview.1-ci.43ab480` and smoke (11 passed
+/ 2 skipped on each of net11.0/net10.0/net8.0) run with a pre-existing untracked `dotnet/nuget.config` in place: the
+file is byte-identical afterwards (`cmp`) and no other NuGet config remains; a second smoke run with no pre-existing
+file leaves none behind. The three edited YAML files parse. `.github/dependabot.yml`, `dotnet-build.yml` and
+`dotnet-integration.yml` parse with `yaml.safe_load`.
