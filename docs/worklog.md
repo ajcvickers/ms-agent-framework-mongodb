@@ -195,3 +195,24 @@ runs in parallel both passed (17 s and 20 s), with one container per test proces
 through `invoke-test-projects-with-trx.ps1`, because Windows runners can't run the Linux-only image.
 `dotnet-integration.yml` is unchanged (push to `main` and weekly, against Atlas), but the tests now create and drop
 `aftest_*` databases there, so its database user needs rights beyond `MONGODB_DATABASE`.
+
+### L-016 · 2026-12-02 · change · End-to-end ChatClientAgent tests pin R-026 and R-027 (R-044)
+
+`tests/MongoDB.AgentFramework.Tests/EndToEnd/` now drives the package the way a user does: `RecordingChatClient`
+(an `IChatClient` that records every request and returns scripted replies) feeds a real `ChatClientAgent` whose
+`ChatClientAgentOptions.ChatHistoryProvider`/`AIContextProviders` are the MongoDB providers. `Microsoft.Agents.AI` is
+added to `Directory.Packages.props` at `$(AgentFrameworkVersion)` (resolves 1.13.0) and referenced versionless by the
+test project. All three tests are `Category=Integration`.
+
+`HistoryRoundTripsAcrossTwoRuns` passes: the second request replays the first turn's user and assistant messages, in
+order. The other two pin the review's known bugs and are `Skip`ped: `RagContextReachesTheModelAsUserContent` (R-026:
+the retrieved chunk arrives as a `ChatRole.Tool` message) and `HistoryDoesNotPersistRagContext` (R-027: the injected
+context message is persisted and replayed). Both were run without `Skip` and fail for the stated bug; the failure
+output is recorded in the Task 5 report.
+
+Test 3 injects its context message through a minimal serializable `AIContextProvider`, not
+`MongoDBRAGContextProvider`: the real RAG provider's message carries a `MongoDBRAGResult` (AdditionalProperties and
+citation annotation) that `MongoDBChatHistoryProvider.SerializeMessage` cannot round-trip through
+`System.Text.Json`, so it would fail before R-027's message-filtering could be observed. The un-serializable
+`MongoDBRAGResult` is a separate defect worth its own review item. Full suite: 1,120 passed / 2 skipped; fast loop
+(`Category!=Integration`): 1,106 passed.

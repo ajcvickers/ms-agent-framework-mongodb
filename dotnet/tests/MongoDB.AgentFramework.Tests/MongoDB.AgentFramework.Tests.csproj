@@ -20,6 +20,7 @@
       through the ProjectReference alone in every restore graph. Pinned to the same verified range as
       MongoDB.AgentFramework.csproj (see docs/development/persistence/dotnet-checkpoint-contract-research.md).
     -->
+    <PackageReference Include="Microsoft.Agents.AI" />
     <PackageReference Include="Microsoft.Agents.AI.Workflows" />
   </ItemGroup>
 
