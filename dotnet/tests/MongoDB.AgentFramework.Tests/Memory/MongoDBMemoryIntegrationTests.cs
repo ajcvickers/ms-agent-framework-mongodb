@@ -5,10 +5,15 @@ namespace MongoDB.AgentFramework.Tests.Memory;
 
 public sealed class MongoDBMemoryIntegrationTests
 {
-    [MongoIntegrationFact]
+    [Fact]
     [Trait("Category", "integration-memory")]
+    [Trait("Category", "Integration")]
     public async Task StoreSearchAndScopedCleanupOnConfiguredDeployment()
     {
+        Assert.SkipWhen(
+            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_URI")) ||
+            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_DATABASE")),
+            "MONGODB_URI and MONGODB_DATABASE are required for integration-memory.");
         string? uri = Environment.GetEnvironmentVariable("MONGODB_URI");
         string? databaseName = Environment.GetEnvironmentVariable("MONGODB_DATABASE");
         Assert.False(string.IsNullOrWhiteSpace(uri));
@@ -76,18 +81,6 @@ public sealed class MongoDBMemoryIntegrationTests
             await client.GetDatabase(databaseName!).DropCollectionAsync(collectionName);
             await provider.DisposeAsync();
             await other.DisposeAsync();
-        }
-    }
-
-    internal sealed class MongoIntegrationFactAttribute : FactAttribute
-    {
-        public MongoIntegrationFactAttribute()
-        {
-            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_URI")) ||
-                string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_DATABASE")))
-            {
-                Skip = "MONGODB_URI and MONGODB_DATABASE are required for integration-memory.";
-            }
         }
     }
 }

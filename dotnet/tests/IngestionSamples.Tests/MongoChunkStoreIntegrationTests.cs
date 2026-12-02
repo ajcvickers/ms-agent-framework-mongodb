@@ -13,10 +13,17 @@ namespace MongoDB.AgentFramework.Samples.Ingestion.Tests;
 /// </summary>
 public sealed class MongoChunkStoreIntegrationTests
 {
-    [MongoIntegrationFact]
+    [Fact]
     [Trait("Category", "integration-ingestion")]
+    [Trait("Category", "Integration")]
     public async Task IncrementalIngestionReconcilesUnchangedChangedAndStaleAgainstLiveMongo()
     {
+        Assert.SkipWhen(
+            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_URI")) ||
+            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_DATABASE")),
+            "MONGODB_URI and MONGODB_DATABASE are required for integration-ingestion. Optionally set " +
+            "MONGODB_INGESTION_COLLECTION (default 'af_ingestion_dotnet_integration'); this fixture " +
+            "creates no index and only touches documents under its own unique, test-owned source ID.");
         string uri = Environment.GetEnvironmentVariable("MONGODB_URI")!;
         string databaseName = Environment.GetEnvironmentVariable("MONGODB_DATABASE")!;
         string collectionName = Environment.GetEnvironmentVariable("MONGODB_INGESTION_COLLECTION") ??
@@ -67,10 +74,17 @@ public sealed class MongoChunkStoreIntegrationTests
         }
     }
 
-    [MongoIntegrationFact]
+    [Fact]
     [Trait("Category", "integration-ingestion")]
+    [Trait("Category", "Integration")]
     public async Task DeleteSourceAsyncDeletesMoreThanOneBatchOfRecordsScopedToTenantAndSourceOnlyAgainstLiveMongo()
     {
+        Assert.SkipWhen(
+            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_URI")) ||
+            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_DATABASE")),
+            "MONGODB_URI and MONGODB_DATABASE are required for integration-ingestion. Optionally set " +
+            "MONGODB_INGESTION_COLLECTION (default 'af_ingestion_dotnet_integration'); this fixture " +
+            "creates no index and only touches documents under its own unique, test-owned source ID.");
         string uri = Environment.GetEnvironmentVariable("MONGODB_URI")!;
         string databaseName = Environment.GetEnvironmentVariable("MONGODB_DATABASE")!;
         string collectionName = Environment.GetEnvironmentVariable("MONGODB_INGESTION_COLLECTION") ??
@@ -164,24 +178,6 @@ public sealed class MongoChunkStoreIntegrationTests
 
         public void Dispose()
         {
-        }
-    }
-
-    /// <summary>
-    /// Skips this fixture's tests unless <c>MONGODB_URI</c>/<c>MONGODB_DATABASE</c> are configured, matching the
-    /// repo-wide credential-gating convention (see <c>MongoDBRAGIntegrationTests.MongoIntegrationFactAttribute</c>).
-    /// </summary>
-    internal sealed class MongoIntegrationFactAttribute : FactAttribute
-    {
-        public MongoIntegrationFactAttribute()
-        {
-            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_URI")) ||
-                string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_DATABASE")))
-            {
-                Skip = "MONGODB_URI and MONGODB_DATABASE are required for integration-ingestion. Optionally set " +
-                    "MONGODB_INGESTION_COLLECTION (default 'af_ingestion_dotnet_integration'); this fixture " +
-                    "creates no index and only touches documents under its own unique, test-owned source ID.";
-            }
         }
     }
 }

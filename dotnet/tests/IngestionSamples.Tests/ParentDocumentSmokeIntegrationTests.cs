@@ -17,10 +17,17 @@ namespace MongoDB.AgentFramework.Samples.Ingestion.Tests;
 /// </summary>
 public sealed class ParentDocumentSmokeIntegrationTests
 {
-    [MongoIntegrationFact]
+    [Fact]
     [Trait("Category", "integration-ingestion")]
+    [Trait("Category", "Integration")]
     public async Task ParentDocumentIngestionAndRetrievalWorkEndToEndAgainstLiveMongo()
     {
+        Assert.SkipWhen(
+            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_URI")) ||
+            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_DATABASE")),
+            "MONGODB_URI and MONGODB_DATABASE are required for integration-ingestion. This fixture " +
+            "provisions and drops its own uniquely-named Atlas Vector Search index and only touches " +
+            "documents under its own unique, test-owned source ID.");
         string uri = Environment.GetEnvironmentVariable("MONGODB_URI")!;
         string databaseName = Environment.GetEnvironmentVariable("MONGODB_DATABASE")!;
         string collectionName = Environment.GetEnvironmentVariable("MONGODB_INGESTION_COLLECTION") ??
@@ -179,26 +186,6 @@ public sealed class ParentDocumentSmokeIntegrationTests
 
         public void Dispose()
         {
-        }
-    }
-
-    /// <summary>
-    /// Skips this fixture's tests unless <c>MONGODB_URI</c>/<c>MONGODB_DATABASE</c> are configured, matching the
-    /// repo-wide credential-gating convention. Unlike <c>MongoDBRAGIntegrationTests</c>, this fixture provisions
-    /// and tears down its own uniquely-named Vector Search index via <see cref="MongoDBRAGIndexManager"/>, so it
-    /// needs no pre-provisioned index -- only Atlas Vector Search index management support on the target cluster.
-    /// </summary>
-    internal sealed class MongoIntegrationFactAttribute : FactAttribute
-    {
-        public MongoIntegrationFactAttribute()
-        {
-            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_URI")) ||
-                string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_DATABASE")))
-            {
-                Skip = "MONGODB_URI and MONGODB_DATABASE are required for integration-ingestion. This fixture " +
-                    "provisions and drops its own uniquely-named Atlas Vector Search index and only touches " +
-                    "documents under its own unique, test-owned source ID.";
-            }
         }
     }
 }

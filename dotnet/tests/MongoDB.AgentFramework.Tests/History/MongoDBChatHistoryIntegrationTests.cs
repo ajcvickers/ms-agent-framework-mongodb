@@ -5,10 +5,15 @@ namespace MongoDB.AgentFramework.Tests.History;
 
 public sealed class MongoDBChatHistoryIntegrationTests
 {
-    [MongoHistoryIntegrationFact]
+    [Fact]
     [Trait("Category", "integration-history")]
+    [Trait("Category", "Integration")]
     public async Task ExactReloadRetryIsolationAndAuthorizedCleanup()
     {
+        Assert.SkipWhen(
+            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_URI")) ||
+            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_DATABASE")),
+            "MONGODB_URI and MONGODB_DATABASE are required for integration-history.");
         string uri = Environment.GetEnvironmentVariable("MONGODB_URI")!;
         string databaseName = Environment.GetEnvironmentVariable("MONGODB_DATABASE")!;
         string collectionName = $"af_history_dotnet_test_{Guid.NewGuid():N}";
@@ -94,18 +99,6 @@ public sealed class MongoDBChatHistoryIntegrationTests
             await provider.DisposeAsync();
             await reloaded.DisposeAsync();
             await otherTenant.DisposeAsync();
-        }
-    }
-
-    private sealed class MongoHistoryIntegrationFactAttribute : FactAttribute
-    {
-        public MongoHistoryIntegrationFactAttribute()
-        {
-            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_URI")) ||
-                string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_DATABASE")))
-            {
-                Skip = "MONGODB_URI and MONGODB_DATABASE are required for integration-history.";
-            }
         }
     }
 }

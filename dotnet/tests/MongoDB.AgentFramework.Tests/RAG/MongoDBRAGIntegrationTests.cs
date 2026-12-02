@@ -8,16 +8,26 @@ namespace MongoDB.AgentFramework.Tests.RAG;
 /// provisioning is out of scope for this slice (see <c>docs/development/rag/dotnet-rag-vector-search.md</c> and
 /// <c>docs/development/rag/dotnet-rag-full-text-search.md</c>), so unlike the Memory integration test this fixture
 /// cannot create its own Vector Search or Search index per run. Instead it targets a fixed, operator-provisioned
-/// collection and indexes (documented via <see cref="MongoIntegrationFactAttribute"/>) and only ever writes/deletes
+/// collection and indexes (documented in this test's skip message) and only ever writes/deletes
 /// documents whose IDs carry a unique, test-owned prefix, so concurrent runs and the shared index definitions are
 /// unaffected.
 /// </summary>
 public sealed class MongoDBRAGIntegrationTests
 {
-    [MongoIntegrationFact]
+    [Fact]
     [Trait("Category", "integration-rag")]
+    [Trait("Category", "Integration")]
     public async Task VectorAnnAndEnnSearchIsolateTenantsOnAPreProvisionedIndex()
     {
+        Assert.SkipWhen(
+            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_URI")) ||
+            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_DATABASE")),
+            "MONGODB_URI and MONGODB_DATABASE are required for integration-rag. " +
+            "This fixture additionally requires an operator-provisioned collection " +
+            "(MONGODB_RAG_COLLECTION, default 'af_rag_dotnet_integration') with a ready " +
+            "3-dimension cosine Vector Search index (MONGODB_RAG_VECTOR_INDEX, default " +
+            "'agent_framework_rag_vector') over its 'embedding' field, since index " +
+            "provisioning is out of scope for this slice.");
         string? uri = Environment.GetEnvironmentVariable("MONGODB_URI");
         string? databaseName = Environment.GetEnvironmentVariable("MONGODB_DATABASE");
         string collectionName = Environment.GetEnvironmentVariable("MONGODB_RAG_COLLECTION") ??
@@ -168,23 +178,6 @@ public sealed class MongoDBRAGIntegrationTests
         }
     }
 
-    internal sealed class MongoIntegrationFactAttribute : FactAttribute
-    {
-        public MongoIntegrationFactAttribute()
-        {
-            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_URI")) ||
-                string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_DATABASE")))
-            {
-                Skip = "MONGODB_URI and MONGODB_DATABASE are required for integration-rag. " +
-                    "This fixture additionally requires an operator-provisioned collection " +
-                    "(MONGODB_RAG_COLLECTION, default 'af_rag_dotnet_integration') with a ready " +
-                    "3-dimension cosine Vector Search index (MONGODB_RAG_VECTOR_INDEX, default " +
-                    "'agent_framework_rag_vector') over its 'embedding' field, since index " +
-                    "provisioning is out of scope for this slice.";
-            }
-        }
-    }
-
     /// <summary>
     /// Bounded polling that repeatedly invokes <see cref="MongoDBRAGProvider.SearchAsync(string, CancellationToken)"/>
     /// until <paramref name="isReady"/> accepts its results or <paramref name="timeout"/> elapses. Atlas Search
@@ -239,10 +232,15 @@ public sealed class MongoDBRAGIntegrationTests
             timeout,
             pollInterval);
 
-    [MongoIntegrationFact]
+    [Fact]
     [Trait("Category", "integration-rag-search")]
+    [Trait("Category", "Integration")]
     public async Task FullTextSearchIsolatesTenantsOnAPreProvisionedIndex()
     {
+        Assert.SkipWhen(
+            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_URI")) ||
+            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_DATABASE")),
+            "MONGODB_URI and MONGODB_DATABASE are required for integration-rag-search.");
         string? uri = Environment.GetEnvironmentVariable("MONGODB_URI");
         string? databaseName = Environment.GetEnvironmentVariable("MONGODB_DATABASE");
         string collectionName = Environment.GetEnvironmentVariable("MONGODB_RAG_COLLECTION") ??
@@ -329,10 +327,15 @@ public sealed class MongoDBRAGIntegrationTests
         }
     }
 
-    [MongoIntegrationFact]
+    [Fact]
     [Trait("Category", "integration-rag-hybrid")]
+    [Trait("Category", "Integration")]
     public async Task HybridRrfSearchIsolatesTenantsOnPreProvisionedIndexes()
     {
+        Assert.SkipWhen(
+            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_URI")) ||
+            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_DATABASE")),
+            "MONGODB_URI and MONGODB_DATABASE are required for integration-rag-hybrid.");
         string? uri = Environment.GetEnvironmentVariable("MONGODB_URI");
         string? databaseName = Environment.GetEnvironmentVariable("MONGODB_DATABASE");
         string collectionName = Environment.GetEnvironmentVariable("MONGODB_RAG_COLLECTION") ??
