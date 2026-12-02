@@ -10,6 +10,7 @@
     <PackageReference Include="coverlet.collector" />
     <PackageReference Include="JunitXml.TestLogger" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="Testcontainers" />
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="xunit.runner.visualstudio" />
     <!-- Explicit pins ensure compatibility runs validate the same two real Agent Framework dependencies used by
@@ -20,6 +21,12 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- One source for the Atlas-local fixture and MongoTestEnvironment, compiled into this assembly too, so this
+         test process gets its own fixture and container (no shared test-support project needed for two files). -->
+    <Compile Include="..\MongoDB.AgentFramework.Tests\Infrastructure\*.cs" Link="Infrastructure\%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

@@ -2,10 +2,11 @@ name: .NET build, test, and package quality
 
 # Implements the "dotnet-quality" job from docs/spec/quality-release.md's CI workflow topology: restore, build
 # every target framework with warnings as errors, formatting/analyzer validation, unit tests, pack, and a NuGet
-# install/runtime smoke test from the produced package (not a project reference). Credentialed Search-capable
-# deployment integration tests are covered separately by dotnet-integration.yml, gated behind an approved
-# environment/secrets per that same spec section; this workflow only ever runs credential-free checks, so it is
-# safe to run on every pull request, including from forks.
+# install/runtime smoke test from the produced package (not a project reference). The integration tests
+# (Category=Integration) run here too, on the ubuntu leg, against a per-process Atlas-local container (Testcontainers;
+# GitHub's ubuntu runners have Docker), so they need no secrets. dotnet-integration.yml separately runs them weekly
+# against a real Atlas deployment, gated behind an approved environment/secrets per that same spec section; this
+# workflow only ever runs credential-free checks, so it is safe to run on every pull request, including from forks.
 #
 # TFM matrix note: every .NET target framework this package ships (net8.0/net9.0/net10.0) already builds from a
 # single multi-targeted `dotnet build`/`dotnet pack` invocation (see src/MongoDB.AgentFramework/MongoDB.AgentFramework.csproj's
@@ -73,14 +74,19 @@ jobs:
         run: dotnet build MongoDB.AgentFramework.slnx --configuration Release --no-restore
 
       # Every project in the solution sets TreatWarningsAsErrors, so a clean exit code here already proves zero
-      # warnings; Search-capable-deployment integration tests (Trait Category integration-*) skip cleanly (not
-      # fail) without MONGODB_URI/MONGODB_DATABASE, exactly as they do for a local contributor without credentials.
-      - name: Unit tests (Release, every credential-free project with unique TRX)
+      # warnings. The full suite runs on ubuntu, including the integration tests (Category=Integration) against a
+      # per-process Atlas-local container started by the tests' AtlasLocalFixture (MONGODB_URI stays unset here).
+      # Windows runners only run Windows containers and the Atlas-local image is Linux-only, so the Windows leg runs
+      # everything except the integration tests.
+      - name: Tests (Release, every credential-free project with unique TRX; integration tests on ubuntu)
         shell: pwsh
         working-directory: dotnet
+        env:
+          TEST_FILTER: ${{ runner.os == 'Windows' && 'Category!=Integration' || '' }}
         run: >
           ./scripts/invoke-test-projects-with-trx.ps1 -Configuration Release -NoBuild
           -ResultsDirectory "artifacts/quality-test-results/${{ runner.os }}"
+          -Filter $env:TEST_FILTER
 
       - name: Upload quality TRX evidence
         if: always()
