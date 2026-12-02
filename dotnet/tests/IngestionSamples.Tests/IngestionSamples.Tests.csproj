@@ -15,10 +15,6 @@
     <PackageReference Include="Testcontainers" />
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="xunit.runner.visualstudio" />
-    <!-- Explicit pins ensure compatibility runs validate the same two real Agent Framework dependencies used by
-         the package graph rather than allowing transitive range selection to mask a mismatch. -->
-    <PackageReference Include="Microsoft.Agents.AI.Abstractions" />
-    <PackageReference Include="Microsoft.Agents.AI.Workflows" />
   </ItemGroup>
 
   <ItemGroup>
