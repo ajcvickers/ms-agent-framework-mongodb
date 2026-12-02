@@ -31,6 +31,11 @@ The package is published under MongoDB's NuGet identity through the Evergreen pi
 superseded for .NET). No package version described in this README has been published to NuGet.org yet, and no
 `dotnet-v*` tag has been created.
 
+## Supported frameworks
+
+The package targets `net11.0`, `net10.0`, `net8.0` and `net472` (.NET Framework 4.7.2 and later). There is no
+.NET Standard target: `MongoDB.Driver` 3.x does not ship one that this package could use.
+
 ## Semantic Memory
 
 `MongoDBMemoryProvider : AIContextProvider` recalls scoped conversation

@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+    <TargetFrameworks>net11.0;net10.0;net8.0;net472</TargetFrameworks>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <IsPackable>true</IsPackable>
     <PackageId>MongoDB.AgentFramework</PackageId>
@@ -58,6 +58,21 @@
     <PackageOutputPath>$(MSBuildThisFileDirectory)../../artifacts/packages</PackageOutputPath>
   </PropertyGroup>
 
+  <!--
+    net472 shims for compiler attributes and BCL members that net8.0+ has in-box: internal, compiled only for
+    net472 (../../eng/LegacySupport.props, ../LegacySupport/), as in mongo-mevd-provider.
+  -->
+  <PropertyGroup>
+    <InjectCallerAttributesOnLegacy>true</InjectCallerAttributesOnLegacy>
+    <InjectDiagnosticAttributesOnLegacy>true</InjectDiagnosticAttributesOnLegacy>
+    <InjectIsExternalInitOnLegacy>true</InjectIsExternalInitOnLegacy>
+    <InjectRequiredMembersOnLegacy>true</InjectRequiredMembersOnLegacy>
+    <InjectTimeProviderOnLegacy>true</InjectTimeProviderOnLegacy>
+    <InjectBclPolyfillsOnLegacy>true</InjectBclPolyfillsOnLegacy>
+  </PropertyGroup>
+
+  <Import Project="$(MSBuildThisFileDirectory)..\..\eng\LegacySupport.props" />
+
   <ItemGroup>
     <InternalsVisibleTo Include="MongoDB.AgentFramework.Tests" />
   </ItemGroup>
@@ -93,6 +108,18 @@
     -->
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
     <PackageReference Include="MongoDB.Driver" />
+  </ItemGroup>
+
+  <!--
+    .NET Framework only: packages for BCL types that are in-box on net8.0+ (IAsyncEnumerable/IAsyncDisposable,
+    System.Text.Json, ValueTask, ActivitySource). They already arrive transitively through Agent Framework; they are
+    direct here because this library compiles against them. Versions in ../../Directory.Packages.props.
+  -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net472'">
+    <PackageReference Include="Microsoft.Bcl.AsyncInterfaces" />
+    <PackageReference Include="System.Text.Json" />
+    <PackageReference Include="System.Threading.Tasks.Extensions" />
+    <PackageReference Include="System.Diagnostics.DiagnosticSource" />
   </ItemGroup>
 
   <ItemGroup>

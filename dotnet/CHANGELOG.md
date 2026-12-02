@@ -13,8 +13,15 @@ git tag has been created. Releases are published by Evergreen when a
 
 ## [Unreleased]
 
+### Added
+
+- `net11.0` and `net472` (.NET Framework 4.7.2 and later) targets.
+
 ### Changed
 
+- Target frameworks are now `net11.0`, `net10.0`, `net8.0` and `net472`; the
+  `net9.0` target is dropped (.NET 9 is out of support). Apps on .NET 9 use
+  the `net8.0` build.
 - Dependencies are now minimums with no upper bound: Microsoft Agent Framework
   (`Microsoft.Agents.AI.Abstractions`, `Microsoft.Agents.AI.Workflows`) 1.28.0,
   `Microsoft.Extensions.AI.Abstractions` 10.11.0,
