@@ -1,25 +1,38 @@
+using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.Driver;
 using System.Text.Json;
 
 namespace MongoDB.AgentFramework.Tests.Persistence;
 
-public sealed class MongoDBCheckpointStoreIntegrationTests
+public sealed class MongoDBCheckpointStoreIntegrationTests : IAsyncLifetime
 {
+    private MongoClient _client = null!;
+    private string? _databaseName;
+
+    public async ValueTask InitializeAsync()
+    {
+        await AtlasLocalFixture.EnsureStartedAsync();
+        _client = new MongoClient(MongoTestEnvironment.Uri);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_databaseName is not null)
+        {
+            await _client.DropDatabaseAsync(_databaseName);
+        }
+
+        _client?.Dispose();
+    }
+
     [Fact]
     [Trait("Category", "integration-persistence")]
     [Trait("Category", "Integration")]
     public async Task ExactRoundTripLineagePaginationTtlAndAuthorizedCleanup()
     {
-        Assert.SkipWhen(
-            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_URI")) ||
-            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_DATABASE")),
-            "MONGODB_URI and MONGODB_DATABASE are required for integration-persistence.");
-        string uri = Environment.GetEnvironmentVariable("MONGODB_URI")!;
-        string databaseName = Environment.GetEnvironmentVariable("MONGODB_DATABASE")!;
-        string collectionName = $"af_persistence_dotnet_test_{Guid.NewGuid():N}";
-        using var client = new MongoClient(uri);
+        _databaseName = MongoTestEnvironment.CreateDatabaseName(nameof(ExactRoundTripLineagePaginationTtlAndAuthorizedCleanup));
         IMongoCollection<MongoDB.Bson.BsonDocument> collection =
-            client.GetDatabase(databaseName).GetCollection<MongoDB.Bson.BsonDocument>(collectionName);
+            _client.GetDatabase(_databaseName).GetCollection<MongoDB.Bson.BsonDocument>("checkpoints");
 
         static MongoDBCheckpointStoreOptions Options(string tenantId) =>
             new()
@@ -74,8 +87,6 @@ public sealed class MongoDBCheckpointStoreIntegrationTests
         }
         finally
         {
-            Assert.StartsWith("af_persistence_dotnet_test_", collectionName);
-            await client.GetDatabase(databaseName).DropCollectionAsync(collectionName);
             await store.DisposeAsync();
             await otherTenant.DisposeAsync();
         }
@@ -86,16 +97,9 @@ public sealed class MongoDBCheckpointStoreIntegrationTests
     [Trait("Category", "Integration")]
     public async Task ConcurrentSaveCheckpointAsyncCallsAgainstARealDeploymentAllocateGaplessDistinctSequences()
     {
-        Assert.SkipWhen(
-            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_URI")) ||
-            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_DATABASE")),
-            "MONGODB_URI and MONGODB_DATABASE are required for integration-persistence.");
-        string uri = Environment.GetEnvironmentVariable("MONGODB_URI")!;
-        string databaseName = Environment.GetEnvironmentVariable("MONGODB_DATABASE")!;
-        string collectionName = $"af_persistence_dotnet_test_{Guid.NewGuid():N}";
-        using var client = new MongoClient(uri);
+        _databaseName = MongoTestEnvironment.CreateDatabaseName(nameof(ConcurrentSaveCheckpointAsyncCallsAgainstARealDeploymentAllocateGaplessDistinctSequences));
         IMongoCollection<MongoDB.Bson.BsonDocument> collection =
-            client.GetDatabase(databaseName).GetCollection<MongoDB.Bson.BsonDocument>(collectionName);
+            _client.GetDatabase(_databaseName).GetCollection<MongoDB.Bson.BsonDocument>("checkpoints");
 
         var store = new MongoDBCheckpointStore(
             collection,
@@ -128,8 +132,6 @@ public sealed class MongoDBCheckpointStoreIntegrationTests
         }
         finally
         {
-            Assert.StartsWith("af_persistence_dotnet_test_", collectionName);
-            await client.GetDatabase(databaseName).DropCollectionAsync(collectionName);
             await store.DisposeAsync();
         }
     }

@@ -156,3 +156,42 @@ the skip becomes a failure rather than a silent skip. Verified: full suite 1,106
 `--filter "Category!=Integration"` 1,106 passed / 0 skipped; `--collect:"XPlat Code Coverage"` writes a
 `coverage.cobertura.xml` per test project; the VSTest `trx` logger still writes a `.trx` (990 total, 980 executed)
 so `invoke-test-projects-with-trx.ps1` keeps working (retired by Task 8).
+
+### L-015 · 2026-12-02 · change · Integration tests run against a per-process Atlas-local container (D7, L-003, L-007)
+
+The 13 integration tests now run in every `dotnet test`, with no secrets, against a `mongodb/mongodb-atlas-local`
+container started through Testcontainers 4.17.0 (as `mongo-mevd-provider` does), or against `MONGODB_URI` when it is
+set, in which case no container starts. `tests/MongoDB.AgentFramework.Tests/Infrastructure/` holds
+`AtlasLocalFixture` (assembly fixture) and `MongoTestEnvironment` (`Uri`, `CreateDatabaseName`); IngestionSamples.Tests
+compiles the same two files through a linked `Compile` item, so it gets its own fixture and container without a
+shared test-support project. Each test uses its own `aftest_<test>_<8 hex>` database and drops it afterwards;
+`MONGODB_DATABASE` and the Task 3 dynamic skips are gone. Image pinned to
+`mongodb/mongodb-atlas-local:8.3.2-20260608T114107Z` (MongoDB 8.3.2, mongot 1.69.0, digest
+`sha256:d969ee06...`, the image `latest` resolved to locally): the undated `8.3.2` tag is rebuilt in place, so only
+the date-stamped tag is immutable. MEVD uses `latest`; this is a deliberate difference.
+
+The container starts on the first integration test, not when the assembly fixture is created: xUnit v3 creates
+assembly fixtures even when a filter selects no integration test, so an eager start (as first written) cost every
+`Category!=Integration` run a container and failed it outright without Docker. Without Docker, each integration test
+fails in about 2 s with "MongoDB is not available. Integration tests need Docker running (for the Atlas-local
+container) or MONGODB_URI set to an existing deployment."; unit tests still pass.
+
+Root cause of the two 2-minute RAG timeouts: the indexes never existed. The tests expected operator-provisioned
+`agent_framework_rag_vector`/`agent_framework_rag_search` indexes, which Atlas Local doesn't have, and `$search` and
+`$vectorSearch` against a missing index return an empty result, not an error, so the readiness poll could not tell
+"not indexed yet" from "no index" and waited out its full timeout. Reproduced on the container: documents present,
+`$listSearchIndexes` empty, both stages returning `[]`; the field paths (`text`, `embedding`, `tenant_id`) and the
+polled collection were correct. Fix (tests only, no library change): each RAG test creates its collection, inserts its
+documents, creates its indexes with `MongoDBRAGIndexManager.Ensure*Async` and waits with `WaitUntil*ReadyAsync`
+before querying; the poll timeouts are unchanged. When any `MONGODB_RAG_*` variable is set the tests use that
+pre-provisioned collection and indexes in `MONGODB_DATABASE` instead, as before. Only Hybrid validates its indexes
+before searching; ANN, ENN and FullText return empty results for a missing index.
+
+Measured on a warm Docker (Apple silicon): full suite 1,119 passed, 0 skipped, in 16 s wall (the plan's "1,113"
+predates the 6 tests added since its baseline); integration tests only, 15 s; unit tests only, 3.5 s with no
+container. The container takes 5.6 s from create to healthy; the index-building tests take 1 to 3 s each. Two full
+runs in parallel both passed (17 s and 20 s), with one container per test process. CI: the ubuntu leg of
+`dotnet-quality.yml` now runs the integration tests; the Windows leg passes `-Filter "Category!=Integration"`
+through `invoke-test-projects-with-trx.ps1`, because Windows runners can't run the Linux-only image.
+`dotnet-integration.yml` is unchanged (push to `main` and weekly, against Atlas), but the tests now create and drop
+`aftest_*` databases there, so its database user needs rights beyond `MONGODB_DATABASE`.
