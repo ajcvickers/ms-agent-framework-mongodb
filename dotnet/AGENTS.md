@@ -57,8 +57,12 @@ constraint. Apps can always take a newer or patched version themselves. There is
 `docs/worklog.md` L-021):
 
 1. A floor is the lowest version we test that has no known vulnerability.
-2. We test at the floors on every pull request, and at the latest versions weekly
-   (`.github/workflows/dotnet-agent-framework-compatibility.yml`).
+2. We test at the floors on every pull request. Every Monday,
+   `.github/workflows/dotnet-agent-framework-compatibility.yml` tests the latest stable and preview MAF (both
+   `Microsoft.Agents.AI.*` packages at one version), each with the latest stable `Microsoft.Extensions.AI.Abstractions`,
+   `Microsoft.Extensions.Logging.Abstractions` and `MongoDB.Driver`. It sets them through the
+   `AgentFrameworkVersion`, `ExtensionsAIVersion`, `ExtensionsLoggingVersion` and `MongoDBDriverVersion` properties,
+   which default to the floors, so the floors don't move.
 3. A security fix in a dependency means raising its floor in a patch release.
 4. Otherwise a floor moves only when we need a newer API, not on every upstream release. Dependabot version updates are
    ignored for these packages (`.github/dependabot.yml`); test and build packages still get them.

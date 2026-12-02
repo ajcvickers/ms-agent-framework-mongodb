@@ -3,19 +3,23 @@
     <!--
       Dependency policy (D3, dotnet/AGENTS.md "Dependencies"): every runtime dependency is a bare version, which NuGet
       treats as a minimum with no upper bound. The floor is the oldest version we compile and test against, and what
-      apps get by default. $(AgentFrameworkVersion) lets the compatibility workflow
-      (dotnet/scripts/verify-agent-framework-compatibility.ps1) restore, build and test against a newer MAF release
-      with -p:AgentFrameworkVersion=<version> without editing this file.
+      apps get by default. Each floor is a property so the weekly compatibility workflow
+      (dotnet/scripts/verify-agent-framework-compatibility.ps1) can restore, build and test against the latest
+      versions with -p:AgentFrameworkVersion=<version>, -p:ExtensionsAIVersion=<version> and so on, without editing
+      this file. A plain restore, build or pack uses the floors below.
     -->
     <AgentFrameworkVersion Condition="'$(AgentFrameworkVersion)' == ''">1.28.0</AgentFrameworkVersion>
+    <ExtensionsAIVersion Condition="'$(ExtensionsAIVersion)' == ''">10.11.0</ExtensionsAIVersion>
+    <ExtensionsLoggingVersion Condition="'$(ExtensionsLoggingVersion)' == ''">10.0.13</ExtensionsLoggingVersion>
+    <MongoDBDriverVersion Condition="'$(MongoDBDriverVersion)' == ''">3.14.1</MongoDBDriverVersion>
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="Microsoft.Agents.AI" Version="$(AgentFrameworkVersion)" />
     <PackageVersion Include="Microsoft.Agents.AI.Abstractions" Version="$(AgentFrameworkVersion)" />
     <PackageVersion Include="Microsoft.Agents.AI.Workflows" Version="$(AgentFrameworkVersion)" />
-    <PackageVersion Include="Microsoft.Extensions.AI.Abstractions" Version="10.11.0" />
-    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.13" />
-    <PackageVersion Include="MongoDB.Driver" Version="3.14.1" />
+    <PackageVersion Include="Microsoft.Extensions.AI.Abstractions" Version="$(ExtensionsAIVersion)" />
+    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="$(ExtensionsLoggingVersion)" />
+    <PackageVersion Include="MongoDB.Driver" Version="$(MongoDBDriverVersion)" />
     <PackageVersion Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" />
     <PackageVersion Include="Microsoft.SourceLink.GitHub" Version="10.0.401" />
     <PackageVersion Include="xunit.v3" Version="3.2.2" />

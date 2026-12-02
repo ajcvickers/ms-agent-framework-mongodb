@@ -362,3 +362,29 @@ Verified (Docker, `MONGODB_URI` unset): full suite green (985 on each of net11.0
 R-026/R-027; 129 ingestion tests on each of net11.0/net10.0); pack and smoke with `0.1.0-preview.1-ci.e00c52f`:
 11 passed / 2 skipped on each of net11.0/net10.0/net8.0. Floor and latest MAF are both 1.28.0 today, so this run
 covers both.
+
+### L-024 · 2026-12-02 · change · Weekly compatibility run floats all runtime dependencies (L-021, L-023)
+
+The weekly compatibility run overrode only `AgentFrameworkVersion`. So the first MAF release that raised its minimum
+`Microsoft.Extensions.AI.Abstractions` or `Microsoft.Extensions.Logging.Abstractions` would have failed our own restore
+with NU1605. That would have been a false red, since apps resolve the higher version transitively, and the only fix
+would have been raising floors, against L-021 rule 4. The latest versions of the other three runtime dependencies
+were also never tested.
+
+`Directory.Packages.props` now makes those floors properties defaulting to the floors, like `AgentFrameworkVersion`:
+`ExtensionsAIVersion` (10.11.0), `ExtensionsLoggingVersion` (10.0.13) and `MongoDBDriverVersion` (3.14.1). A plain
+restore, build or pack is unchanged, and the packed nuspec still declares the floors.
+
+`dotnet-agent-framework-compatibility.yml`'s resolve job adds a bash step that reads each package's latest stable
+version from the NuGet flat-container index, writes it to the job outputs and to `runtime-dependencies.md` in the
+resolution artifact, and passes it to every matrix run. `verify-agent-framework-compatibility.ps1` takes
+`-MSBuildProperties Name=Value,...` and appends them to all seven dotnet invocations (restore, build, test, pack, and
+the PackageSmokeTest consumer restore and run). Its reporting self-test asserts that every invocation passes them.
+`PackageSmokeTest.csproj` references the three packages conditionally, as it already did for MAF, so the consumer graph
+also uses the floated versions.
+
+Resolved today: `Microsoft.Extensions.AI.Abstractions` 11.0.1, `Microsoft.Extensions.Logging.Abstractions` 11.0.0,
+`MongoDB.Driver` 3.14.1. With these and MAF 1.28.0, the library restored to exactly those versions, the solution built,
+and the unit tests passed on every test TFM. The 11.x Microsoft.Extensions packages emit "doesn't support net8.0/net9.0"
+MSBuild warnings, which don't fail the build. Rule 2 in `dotnet/AGENTS.md` and the `dependabot.yml` comment now say
+exactly what runs weekly.
