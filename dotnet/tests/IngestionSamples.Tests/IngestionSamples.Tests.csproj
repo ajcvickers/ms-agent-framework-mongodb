@@ -1,6 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <!--
+      net11.0;net10.0 only: this project references samples/IngestionSamples, which is a single-TFM (net10.0)
+      sample, so the sample is not multi-targeted and there is no net8.0 test target here.
+    -->
+    <TargetFrameworks>net11.0;net10.0</TargetFrameworks>
     <OutputType>Exe</OutputType>
     <!-- xUnit1051: Use TestContext.Current.CancellationToken (xunit v3 analyzer); suppressed as in the MEVD test stack. -->
     <NoWarn>$(NoWarn);xUnit1051</NoWarn>

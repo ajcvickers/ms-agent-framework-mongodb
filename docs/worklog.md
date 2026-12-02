@@ -216,3 +216,20 @@ citation annotation) that `MongoDBChatHistoryProvider.SerializeMessage` cannot r
 `System.Text.Json`, so it would fail before R-027's message-filtering could be observed. The un-serializable
 `MongoDBRAGResult` is a separate defect worth its own review item. Full suite: 1,120 passed / 2 skipped; fast loop
 (`Category!=Integration`): 1,106 passed.
+
+### L-017 · 2026-12-02 · change · Tests run on every library target framework (R-005)
+
+The test projects now multi-target instead of building for one TFM, so a compile- or run-time break in any
+framework the library ships is caught: `tests/MongoDB.AgentFramework.Tests` targets `net11.0;net10.0;net8.0` (the
+library's `net8.0`/`net10.0` targets plus `net11.0`), and `tests/IngestionSamples.Tests` targets `net11.0;net10.0`
+only, per the ruling, because it references `samples/IngestionSamples`, a single-TFM (`net10.0`) sample that is not
+being multi-targeted. Until Task 10 adds `net11.0` to the library, the `net11.0` tests run against the library's
+`net10.0` build, which is how a .NET 11 app consumes it today.
+
+CI needed no new runtime: the test-running `setup-dotnet` steps already install `8.0.x`/`9.0.x`/`10.0.x` alongside
+the `11.0.100` SDK from `global-json-file`, which is exactly the `net8.0`/`net10.0`/`net11.0` runtime set the new
+test TFMs need. Only the TFM note in `.github/workflows/dotnet-quality.yml` changed, to record the test TFMs and
+that rationale. Full suite (`dotnet test MongoDB.AgentFramework.slnx`, Release): `MongoDB.AgentFramework.Tests`
+991 passed / 2 skipped on each of `net8.0`/`net10.0`/`net11.0`; `IngestionSamples.Tests` 129 passed on each of
+`net10.0`/`net11.0`; ~31 s wall. Fast loop (`--framework net11.0 --filter "Category!=Integration"`): 1,106 passed
+in ~5 s. Relates to R-005, D1.
