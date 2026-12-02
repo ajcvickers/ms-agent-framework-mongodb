@@ -183,25 +183,33 @@ internal class HistoryCollectionProxy : DispatchProxy
         });
     }
 
+    // Both deletes mutate State.Documents, so they take the same gate InsertOneAsync/FindOneAndUpdateAsync/
+    // FindAsync use. Without it a concurrent insert and delete corrupt the List<BsonDocument> (previously
+    // unguarded here, causing an intermittent NullReferenceException in Matches under true concurrency).
     private Task<DeleteResult> DeleteManyAsync(object?[] args)
     {
         BsonDocument filter = Render((FilterDefinition<BsonDocument>)args[0]!);
-        int before = State.Documents.Count;
-        State.Documents.RemoveAll(document => Matches(document, filter));
-        return Task.FromResult<DeleteResult>(
-            new HistoryDeleteResult(before - State.Documents.Count));
+        return State.LockedAsync<DeleteResult>(() =>
+        {
+            int before = State.Documents.Count;
+            State.Documents.RemoveAll(document => Matches(document, filter));
+            return new HistoryDeleteResult(before - State.Documents.Count);
+        });
     }
 
     private Task<DeleteResult> DeleteOneAsync(object?[] args)
     {
         BsonDocument filter = Render((FilterDefinition<BsonDocument>)args[0]!);
-        int index = State.Documents.FindIndex(document => Matches(document, filter));
-        if (index >= 0)
+        return State.LockedAsync<DeleteResult>(() =>
         {
-            State.Documents.RemoveAt(index);
-        }
+            int index = State.Documents.FindIndex(document => Matches(document, filter));
+            if (index >= 0)
+            {
+                State.Documents.RemoveAt(index);
+            }
 
-        return Task.FromResult<DeleteResult>(new HistoryDeleteResult(index >= 0 ? 1 : 0));
+            return new HistoryDeleteResult(index >= 0 ? 1 : 0);
+        });
     }
 
     private static BsonDocument Render(FilterDefinition<BsonDocument> filter) =>
