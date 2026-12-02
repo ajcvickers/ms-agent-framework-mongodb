@@ -5,7 +5,7 @@ a warm machine (Apple silicon), measured 2026-12-02.
 
 ## Test loops
 
-Fast loop: unit tests only, no Docker, ~5 s, 1,106 tests.
+Fast loop: unit tests only, no Docker, ~5 s, 1,098 tests.
 
 ```bash
 dotnet test MongoDB.AgentFramework.slnx --framework net11.0 --filter "Category!=Integration"
@@ -46,6 +46,34 @@ PACKAGE_VERSION=<same version> bash dotnet/evergreen/run-smoke-tests.sh  # integ
 JUnit results go to `dotnet/artifacts/test-results/`, packages to `dotnet/artifacts/nuget/`. The smoke script
 temporarily edits the test project and `Directory.Packages.props` and restores them on exit. Releases are
 `dotnet-v<version>` tags; signing, NuGet push and SSDLC reports only run on Evergreen.
+
+## Dependencies
+
+The library's runtime dependencies (`Microsoft.Agents.AI.Abstractions`, `Microsoft.Agents.AI.Workflows`,
+`Microsoft.Extensions.AI.Abstractions`, `Microsoft.Extensions.Logging.Abstractions`, `MongoDB.Driver`) are bare
+versions in `Directory.Packages.props`. A bare version is a minimum with no upper bound: the floor is the oldest version
+we compile and test against, and what apps get by default, since NuGet picks the lowest version that satisfies every
+constraint. Apps can always take a newer or patched version themselves. There is no runtime version check. Policy (D3,
+`docs/worklog.md` L-021):
+
+1. A floor is the lowest version we test that has no known vulnerability.
+2. We test at the floors on every pull request, and at the latest versions weekly
+   (`.github/workflows/dotnet-agent-framework-compatibility.yml`).
+3. A security fix in a dependency means raising its floor in a patch release.
+4. Otherwise a floor moves only when we need a newer API, not on every upstream release. Dependabot version updates are
+   ignored for these packages (`.github/dependabot.yml`); test and build packages still get them.
+
+A floor can't be lower than what another floor requires transitively: restore fails with NU1605 (a package downgrade,
+an error here). Today Agent Framework 1.28.0 requires `Microsoft.Extensions.AI.Abstractions` 10.11.0 and
+`Microsoft.Extensions.Logging.Abstractions` 10.0.13, which set those two floors.
+
+A vulnerable floor fails restore (NuGetAudit, NU1901-NU1904, as errors) and the audit in
+`.github/workflows/dotnet-security.yml`. To ship a security fix:
+
+1. Raise the floor in `Directory.Packages.props` to the first patched version (and any floor that version needs).
+2. Run the full suite (`dotnet test MongoDB.AgentFramework.slnx`) and the pack and smoke scripts above.
+3. Tag a patch release (`dotnet-v<major>.<minor>.<patch+1>`).
+4. Log it in `docs/worklog.md`, citing the advisory.
 
 ## Rules
 

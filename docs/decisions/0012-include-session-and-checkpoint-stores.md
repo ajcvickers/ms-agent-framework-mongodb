@@ -10,7 +10,7 @@ informed: [Contributors]
 # Include Session Store and Workflow Checkpoint Store
 
 > **.NET status (2026-12-02):** Revised for .NET by R-045 (MAF now ships a public `AgentSessionStore`) and Task 9 of
-> the fundamentals plan. Still stands for Python.
+> the fundamentals plan, which removed the stores' runtime framework-version gate (D4, L-022). Still stands for Python.
 
 ## Context and Problem Statement
 

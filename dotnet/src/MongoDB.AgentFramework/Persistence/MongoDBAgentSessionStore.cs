@@ -20,8 +20,8 @@ namespace MongoDB.AgentFramework;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <c>Microsoft.Agents.AI.Abstractions</c> (verified at the pinned floor 1.13.0, and unchanged through the
-/// latest published 1.16.0; see docs/development/persistence/dotnet-contract-research.md) does not expose a
+/// <c>Microsoft.Agents.AI.Abstractions</c> (researched at 1.13.0 through 1.16.0; see
+/// docs/development/persistence/dotnet-contract-research.md) does not expose a
 /// public session-hosting persistence contract for a MongoDB implementation to satisfy. This type is therefore a
 /// narrow facade over the public <see cref="AgentSession"/> serialization API
 /// (<see cref="AIAgent.SerializeSessionAsync"/>/<see cref="AIAgent.DeserializeSessionAsync"/>) rather than an
@@ -31,12 +31,8 @@ namespace MongoDB.AgentFramework;
 /// package version add a dedicated adapter without changing this store's public methods or its BSON schema.
 /// </para>
 /// <para>
-/// This build only supports the resolved <c>Microsoft.Agents.AI.Abstractions</c> assembly versions in
-/// <c>[<see cref="MinimumSupportedFrameworkAssemblyVersion"/>, <see cref="MaximumSupportedFrameworkAssemblyVersionExclusive"/>)</c>;
-/// every constructor validates the resolved assembly version and throws <see cref="MongoDBConfigurationException"/>
-/// for any other version rather than risk silently writing an envelope an unverified framework version would
-/// deserialize incompatibly. Stored documents also carry explicit <c>schema_version</c>/<c>framework_version</c>
-/// markers; a document written by an unsupported version is never read, updated, or deleted -- see
+/// Stored documents carry explicit <c>schema_version</c>/<c>framework_version</c> markers; a document written by
+/// an unsupported version is never read, updated, or deleted -- see
 /// docs/development/persistence/dotnet-session-store-migration.md for the required manual remediation.
 /// </para>
 /// </remarks>
@@ -47,18 +43,6 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
 
     /// <summary>The internal Agent Framework JSON envelope compatibility marker (not the NuGet package version).</summary>
     public const int FrameworkSerializationVersion = 1;
-
-    /// <summary>
-    /// The minimum resolved <c>Microsoft.Agents.AI.Abstractions</c> assembly version this build has verified
-    /// (inclusive). See docs/development/persistence/dotnet-contract-research.md.
-    /// </summary>
-    internal static readonly Version MinimumSupportedFrameworkAssemblyVersion = new(1, 13, 0, 0);
-
-    /// <summary>
-    /// The upper bound (exclusive) of the resolved <c>Microsoft.Agents.AI.Abstractions</c> assembly version this
-    /// build has verified. See docs/development/persistence/dotnet-contract-research.md.
-    /// </summary>
-    internal static readonly Version MaximumSupportedFrameworkAssemblyVersionExclusive = new(1, 17, 0, 0);
 
     private readonly IMongoCollection<BsonDocument> _collection;
     private readonly MongoDBAgentSessionStoreOptions _options;
@@ -89,21 +73,7 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
         IMongoCollection<BsonDocument> collection,
         MongoDBAgentSessionStoreOptions options,
         ILogger<MongoDBAgentSessionStore>? logger)
-        : this(collection, options, DefaultResolvedFrameworkAssemblyVersionProvider, DefaultClock, logger)
-    {
-    }
-
-    /// <summary>
-    /// Test-only seam allowing the resolved framework assembly version to be injected instead of inspected from
-    /// the loaded <see cref="AIAgent"/> assembly, so unsupported-version rejection is unit-testable without
-    /// loading multiple real assembly versions side by side.
-    /// </summary>
-    internal MongoDBAgentSessionStore(
-        IMongoCollection<BsonDocument> collection,
-        MongoDBAgentSessionStoreOptions options,
-        Func<Version> resolvedFrameworkAssemblyVersionProvider,
-        ILogger<MongoDBAgentSessionStore>? logger = null)
-        : this(collection, options, resolvedFrameworkAssemblyVersionProvider, DefaultClock, logger)
+        : this(collection, options, DefaultClock, logger)
     {
     }
 
@@ -118,23 +88,10 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
         MongoDBAgentSessionStoreOptions options,
         Func<DateTimeOffset> clock,
         ILogger<MongoDBAgentSessionStore>? logger = null)
-        : this(collection, options, DefaultResolvedFrameworkAssemblyVersionProvider, clock, logger)
-    {
-    }
-
-    /// <summary>Test-only seam allowing both the resolved framework assembly version and "now" to be injected.</summary>
-    internal MongoDBAgentSessionStore(
-        IMongoCollection<BsonDocument> collection,
-        MongoDBAgentSessionStoreOptions options,
-        Func<Version> resolvedFrameworkAssemblyVersionProvider,
-        Func<DateTimeOffset> clock,
-        ILogger<MongoDBAgentSessionStore>? logger = null)
     {
         ArgumentNullException.ThrowIfNull(options);
-        ArgumentNullException.ThrowIfNull(resolvedFrameworkAssemblyVersionProvider);
         ArgumentNullException.ThrowIfNull(clock);
         options.Validate();
-        ValidateResolvedFrameworkAssemblyVersion(resolvedFrameworkAssemblyVersionProvider());
         _options = options with
         {
             TenantId = options.TenantId?.Trim(),
@@ -243,62 +200,40 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
         MongoDBAgentSessionStoreOptions options,
         Func<string, IMongoClient>? clientFactory,
         ILogger<MongoDBAgentSessionStore>? logger = null)
-        : this(connectionString, databaseName, collectionName, options, clientFactory,
-              DefaultResolvedFrameworkAssemblyVersionProvider, logger)
-    {
-    }
-
-    /// <summary>Test-only seam additionally allowing the resolved framework assembly version to be injected.</summary>
-    internal MongoDBAgentSessionStore(
-        string connectionString,
-        string databaseName,
-        string collectionName,
-        MongoDBAgentSessionStoreOptions options,
-        Func<string, IMongoClient>? clientFactory,
-        Func<Version> resolvedFrameworkAssemblyVersionProvider,
-        ILogger<MongoDBAgentSessionStore>? logger = null)
-        : this(Connect(
-            connectionString, databaseName, collectionName, options, clientFactory,
-            resolvedFrameworkAssemblyVersionProvider), logger)
+        : this(Connect(connectionString, databaseName, collectionName, options, clientFactory), logger)
     {
     }
 
     private MongoDBAgentSessionStore(
         (OwnedResource<IMongoClient> Client,
          IMongoCollection<BsonDocument> Collection,
-         MongoDBAgentSessionStoreOptions Options,
-         Func<Version> VersionProvider) connected,
+         MongoDBAgentSessionStoreOptions Options) connected,
         ILogger<MongoDBAgentSessionStore>? logger)
-        : this(connected.Collection, connected.Options, connected.VersionProvider, logger)
+        : this(connected.Collection, connected.Options, DefaultClock, logger)
     {
         _client = connected.Client;
     }
 
     /// <summary>
-    /// Validates every constructor argument that does not require a MongoDB client -- options and the resolved
-    /// framework assembly version -- entirely before creating an owned client. If this validated first and a
-    /// chained constructor validated those requirements afterward instead, an invalid option or unsupported
-    /// framework version would throw only after <see cref="MongoClientFactory.FromConnectionString"/> had already
-    /// created a client, and since no <see cref="MongoDBAgentSessionStore"/> instance would ever exist to dispose
-    /// it, that client would leak. Resolving the database/collection can still throw after the client exists (a
-    /// real network-dependent step); this method disposes the client itself in that case, since it runs before
-    /// any instance exists either.
+    /// Validates every constructor argument that does not require a MongoDB client entirely before creating an owned
+    /// client. If this validated first and a chained constructor validated those requirements afterward instead, an
+    /// invalid option would throw only after <see cref="MongoClientFactory.FromConnectionString"/> had already created
+    /// a client, and since no <see cref="MongoDBAgentSessionStore"/> instance would ever exist to dispose it, that
+    /// client would leak. Resolving the database/collection can still throw after the client exists (a real
+    /// network-dependent step); this method disposes the client itself in that case, since it runs before any instance
+    /// exists either.
     /// </summary>
     private static (OwnedResource<IMongoClient> Client,
         IMongoCollection<BsonDocument> Collection,
-        MongoDBAgentSessionStoreOptions Options,
-        Func<Version> VersionProvider) Connect(
+        MongoDBAgentSessionStoreOptions Options) Connect(
         string connectionString,
         string databaseName,
         string collectionName,
         MongoDBAgentSessionStoreOptions options,
-        Func<string, IMongoClient>? clientFactory,
-        Func<Version> resolvedFrameworkAssemblyVersionProvider)
+        Func<string, IMongoClient>? clientFactory)
     {
         ArgumentNullException.ThrowIfNull(options);
-        ArgumentNullException.ThrowIfNull(resolvedFrameworkAssemblyVersionProvider);
         options.Validate();
-        ValidateResolvedFrameworkAssemblyVersion(resolvedFrameworkAssemblyVersionProvider());
         string validDatabaseName = MongoDBAgentSessionStoreOptions.RequireText(databaseName, nameof(databaseName));
         string validCollectionName =
             MongoDBAgentSessionStoreOptions.RequireText(collectionName, nameof(collectionName));
@@ -309,7 +244,7 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
             IMongoCollection<BsonDocument> collection = client.Value
                 .GetDatabase(validDatabaseName)
                 .GetCollection<BsonDocument>(validCollectionName);
-            return (client, collection, options, resolvedFrameworkAssemblyVersionProvider);
+            return (client, collection, options);
         }
         catch
         {
@@ -322,26 +257,6 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
     public bool OwnsClient => _client?.OwnsValue is true;
 
     private static DateTimeOffset DefaultClock() => DateTimeOffset.UtcNow;
-
-    private static Version DefaultResolvedFrameworkAssemblyVersionProvider() =>
-        typeof(AIAgent).Assembly.GetName().Version
-            ?? throw new MongoDBConfigurationException(
-                "Unable to determine the resolved Microsoft.Agents.AI.Abstractions assembly version.");
-
-    private static void ValidateResolvedFrameworkAssemblyVersion(Version resolvedVersion)
-    {
-        if (resolvedVersion < MinimumSupportedFrameworkAssemblyVersion ||
-            resolvedVersion >= MaximumSupportedFrameworkAssemblyVersionExclusive)
-        {
-            throw new MongoDBConfigurationException(
-                $"MongoDBAgentSessionStore has verified Microsoft.Agents.AI.Abstractions " +
-                $"[{MinimumSupportedFrameworkAssemblyVersion},{MaximumSupportedFrameworkAssemblyVersionExclusive}) " +
-                $"only (see docs/development/persistence/dotnet-contract-research.md), but the resolved " +
-                $"assembly reports version {resolvedVersion}. Pin a verified " +
-                "Microsoft.Agents.AI.Abstractions version, or re-run the compatibility verification in that " +
-                "document and widen this range, before using this version.");
-        }
-    }
 
     /// <summary>Loads the authorized session snapshot, or <see langword="null"/> if absent.</summary>
     public Task<MongoDBAgentSessionRecord?> GetAsync(

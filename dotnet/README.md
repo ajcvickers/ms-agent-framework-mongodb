@@ -196,11 +196,8 @@ exposes no public session-hosting persistence contract, so
 `MongoDBAgentSessionStore` is a **compatibility-blocked, non-1.0-complete**
 facade over the public `AIAgent.SerializeSessionAsync`/`DeserializeSessionAsync`
 serialization surface rather than an implementation of a framework interface --
-there is none to implement yet. Every constructor validates the resolved
-`Microsoft.Agents.AI.Abstractions` assembly version against the verified range
-`[1.13.0, 1.17.0)` and fails closed (`MongoDBConfigurationException`) for any
-other resolved version, and the `PackageReference` itself is pinned to that
-same range.
+there is none to implement yet. The package depends on Agent Framework 1.28.0
+or later; there is no upper bound and no runtime version check.
 
 ```csharp
 await using var store = new MongoDBAgentSessionStore(
@@ -295,11 +292,8 @@ and the
 publishes a real public checkpoint-storage extension point,
 `Microsoft.Agents.AI.Workflows.Checkpointing.JsonCheckpointStore`, and
 `MongoDBCheckpointStore` derives from it directly and implements all three
-required abstract hooks. Every constructor validates the resolved
-`Microsoft.Agents.AI.Workflows` assembly version against the verified range
-`[1.13.0, 1.17.0)` and fails closed (`MongoDBConfigurationException`) for any
-other resolved version, and the `PackageReference` itself is pinned to that
-same range.
+required abstract hooks. The package depends on Agent Framework 1.28.0 or
+later; there is no upper bound and no runtime version check.
 
 ```csharp
 byte[] signingKey = Convert.FromBase64String(
