@@ -1,0 +1,89 @@
+# Decision and change log
+
+A running record of the decisions made and changes landed while improving the .NET package. Newest entries go at
+the bottom. Entries are terse: what was decided or changed, why, and what it relates to.
+
+- **IDs:** `L-001`, `L-002`, ... Never reuse or renumber them.
+- **Kinds:** `decision` (a choice, including choices not to do something) or `change` (code, build, CI or docs that
+  landed). A change that carries out a decision cites the decision's ID.
+- **Refs:** review items (`R-NNN` in [review-feedback.md](review-feedback.md)), plan tasks, commits, ADRs.
+- A decision that overturns an ADR must also revise or supersede that ADR, and say so here. Larger architectural
+  decisions still get an ADR in `docs/decisions/`; this log links to it. The specs in `docs/spec/` are reference
+  only for .NET (L-006) and are not edited for .NET-only changes.
+
+## Entries
+
+### L-001 · 2026-11-30 · decision · Review covers .NET only
+
+The code review and the work that follows cover `dotnet/` only. Python is out of scope.
+
+### L-002 · 2026-11-30 · decision · Markdown is the source of truth for review docs
+
+`review-feedback.md` and `overview-agent-framework-and-integration.md` are authoritative. Their Google Doc copies are
+for sharing only and are refreshed from the markdown, never edited and copied back.
+
+### L-003 · 2026-12-02 · decision · Fix fundamentals before design issues
+
+Before addressing the review's design and correctness items, get the package building like an idiomatic .NET
+library and give working agents a fast, reliable inner loop, including real-MongoDB tests that run locally.
+Plan: [2026-12-02-dotnet-fundamentals.md](superpowers/plans/2026-12-02-dotnet-fundamentals.md).
+
+### L-004 · 2026-12-02 · decision · R-003 drops .NET Standard 2.0
+
+`MongoDB.Driver` 3.x ships `net472`, `netstandard2.1` and `net6.0` only, so a `netstandard2.0` target is impossible.
+.NET Framework support means a `net472` target (R-003, R-004).
+
+### L-005 · 2026-12-02 · decision · Specs are archived, not binding (amended by L-006)
+
+`docs/spec/` was the up-front build spec (written 2026-08-01, touched in 3 of 250 commits since). It describes MAF
+1.13 (now 1.28), several of its MUSTs are already unmet (R-035, R-036), and its governance ("every MUST is a release
+blocker", "a SHOULD needs an ADR to override") would turn every review fix into a spec-plus-ADR change. Instead:
+
+- Archive `docs/spec/` (including `implementation-map.md`) as reference only, and remove the spec governance text
+  from `.github/copilot-instructions.md`.
+- Keep the ADRs that still hold as the decision record; revise or supersede the ones the review overturns.
+- Move the behaviour rules that matter into tests and short design notes: RAG is read-only and never accepts
+  model-generated BSON, filters, field names or pipelines; scope and tenant filters go inside `$vectorSearch.filter`;
+  index creation is separate from runtime; credentials are redacted from logs and errors.
+- Keep `docs/development/` as dated background research.
+
+The specs also cover Python, which is out of scope (L-001), so the Python owner must agree before the archive
+lands. Carried out by Task 0 of the fundamentals plan.
+
+### L-006 · 2026-12-02 · decision · Specs stay in place; reference only for .NET
+
+Amends L-005. The specs still serve the Python package, so they are not moved or archived. Instead,
+[`spec/README-dotnet.md`](spec/README-dotnet.md) says how .NET uses them: reference, not requirements; .NET behaviour
+is defined by the code and tests, the ADRs that still hold, and this log. The spec `README.md` gained a one-line
+pointer to it. The rest of L-005 stands: spec governance text is scoped away from .NET, behaviour rules that matter
+become tests, and the ADRs are triaged. Carried out by Task 0 of the fundamentals plan.
+
+### L-007 · 2026-12-02 · decision · Build, test and release follow MongoDB's other .NET providers
+
+Packaging, CI and release use Evergreen, modelled on `mongo-mevd-provider` (itself modelled on
+`mongo-efcore-provider`): Windows and Ubuntu test variants, Garasign Authenticode signing, and tag-driven smoke tests,
+NuGet push and SSDLC reports, plus a minimal GitHub Actions pull-request build. This replaces the bespoke GitHub
+release workflows and their 43 PowerShell scripts (R-010). Where build, test or packaging conventions are in question,
+the .NET package does what MEVD does unless the fundamentals plan says otherwise. Consequences in the plan: D5 and D6
+follow MEVD, D1 adds `net11.0`, D2 (strong naming) is reopened because MEVD and EF don't strong-name, and tests use
+xUnit v3 on VSTest as MEVD does.
+
+### L-008 · 2026-12-02 · decision · Strong-name the assembly and sign the package
+
+Follow Microsoft's library guidance (updated 2026-03-23): open-source libraries that target .NET Framework should be
+strong-named across all target frameworks, and the key must never be added, removed or changed after release. So
+the assembly is strong-named (R-004), with the key checked in, and the NuGet package is also Authenticode-signed
+through Evergreen. `mongo-efcore-provider` targets only modern .NET, so it needn't strong-name; `mongo-mevd-provider`
+targets `net472` and will add strong naming first (while it is still preview), and this package follows its
+implementation (plan Task 11).
+
+### L-009 · 2026-12-02 · decision · Repository name: `mongodb/mongo-maf-provider`
+
+The repository's final home is `https://github.com/mongodb/mongo-maf-provider`, matching `mongo-efcore-provider` and
+`mongo-mevd-provider`. Package metadata uses it (R-009, plan Task 12). The package ID stays `MongoDB.AgentFramework`.
+
+### L-010 · 2026-12-02 · change · Work through the user's fork
+
+The local clone now has `origin` = `https://github.com/ajcvickers/ms-agent-framework-mongodb` (the user's fork, which
+we can push to) and `upstream` = `mongodb-developer/ms-agent-framework-mongodb` (read-only for us). All three `main`s
+are at `7ca92cd`. Work branches push to `origin`, and only when the user asks.
