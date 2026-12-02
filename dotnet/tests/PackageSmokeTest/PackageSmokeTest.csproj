@@ -34,5 +34,16 @@
     <PackageReference Include="Microsoft.Agents.AI.Workflows"
                       Version="$(AgentFrameworkVersion)"
                       Condition="'$(AgentFrameworkVersion)' != ''" />
+    <!-- Likewise for the package's other runtime dependencies, which the weekly compatibility run sets to their
+         latest versions (../../Directory.Packages.props defaults each to its floor, the same as the package's own). -->
+    <PackageReference Include="Microsoft.Extensions.AI.Abstractions"
+                      Version="$(ExtensionsAIVersion)"
+                      Condition="'$(ExtensionsAIVersion)' != ''" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions"
+                      Version="$(ExtensionsLoggingVersion)"
+                      Condition="'$(ExtensionsLoggingVersion)' != ''" />
+    <PackageReference Include="MongoDB.Driver"
+                      Version="$(MongoDBDriverVersion)"
+                      Condition="'$(MongoDBDriverVersion)' != ''" />
   </ItemGroup>
 </Project>
