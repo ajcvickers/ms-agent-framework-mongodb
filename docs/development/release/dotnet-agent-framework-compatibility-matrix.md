@@ -77,7 +77,7 @@ matrix locally:
 pwsh dotnet/scripts/verify-agent-framework-compatibility.ps1 -Configuration Release
 ```
 
-`-Configuration` defaults to `Release` (matching `verify-package.ps1` and
+`-Configuration` defaults to `Release` (matching
 every `dotnet test`/`dotnet build` invocation in CI), so it can be omitted
 locally, but CI passes it explicitly so the exact documented invocation is
 what actually runs.
@@ -135,7 +135,12 @@ counts, not console-output heuristics.
 
 ## CI: `dotnet-agent-framework-compat`
 
-`.github/workflows/dotnet-quality.yml` first resolves the oldest and newest
+> **2026-12-02:** this pull-request job was part of `dotnet-quality.yml`, which
+> was removed when .NET CI moved to Evergreen (L-020 in the
+> [decision log](../../worklog.md)). The scheduled/manual
+> `dotnet-agent-framework-compatibility.yml` workflow below remains.
+
+`.github/workflows/dotnet-quality.yml` first resolved the oldest and newest
 common listed stable versions from the official NuGet V3 registration APIs that
 still satisfy the package's declared `[1.13.0,1.17.0)` support range, then
 runs a `dotnet-agent-framework-compat` matrix invoking the same

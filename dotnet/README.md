@@ -4,20 +4,14 @@
 
 ## Status
 
-For local non-publishing builds, dynamic Agent Framework compatibility reports,
-version promotion, and protected release configuration, see the
-[.NET release operations guide](../docs/development/release/dotnet-release-operations.md).
-Every push to `build/dotnet-packaging-release` automatically runs the complete
-credential-free readiness/security/SBOM surface and requests protected
-integration approval. A .NET manifest change merged to `main` automatically
-coordinates immutable tagging and credential-free release evidence, but cannot
-publish while the governance approval described below remains unset.
+Packaging, CI and release run on Evergreen, as for MongoDB's other .NET packages: every commit builds and tests on
+Windows and Ubuntu and packs an Authenticode-signed package, and pushing a `dotnet-v<version>` tag (for example
+`dotnet-v0.1.0-preview.1`) runs smoke tests against that package, pushes it to NuGet.org and produces the SSDLC
+reports. See [`evergreen/README.md`](evergreen/README.md). Pull requests also get a GitHub Actions build
+(`.github/workflows/dotnet-build.yml`).
 
 The package version is a **pre-1.0 preview** (`0.1.0-preview.*`). The public
-API surface, package metadata, symbols/SourceLink, and packaging pipeline are
-implemented and verified; see the
-[.NET packaging and release engineering guide](../docs/development/release/dotnet-packaging-release.md)
-for exactly what has been validated and what has not.
+API surface, package metadata, and symbols/SourceLink are implemented.
 
 | Area | Packaging readiness | Notes |
 | --- | --- | --- |
@@ -33,12 +27,9 @@ package **cannot claim a 1.0 release** even though every other area is
 packageable. 1.0 is gated on an upstream Agent Framework session-hosting
 contract becoming public, not on anything in this repository.
 
-Publishing governance (release owner identity, security contact, support
-channel, and NuGet package/organization ownership) is tracked in
-[ADR 0013](../docs/decisions/0013-establish-project-and-publishing-governance.md),
-which remains `proposed`, not `accepted`. No package version described in this
-README has been published to NuGet.org, and no `dotnet-v*` tag has been
-created.
+The package is published under MongoDB's NuGet identity through the Evergreen pipeline above (ADR 0013 is
+superseded for .NET). No package version described in this README has been published to NuGet.org yet, and no
+`dotnet-v*` tag has been created.
 
 ## Semantic Memory
 
