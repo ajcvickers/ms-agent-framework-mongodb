@@ -216,7 +216,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
-          dotnet-version: 10.0.x
+          global-json-file: dotnet/global.json
       - name: Resolve latest and previous common listed stable versions
         id: resolve
         shell: pwsh
@@ -242,6 +242,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
+          global-json-file: dotnet/global.json
           dotnet-version: |
             8.0.x
             9.0.x
@@ -287,6 +288,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
+          global-json-file: dotnet/global.json
           dotnet-version: |
             8.0.x
             9.0.x
@@ -471,7 +473,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
-          dotnet-version: 10.0.x
+          global-json-file: dotnet/global.json
       - name: Validate canonical NuGet source before exposing publishing secret
         shell: pwsh
         run: |
