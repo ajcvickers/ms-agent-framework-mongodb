@@ -4,9 +4,9 @@
     <!--
       Multi-targets every TFM MongoDB.AgentFramework itself ships (src/MongoDB.AgentFramework.csproj's
       TargetFrameworks) except net472, which runs only on Windows and is covered by the test projects there
-      (NetFrameworkTfm in ../Directory.Build.props). verify-package.ps1 runs `dotnet run -f <tfm>` once per TFM
-      against the isolated packed-package cache, proving the package actually restores and runs on every shipped
-      target, not just that it compiles against the newest one.
+      (NetFrameworkTfm in ../Directory.Build.props). verify-agent-framework-compatibility.ps1 runs
+      `dotnet run -f net8.0` against a fresh consumer package cache, proving the packed package actually
+      restores and runs, not just that it compiles against the newest target.
     -->
     <TargetFrameworks>net11.0;net10.0;net8.0</TargetFrameworks>
     <NoWarn>MAAI001</NoWarn>
@@ -22,9 +22,10 @@
   <ItemGroup>
     <!--
       Deliberately NOT a ProjectReference: this project proves MongoDB.AgentFramework installs and runs as an
-      ordinary NuGet consumer would receive it, restored from a packed .nupkg through nuget.config's local
-      feed (see ../../scripts/verify-package.ps1), not compiled directly from this repository's source tree.
-      Bump this version alongside src/MongoDB.AgentFramework/MongoDB.AgentFramework.csproj's Version property.
+      ordinary NuGet consumer would receive it, restored from a packed .nupkg through nuget.config's local feed
+      (see ../../scripts/verify-agent-framework-compatibility.ps1), not compiled directly from this repository's
+      source tree. Bump this version alongside src/MongoDB.AgentFramework/MongoDB.AgentFramework.csproj's Version
+      property.
     -->
     <PackageReference Include="MongoDB.AgentFramework" Version="0.1.0-preview.1" />
     <!-- Compatibility runs set this property so the packed package's actual two upstream contracts are pinned

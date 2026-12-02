@@ -479,3 +479,32 @@ Verified on macOS: the public key token is `94992A530F44E321` on every target (n
 suite (Docker, `MONGODB_URI` unset): 983 passed and 2 skipped (R-026/R-027) on each of net11.0/net10.0/net8.0, and 129
 ingestion tests passed on each of net11.0/net10.0. Pack `0.1.0-preview.1-ci.4d43bfe` has all four `lib/` folders; smoke
 passed 11 and skipped 2 on each of net11.0/net10.0/net8.0.
+
+### L-028 · 2026-12-02 · change · Package metadata, README and project-file cleanup (R-008, R-009, R-012, R-013, L-009)
+
+Package metadata moves to `dotnet/Directory.Build.props`, as MEVD has it: `Authors` `MongoDB`,
+`Company`/`Copyright` `MongoDB, Inc.`, `PackageLicenseExpression` MIT, `PackageProjectUrl`/`RepositoryUrl`
+`https://github.com/mongodb/mongo-maf-provider` (L-009), `PublishRepositoryUrl`, `PackageRequireLicenseAcceptance`
+false, and `PackageReadmeFile` README.md. A new `dotnet/Directory.Build.targets` adds `Microsoft.SourceLink.GitHub`
+and packs `README.md`, for packable projects only. Because a relative path in an imported file resolves against the
+*importing* project, the item is `$(MSBuildThisFileDirectory)README.md` — `dotnet/README.md`, the .NET README (R-008),
+not the repo-root README that opens with Python install instructions.
+
+The library csproj drops the moved metadata, the `Microsoft.SourceLink.GitHub` reference and the README item, and the
+SDK defaults and redundant settings `DebugType portable`, `Deterministic`, `IncludeSymbols` and `SymbolPackageFormat`
+(the pack script passes the symbols settings; `DebugType` stays at the SDK's portable default — a deliberate difference
+from MEVD's `embedded`, because `pack-packages.sh` publishes a `.snupkg`). Its multi-paragraph comments are cut to one
+line where a setting is non-obvious. `PublicApiAnalyzers`, `EnablePackageValidation`, `PackageOutputPath`, the PublicAPI
+files and everything else functional stay.
+
+The test projects drop their explicit `Microsoft.Agents.AI`/`Microsoft.Agents.AI.Workflows` (and
+`Microsoft.Agents.AI.Abstractions`) references (R-012). They were redundant: the library's own
+`Microsoft.Agents.AI.Workflows` reference pulls in `Microsoft.Agents.AI` (its nuspec depends on it), and both flow
+transitively through the ProjectReference, so the tests compile and run unchanged. The comment's stated reason
+(clean-restore asset flow through a ProjectReference) was wrong, as R-012 says.
+
+`dotnet/README.md` (the packed readme) loses its Status paragraph describing CI internals, which named Evergreen and a
+GitHub Actions build that are not live yet, and its relative links (`../docs/...`, `evergreen/README.md`) become
+absolute `https://github.com/mongodb/mongo-maf-provider/...` links. The stale comments in `tests/PackageSmokeTest/`
+that named the deleted `verify-package.ps1` and `ConsumerCacheVerification.ps1` now describe
+`scripts/verify-agent-framework-compatibility.ps1`, the only thing that drives that project.

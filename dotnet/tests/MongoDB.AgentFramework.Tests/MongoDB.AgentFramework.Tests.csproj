@@ -11,15 +11,6 @@
     <PackageReference Include="Testcontainers" />
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="xunit.runner.visualstudio" />
-    <!--
-      Explicit, not just transitive through the ProjectReference below: building this test project directly
-      from a clean restore (e.g. `dotnet test .\dotnet\MongoDB.AgentFramework.slnx` from the repo root) does not
-      reliably flow MongoDB.AgentFramework's own PackageReference compile-time assets to this project's compiler
-      through the ProjectReference alone in every restore graph. Pinned to the same verified range as
-      MongoDB.AgentFramework.csproj (see docs/development/persistence/dotnet-checkpoint-contract-research.md).
-    -->
-    <PackageReference Include="Microsoft.Agents.AI" />
-    <PackageReference Include="Microsoft.Agents.AI.Workflows" />
   </ItemGroup>
 
   <ItemGroup>
