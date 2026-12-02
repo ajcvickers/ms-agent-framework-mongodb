@@ -1,0 +1,32 @@
+<Project>
+  <PropertyGroup>
+    <!--
+      $(AgentFrameworkVersion) indirection (docs/spec/compatibility-migration.md compatibility matrix): defaults
+      to the verified range below when not overridden, so a plain `dotnet build`/`dotnet pack`/`dotnet test`
+      keeps shipping the same tracked range. CI's compatibility-matrix job (and
+      dotnet/scripts/verify-agent-framework-compatibility.ps1 locally) pass
+      `-p:AgentFrameworkVersion=1.13.0` and `-p:AgentFrameworkVersion=1.16.0`, the reflection-verified min and
+      newest versions, to restore/build/test against each exact version without ever editing a project file.
+
+      Upper bound narrowed to the verified maximum next-minor: 1.13.0-1.16.0 have been reflection-verified to
+      expose no public session-hosting persistence contract and a stable AIAgent assembly version scheme (see
+      docs/development/persistence/dotnet-contract-research.md). MongoDBAgentSessionStore additionally rejects at
+      runtime, via MongoDBAgentSessionStore's resolved-assembly-version check, if a package outside this verified
+      range is ever loaded despite this constraint (e.g. a private feed override).
+    -->
+    <AgentFrameworkVersion Condition="'$(AgentFrameworkVersion)' == ''">[1.13.0,1.17.0)</AgentFrameworkVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageVersion Include="Microsoft.Agents.AI.Abstractions" Version="$(AgentFrameworkVersion)" />
+    <PackageVersion Include="Microsoft.Agents.AI.Workflows" Version="$(AgentFrameworkVersion)" />
+    <PackageVersion Include="Microsoft.Extensions.AI.Abstractions" Version="[10.7.0,11.0.0)" />
+    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="[10.0.9,11.0.0)" />
+    <PackageVersion Include="MongoDB.Driver" Version="[3.10.0,4.0.0)" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" />
+    <PackageVersion Include="Microsoft.SourceLink.GitHub" Version="10.0.401" />
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageVersion Include="xunit" Version="2.9.3" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.4" />
+    <PackageVersion Include="coverlet.collector" Version="6.0.4" />
+  </ItemGroup>
+</Project>

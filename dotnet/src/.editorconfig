@@ -1,3 +1,6 @@
+# Library-only analyzer rules for src/MongoDB.AgentFramework. Rules that should hold for every
+# project in dotnet/ belong in ../.editorconfig instead.
+#
 # Public API analyzer configuration for this project (see MongoDB.AgentFramework.csproj's
 # Microsoft.CodeAnalysis.PublicApiAnalyzers reference and docs/development/packaging/dotnet-packaging-release.md).
 #
@@ -14,3 +17,8 @@
 [*.cs]
 dotnet_diagnostic.RS0026.severity = none
 dotnet_diagnostic.RS0027.severity = none
+
+# Every await in library code must use ConfigureAwait(false) so the library never captures a caller's
+# synchronization context (R-020). Library code only: samples and tests run against a normal console/test context
+# and are not subject to this rule.
+dotnet_diagnostic.CA2007.severity = error
