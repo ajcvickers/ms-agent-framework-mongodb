@@ -50,6 +50,10 @@ jobs:
       # step must inspect its own output text and fail the job explicitly. `--include-transitive` is required so
       # a vulnerability introduced only by a dependency-of-a-dependency is still caught, matching
       # docs/spec/observability-security.md's "Run dependency and secret scanning in CI" requirement.
+      # The library's runtime dependencies are minimum-only floors (D3, dotnet/AGENTS.md "Dependencies"), and a
+      # plain restore resolves exactly those floors, so this audits the versions apps get by default. NuGetAudit
+      # also runs during the Restore step above; with TreatWarningsAsErrors, a vulnerable floor fails that step
+      # (NU1901-NU1904) before this one runs.
       - name: Audit direct and transitive NuGet dependencies for known vulnerabilities
         working-directory: dotnet
         shell: pwsh

@@ -28,11 +28,11 @@ says otherwise.
 | [0011](0011-release-features-through-staged-quality-gates.md) | Release features through staged quality gates | Proposed (superseded for .NET by the Evergreen pipeline, L-019; stands for Python) |
 | [0012](0012-include-session-and-checkpoint-stores.md) | Include Session Store and Workflow Checkpoint Store | Proposed (revised for .NET by R-045 and Task 9; stands for Python) |
 | [0013](0013-establish-project-and-publishing-governance.md) | Establish project and publishing governance | Proposed (superseded for .NET by the Evergreen pipeline, L-019; still proposed for Python) |
-| [0014](0014-publish-only-tested-compatibility-ranges.md) | Publish only tested compatibility ranges | Proposed (revised for .NET by Task 9; stands for Python) |
+| [0014](0014-publish-only-tested-compatibility-ranges.md) | Publish only tested compatibility ranges | Proposed (revised for .NET by D3, L-021; stands for Python) |
 | [0015](0015-default-memory-persistence-to-fail-open.md) | Default Memory persistence to fail open | Proposed |
 | [0016](0016-keep-index-facades-in-runtime-packages.md) | Keep explicit index facades in runtime packages | Proposed |
 | [0017](0017-use-standard-telemetry-without-unapproved-markers.md) | Use standard telemetry without unapproved markers | Proposed |
-| [0018](0018-version-gate-persistence-contracts.md) | Version-gate persistence contracts | Proposed (revised for .NET by R-045 and Task 9; stands for Python) |
+| [0018](0018-version-gate-persistence-contracts.md) | Version-gate persistence contracts | Proposed (revised for .NET by R-045 and D4, L-022; stands for Python) |
 
 External release prerequisites are tracked in the [resolved implementation decisions](../spec/project/scope.md#resolved-implementation-decisions) and Foundation gate.
 

@@ -13,6 +13,20 @@ git tag has been created. Releases are published by Evergreen when a
 
 ## [Unreleased]
 
+### Changed
+
+- Dependencies are now minimums with no upper bound: Microsoft Agent Framework
+  (`Microsoft.Agents.AI.Abstractions`, `Microsoft.Agents.AI.Workflows`) 1.28.0,
+  `Microsoft.Extensions.AI.Abstractions` 10.11.0,
+  `Microsoft.Extensions.Logging.Abstractions` 10.0.13 and `MongoDB.Driver`
+  3.14.1. Previously Agent Framework was capped below 1.17.0.
+
+### Removed
+
+- The runtime Agent Framework assembly-version check in
+  `MongoDBAgentSessionStore` and `MongoDBCheckpointStore` constructors; they no
+  longer throw `MongoDBConfigurationException` for Agent Framework 1.17 or later.
+
 ## [0.1.0-preview.1]
 
 Pre-1.0 preview. This is **not** a first stable release and does not

@@ -48,8 +48,8 @@ Design rules worth knowing (ADRs 0003, 0005, 0006, 0007, 0010):
 - **Public contracts only.** Adapters may not reach into non-public MAF surfaces. This is why .NET Session Store is
   "compatibility-blocked": MAF has no public session-hosting persistence interface yet, so the class cannot
   implement a real framework interface and the .NET package cannot claim 1.0.
-- **Version-gated.** The .NET csproj pins Agent Framework to `[1.13.0,1.17.0)` and the session and checkpoint stores
-  also reject out-of-range assemblies at runtime. Python pins `agent-framework-core>=1.13,<2`.
+- **Version floors.** .NET depends on Agent Framework `1.28.0` or later, with no upper bound and no runtime version
+  check (D3/D4, L-021/L-022). Python pins `agent-framework-core>=1.13,<2`.
 - **Index provisioning is explicit.** Runtime providers validate indexes but never create them; creation is a
   separate, separately-privileged step.
 - **RAG is read-only** and never accepts model-generated BSON, filters, field names or pipelines.
@@ -141,9 +141,8 @@ Relationship to MAF's own pieces:
    place spec and code disagree on a design-level point.
 2. **Cross-language Memory/History interop** is unproven by design. If wanted, add serialization fixtures first
    (ADR 0009's stated precondition).
-3. **Compatibility ranges differ widely** between the two packages (.NET `[1.13.0,1.17.0)`; Python `>=1.13,<2` and
-   observed working with core 1.26). Decide whether .NET's narrow cap is a deliberate verified-range policy
-   (ADR 0014 suggests so) or just lagging.
+3. **Compatibility ranges differ** between the two packages (.NET `>=1.28.0`, minimum-only since L-021; Python
+   `>=1.13,<2` and observed working with core 1.26).
 4. **Repo URL metadata** still points at `mongo/ms-agent-framework-mongodb`, not `mongodb-developer/...`.
 5. **Verify the MAF background** in section 1 against current upstream docs before publishing this externally;
    it is written from general knowledge, whereas everything in sections 2 to 4 is checked against this repo.

@@ -302,3 +302,63 @@ them skipped for R-026/R-027, plus 3 ingestion tests per framework); pack produc
 working tree was unchanged afterwards. `evergreen validate` reports the config valid (no project specified, so project
 settings and aliases weren't checked). Signing, push and SSDLC need Evergreen credentials. Pending: the user creates
 the Evergreen project; record here when it goes live and its first patch build passes.
+
+### L-021 · 2026-12-02 · decision · D3: minimum-only dependency ranges (R-002, R-046)
+
+The library's runtime dependencies are bare versions in `Directory.Packages.props`, which NuGet treats as minimums with
+no upper bound. The floor is the oldest version we compile and test against, and what apps get by default, since
+NuGet picks the lowest version that satisfies every constraint; apps can always take a newer or patched version
+without waiting for us. Policy: (1) a floor is the lowest version we test that has no known vulnerability; (2) we test
+at the floors on every pull request and at the latest versions weekly; (3) a security fix in a dependency means
+raising its floor in a patch release; (4) floors otherwise move only when we need a newer API, not on every upstream
+release. Floors: MAF (`Microsoft.Agents.AI.Abstractions`, `Microsoft.Agents.AI.Workflows`, and the test-only
+`Microsoft.Agents.AI`) `1.28.0`; `Microsoft.Extensions.AI.Abstractions` `10.11.0` (MAF 1.28's minimum);
+`Microsoft.Extensions.Logging.Abstractions` `10.0.13`, not the planned `10.0.9`, because
+`Microsoft.Agents.AI.Workflows` 1.28.0 requires at least 10.0.13 and a lower floor is an NU1605 downgrade error;
+`MongoDB.Driver` `3.14.1` (its latest). Written down in `dotnet/AGENTS.md`, "Dependencies". Revises ADR 0014 for .NET
+(still stands for Python).
+
+### L-022 · 2026-12-02 · decision · D4: no runtime Agent Framework version check (R-043, R-046)
+
+`MongoDBAgentSessionStore` and `MongoDBCheckpointStore` no longer compare the resolved Agent Framework assembly
+version with a hard-coded `[1.13, 1.17)` range at construction. That gate made the package unusable with any current
+MAF (R-046) even when an app deliberately resolved a newer one. NuGet resolution (D3's floors) and the weekly
+compatibility workflow replace it. Stored-document `schema_version`/`framework_version` checks are unchanged. Revises
+ADR 0018 for .NET (and the Task 9 note on ADR 0012); 0018 still stands for Python.
+
+### L-023 · 2026-12-02 · change · Minimum-only ranges on MAF 1.28; runtime version gate removed (L-021, L-022)
+
+`Directory.Packages.props`: `AgentFrameworkVersion` defaults to `1.28.0` (was `[1.13.0,1.17.0)`);
+`Microsoft.Extensions.AI.Abstractions` `10.11.0` (was `[10.7.0,11.0.0)`), `Microsoft.Extensions.Logging.Abstractions`
+`10.0.13` (was `[10.0.9,11.0.0)`), `MongoDB.Driver` `3.14.1` (was `[3.10.0,4.0.0)`). The packed nuspec lists each as a
+bare minimum. Both stores lose `ValidateResolvedFrameworkAssemblyVersion`, the internal
+`Minimum`/`MaximumSupportedFrameworkAssemblyVersion(Exclusive)` constants and the internal `Func<Version>` constructor
+overloads; no public API changed (`PublicAPI.Unshipped.txt` untouched). Tests: the ten gate tests (five per store:
+in range, below the floor, at the ceiling, default-assembly alarm, connection-string version check) are replaced by
+one test per store that constructs against the real resolved MAF and asserts it is at least 1.28. It was written first
+against the version seam with a simulated 1.28 assembly, and failed with the gate's `MongoDBConfigurationException`.
+
+MAF 1.17 to 1.28 broke nothing here: the solution built with no errors or new warnings (warnings are errors) and every
+test passed unchanged. The cap had hidden no compile or behaviour break in the code we exercise. Not adopted: MAF
+1.28's `AgentSessionStore` (R-045, separate work).
+
+CI: `.github/dependabot.yml` ignores all version updates (major, minor, patch) for `MongoDB.Driver`,
+`Microsoft.Agents.AI`, `Microsoft.Agents.AI.*`, `Microsoft.Extensions.AI.Abstractions` and
+`Microsoft.Extensions.Logging.Abstractions`; test and build packages keep version updates. GitHub's docs say `ignore`
+applies to both version and security updates, and the note that `update-types` "only affects version updates, not
+security updates" sits under `allow`, not `ignore`; so these entries may also suppress Dependabot security PRs for
+those packages. The audit is the backstop either way. `dotnet-agent-framework-compatibility.yml` already ran weekly
+(`17 6 * * 1`, since `1d92a87`), testing the latest stable and preview MAF without moving the floor. The audit in
+`dotnet-security.yml` lists `MongoDB.AgentFramework`, whose graph resolves at the floors. Demonstrated locally with
+`MongoDB.Driver` temporarily at `2.18.0` (GHSA-7j9m-j397-g4wx, high, fixed in 2.19.0): restore failed with NU1903
+for every project, and `dotnet list package --vulnerable --include-transitive` reported `MongoDB.Driver` 2.18.0 (and
+its transitive `SharpCompress` 0.30.1, `Snappier` 1.0.0); floor restored to 3.14.1, audit clean. Compatibility
+scripts: `verify-agent-framework-compatibility.ps1` defaults to `1.28.0` and its report no longer cites the old range;
+`resolve-agent-framework-versions.ps1` reads the default range from `Directory.Packages.props` (the csproj stopped
+declaring it in L-013). Docs: `dotnet/AGENTS.md` "Dependencies", `dotnet/README.md` session/checkpoint store sections,
+`dotnet/CHANGELOG.md`, csproj comments, the overview, ADRs 0012/0014/0018 and the ADR index.
+
+Verified (Docker, `MONGODB_URI` unset): full suite green (985 on each of net11.0/net10.0/net8.0, 2 skipped for
+R-026/R-027; 129 ingestion tests on each of net11.0/net10.0); pack and smoke with `0.1.0-preview.1-ci.e00c52f`:
+11 passed / 2 skipped on each of net11.0/net10.0/net8.0. Floor and latest MAF are both 1.28.0 today, so this run
+covers both.
