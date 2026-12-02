@@ -12,10 +12,15 @@ namespace MongoDB.AgentFramework.Tests.Memory;
 /// </summary>
 public sealed class MongoDBMemoryIndexManagerIntegrationTests
 {
-    [MongoIntegrationFact]
+    [Fact]
     [Trait("Category", "integration-index-management")]
+    [Trait("Category", "Integration")]
     public async Task ProvisionerRoleCreatesAndRuntimeRoleValidatesWithoutMutating()
     {
+        Assert.SkipWhen(
+            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_URI")) ||
+            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_DATABASE")),
+            "MONGODB_URI and MONGODB_DATABASE are required for integration-index-management.");
         string? uri = Environment.GetEnvironmentVariable("MONGODB_URI");
         string? databaseName = Environment.GetEnvironmentVariable("MONGODB_DATABASE");
         Assert.False(string.IsNullOrWhiteSpace(uri));
@@ -64,18 +69,6 @@ public sealed class MongoDBMemoryIndexManagerIntegrationTests
             Assert.StartsWith("af_memory_index_mgmt_dotnet_test_", collectionName);
             await provisioner.DropIndexAsync();
             await client.GetDatabase(databaseName!).DropCollectionAsync(collectionName);
-        }
-    }
-
-    internal sealed class MongoIntegrationFactAttribute : FactAttribute
-    {
-        public MongoIntegrationFactAttribute()
-        {
-            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_URI")) ||
-                string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_DATABASE")))
-            {
-                Skip = "MONGODB_URI and MONGODB_DATABASE are required for integration-index-management.";
-            }
         }
     }
 }

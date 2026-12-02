@@ -5,10 +5,15 @@ namespace MongoDB.AgentFramework.Tests.Persistence;
 
 public sealed class MongoDBCheckpointStoreIntegrationTests
 {
-    [MongoPersistenceIntegrationFact]
+    [Fact]
     [Trait("Category", "integration-persistence")]
+    [Trait("Category", "Integration")]
     public async Task ExactRoundTripLineagePaginationTtlAndAuthorizedCleanup()
     {
+        Assert.SkipWhen(
+            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_URI")) ||
+            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_DATABASE")),
+            "MONGODB_URI and MONGODB_DATABASE are required for integration-persistence.");
         string uri = Environment.GetEnvironmentVariable("MONGODB_URI")!;
         string databaseName = Environment.GetEnvironmentVariable("MONGODB_DATABASE")!;
         string collectionName = $"af_persistence_dotnet_test_{Guid.NewGuid():N}";
@@ -76,10 +81,15 @@ public sealed class MongoDBCheckpointStoreIntegrationTests
         }
     }
 
-    [MongoPersistenceIntegrationFact]
+    [Fact]
     [Trait("Category", "integration-persistence")]
+    [Trait("Category", "Integration")]
     public async Task ConcurrentSaveCheckpointAsyncCallsAgainstARealDeploymentAllocateGaplessDistinctSequences()
     {
+        Assert.SkipWhen(
+            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_URI")) ||
+            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_DATABASE")),
+            "MONGODB_URI and MONGODB_DATABASE are required for integration-persistence.");
         string uri = Environment.GetEnvironmentVariable("MONGODB_URI")!;
         string databaseName = Environment.GetEnvironmentVariable("MONGODB_DATABASE")!;
         string collectionName = $"af_persistence_dotnet_test_{Guid.NewGuid():N}";
@@ -121,18 +131,6 @@ public sealed class MongoDBCheckpointStoreIntegrationTests
             Assert.StartsWith("af_persistence_dotnet_test_", collectionName);
             await client.GetDatabase(databaseName).DropCollectionAsync(collectionName);
             await store.DisposeAsync();
-        }
-    }
-
-    private sealed class MongoPersistenceIntegrationFactAttribute : FactAttribute
-    {
-        public MongoPersistenceIntegrationFactAttribute()
-        {
-            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_URI")) ||
-                string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_DATABASE")))
-            {
-                Skip = "MONGODB_URI and MONGODB_DATABASE are required for integration-persistence.";
-            }
         }
     }
 }

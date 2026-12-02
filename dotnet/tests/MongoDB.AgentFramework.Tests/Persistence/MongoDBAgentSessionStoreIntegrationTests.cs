@@ -10,10 +10,15 @@ namespace MongoDB.AgentFramework.Tests.Persistence;
 
 public sealed class MongoDBAgentSessionStoreIntegrationTests
 {
-    [MongoPersistenceIntegrationFact]
+    [Fact]
     [Trait("Category", "integration-persistence")]
+    [Trait("Category", "Integration")]
     public async Task ExactReloadCasRetryIsolationTtlAndAuthorizedCleanup()
     {
+        Assert.SkipWhen(
+            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_URI")) ||
+            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_DATABASE")),
+            "MONGODB_URI and MONGODB_DATABASE are required for integration-persistence.");
         string uri = Environment.GetEnvironmentVariable("MONGODB_URI")!;
         string databaseName = Environment.GetEnvironmentVariable("MONGODB_DATABASE")!;
         string collectionName = $"af_persistence_dotnet_test_{Guid.NewGuid():N}";
@@ -144,18 +149,6 @@ public sealed class MongoDBAgentSessionStoreIntegrationTests
         {
             await Task.CompletedTask;
             yield break;
-        }
-    }
-
-    private sealed class MongoPersistenceIntegrationFactAttribute : FactAttribute
-    {
-        public MongoPersistenceIntegrationFactAttribute()
-        {
-            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_URI")) ||
-                string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_DATABASE")))
-            {
-                Skip = "MONGODB_URI and MONGODB_DATABASE are required for integration-persistence.";
-            }
         }
     }
 }

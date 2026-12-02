@@ -135,3 +135,24 @@ still flows through central package management. `tests/PackageSmokeTest` opts ou
 `AnalysisLevel latest` added no new warnings, so it stayed. Library-only analyzer rules moved to
 `dotnet/src/.editorconfig`, which also promotes CA2007 (`ConfigureAwait(false)`) to an error for library code only;
 `dotnet/.editorconfig` is the new top-most file (`root = true`).
+
+### L-014 · 2026-12-02 · change · Move tests to xUnit v3 (R-014)
+
+Both test projects now use MEVD's test stack: `xunit.v3` 3.2.2 and `xunit.runner.visualstudio` 4.0.1 (replacing
+`xunit` 2.x), `Microsoft.NET.Test.Sdk` 18.12.0, and `JunitXml.TestLogger` 7.1.0 (`coverlet.collector` kept). Both
+projects set `<OutputType>Exe</OutputType>`, which xUnit v3 requires, and suppress the v3 analyzer `xUnit1051`
+(`TestContext.Current.CancellationToken`) in the project files as the MEVD stack does; the only v2-to-v3 break was
+that analyzer — no `ITestOutputHelper`, `IAsyncLifetime`, `Assert.ThrowsAsync` or `[Collection]` usage needed
+changing.
+
+The nine custom `Skip`-in-constructor integration attributes (`MongoIntegrationFact`, `MongoHistoryIntegrationFact`,
+`MongoPersistenceIntegrationFact`, and the ingestion-test equivalents) are removed. Each of the 13 integration tests
+now carries `[Fact]`, keeps its existing per-feature `[Trait("Category", "integration-...")]`, and gains
+`[Trait("Category", "Integration")]` alongside it (ruling 1: `--filter "Category=Integration"` selects exactly those
+13, and every existing `integration-*` filter still selects the same tests as before). Each test also gains an
+interim `Assert.SkipWhen` that skips when `MONGODB_URI` **or** `MONGODB_DATABASE` is unset, with a message naming
+both variables (ruling 2: today's attributes required both). Task 4 makes MongoDB always available, at which point
+the skip becomes a failure rather than a silent skip. Verified: full suite 1,106 passed / 13 skipped (unchanged);
+`--filter "Category!=Integration"` 1,106 passed / 0 skipped; `--collect:"XPlat Code Coverage"` writes a
+`coverage.cobertura.xml` per test project; the VSTest `trx` logger still writes a `.trx` (990 total, 980 executed)
+so `invoke-test-projects-with-trx.ps1` keeps working (retired by Task 8).
