@@ -113,3 +113,12 @@ precedence rule the same way. The behaviour rules that matter are now pinned by 
 ADR triage (all 18 listed with status in `docs/decisions/README.md`): 0011 and 0013 revised for .NET by Task 8's move
 to Evergreen; 0012 and 0018 revised for .NET by R-045 and Task 9; 0014 revised for .NET by Task 9. Each carries a
 ".NET status" line and still holds for Python where applicable; the other 13 stand.
+
+### L-012 · 2026-12-02 · change · Pin SDK 11.0.100 with global.json (R-007)
+
+`dotnet/global.json` pins the build SDK to `11.0.100` (`rollForward: latestMinor`, `allowPrerelease: true`), the
+same as `mongo-mevd-provider`, so local builds and CI resolve one known SDK instead of whatever happens to be
+installed. Every `actions/setup-dotnet` step in the seven `dotnet-*.yml` workflows now passes
+`global-json-file: dotnet/global.json`; the runtime-version lists (`8.0.x`, `9.0.x`, `10.0.x`) are kept because the
+library and `PackageSmokeTest` still target `net8.0`/`net9.0`/`net10.0`, and the SDK-only `10.0.x` entries in the
+version-resolve, release-coordinator, and NuGet-publish jobs are dropped now that the SDK comes from `global.json`.
