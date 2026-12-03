@@ -651,8 +651,8 @@ symlinked path (U-003, needs a minimal repro). None is filed yet. The Google Doc
 
 Four independent reviewers read the whole branch (CI and release machinery, the packed artifact and API, claims against
 reality plus security, whole-suite coverage and health). No blockers. Fixed here, on the fundamentals branch because
-that is where each problem was introduced; the coverage and test-double work is split out. IDs L-032 and L-033 are on the
-RAG/history branch, so the log has a gap until the two branches merge.
+that is where each problem was introduced; the coverage and test-double work is split out. L-032 and L-033 are logged on
+the RAG/history branch, which stacks on this one.
 
 SourceLink was broken in every shipped PDB: the explicit `Microsoft.SourceLink.GitHub` reference in
 `Directory.Build.targets` makes the SDK suppress its own built-in SourceLink targets (`SuppressImplicitGitSourceLink`
