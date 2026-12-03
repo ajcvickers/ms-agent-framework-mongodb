@@ -76,6 +76,11 @@ establish a public API compatibility baseline in the SemVer sense -- see
   `Microsoft.Extensions.AI.Abstractions` 10.11.0,
   `Microsoft.Extensions.Logging.Abstractions` 10.0.13 and `MongoDB.Driver`
   3.14.1. Previously Agent Framework was capped below 1.17.0.
+- `MongoDBRAGContextProvider` supplies retrieved chunks as one `User` message
+  with a text part and a citation per chunk, instead of one `Tool` message per
+  chunk. `MongoDBChatHistoryProvider` stores only `External` request messages by
+  default, so injected context (RAG, Memory) is neither stored nor replayed; set
+  `StoreInputRequestMessageFilter` to store more.
 
 ### Removed
 
