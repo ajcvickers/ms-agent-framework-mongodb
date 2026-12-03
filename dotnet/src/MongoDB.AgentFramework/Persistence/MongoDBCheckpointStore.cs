@@ -21,34 +21,15 @@ namespace MongoDB.AgentFramework;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <c>Microsoft.Agents.AI.Workflows</c> (researched at 1.13.0 through 1.16.0, with the
-/// <see cref="Microsoft.Agents.AI.Workflows.Checkpointing.JsonCheckpointStore"/> abstract contract itself
-/// unchanged across them; see
-/// docs/development/persistence/dotnet-checkpoint-contract-research.md) publishes exactly one public
-/// checkpoint-storage extension point: the abstract
-/// <see cref="Microsoft.Agents.AI.Workflows.Checkpointing.JsonCheckpointStore"/> class, whose three abstract
-/// hooks (<see cref="CreateCheckpointAsync"/>, <see cref="RetrieveCheckpointAsync"/>,
-/// <see cref="RetrieveIndexAsync"/>) accept no <see cref="CancellationToken"/> parameter and give
-/// <see cref="CreateCheckpointAsync"/> no way for a caller to supply an explicit checkpoint identifier -- the
-/// store always allocates a fresh one. This is a real, verified framework design constraint (confirmed against
-/// the reference <c>FileSystemJsonCheckpointStore</c> and <c>CosmosCheckpointStore</c> implementations shipped in
-/// the same repository), not a design choice this type can avoid. <see cref="MongoDBCheckpointStore"/> therefore
-/// exposes a richer, cancellable, explicitly-identified public facade
+/// The framework's abstract <see cref="Microsoft.Agents.AI.Workflows.Checkpointing.JsonCheckpointStore"/> hooks
+/// (<see cref="CreateCheckpointAsync"/>, <see cref="RetrieveCheckpointAsync"/>, <see cref="RetrieveIndexAsync"/>)
+/// take no <see cref="CancellationToken"/> and give <see cref="CreateCheckpointAsync"/> no way to supply a checkpoint
+/// identifier; the store always allocates one. This type implements those hooks and also exposes a cancellable,
+/// explicitly-identified facade
 /// (<see cref="SaveCheckpointAsync"/>/<see cref="LoadCheckpointAsync"/>/<see cref="ListCheckpointsAsync"/>/
-/// <see cref="GetLatestCheckpointAsync"/>/<see cref="DeleteCheckpointAsync"/>) alongside the three required
-/// framework hooks, which delegate to the same internal storage core so both surfaces observe identical
-/// idempotency, lineage, and version-gate behavior.
-/// </para>
-/// <para>
-/// <c>Microsoft.Agents.AI.Workflows.CheckpointManager</c> (a separate, non-abstract public type layered over
-/// <see cref="Microsoft.Agents.AI.Workflows.Checkpointing.JsonCheckpointStore"/>, not part of the extension
-/// contract itself) was <em>not</em> identical across 1.13.0-1.16.0: its convenience
-/// <c>GetLatestCheckpointAsync(string, CancellationToken)</c> method exists at 1.16.0 but not at 1.13.0
-/// (verified by reflection; see
-/// docs/development/persistence/dotnet-checkpoint-contract-research.md). Nothing in this type depends on that
-/// method; <see cref="RetrieveIndexAsync"/> always returns checkpoints in ascending, monotonic <c>sequence</c>
-/// order specifically so that any caller -- including one using only <see cref="RetrieveIndexAsync"/>
-/// directly -- can find the latest checkpoint as the index's last element.
+/// <see cref="GetLatestCheckpointAsync"/>/<see cref="DeleteCheckpointAsync"/>). Both surfaces delegate to the same
+/// internal storage core, so they observe identical idempotency and lineage. <see cref="RetrieveIndexAsync"/> returns
+/// checkpoints in ascending <c>sequence</c> order, so the latest checkpoint is the index's last element.
 /// </para>
 /// <para>
 /// Stored documents carry an explicit <c>schema_version</c> marker; a document written by an unsupported schema

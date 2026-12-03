@@ -20,15 +20,12 @@ namespace MongoDB.AgentFramework;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <c>Microsoft.Agents.AI.Abstractions</c> (researched at 1.13.0 through 1.16.0; see
-/// docs/development/persistence/dotnet-contract-research.md) does not expose a
-/// public session-hosting persistence contract for a MongoDB implementation to satisfy. This type is therefore a
-/// narrow facade over the public <see cref="AgentSession"/> serialization API
-/// (<see cref="AIAgent.SerializeSessionAsync"/>/<see cref="AIAgent.DeserializeSessionAsync"/>) rather than an
-/// implementation of any framework interface -- there is no framework interface to implement. Its methods
-/// deliberately require the originating <see cref="AIAgent"/> because <see cref="AgentSession"/> JSON shape is
-/// agent-defined. See <see cref="Internal.Persistence.IAgentSessionCodec"/> for the seam that would let a future
-/// package version add a dedicated adapter without changing this store's public methods or its BSON schema.
+/// This type is a narrow facade over the public <see cref="AgentSession"/> serialization API
+/// (<see cref="AIAgent.SerializeSessionAsync"/>/<see cref="AIAgent.DeserializeSessionAsync"/>). Microsoft Agent
+/// Framework 1.28 also provides a public <c>AgentSessionStore</c>; this store does not derive from it yet. Its
+/// methods require the originating <see cref="AIAgent"/> because the <see cref="AgentSession"/> JSON shape is
+/// agent-defined. See <see cref="Internal.Persistence.IAgentSessionCodec"/> for the seam that lets a future
+/// version add a dedicated adapter without changing this store's public methods or its BSON schema.
 /// </para>
 /// <para>
 /// Stored documents carry explicit <c>schema_version</c>/<c>framework_version</c> markers; a document written by

@@ -1,5 +1,9 @@
 # .NET Session Store contract verification
 
+> **Dated (2026-12-02):** this page describes the Agent Framework 1.13.0 floor, the `[1.13.0, 1.17.0)` range
+> and the runtime version gate. Floors are now minimum-only on 1.28.0 and the gate was removed (L-021 to L-023 in
+> the [decision log](../../worklog.md); [`dotnet/AGENTS.md`](../../../dotnet/AGENTS.md)). Kept as background.
+
 This note records the primary-source, reflection-based verification performed on
 2026-08-04 for [Session Store](../../spec/features/persistence.md) and slice 16 of
 the [implementation map](../../spec/implementation-map.md). The

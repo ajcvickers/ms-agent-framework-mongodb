@@ -17,6 +17,8 @@
     -->
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
     <AgentFrameworkVersion Condition="'$(AgentFrameworkVersion)' == ''"></AgentFrameworkVersion>
+    <!-- The version the compatibility script packs: the library project's own <Version>. -->
+    <LibraryPackageVersion>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../../src/MongoDB.AgentFramework/MongoDB.AgentFramework.csproj')), '(?&lt;=&lt;Version&gt;)[^&lt;]+'))</LibraryPackageVersion>
   </PropertyGroup>
 
   <ItemGroup>
@@ -24,10 +26,9 @@
       Deliberately NOT a ProjectReference: this project proves MongoDB.AgentFramework installs and runs as an
       ordinary NuGet consumer would receive it, restored from a packed .nupkg through nuget.config's local feed
       (see ../../scripts/verify-agent-framework-compatibility.ps1), not compiled directly from this repository's
-      source tree. Bump this version alongside src/MongoDB.AgentFramework/MongoDB.AgentFramework.csproj's Version
-      property.
+      source tree. Its version is read from src/MongoDB.AgentFramework/MongoDB.AgentFramework.csproj.
     -->
-    <PackageReference Include="MongoDB.AgentFramework" Version="0.1.0-preview.1" />
+    <PackageReference Include="MongoDB.AgentFramework" Version="$(LibraryPackageVersion)" />
     <!-- Compatibility runs set this property so the packed package's actual two upstream contracts are pinned
          in the consumer graph too; ordinary package verification leaves it empty and tests the declared range. -->
     <PackageReference Include="Microsoft.Agents.AI.Abstractions"

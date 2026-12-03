@@ -566,3 +566,29 @@ Not added back after Task 8 retired it. With no code-style rules in `dotnet/.edi
 default whitespace formatting (analyzer warnings already fail the build through `TreatWarningsAsErrors`), and
 `mongo-mevd-provider` doesn't run it either. Revisit together with MEVD if the providers adopt shared style rules, in
 which case `EnforceCodeStyleInBuild` is the better place to enforce them.
+
+### L-031 · 2026-12-03 · change · Polish from an independent whole-branch review (R-045)
+
+An independent review agent read the whole branch for cleanup, verbose comments and non-idiomatic .NET; no library
+behaviour change.
+
+Public docs. `MongoDBAgentSessionStore` and `MongoDBCheckpointStore` remarks no longer say MAF has no public session
+persistence contract or cite "researched at 1.13.0 through 1.16.0"; they say MAF 1.28 provides `AgentSessionStore` and
+the store doesn't derive from it yet (R-045). The checkpoint store's `CheckpointManager` paragraph about versions below
+the floor, and its "version-gate behavior" wording, are gone.
+
+CI and build. The four `dotnet-*.yml` workflows pin one version per action (checkout v7.0.1, setup-dotnet v6.1.0,
+upload-artifact v7.0.2, the SHAs `dotnet-build.yml` already used); three had older pins. They use only the plain
+`global-json-file`, `dotnet-version` and artifact inputs, but the changed workflows have not run yet.
+`PackageSmokeTest.csproj` reads its `MongoDB.AgentFramework` version from the library csproj's `<Version>` instead of
+repeating it, checked with `dotnet msbuild -getProperty`; `CONTRIBUTING.md` no longer asks for a second bump.
+
+Docs and tests. Dated banners on the `docs/development` pages that still described the 1.13.0 floor, the version gate
+or the removed packaging workflows (the release pages already had one). R-ID narration removed from three test
+comments; `Skip` citations stay.
+
+Not changed. `CapabilityResult` keeps `ToDictionary(..., StringComparer.Ordinal)`: `detectedValues` is an
+`IReadOnlyDictionary`, and the `Dictionary` copy constructor that takes one and a comparer doesn't exist on `net472`.
+References to `review-feedback.md` stay in durable files while the branch is in progress; they go with the doc.
+
+Verified: `dotnet build MongoDB.AgentFramework.slnx -p:NetFrameworkTfm=net472` 0 warnings; fast loop 972 + 126 passed.
