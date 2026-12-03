@@ -27,6 +27,10 @@ env:
   DOTNET_CLI_TELEMETRY_OPTOUT: true
   DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
 
+concurrency:
+  group: dotnet-build-${{ github.ref }}
+  cancel-in-progress: true
+
 defaults:
   run:
     working-directory: dotnet
@@ -56,13 +60,16 @@ jobs:
         run: dotnet build ./MongoDB.AgentFramework.slnx --configuration Release --no-restore
 
       - name: Run unit tests
-        run: dotnet test ./MongoDB.AgentFramework.slnx --configuration Release --no-build --filter "Category!=Integration" --logger "console;verbosity=normal"
+        run: dotnet test ./MongoDB.AgentFramework.slnx --configuration Release --no-build --filter "Category!=Integration" --logger "console;verbosity=normal" --blame-hang-timeout 10m --blame-hang-dump-type none
 
       - name: Run integration tests
-        run: dotnet test ./MongoDB.AgentFramework.slnx --configuration Release --no-build --filter "Category=Integration" --logger "console;verbosity=normal"
+        run: dotnet test ./MongoDB.AgentFramework.slnx --configuration Release --no-build --filter "Category=Integration" --logger "console;verbosity=normal" --blame-hang-timeout 10m --blame-hang-dump-type none
 
       - name: Pack
-        run: dotnet pack ./src/MongoDB.AgentFramework/MongoDB.AgentFramework.csproj --configuration Release --no-build --output ./artifacts/packages
+        run: dotnet pack ./src/MongoDB.AgentFramework/MongoDB.AgentFramework.csproj --configuration Release --no-build --output ./artifacts/packages --include-symbols -p:SymbolPackageFormat=snupkg
+
+      - name: Verify SourceLink
+        run: bash ./evergreen/verify-sourcelink.sh
 
       - name: Upload NuGet packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -99,4 +106,4 @@ jobs:
         run: dotnet build ./MongoDB.AgentFramework.slnx --configuration Release --no-restore
 
       - name: Run unit tests
-        run: dotnet test ./MongoDB.AgentFramework.slnx --configuration Release --no-build --filter "Category!=Integration" --logger "console;verbosity=normal"
+        run: dotnet test ./MongoDB.AgentFramework.slnx --configuration Release --no-build --filter "Category!=Integration" --logger "console;verbosity=normal" --blame-hang-timeout 10m --blame-hang-dump-type none

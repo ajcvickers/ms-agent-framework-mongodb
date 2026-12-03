@@ -60,6 +60,7 @@
     <PackageReference Include="Microsoft.Agents.AI.Abstractions" />
     <PackageReference Include="Microsoft.Agents.AI.Workflows" />
     <PackageReference Include="Microsoft.Extensions.AI.Abstractions" />
+    <!-- The packed net11.0 dependency group omits this reference (net8.0, net10.0 and net472 list it); it still arrives transitively through Microsoft.Agents.AI.Workflows, which requires at least the floor below. -->
     <!-- Logging floor is 10.0.13 because Microsoft.Agents.AI.Workflows 1.28.0 requires at least that (see ../../Directory.Packages.props). -->
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
     <PackageReference Include="MongoDB.Driver" />

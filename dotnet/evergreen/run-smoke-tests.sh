@@ -79,7 +79,7 @@ echo "Run tests: $TESTS_PROJECT"
 output=$(mktemp)
 TESTCONTAINERS_RYUK_DISABLED=true \
   dotnet test "$TESTS_PROJECT" -c Release --filter "Category=Integration" \
-  --results-directory "./artifacts/test-results/smoke" \
+  --results-directory "./artifacts/test-results/smoke" --blame-hang-timeout 10m --blame-hang-dump-type none \
   --logger "junit;LogFileName=TEST_{assembly}_{framework}.xml;FailureBodyFormat=Verbose" --logger "console;verbosity=normal" \
   2>&1 | tee "$output"
 if grep -q "No test matches the given testcase filter" "$output"; then

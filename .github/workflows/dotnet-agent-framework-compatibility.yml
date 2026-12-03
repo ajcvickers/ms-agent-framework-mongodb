@@ -78,6 +78,7 @@ jobs:
   compatibility:
     needs: resolve
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -101,8 +102,9 @@ jobs:
           SYSTEM_TEXT_JSON_VERSION: ${{ needs.resolve.outputs.system-text-json-version }}
           TASKS_EXTENSIONS_VERSION: ${{ needs.resolve.outputs.tasks-extensions-version }}
           DIAGNOSTIC_SOURCE_VERSION: ${{ needs.resolve.outputs.diagnostic-source-version }}
+          AGENT_FRAMEWORK_VERSION: ${{ matrix.version }}
         run: >-
-          ./scripts/verify-agent-framework-compatibility.ps1 -Configuration Release -Versions "${{ matrix.version }}"
+          ./scripts/verify-agent-framework-compatibility.ps1 -Configuration Release -Versions "$env:AGENT_FRAMEWORK_VERSION"
           -MSBuildProperties "ExtensionsAIVersion=$env:EXTENSIONS_AI_VERSION",
           "ExtensionsLoggingVersion=$env:EXTENSIONS_LOGGING_VERSION",
           "MongoDBDriverVersion=$env:MONGODB_DRIVER_VERSION",

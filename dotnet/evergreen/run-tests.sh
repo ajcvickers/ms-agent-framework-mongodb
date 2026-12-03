@@ -19,7 +19,8 @@ logger_args=(--logger "junit;LogFileName=TEST_{assembly}_{framework}.xml;Failure
 run_tests() {
   local output
   output=$(mktemp)
-  dotnet test "$@" 2>&1 | tee "$output"
+  # --blame-hang-timeout kills a single test that runs longer than this, so a hung wait can't stall the task.
+  dotnet test "$@" --blame-hang-timeout 10m --blame-hang-dump-type none 2>&1 | tee "$output"
   if grep -q "No test matches the given testcase filter" "$output"; then
     rm -f "$output"
     echo "error: a test run matched no tests" >&2

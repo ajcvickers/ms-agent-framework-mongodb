@@ -49,7 +49,7 @@ establish a public API compatibility baseline in the SemVer sense -- see
 - `net11.0` and `net472` (.NET Framework 4.7.2 and later) targets.
 - Finalized NuGet package metadata: authors, license (MIT), project/
   repository URLs, tags, release notes, README embedding, symbol packages
-  (`.snupkg`), and SourceLink (`Microsoft.SourceLink.GitHub`).
+  (`.snupkg`), and SourceLink (built into the .NET SDK).
 - Deterministic package builds.
 - A pre-1.0 Roslyn PublicAPI analyzer baseline
   (`PublicAPI.Shipped.txt`/`PublicAPI.Unshipped.txt`).

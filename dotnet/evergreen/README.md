@@ -38,7 +38,7 @@ From the repository root:
 bash dotnet/evergreen/generate-version.sh
 TEST_SUITE=unit bash dotnet/evergreen/run-tests.sh          # unit tests only
 TEST_SUITE=integration bash dotnet/evergreen/run-tests.sh   # plus integration tests (needs Docker)
-PACKAGE_VERSION=$(bash dotnet/evergreen/generate-version.sh) bash dotnet/evergreen/pack-packages.sh
+PACKAGE_VERSION=$(bash dotnet/evergreen/generate-version.sh) bash dotnet/evergreen/pack-packages.sh   # also runs verify-sourcelink.sh
 PACKAGE_VERSION=... bash dotnet/evergreen/run-smoke-tests.sh   # needs the packed package in dotnet/artifacts/nuget
 ```
 
@@ -46,6 +46,11 @@ Test results (JUnit XML) go to `dotnet/artifacts/test-results`, packages to `dot
 edits the test project and `Directory.Packages.props` and writes a `nuget.config`, and puts them back on exit. Leave
 `MONGODB_URI` unset so the integration tests start their own Atlas Local container. Signing, push and the SSDLC
 reports need Evergreen credentials and can't run locally.
+
+`verify-sourcelink.sh` fails the pack if a Release build has no SourceLink file for a target framework (the packed PDBs would
+have no source link); it skips with a note when the clone has no `origin` remote. The scripts that fetch or use credentials
+write them under `dotnet/artifacts/` (git-ignored, readable only by the current user). Test runs pass
+`--blame-hang-timeout 10m`, so one hung test is killed instead of stalling the task.
 
 ## Evergreen project settings
 

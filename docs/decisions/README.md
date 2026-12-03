@@ -26,7 +26,7 @@ says otherwise.
 | [0009](0009-enforce-behavioral-not-physical-parity.md) | Enforce behavioral rather than physical parity | Proposed |
 | [0010](0010-fail-open-only-at-agent-adapter-boundaries.md) | Fail open only at agent adapter boundaries | Proposed |
 | [0011](0011-release-features-through-staged-quality-gates.md) | Release features through staged quality gates | Proposed (superseded for .NET by the Evergreen pipeline, L-019; stands for Python) |
-| [0012](0012-include-session-and-checkpoint-stores.md) | Include Session Store and Workflow Checkpoint Store | Proposed (revised for .NET by R-045 and Task 9; stands for Python) |
+| [0012](0012-include-session-and-checkpoint-stores.md) | Include Session Store and Workflow Checkpoint Store | Proposed (revised for .NET by R-045 and D4, L-022; stands for Python) |
 | [0013](0013-establish-project-and-publishing-governance.md) | Establish project and publishing governance | Proposed (superseded for .NET by the Evergreen pipeline, L-019; still proposed for Python) |
 | [0014](0014-publish-only-tested-compatibility-ranges.md) | Publish only tested compatibility ranges | Proposed (revised for .NET by D3, L-021; stands for Python) |
 | [0015](0015-default-memory-persistence-to-fail-open.md) | Default Memory persistence to fail open | Proposed |

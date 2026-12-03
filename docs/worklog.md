@@ -592,3 +592,50 @@ Not changed. `CapabilityResult` keeps `ToDictionary(..., StringComparer.Ordinal)
 References to `review-feedback.md` stay in durable files while the branch is in progress; they go with the doc.
 
 Verified: `dotnet build MongoDB.AgentFramework.slnx -p:NetFrameworkTfm=net472` 0 warnings; fast loop 972 + 126 passed.
+
+### L-034 · 2026-12-03 · change · Fixes from the final whole-branch review (L-029, L-031)
+
+Four independent reviewers read the whole branch (CI and release machinery, the packed artifact and API, claims against
+reality plus security, whole-suite coverage and health). No blockers. Fixed here, on the fundamentals branch because
+that is where each problem was introduced; the coverage and test-double work is split out. IDs L-032 and L-033 are on the
+RAG/history branch, so the log has a gap until the two branches merge.
+
+SourceLink was broken in every shipped PDB: the explicit `Microsoft.SourceLink.GitHub` reference in
+`Directory.Build.targets` makes the SDK suppress its own built-in SourceLink targets (`SuppressImplicitGitSourceLink`
+when the package's `PkgMicrosoft_SourceLink_Common` property is set) while the package's own targets are never
+imported, so no `.sourcelink.json` was generated; a stale `net9.0` file from the dropped target masked it. The reference
+and its `PackageVersion` are removed. `evergreen/verify-sourcelink.sh` fails a pack when a Release build has no SourceLink
+file for any target framework (skipped without an `origin` remote); `pack-packages.sh` and the PR build run it. Checked
+by packing: all four PDBs carry the GitHub mapping and no local paths, and the check fails when a file is removed.
+
+Credentials: `fetch-kondukto-token.sh` and `sign-packages.sh` wrote `kondukto_credentials.env` and `signing-envfile` into
+the working tree with default permissions (the signing file appended on every run). Both now live under the git-ignored
+`artifacts/`, are created readable only by the current user, and the signing file is removed after use; both names are
+also in `.gitignore`. `sign-packages.sh` is sourced by Evergreen, so it uses a subshell umask and no trap. The jsign
+command line lost its confusing nested quotes but expands the same. Not run end to end (no credentials).
+
+Test infrastructure: `AtlasLocalFixture` publishes the unauthenticated container port on `127.0.0.1` only (checked with
+`docker ps`; this breaks a remote `DOCKER_HOST`, which the user accepted). Test runs pass `--blame-hang-timeout 10m
+--blame-hang-dump-type none` in `run-tests.sh`, the smoke script and the workflows, so a single hung test is killed
+(checked: a 4 s timeout aborts a run and names the test). Workflows: `timeout-minutes` on the integration and
+compatibility jobs, concurrency groups on the build and integration workflows, `matrix.version` passed through `env:`, the
+integration preflight requires only `MONGODB_URI` (`MONGODB_DATABASE` is read only by the RAG tests in pre-provisioned
+mode), the PR build's pack step passes `--include-symbols -p:SymbolPackageFormat=snupkg` so the upload finds a symbols
+package, and CodeQL builds `MongoDB.AgentFramework.slnx` explicitly (`build-mode: manual`) because autobuild looks for
+`.sln`/`.csproj`.
+
+Other: `push-packages.sh` wait loop now increments its counter (inherited bug from `mongo-efcore-provider`, which should
+be told); symbols already go to the symbol server because `dotnet nuget push` pushes a `.snupkg` beside the `.nupkg`
+unless `--no-symbols` is passed (a comment records this; the user decided symbols should be published). A package icon
+is added, the same `packageIcon.png` that `mongo-efcore-provider` and the C# driver ship. The ADR 0012 index row cites
+L-022, the compatibility matrix doc describes the removed `dotnet-quality.yml` in the past tense, a csproj comment records
+that the packed net11.0 dependency group omits `Microsoft.Extensions.Logging.Abstractions` (it arrives transitively), and
+`evergreen/README.md` documents the new script, credential location and timeout.
+
+Not changed. The 18 public overrides without a `<summary>` already have `<inheritdoc />`, the standard form. The
+reviewer's suggestion to add an explicit `Microsoft.NETFramework.ReferenceAssemblies.net472` reference was not applied: it
+can't be checked without Windows, and the first Windows CI run will show whether the targeting pack is present.
+
+Verified on macOS: `-p:NetFrameworkTfm=net472` build 0 warnings; full suite on net8.0, net10.0 and net11.0 plus the
+ingestion tests all pass (the two R-026/R-027 skips still exist on this branch); `TEST_SUITE=unit bash
+dotnet/evergreen/run-tests.sh` exits 0; the four workflows parse; the shell scripts pass `bash -n`.

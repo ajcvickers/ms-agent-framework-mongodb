@@ -1,9 +1,9 @@
 <Project>
 
   <ItemGroup Condition="'$(IsPackable)' == 'true'">
-    <PackageReference Include="Microsoft.SourceLink.GitHub" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers" />
     <!-- Imported-file relative paths resolve against the importing project, so use this file's own directory for the README. -->
     <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="" />
+    <None Include="$(MSBuildThisFileDirectory)packageIcon.png" Pack="true" PackagePath="" />
   </ItemGroup>
 
 </Project>

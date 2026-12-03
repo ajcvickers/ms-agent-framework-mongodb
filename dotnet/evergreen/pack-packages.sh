@@ -12,3 +12,5 @@ echo Creating nuget package "$PACKAGE_VERSION" using Release build configuration
 
 dotnet clean ./MongoDB.AgentFramework.slnx -c Release
 dotnet pack ./src/MongoDB.AgentFramework/MongoDB.AgentFramework.csproj -o ./artifacts/nuget -c Release -p:Version="$PACKAGE_VERSION" --include-symbols -p:SymbolPackageFormat=snupkg -p:ContinuousIntegrationBuild=true
+
+bash ./evergreen/verify-sourcelink.sh
