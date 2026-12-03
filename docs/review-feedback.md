@@ -73,6 +73,7 @@ Optional: a line or two, only if the title isn't enough.
 | [R-044](#r-044-no-sample-or-test-runs-a-real-agent) | No sample or test runs a real agent | major |
 | [R-045](#r-045-derive-the-session-store-from-agentsessionstore) | Derive the session store from AgentSessionStore | major |
 | [R-046](#r-046-package-cannot-be-used-with-current-maf) | Package cannot be used with current MAF | blocker |
+| [R-047](#r-047-chat-history-crashes-when-the-rag-provider-is-on-the-same-agent) | Chat History crashes when the RAG provider is on the same agent | blocker |
 
 ## Cross-cutting
 
@@ -230,6 +231,13 @@ Messages go through `BsonDocument.Parse`, which the session store's own comment 
 **Severity:** major
 
 About 2N+4 sequential round trips per save. Reservation documents left by a crash have no TTL.
+
+### R-047: Chat History crashes when the RAG provider is on the same agent
+
+**Severity:** blocker
+
+`StoreChatHistoryAsync` serializes the RAG message's attached `MongoDBRAGResult` (a `BsonDocument`) with
+System.Text.Json, which throws `InvalidCastException`. Found by the end-to-end tests on `dotnet-fundamentals`.
 
 ## RAG (vector, full-text, hybrid)
 
