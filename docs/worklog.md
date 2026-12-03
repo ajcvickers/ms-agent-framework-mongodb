@@ -559,3 +559,10 @@ overridden the RS0026/RS0027 errors reappear, proving the analyzer runs there). 
 file is byte-identical afterwards (`cmp`) and no other NuGet config remains; a second smoke run with no pre-existing
 file leaves none behind. The three edited YAML files parse. `.github/dependabot.yml`, `dotnet-build.yml` and
 `dotnet-integration.yml` parse with `yaml.safe_load`.
+
+### L-030 · 2026-12-03 · decision · No `dotnet format --verify-no-changes` in the PR build
+
+Not added back after Task 8 retired it. With no code-style rules in `dotnet/.editorconfig`, it would enforce only
+default whitespace formatting (analyzer warnings already fail the build through `TreatWarningsAsErrors`), and
+`mongo-mevd-provider` doesn't run it either. Revisit together with MEVD if the providers adopt shared style rules, in
+which case `EnforceCodeStyleInBuild` is the better place to enforce them.
