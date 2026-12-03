@@ -19,6 +19,7 @@ wait_until_package_is_available ()
     if [ -z "$resp" ]; then
       echo "sleeping for 15 seconds..."
       sleep 15
+      count=$((count + 1))
     fi
   done
 
@@ -51,6 +52,8 @@ if [ -z "$NUGET_SIGN_CERTIFICATE_FINGERPRINT" ]; then
 fi
 
 dotnet nuget verify ./artifacts/nuget/MongoDB.AgentFramework."$PACKAGE_VERSION".nupkg --certificate-fingerprint "$NUGET_SIGN_CERTIFICATE_FINGERPRINT"
+# A MongoDB.AgentFramework.<version>.snupkg beside the .nupkg (pack-packages.sh makes one) is pushed to the symbol
+# server by this same command; pass --no-symbols to skip it.
 dotnet nuget push --source "$PACKAGES_SOURCE" --api-key "$PACKAGES_SOURCE_KEY" ./artifacts/nuget/MongoDB.AgentFramework."$PACKAGE_VERSION".nupkg
 
 wait_until_package_is_available "MongoDB.AgentFramework" "$PACKAGE_VERSION"

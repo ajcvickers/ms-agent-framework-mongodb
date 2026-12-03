@@ -115,9 +115,12 @@ jobs:
         uses: github/codeql-action/init@e60ea984bd3baa95954f2856bcf24f9eaba46637 # v3.37.5
         with:
           languages: csharp
+          build-mode: manual
 
-      - name: Build (autobuild)
-        uses: github/codeql-action/autobuild@e60ea984bd3baa95954f2856bcf24f9eaba46637 # v3.37.5
+      # Autobuild looks for .sln/.csproj files; the solution here is a .slnx under dotnet/, so build it explicitly.
+      - name: Build
+        working-directory: dotnet
+        run: dotnet build ./MongoDB.AgentFramework.slnx --configuration Release
 
       - name: Perform CodeQL analysis
         uses: github/codeql-action/analyze@e60ea984bd3baa95954f2856bcf24f9eaba46637 # v3.37.5

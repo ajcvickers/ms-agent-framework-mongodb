@@ -1,5 +1,6 @@
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
+using Docker.DotNet.Models;
 
 [assembly: AssemblyFixture(typeof(MongoDB.AgentFramework.Tests.Infrastructure.AtlasLocalFixture))]
 
@@ -25,6 +26,8 @@ namespace MongoDB.AgentFramework.Tests.Infrastructure;
 /// </remarks>
 public sealed class AtlasLocalFixture : IAsyncLifetime
 {
+    private const string LoopbackAddress = "127.0.0.1";
+
     private static readonly Lazy<Task> s_start = new(StartAsync);
     private static IContainer? s_container;
 
@@ -52,8 +55,16 @@ public sealed class AtlasLocalFixture : IAsyncLifetime
         try
         {
             // Testcontainers 4.17 obsoletes the parameterless ContainerBuilder() + WithImage(...) form.
+            // The container has no authentication, so publish its port on the loopback interface only.
             s_container = new ContainerBuilder(MongoTestEnvironment.AtlasLocalImage)
                 .WithPortBinding(27017, assignRandomHostPort: true)
+                .WithCreateParameterModifier(parameters =>
+                {
+                    parameters.HostConfig ??= new HostConfig();
+                    parameters.HostConfig.PortBindings ??= new Dictionary<string, IList<PortBinding>>();
+                    parameters.HostConfig.PortBindings["27017/tcp"] =
+                        [new PortBinding { HostIP = LoopbackAddress, HostPort = "0" }];
+                })
                 .WithWaitStrategy(Wait.ForUnixContainer().UntilContainerIsHealthy())
                 .Build();
             await s_container.StartAsync().ConfigureAwait(false);
@@ -64,6 +75,6 @@ public sealed class AtlasLocalFixture : IAsyncLifetime
         }
 
         MongoTestEnvironment.Uri =
-            $"mongodb://{s_container.Hostname}:{s_container.GetMappedPublicPort(27017)}/?directConnection=true";
+            $"mongodb://{LoopbackAddress}:{s_container.GetMappedPublicPort(27017)}/?directConnection=true";
     }
 }

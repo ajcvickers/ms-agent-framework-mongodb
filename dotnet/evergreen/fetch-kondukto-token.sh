@@ -10,4 +10,7 @@ set -o errexit  # Exit the script with error if any of the commands fail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 kondukto_token=$(aws secretsmanager get-secret-value --secret-id "kondukto-token" --region "us-east-1" --query 'SecretString' --output text)
-echo "KONDUKTO_TOKEN=$kondukto_token" > ${PWD}/kondukto_credentials.env
+
+# artifacts/ is git-ignored; the file is readable only by the current user.
+mkdir -p artifacts
+(umask 077 && echo "KONDUKTO_TOKEN=$kondukto_token" > artifacts/kondukto_credentials.env)

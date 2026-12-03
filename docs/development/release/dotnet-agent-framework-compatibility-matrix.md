@@ -147,16 +147,15 @@ counts, not console-output heuristics.
 
 `.github/workflows/dotnet-quality.yml` first resolved the oldest and newest
 common listed stable versions from the official NuGet V3 registration APIs that
-still satisfy the package's declared `[1.13.0,1.17.0)` support range, then
-runs a `dotnet-agent-framework-compat` matrix invoking the same
+still satisfied the package's then-declared `[1.13.0,1.17.0)` support range,
+then ran a `dotnet-agent-framework-compat` matrix invoking the same
 `verify-agent-framework-compatibility.ps1` script with
-`-Configuration Release -Versions "<exact version>"`. It is a separate job
-(not an extra `dotnet-quality` matrix dimension) because it re-restores/
-re-builds against a genuinely different dependency version per entry, rather
-than exercising the `dotnet-quality` job's own OS/tooling variance. It
-requires no secrets and runs on every pull request, including from forks. This
-verifies the declared support bounds and does not silently widen
-`[1.13.0,1.17.0)`.
+`-Configuration Release -Versions "<exact version>"`. It was a separate job
+(not an extra `dotnet-quality` matrix dimension) because it re-restored and
+re-built against a genuinely different dependency version per entry. It needed
+no secrets and ran on every pull request, including from forks. The range it
+checked no longer exists: dependencies are minimum-only (L-021, L-023), and the
+weekly workflow tests the latest stable and preview Agent Framework.
 
 The manual/scheduled `dotnet-agent-framework-compatibility.yml` workflow tests
 latest stable, latest preview if one exists, and an optional exact common
