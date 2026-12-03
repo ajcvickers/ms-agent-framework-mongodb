@@ -13,7 +13,7 @@ namespace MongoDB.AgentFramework.Tests.EndToEnd;
 /// End-to-end tests that drive the package the way a user does: a real <see cref="ChatClientAgent"/> over a
 /// scripted <see cref="RecordingChatClient"/>, with the MongoDB providers wired through
 /// <see cref="ChatClientAgentOptions.ChatHistoryProvider"/> and <see cref="ChatClientAgentOptions.AIContextProviders"/>.
-/// These exercise the composition seams the unit tests cannot, which is how R-026 and R-027 went unnoticed (R-044).
+/// These exercise the composition seams the unit tests cannot.
 /// </summary>
 public sealed class AgentRunTests : IAsyncLifetime
 {
@@ -50,7 +50,7 @@ public sealed class AgentRunTests : IAsyncLifetime
         {
             ApplicationId = "end-to-end",
             AgentId = "history-agent",
-            // R-015: the provider takes its session id from options, so one instance serves one conversation.
+            // The provider takes its session id from options, so one instance serves one conversation.
             SessionId = "session-a",
         };
         await using var history = new MongoDBChatHistoryProvider(collection, options);

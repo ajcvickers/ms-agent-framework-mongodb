@@ -1,5 +1,10 @@
 # .NET Agent Framework compatibility matrix
 
+> **Partly superseded (2026-12-02):** the compatibility range and the packaging workflows and scripts this page
+> describes changed. Floors are minimum-only on 1.28.0 and the weekly run floats the latest of every runtime
+> dependency (L-021, L-023, L-024 in the [decision log](../../worklog.md)); CI and release moved to Evergreen (L-020).
+> Kept as background.
+
 This document supplements [dotnet-packaging-release.md](dotnet-packaging-release.md)
 and is governed by the same specifications:
 [packages.md](../../spec/packages.md),

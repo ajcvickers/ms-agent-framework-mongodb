@@ -117,7 +117,7 @@ public sealed class MongoDBMemoryBehaviorTests
     public async Task StoreAndSearchNeverCreateTheVectorSearchIndex()
     {
         // Runtime persistence and retrieval are read-only with respect to index management: the Vector Search
-        // index is created only by the explicit EnsureVectorSearchIndexAsync provisioning method (R-017).
+        // index is created only by the explicit EnsureVectorSearchIndexAsync provisioning method.
         var state = new MemoryCollectionState();
         MongoDBMemoryProvider provider = CreateProvider(state);
         var scope = new MongoDBMemoryScope(userId: "user");
