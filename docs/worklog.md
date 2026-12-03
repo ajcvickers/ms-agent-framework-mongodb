@@ -640,6 +640,13 @@ also ran 11 mutations of the production code, all caught):
   type, null source name, JSON carries no result metadata, in-memory history with the external-only filter, streaming
   and non-streaming history + RAG, embedded queries never contain chunk text, and both Memory/RAG provider orders.
 
+### L-033 · 2026-12-03 · change · Start an upstream issues list in the review doc (L-032)
+
+`docs/review-feedback.md` gets an "Upstream issues" section with its own IDs (`U-001` onwards) for problems in
+dependencies that we work around or document but can't fix here: the in-memory chat history storing context-provider
+messages (U-001), `ChatMessage.Text` joining text parts with no separator (U-002), and NuGet restore breaking under a
+symlinked path (U-003, needs a minimal repro). None is filed yet. The Google Doc copy doesn't have it.
+
 ### L-034 · 2026-12-03 · change · Fixes from the final whole-branch review (L-029, L-031)
 
 Four independent reviewers read the whole branch (CI and release machinery, the packed artifact and API, claims against
