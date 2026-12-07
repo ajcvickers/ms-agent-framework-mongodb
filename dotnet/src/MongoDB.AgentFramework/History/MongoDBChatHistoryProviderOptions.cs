@@ -29,7 +29,11 @@ public sealed record MongoDBChatHistoryProviderOptions
     /// <summary>Gets the optional complete retrieval deadline.</summary>
     public TimeSpan? RetrievalTimeout { get; init; }
 
-    /// <summary>Gets the optional complete persistence deadline.</summary>
+    /// <summary>
+    /// Gets the optional complete persistence deadline for a save or clear. It defaults to none; set one where a save or
+    /// clear could wait, for example on a replica set that cannot reach a majority for the transaction's majority write
+    /// concern.
+    /// </summary>
     public TimeSpan? PersistenceTimeout { get; init; }
 
     /// <summary>Gets the base-provider filter applied to loaded history.</summary>

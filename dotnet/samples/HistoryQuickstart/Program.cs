@@ -24,6 +24,8 @@ await using var history = new MongoDBChatHistoryProvider(
         MaxMessages = 20,
     });
 
+// SaveMessagesAsync and ClearMessagesAsync use a transaction, so MONGODB_URI must point at a replica set, sharded
+// cluster or mongos (Atlas Local works). Against a standalone mongod they throw MongoDBCapabilityException.
 await history.EnsureIndexesAsync();
 await history.SaveMessagesAsync(
     sessionId,

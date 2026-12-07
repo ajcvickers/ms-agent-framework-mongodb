@@ -25,6 +25,34 @@ public sealed class MongoDBCheckpointStoreIntegrationTests : IAsyncLifetime
         _client?.Dispose();
     }
 
+    // A client default read concern of "available" or "linearizable" is rejected inside a transaction unless the
+    // transaction pins its own.
+    [Theory]
+    [Trait("Category", "integration-persistence")]
+    [Trait("Category", "Integration")]
+    [InlineData("available")]
+    [InlineData("linearizable")]
+    public async Task ASaveSucceedsOnAClientWhoseDefaultReadConcernIsNotAllowedInATransaction(string level)
+    {
+        _databaseName = MongoTestEnvironment.CreateDatabaseName("checkpointreadconcern");
+        MongoClientSettings settings = MongoClientSettings.FromConnectionString(MongoTestEnvironment.Uri);
+        settings.ReadConcern = new ReadConcern(level == "available" ? ReadConcernLevel.Available : ReadConcernLevel.Linearizable);
+        using var client = new MongoClient(settings);
+        var store = new MongoDBCheckpointStore(
+            client.GetDatabase(_databaseName).GetCollection<MongoDB.Bson.BsonDocument>("checkpoints"),
+            new MongoDBCheckpointStoreOptions
+            {
+                TenantId = "tenant",
+                WorkflowId = "workflow",
+                ContinuationTokenSigningKey = CheckpointStoreTestSigningKey.Bytes,
+            });
+
+        MongoDBCheckpointRecord saved = await store.SaveCheckpointAsync(
+            "run", "root", JsonDocument.Parse("""{"step":1}""").RootElement);
+
+        Assert.Equal(1L, saved.Sequence);
+    }
+
     [Fact]
     [Trait("Category", "integration-persistence")]
     [Trait("Category", "Integration")]

@@ -192,37 +192,6 @@ public sealed class MongoDBChatHistoryIntegrationTests : IAsyncLifetime
     [Fact]
     [Trait("Category", "integration-history")]
     [Trait("Category", "Integration")]
-    public async Task PartialWriteRetriedByANewProviderInstanceConverges()
-    {
-        IMongoCollection<MongoDB.Bson.BsonDocument> real =
-            NewCollection(nameof(PartialWriteRetriedByANewProviderInstanceConverges));
-        IMongoCollection<MongoDB.Bson.BsonDocument> faulty = FailingCollectionProxy.Create(real, failOnMessageInsert: 2);
-        await using var first = new MongoDBChatHistoryProvider(faulty, RealOptions("retry"));
-        await first.EnsureIndexesAsync();
-
-        await Assert.ThrowsAsync<MongoDBPersistenceException>(
-            () => first.SaveMessagesAsync("retry", LosslessMessageFixtures.Create()));
-
-        Assert.Equal(1, await CountAsync(real, "message"));
-        Assert.Equal(1, await CountAsync(real, "reservation"));
-
-        // A different instance has no in-memory retry state: it must find the reservation through the batch
-        // fingerprint and reuse the stored first message by comparing its Binary payload on the real server.
-        await using var second = new MongoDBChatHistoryProvider(real, RealOptions("retry"));
-        await second.SaveMessagesAsync("retry", LosslessMessageFixtures.Create());
-
-        LosslessMessageFixtures.AssertExact(LosslessMessageFixtures.Create(), await second.GetMessagesAsync("retry"));
-        List<MongoDB.Bson.BsonDocument> stored = await real
-            .Find(MongoDB.Driver.Builders<MongoDB.Bson.BsonDocument>.Filter.Eq("_kind", "message"))
-            .Sort(MongoDB.Driver.Builders<MongoDB.Bson.BsonDocument>.Sort.Ascending("sequence"))
-            .ToListAsync();
-        Assert.Equal([1L, 2, 3, 4, 5], stored.Select(d => d["sequence"].ToInt64()));
-        Assert.Equal(0, await CountAsync(real, "reservation"));
-    }
-
-    [Fact]
-    [Trait("Category", "integration-history")]
-    [Trait("Category", "Integration")]
     public async Task VersionTwoDocumentsInARealCollectionAreRejectedAndClearable()
     {
         IMongoCollection<MongoDB.Bson.BsonDocument> collection =

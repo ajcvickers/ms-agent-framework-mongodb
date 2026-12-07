@@ -142,6 +142,12 @@ providers (RAG chunks, recalled memories), messages replayed from history and me
 left out. Set `StoreInputRequestMessageFilter` to change that. Agent Framework's own `InMemoryChatHistoryProvider`
 stores injected context, so with it set `StorageInputRequestMessageFilter` to keep only `External` messages.
 
+Saving history runs in one transaction, so a batch is atomic, and clearing uses one for the counter and the last messages
+(a very large session is deleted in batches first, so a clear that fails part way is finished by running it again). The deployment
+must support multi-document transactions: a replica set or sharded cluster (a single-node replica set, including Atlas Local,
+works). A plain standalone `mongod` fails with `MongoDBCapabilityException`. The transactions use majority write concern, so on a
+replica set that cannot reach a majority they wait until `PersistenceTimeout` (set one).
+
 `EnsureIndexesAsync` is the only mutating provisioning operation. Runtime history
 does not use MongoDB Search or the Memory collection. `ClearMessagesAsync` rejects
 any session other than the configured authorization scope. Unknown stored versions
@@ -176,7 +182,8 @@ defect in this package. Choose one history owner:
   conflict resolves by disengaging the provider for that invocation instead of
   throwing.
 
-Run the sample after setting `MONGODB_URI` and `MONGODB_DATABASE`:
+Run the sample after setting `MONGODB_URI` and `MONGODB_DATABASE`. The deployment must support transactions (a replica set or
+sharded cluster, such as Atlas Local); a plain standalone `mongod` fails with `MongoDBCapabilityException`:
 
 ```powershell
 dotnet run --project samples\HistoryQuickstart\HistoryQuickstart.csproj

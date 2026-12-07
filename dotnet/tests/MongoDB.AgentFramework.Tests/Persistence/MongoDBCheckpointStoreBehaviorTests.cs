@@ -400,6 +400,23 @@ public sealed class MongoDBCheckpointStoreBehaviorTests
     }
 
     [Fact]
+    public async Task ClientSideStandaloneNotSupportedExceptionBecomesACapabilityException()
+    {
+        var state = new CheckpointCollectionState
+        {
+            TransactionsUnsupportedException =
+                new NotSupportedException("Standalone servers do not support transactions."),
+        };
+        var store = CreateStore(state);
+
+        MongoDBCapabilityException exception = await Assert.ThrowsAsync<MongoDBCapabilityException>(() =>
+            store.SaveCheckpointAsync("session-x", "cp-1", JsonSerializer.SerializeToElement("value")));
+
+        Assert.IsType<NotSupportedException>(exception.InnerException);
+        Assert.Empty(state.Documents);
+    }
+
+    [Fact]
     public async Task SaveCheckpointAsyncThrowsCapabilityExceptionWhenDeploymentDoesNotSupportTransactions()
     {
         var state = new CheckpointCollectionState
@@ -605,6 +622,21 @@ public sealed class MongoDBCheckpointStoreBehaviorTests
             () => store.LoadCheckpointAsync("session-x", "cp-1"));
 
         Assert.IsType<MongoCommandException>(exception.InnerException);
+    }
+
+    [Fact]
+    public async Task ADriverTimeoutIsReportedAsAPersistenceOrRetrievalFailure()
+    {
+        var state = new CheckpointCollectionState { FindException = new TimeoutException("server selection") };
+        var store = CreateStore(state);
+
+        MongoDBRetrievalException load = await Assert.ThrowsAsync<MongoDBRetrievalException>(
+            () => store.LoadCheckpointAsync("session-x", "cp-1"));
+        Assert.IsType<TimeoutException>(load.InnerException);
+
+        MongoDBPersistenceException save = await Assert.ThrowsAsync<MongoDBPersistenceException>(
+            () => store.SaveCheckpointAsync("session-x", "cp-1", JsonSerializer.SerializeToElement("value")));
+        Assert.IsType<TimeoutException>(save.InnerException);
     }
 
     [Fact]

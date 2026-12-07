@@ -238,7 +238,7 @@ public sealed class MongoDBChatHistoryBehaviorTests
     }
 
     [Fact]
-    public async Task PartialRetryFillsReservedSequencesBeforeLaterBatch()
+    public async Task FailedBatchIsAtomicAndWhenRetriedAfterALaterBatchIsOrderedAfterIt()
     {
         var state = new HistoryCollectionState();
         int inserts = 0;
@@ -255,13 +255,8 @@ public sealed class MongoDBChatHistoryBehaviorTests
 
         await Assert.ThrowsAsync<MongoDBPersistenceException>(
             () => provider.SaveMessagesAsync("session", firstBatch));
-        BsonDocument reservation =
-            state.Documents.Single(document => document["_kind"] == "reservation");
-        Assert.Equal(1L, reservation["first_sequence"].AsInt64);
-        Assert.Equal(2, reservation["count"].AsInt32);
-        Assert.True(reservation["tenant_id"].IsBsonNull);
-        Assert.True(reservation["user_id"].IsBsonNull);
-        Assert.True(reservation["scope_discriminator"].IsString);
+        Assert.Empty(MessageDocuments(state));
+        Assert.DoesNotContain(state.Documents, document => document["_kind"] == "sequence");
         state.InsertHandler = null;
         await provider.SaveMessagesAsync(
             "session",
@@ -271,15 +266,15 @@ public sealed class MongoDBChatHistoryBehaviorTests
         Assert.Equal(
             new Dictionary<string, long>
             {
-                ["a"] = 1,
-                ["b"] = 2,
-                ["later"] = 3,
+                ["later"] = 1,
+                ["a"] = 2,
+                ["b"] = 3,
             },
             MessageDocuments(state).ToDictionary(
                 document => document["message_id"].AsString,
                 document => document["sequence"].AsInt64));
         Assert.Equal(
-            ["a", "b", "later"],
+            ["later", "a", "b"],
             (await provider.GetMessagesAsync("session")).Select(message => message.MessageId));
         Assert.DoesNotContain(
             state.Documents,
@@ -344,10 +339,12 @@ public sealed class MongoDBChatHistoryBehaviorTests
         var state = new HistoryCollectionState();
         var firstStarted = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
-        int insertNumber = 0;
-        state.InsertHandler = async (_, cancellationToken) =>
+        int transactionNumber = 0;
+        // Hold the first attempt just before its transaction (the fake serializes transaction bodies, so holding
+        // it inside would block the second attempt). Its fallback id is already in the session state by then.
+        state.BeforeTransaction = async cancellationToken =>
         {
-            if (Interlocked.Increment(ref insertNumber) == 1)
+            if (Interlocked.Increment(ref transactionNumber) == 1)
             {
                 firstStarted.SetResult();
                 await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
@@ -360,7 +357,12 @@ public sealed class MongoDBChatHistoryBehaviorTests
             Invoked(original, "retry me"),
             cancellation.Token).AsTask();
         await firstStarted.Task;
-        string inFlightId = state.InsertAttempts[0]["stable_message_id"].AsString;
+        // The in-flight state holds the attempt id and the fallback id; both are GUIDs.
+        string[] persistedIds = System.Text.RegularExpressions.Regex.Matches(
+            original.StateBag.Serialize().GetRawText(),
+            "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+            .Cast<System.Text.RegularExpressions.Match>().Select(match => match.Value).ToArray();
+        Assert.NotEmpty(persistedIds);
 
         var restored = new TestSession(
             AgentSessionStateBag.Deserialize(original.StateBag.Serialize()));
@@ -369,7 +371,7 @@ public sealed class MongoDBChatHistoryBehaviorTests
         cancellation.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => firstAttempt);
 
-        Assert.Equal(inFlightId, state.InsertAttempts[1]["stable_message_id"].AsString);
+        Assert.Contains(state.InsertAttempts[0]["stable_message_id"].AsString, persistedIds);
         Assert.False(restored.StateBag.TryGetValue<Dictionary<string, object>>(
             recreatedProvider.StateKeys.Single(),
             out _));
@@ -412,7 +414,9 @@ public sealed class MongoDBChatHistoryBehaviorTests
         var bothStarted = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
         int started = 0;
-        state.InsertHandler = async (_, cancellationToken) =>
+        // The fake serializes transaction bodies (a write conflict on the counter would), so hold both attempts
+        // before the transaction instead of inside it. Both have already allocated their fallback ids.
+        state.BeforeTransaction = async cancellationToken =>
         {
             if (Interlocked.Increment(ref started) == 2)
             {

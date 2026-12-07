@@ -77,6 +77,11 @@ Optional: a line or two, only if the title isn't enough.
 | [R-048](#r-048-concurrent-first-writers-to-a-new-chat-history-session-fail) | Concurrent first writers to a new Chat History session fail | major |
 | [R-049](#r-049-oversized-chat-history-message-throws-a-raw-formatexception) | Oversized Chat History message throws a raw FormatException | minor |
 | [R-050](#r-050-hand-written-test-doubles-hide-server-behavior) | Hand-written test doubles hide server behavior | major |
+| [R-051](#r-051-checkpoint-store-misses-the-client-side-standalone-error) | Checkpoint store misses the client-side standalone error | minor |
+| [R-052](#r-052-stored-payloads-are-not-human-readable) | Stored Chat History, session and checkpoint payloads are not human-readable | question |
+| [R-053](#r-053-checkpoint-store-transactions-strand-on-cancellation-and-fail-on-some-client-read-concerns) | Checkpoint store transactions strand on cancellation and fail on some client read concerns | major |
+| [R-054](#r-054-tool-approval-with-the-default-per-run-history-persistence-breaks-the-session) | Tool approval with the default per-run history persistence breaks the session | major |
+| [R-055](#r-055-the-history-cancellation-tests-have-not-run-on-real-atlas) | The History cancellation tests have not run on real Atlas | minor |
 | [R-056](#r-056-wall-clock-deadline-tests-are-flaky) | Wall-clock deadline tests are flaky | minor |
 
 ## Cross-cutting
@@ -236,6 +241,8 @@ Messages go through `BsonDocument.Parse`, which the session store's own comment 
 
 About 2N+4 sequential round trips per save. Reservation documents left by a crash have no TTL.
 
+**Resolved 2026-12-04 (L-037, L-038):** save is one transaction; reservations are gone. A clear removes any left by earlier builds.
+
 ### R-047: Chat History crashes when the RAG provider is on the same agent
 
 **Severity:** blocker
@@ -251,15 +258,29 @@ The sequence counter is created by an upsert whose filter includes `_kind` and t
 upsert isn't retried by the server and isn't caught. Two writers to a new session often fail with `MongoDBPersistenceException`
 wrapping E11000 (4 of 25 rounds had both succeed on Atlas Local). The test double serializes `findAndModify`, so it can't show it.
 
+**Resolved 2026-12-04 (L-037, L-038):** the counter upsert runs inside the save transaction; concurrent first writers converge on real
+Atlas Local (25 rounds, distinct and identical batches).
+
 ### R-049: Oversized Chat History message throws a raw FormatException
 
 **Severity:** minor
 
-A message over 16 MB fails with `System.FormatException` ("larger than MaxDocumentSize"), not a `MongoDB*` exception, after the
-sequence counter and a reservation document were already written. A message just under the limit works.
+A message over 16 MB fails with `System.FormatException` ("larger than MaxDocumentSize"), not a `MongoDB*` exception. A message just
+under the limit works. Since L-037 nothing is left behind (the save is one transaction), but the exception type is unchanged.
 Since R-029 the stored size is the escaped JSON text, so escape-heavy content hits the limit sooner: emoji and other non-BMP
 characters take 12 bytes instead of 4, and `"`, `\` and control characters 2 instead of 1 (1.5M emoji now fail; they saved before).
 A pre-insert size check that throws a `MongoDB*` exception would fix both.
+
+### R-052: Stored payloads are not human-readable
+
+**Severity:** question
+
+Chat History (since R-029, L-035), the session store and the checkpoint store each keep their payload as the serializer's exact UTF-8
+JSON in BSON Binary, so `mongosh` and Compass show `BinData(0, "...")` (base64) and the payload can't be queried or indexed. The text is
+recoverable (`doc.<field>.buffer.toString('utf8')`). A BSON string would also be exact for valid text and readable, but the record doesn't
+say whether readability was weighed against Binary, and it is unchecked whether a string can hold every payload the serializers produce.
+Revisit for all three stores together: Binary or string, a schema or format version bump for each, the serialize and deserialize code, the
+duplicate and identity checks that compare bytes, and tests. Reading `message` in History is the case that prompted it.
 
 ## RAG (vector, full-text, hybrid)
 
@@ -297,6 +318,11 @@ TTL deletion is delayed, so expired documents can still be found.
 
 It won't work against a standalone server, which is common for local development.
 
+**Resolved 2026-12-04 (L-040):** keep the requirement. A standalone `mongod` is a degenerate deployment; Atlas Local (the test container)
+is a single-node replica set, and MongoDB has transactions, so the stores should use them rather than avoid them for one default.
+Chat History now requires transactions too (L-037). Remaining, both done: a clear `MongoDBCapabilityException`, and detection of the
+driver's client-side standalone error (R-051). No test runs against a real standalone `mongod`.
+
 ### R-033: Checkpoint listing downloads full payloads
 
 **Severity:** major
@@ -320,6 +346,54 @@ exist.
 
 MAF has shipped a public (experimental) `AgentSessionStore` in `Microsoft.Agents.AI.Abstractions` since 1.22.0, so the
 "no public session contract" premise behind R-043, the ADRs and the 1.0 blocker no longer holds.
+
+### R-051: Checkpoint store misses the client-side standalone error
+
+**Severity:** minor
+
+Against a standalone server the driver usually throws a client-side `NotSupportedException` ("Standalone servers do not
+support transactions") once the topology is connected, not server error code 20, so the store's code-20 check let the raw
+exception escape. Its test only threw a fabricated code-20 error. Fixed with the shared `MongoDBTransactionSupport` helper (L-038);
+no test runs against a real standalone `mongod`.
+
+### R-053: Checkpoint store transactions strand on cancellation and fail on some client read concerns
+
+**Severity:** major
+
+Found while reviewing the Chat History transaction change (L-041, L-043), whose History code is fixed; `MongoDBCheckpointStore.SaveCheckpointCoreAsync`
+(`WithTransactionAsync` around the sequence allocation and insert) has the same two problems and is not changed. (1) A cancelled or
+timed-out save ends its transaction client-side without the server being told (the driver aborts and commits with the cancelled token), so
+the server keeps the counter write open for 60 to 90 s and every later save to that session conflicts until then. History now aborts with its
+own short deadline and also marks the session dirty and sends `killSessions` (which is not available on Atlas M0 and Flex or to Stable API
+strict clients). (2) The transaction does not pin a read concern, so a client default of `available` or `linearizable` is rejected with
+code 72 (History pins `local`). Update the Checkpoint store the same way, with real-Atlas tests that use a client with its own server-session
+pool (a different `ApplicationName`); the Session store uses no transactions.
+
+**Part (2) fixed 2026-12-07 (L-044):** the Checkpoint transaction pins read concern `local`, primary reads and majority write concern,
+with a real-server test on clients that default to `available` and `linearizable`. Part (1), cancellation, is still open.
+
+### R-054: Tool approval with the default per-run history persistence breaks the session
+
+**Severity:** major
+
+Found while reviewing the Chat History transaction change (L-043); it fails the same way before that change. A `ChatClientAgent` with an
+`ApprovalRequiredAIFunction` and the default per-run persistence stores the assistant message that carries the `ToolApprovalRequest`; the
+approval-response run then emits an assistant message with the same `MessageId` and different content (the `FunctionCall`), so History
+rejects the batch as partly stored, or as incompatible stored data in the previous build, and every later run fails with
+`InvalidOperationException: ToolApprovalRequestContent found ... no matching ToolApprovalResponseContent`. The error text ("save it with new
+message IDs") is not actionable for the user. `RequirePerServiceCallChatHistoryPersistence = true` works. Decide how the identity model should
+treat a re-emitted id with different content, add an end-to-end approval test, and until then document the per-service-call workaround.
+
+### R-055: The History cancellation tests have not run on real Atlas
+
+**Severity:** minor
+
+Found by the review of the Chat History transaction change (L-044). `integration-history` is the category the weekly real-Atlas job runs,
+and `MongoDBChatHistoryCancelKillRaceTests` cannot run there: it builds a plain-TCP proxy from `MongoUrl.Create(uri).Server` (no TLS, no
+credentials, and no meaning for a `mongodb+srv` URI) and reads `$currentOp` with `allUsers`, which needs cluster privileges. The other
+cancel tests assume `killSessions` and Stable API behavior that M0 and Flex tiers differ on. Nobody has run any of them on Atlas. Once CI
+runs, run `integration-history` on a real cluster; make the kill-race test skip when the URI is not a plain host (a `Skip` needs this R-NNN)
+or move it out of `integration-history`.
 
 ### R-056: Wall-clock deadline tests are flaky
 
