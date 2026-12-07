@@ -16,7 +16,7 @@ namespace MongoDB.AgentFramework.Tests.History;
 public sealed class MongoDBChatHistoryRetryAndVersionTests
 {
     [Fact]
-    public async Task ExplicitIdBatchRetriedFromANewProviderReusesItsReservation()
+    public async Task ExplicitIdBatchRetriedFromANewProviderStoresOnceAfterALaterBatch()
     {
         var state = new HistoryCollectionState();
         int inserts = 0;
@@ -25,8 +25,8 @@ public sealed class MongoDBChatHistoryRetryAndVersionTests
             () => Create(state).SaveMessagesAsync("session", LosslessMessageFixtures.Create()));
         state.InsertHandler = null;
 
-        // A new instance has no in-memory retry state; the explicit-id token is derived from the batch fingerprint,
-        // so it only finds the reservation if the fingerprint is the same across instances.
+        // A failed batch is atomic, so nothing was stored; a new instance has no in-memory retry state and the
+        // retry is ordered after the later batch (commit order).
         MongoDBChatHistoryProvider recreated = Create(state);
         await recreated.SaveMessagesAsync(
             "session",
@@ -34,7 +34,7 @@ public sealed class MongoDBChatHistoryRetryAndVersionTests
         await recreated.SaveMessagesAsync("session", LosslessMessageFixtures.Create());
 
         Assert.Equal(
-            ["numbers", "text", "call", "result", "empty", "later"],
+            ["later", "numbers", "text", "call", "result", "empty"],
             Messages(state).OrderBy(d => d["sequence"].AsInt64).Select(d => d["message_id"].AsString));
         Assert.Equal([1L, 2L, 3L, 4L, 5L, 6L], Messages(state).Select(d => d["sequence"].AsInt64).Order());
         Assert.DoesNotContain(state.Documents, d => d["_kind"] == "reservation");
@@ -117,27 +117,6 @@ public sealed class MongoDBChatHistoryRetryAndVersionTests
             () => provider.SaveMessagesAsync("session", [message]));
 
         Assert.Contains("incompatible stored data", exception.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task ReservationFromAnOlderSchemaIsRejected()
-    {
-        var state = new HistoryCollectionState();
-        int inserts = 0;
-        state.InsertHandler = (_, _) => ++inserts == 2 ? Task.FromException(Offline()) : Task.CompletedTask;
-        ChatMessage[] batch =
-        [
-            new(ChatRole.User, "a") { MessageId = "a" },
-            new(ChatRole.User, "b") { MessageId = "b" },
-        ];
-        await Assert.ThrowsAsync<MongoDBPersistenceException>(() => Create(state).SaveMessagesAsync("session", batch));
-        state.InsertHandler = null;
-        state.Documents.Single(d => d["_kind"] == "reservation")["schema_version"] = 2;
-
-        MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(
-            () => Create(state).SaveMessagesAsync("session", batch));
-
-        Assert.Contains("reservation is incompatible", exception.Message, StringComparison.Ordinal);
     }
 
     [Theory]

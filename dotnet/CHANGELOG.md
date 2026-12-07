@@ -21,7 +21,12 @@ establish a public API compatibility baseline in the SemVer sense -- see
 - `MongoDBMemoryProvider` (`AIContextProvider`) and `MongoDBMemoryIndexManager`
   for scoped semantic conversation recall over MongoDB Vector Search.
 - `MongoDBChatHistoryProvider` (`ChatHistoryProvider`) for lossless, ordered
-  exact chat-history replay.
+  exact chat-history replay. Saving and clearing use transactions, so it needs a
+  replica set or sharded cluster: **a plain standalone `mongod` fails every save and
+  clear with `MongoDBCapabilityException`** (loading still works). A very large session
+  is cleared in batches, so a clear that fails part way is finished by running it again.
+  A driver `TimeoutException` (no server could be selected) from History surfaces as
+  `MongoDBPersistenceException` or `MongoDBRetrievalException`.
 - `MongoDBRAGProvider` (VectorAnn/ENN, FullText, HybridRrf), typed
   `MongoDBRAGFilter`, `MongoDBRAGContextProvider`, and
   `MongoDBRAGIndexManager` for read-only authoritative knowledge retrieval.
@@ -30,7 +35,11 @@ establish a public API compatibility baseline in the SemVer sense -- see
   public `AgentSessionStore` and adopting it is tracked as R-045. See
   [Session Store](../dotnet/README.md#session-store).
 - `MongoDBCheckpointStore` -- a real `JsonCheckpointStore` implementation for
-  resumable Agent Framework workflow checkpoint state and lineage.
+  resumable Agent Framework workflow checkpoint state and lineage. Its save uses a
+  transaction (replica set or sharded cluster; the driver's client-side standalone
+  error is reported as `MongoDBCapabilityException`), pins read concern, read
+  preference and write concern for it, and a driver `TimeoutException` surfaces as
+  `MongoDBPersistenceException` or `MongoDBRetrievalException`.
 - Documented the expected `InvalidOperationException` ("Only ConversationId or ChatHistoryProvider may be used")
   raised by MAF's `ChatClientAgent` when a service-managed-history chat client (the OpenAI/Azure OpenAI Responses
   client with stored output, OpenAI Conversations, Foundry agents) is combined with `MongoDBChatHistoryProvider`,

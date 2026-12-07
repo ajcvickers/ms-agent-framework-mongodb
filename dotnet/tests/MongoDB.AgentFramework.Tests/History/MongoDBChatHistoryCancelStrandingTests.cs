@@ -1,0 +1,114 @@
+using Microsoft.Extensions.AI;
+using MongoDB.AgentFramework.Tests.Infrastructure;
+using MongoDB.Bson;
+using MongoDB.Driver;
+
+namespace MongoDB.AgentFramework.Tests.History;
+
+/// <summary>
+/// A cancelled or timed-out save/clear must not leave its server transaction open, blocking the session for other
+/// application instances until the server's 60 s transaction lifetime. The next write comes from a client with a
+/// distinct appName: MongoClients built from the same settings share one driver cluster and server-session pool, so
+/// a same-URI "other" client reuses the stranded server session, whose next transaction number aborts the stranded
+/// transaction and hides the problem (so an interrupted provider must also have a private cluster).
+/// </summary>
+public sealed class MongoDBChatHistoryCancelStrandingTests : IAsyncLifetime
+{
+    private MongoClient _client = null!;
+    private readonly List<string> _databases = [];
+
+    public async ValueTask InitializeAsync()
+    {
+        await AtlasLocalFixture.EnsureStartedAsync();
+        _client = new MongoClient(MongoTestEnvironment.Uri);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        foreach (string database in _databases)
+        {
+            await _client.DropDatabaseAsync(database);
+        }
+
+        _client?.Dispose();
+    }
+
+    [Theory]
+    [Trait("Category", "integration-history")]
+    [Trait("Category", "Integration")]
+    [InlineData("save-cancelled")]   // caller cancels after the counter findAndModify, before the insert
+    [InlineData("save-deadline")]    // PersistenceTimeout fires after the counter findAndModify, before the insert
+    [InlineData("clear-cancelled")]  // caller cancels after the counter delete (the clear's first command), before the message delete
+    [InlineData("save-cancelled-strict-api")]  // as save-cancelled, on a Stable API strict client, which rejects killSessions
+    public async Task AnInterruptedTransactionDoesNotBlockAnotherApplicationInstance(string interruption)
+    {
+        string database = MongoTestEnvironment.CreateDatabaseName(nameof(MongoDBChatHistoryCancelStrandingTests));
+        _databases.Add(database);
+        // The interrupted instance gets a private cluster too, so no other test in this process can pick its stranded
+        // server session from a shared pool (a new transaction number on that session aborts the stranded transaction).
+        using MongoClient interruptedApplication =
+            TransactionTestInfrastructure.UnsharedClient(strictApi: interruption.EndsWith("strict-api", StringComparison.Ordinal));
+        IMongoCollection<BsonDocument> real =
+            interruptedApplication.GetDatabase(database).GetCollection<BsonDocument>("chat_history");
+        await using var seed = new MongoDBChatHistoryProvider(real, Options());
+        await seed.EnsureIndexesAsync();
+        await seed.SaveMessagesAsync("s", [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
+        using var cancellation = new CancellationTokenSource();
+        IMongoCollection<BsonDocument> intercepting = InterceptingCollectionProxy.Create(
+            real,
+            after: (name, _) =>
+            {
+                if (interruption == "clear-cancelled" && name == "DeleteOneAsync")
+                {
+                    cancellation.Cancel();
+                }
+
+                return Task.CompletedTask;
+            },
+            before: async (name, args) =>
+            {
+                if (interruption == "save-deadline" && name == "InsertManyAsync")
+                {
+                    await Task.Delay(Timeout.InfiniteTimeSpan, (CancellationToken)args[^1]!);
+                }
+                else if (interruption.StartsWith("save-cancelled", StringComparison.Ordinal) && name == "InsertManyAsync")
+                {
+                    cancellation.Cancel();
+                }
+            });
+        await using var interrupted = new MongoDBChatHistoryProvider(
+            intercepting, Options() with { PersistenceTimeout = TimeSpan.FromSeconds(2) });
+
+        switch (interruption)
+        {
+            case "save-cancelled":
+            case "save-cancelled-strict-api":
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => interrupted.SaveMessagesAsync(
+                    "s", [new ChatMessage(ChatRole.User, "x") { MessageId = "x" }], cancellation.Token));
+                break;
+            case "save-deadline":
+                await Assert.ThrowsAsync<MongoDBTimeoutException>(() => interrupted.SaveMessagesAsync(
+                    "s", [new ChatMessage(ChatRole.User, "x") { MessageId = "x" }]));
+                break;
+            default:
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(
+                    () => interrupted.ClearMessagesAsync("s", cancellation.Token));
+                break;
+        }
+
+        using MongoClient otherApplication = TransactionTestInfrastructure.UnsharedClient();
+        Assert.NotSame(interruptedApplication.Cluster, otherApplication.Cluster);
+        // Connect first so the deadline below measures only the wait for a stranded transaction (60 to 90 s when
+        // stranded), not client start-up under load.
+        await otherApplication.GetDatabase(database).RunCommandAsync<BsonDocument>(new BsonDocument("ping", 1));
+        await using var next = new MongoDBChatHistoryProvider(
+            otherApplication.GetDatabase(database).GetCollection<BsonDocument>("chat_history"),
+            Options() with { PersistenceTimeout = TimeSpan.FromSeconds(20) });
+
+        await next.SaveMessagesAsync("s", [new ChatMessage(ChatRole.User, "y") { MessageId = "y" }]);
+        Assert.Equal(2, await next.ClearMessagesAsync("s"));
+    }
+
+    private static MongoDBChatHistoryProviderOptions Options() =>
+        new() { ApplicationId = "stranding", AgentId = "stranding", SessionId = "s" };
+}

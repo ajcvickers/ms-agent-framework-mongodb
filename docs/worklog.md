@@ -755,3 +755,205 @@ EndToEnd, telemetry and API tests pass on net11.0 including the real Atlas Local
 back through `BsonDocument.Parse`) fails the exact read-back tests on both the double and Atlas Local; full
 `dotnet test MongoDB.AgentFramework.slnx` passes on net8.0, net10.0 and net11.0; `-p:NetFrameworkTfm=net472` builds with
 0 warnings. Not verified: the `net472` tests (can't run on macOS) and CI.
+
+### L-037 · 2026-12-04 · decision · Chat History save and clear use transactions (R-032)
+
+A save of N messages cost about 2N+4 sequential round trips (N duplicate finds, reservation find, counter upsert,
+reservation insert, N inserts, reservation delete) and reservation documents left by a crash had no TTL. The reservations
+existed so a retry after a partial write refilled the gaps with the original sequence numbers; no document records why
+transactions weren't used (the Checkpoint store already uses them). Decided: use multi-document transactions; a standalone
+`mongod` is a degenerate deployment and Atlas Local is a single-node replica set. Save does an `_id $in` pre-check, then one
+transaction (counter `$inc`, one ordered `InsertMany`); a duplicate key is resolved by re-reading the batch after the
+transaction returns. Accepted consequences: History requires transactions (`MongoDBCapabilityException` otherwise); order is
+commit order, so a batch retried after a later batch is ordered after it; a partly stored batch is a non-retryable conflict;
+clear is one transaction. Revises ADR 0008 for .NET only. An independent review of the design found duplicate-key detection
+missing `InsertMany`, a convergence check that could never succeed after an abort, and the client-side standalone error shape
+(all checked against the code and the driver source before acting). Spec and plan are untracked working notes.
+R-048 and the leftover part of R-049 are expected side effects, proven by tests below; R-049's exception type is untouched.
+
+### L-038 · 2026-12-04 · change · Chat History transactional save and clear (L-037, R-032)
+
+Save: one `$in` read, then `WithTransactionAsync` (majority write concern, primary reads) with the counter `FindOneAndUpdate`
+(`_id`-only filter) and one ordered `InsertMany`; reservation documents, the retry token and `ValidateReservation` are gone
+(`Token` in stored retry state is ignored, `RetryStateVersion` stays 2). `IsDuplicateKey` also matches `MongoBulkWriteException`.
+Cancellation handling was first left to the driver, which stranded transactions; fixed in L-041. Clear: messages, counter and any
+stale reservations in one transaction. New internal `MongoDBTransactionSupport` recognizes both the server's code 20 and the driver's client-side `NotSupportedException`; the Checkpoint store uses it (R-051).
+Test doubles gained a session/transaction chain with rollback, `InsertMany` and `$in`. Verified on real Atlas Local: a save is
+`find`, `findAndModify`, `insert`, `commitTransaction` for 1 and for 50 messages; 25 rounds of concurrent first writers
+(distinct and identical batches) all succeed with contiguous sequences (R-048 reproduced before the change); a failure after the
+insert leaves no messages and no counter; a commit applied but with a lost reply converges on retry with no burnt sequence; an
+oversized message in a batch leaves nothing behind; a partly stored batch conflicts; clear is atomic. (An earlier version of this entry also claimed a cancelled save doesn't block the
+next one and that saves racing clears never strand messages; the cancellation claim was wrong and the race test was vacuous, see L-041.)
+The real standalone `mongod`, sharded clusters, large-session clear and large batches were verified later by the reviewers (L-041).
+
+### L-039 · 2026-12-04 · decision · Revisit Chat History payload readability (R-052)
+
+Asked whether the Binary payload (L-035) makes stored history unreadable. It does in tools (base64 `BinData`), and the text is
+recoverable by decoding. Decided only to track it: added R-052 (question) to revisit Binary versus a BSON string. No code change. R-052 was then widened to the
+session and checkpoint stores, which already stored their payload the same way before R-029.
+
+### L-040 · 2026-12-04 · decision · R-019 resolved: keep the transaction requirement
+
+R-019 asked whether requiring transactions in the Checkpoint store is acceptable given standalone local servers. Decided: yes. A
+standalone `mongod` is a degenerate deployment, Atlas Local is a replica set, and the stores should use MongoDB's transactions rather
+than avoid them. Consistent with L-037 (Chat History now requires them too). The error is explicit (`MongoDBCapabilityException`) and
+the client-side standalone shape is detected (R-051). Also confirmed: R-051 stays recorded as fixed, and R-052 covers all three stores.
+
+### L-041 · 2026-12-04 · change · Fixes from four independent reviews of the transactional History change (L-037, L-038)
+
+Four fresh reviewers (coverage, regressions against the previous build, real-server transaction behavior, test infrastructure and docs) ran
+in copies. The cancellation, clear and read-concern findings were reproduced here on real Atlas Local before acting.
+- **A cancelled or timed-out save or clear stranded its server transaction for 60 to 90 s** (the driver ends the transaction with the
+  already-cancelled token and never sends `abortTransaction`), blocking later saves and clears from other application instances and
+  `dropDatabase`. Reported by three reviewers and reproduced here. L-038's claim that it wasn't reproduced was wrong: the tests used a
+  second `MongoClient` with the same settings, which shares the first one's cluster and server-session pool, and the next save reused
+  the stranded session, whose higher transaction number aborted it. On cancellation, save and clear now mark the session dirty and send
+  a best-effort, unawaited `killSessions` for it with its own 5 s timeout (a user can kill its own session without extra privilege;
+  awaiting it would slow the cancel when the network is what failed). Tests use a client with a different `ApplicationName`.
+  The Checkpoint store has the same pattern; not changed here.
+- **Clear never finished on a busy session** (it deleted the messages first, so every committed save conflicted its counter delete and
+  restarted it, until the driver's 120 s limit). It now deletes the counter first, so saves wait for the clear.
+- **Transaction read concern** is pinned to `local`: a client default of `available` or `linearizable` was rejected inside a transaction.
+- **Test coverage added:** write concern and read concern on the commit, the primary read of the pre-check, `created_at` and `expires_at`
+  and a MaxAge read, a held counter timing out a save and a clear, a mixed batch, overlapping explicit batches from two providers, large
+  batches (hundreds to thousands of messages, tens of MB), clear resetting the counter, a counter duplicate key being retryable (not
+  convergence), a tampered later message in a fully stored batch, a save that times out mid-transaction. The fake no longer lets a read
+  outside a transaction see its uncommitted inserts, throws the real bulk duplicate-key shape, and counts session starts.
+- **Docs and samples:** the History sample and its `.env.example` and README now say a replica set is required; the Checkpoint store doc and a
+  stale `cref` are corrected.
+- **Not changed, for decision:** a replica set that cannot reach majority (for example a PSA set with its secondary down) now hangs saves
+  and clears because majority write concern is forced (the previous build succeeded); a counter that falls behind stored messages wedges the
+  session until it is cleared (the previous build burned values and recovered); a batch the previous build had partly written is reported
+  as partly stored after an upgrade; rolling back to the previous build breaks sessions with pending retry state (the new build writes no
+  `Token`); a batch with duplicate message IDs gets a misleading message; the `_id $in` pre-check fails above roughly 430,000 ids; the
+  unsupported-deployment check matches the driver's message text; majority-read-concern races on a multi-node set are untested.
+- **Proved sound by the reviewers (on real servers):** a real standalone `mongod` (save, clear and the Checkpoint store raise
+  `MongoDBCapabilityException`, confirming R-051), sharded clusters on 8.x and 7.0, batches and clears of up to hundreds of thousands of small
+  messages and tens of MB, up to 500 concurrent writers to one session with contiguous unique sequences, duplicate-key shapes inside a
+  transaction, and upgrade compatibility with data from the previous build (old counter, indexes, retry state with a `Token`).
+
+### L-042 · 2026-12-04 · change · Decisions on the review's open items; counter repair, retry-state token, duplicate IDs, chunked pre-check
+
+Decided with the user, from L-041's "not changed" list: (1) document that a replica set that cannot reach majority makes saves and clears wait
+until `PersistenceTimeout` (done: development doc, README, ADR 0008); (2) repair a counter that has fallen behind the stored messages:
+on a duplicate key where none of the batch is stored, raise the counter to the highest stored sequence with `$max` and retry once, else report
+the conflict (the previous build self-healed this by burning values; without it the session stayed wedged until cleared); (3) nothing for a batch
+the previous build had partly written (the package is unreleased); (4) write a `Token` in new retry state again so the reservation-based build can
+still read it after a rollback (this build still loads state without one); (5) reject a batch that contains the same message ID twice before any
+write, with a clear message, and read the `_id $in` pre-check in chunks of 5,000 so a very large batch cannot exceed the server's message size
+limit (the old single read failed above about 430,000 ids); (6) filed R-053 to apply the cancellation and read-concern fixes to the Checkpoint
+store. Tests were written first and failed for the stated reasons: a deleted and a lowered counter, the token in persisted state, duplicate IDs,
+and the read count for a 10,001-message batch.
+
+### L-043 · 2026-12-04 · change · Fixes from the second round of four independent reviews (L-041, L-042)
+
+Four fresh reviewers (coverage, regressions, real-server transaction behavior, test infrastructure and docs) ran again in copies; findings
+were reproduced or measured on real servers before acting.
+- **Cancellation, again.** The `killSessions` backstop (L-041) is not available on Atlas M0 and Flex clusters or to Stable API strict clients
+  (the server rejects it and the error was swallowed, so a cancelled save stranded its transaction for 60 to 90 s there), and it can reach the
+  server before the transaction-starting command it was meant to end (about 1 in 300 cancellations, more under load), leaving that
+  transaction open. Now the callback aborts its own transaction with a short deadline of its own on cancellation (works on every tier) and
+  checks the token before the driver commits (a cancelled token made the driver mark the transaction committed without sending anything);
+  the kill stays as a backstop for the in-flight race and is sent at once and again after 1 s and 5 s (the session is dirty, so it is never
+  reused and a late kill cannot touch other work). A network stall longer than the kill timeouts can still hold a session for up to about
+  60 s (documented). Cost: each cancelled transaction discards one server session.
+- **Indexes.** No History query used the History indexes: both are partial on `{_kind: message, scope_discriminator: {$type: string}}` and the
+  planner does not infer the `$type` term from an equality, so loads, clears and the counter repair scanned the whole collection (200,000
+  documents examined for one session among 1,000, against 100 with the term). `ScopeFilter` now states `$type: string` as well.
+  The loads and clears behaved this way before this work; the repair inherited it.
+- **Sharding.** On MongoDB 7.0 a save failed on a sharded History collection (`ShardKeyNotFound`) because the counter filter was `_id` only;
+  the counter filter now also carries the scope fields (the shard key prefix). 8.x was unaffected.
+- **Counter repair** is bounded and precise: it considers only int and long sequences and ignores a value above 2^53 (a tampered `long.MaxValue`
+  was written into the counter and broke every later `$inc`), runs only when the duplicate key names the sequence index (a user's own unique
+  index no longer triggers a second transaction and a misleading message), and retries once whatever the repair found. It acts only when a
+  sequence collides, so a counter that falls into a gap below stored messages is still not noticed (documented; the previous build was the same).
+  The repair's counter upsert runs outside a transaction with the scope fields in its filter, so a server does not retry a duplicate-key
+  upsert when two repairers race to create the counter (`E11000 _id_`; found as a flake in the suite under parallel load, then reproduced
+  deterministically); the repair now retries it.
+- **Tests.** Added the reviewers' tests (stranded transactions on private-cluster clients for save, clear and Stable API strict, the kill
+  race with a delaying TCP proxy, index use via explain, shard-key prefix, repair `$max` and scope and primary reads, chunk boundaries across 5,000
+  ids, case-sensitive ids, in-flight cancellation) and fixed existing ones: two clear-cancellation tests had a cancel point before the first
+  command and could no longer fail; tests that interrupted through the shared default client could be masked by another test class reusing the
+  stranded session; the next save's 5 s deadline included client start-up (now a ping first and 20 s, still far below the 60 to 90 s a regression
+  costs); URIs built by concatenation became settings; the review-process names were removed from test classes.
+- **Docs.** The least-privilege row said `findAndModify` (not a real privilege action) and omitted `update`, which the counter upsert needs; it now
+  lists find, insert, update, remove and mentions the best-effort `killSessions` on `admin`. The development doc's save, clear and cancellation text
+  is rewritten as one section; the PersistenceTimeout doc and ADR 0008 are corrected.
+- **Filed, not fixed.** R-054: tool approval with the default per-run persistence re-emits a message id with different content, which breaks the
+  session in the previous build as well (a framework behavior; per-service-call persistence works). R-053 now also names the killSessions limits.
+- **Not changed.** The other samples still use `mongodb://localhost:27017` without `directConnection=true` (the Workflow sample has required a
+  replica set all along and says so).
+
+### L-044 · 2026-12-07 · change · Fixes from the third round of five independent reviews (L-041, L-043)
+
+Five fresh reviewers (test coverage with 48 mutations, regressions against `HEAD`, transaction behavior on real servers, cancellation and
+concurrency, docs and test-suite health) ran in copies; findings were reproduced or read in the code before acting. The full suite passed on
+every target framework before the changes (no failures, no skips) and after them; the `net472` test project compiles.
+- **Large clear.** A clear deleted the counter, every message and every reservation in one transaction, which fails once it outlives the
+  server's limits: 3,000,000 tiny messages failed after 131 s (`-31800`, oldest pinned transaction ID) and 800,000 against
+  `transactionLifetimeLimitSeconds=8` failed after 12 s, in both cases with nothing deleted and every later clear failing the same way. A plain
+  `DeleteMany` of 3,000,000 took 28 s. Now, while more than one batch (10,000) remains, messages are deleted in batches by `_id` outside a
+  transaction with majority write concern; the transaction then deletes the counter, the rest and any reservations. A clear is therefore not
+  all or nothing: one that fails or is cancelled between batches leaves the session usable (the counter is untouched) and is finished by
+  running it again. Ruled by the user as part of "make all the other fixes" (the reviewers recommended it over a documented size limit).
+  Verified on Atlas Local with 20,005 messages (batches, then one small transaction, then the session restarts at sequence 1); not at
+  millions of messages, and not on small Atlas tiers.
+- **Checkpoint store** pins read concern `local`, primary reads and majority write concern (R-053 part 2). An `available` or `linearizable`
+  client default made `CreateCheckpointAsync` fail with code 72. R-053 part 1 (cancellation) stays open.
+- **Driver `TimeoutException`** (no server selected) now surfaces as `MongoDBPersistenceException` from save and clear and as
+  `MongoDBRetrievalException` from load; it escaped raw before (load did at `HEAD` too).
+- **Abort latency documented, not changed** (user's choice). The awaited abort has its own 5 s deadline, so a cancel or timeout on a stalled
+  link takes up to about 5 s longer (a 1 s `PersistenceTimeout` took about 6 s); the code comment that called the cancel "prompt" now says so.
+- **Not changed.** The three `killSessions` commands sent after an abort that succeeded: a clean abort does not prove the server saw the transaction (the
+  driver sends nothing when it believes no command was sent; not tested), and the kill is the backstop for that in-flight race.
+  Reported by one reviewer as low; skipped on purpose.
+- **Tests added.** The reviewers' mutation survivors: a cancelled save or clear is aborted and never committed (the kill backstop had hidden
+  its removal), an unacknowledged clear delete fails, the sequence-index duplicate as a command or write exception triggers the repair
+  once. The repair tests carry a timeout because removing the once-only guard hung the run. New: batched clear (unit and Atlas Local), driver
+  timeout mapping, Checkpoint read concern on a real server. Mutation checks: batch size, timeout mapping and Checkpoint pinning each make
+  their tests fail (the batch-size mutation makes the unit double hang, so those tests have a timeout).
+- **Docs.** ADR 0008 sentence repaired and pointed at the development doc; clear, abort latency and timeout mapping in the development
+  doc, README and CHANGELOG (standalone `mongod` stated as breaking); R-032 and R-048 marked resolved and R-049's leftover text corrected; the
+  shard-key test class says it checks the filter only.
+- **Filed.** R-055: the History cancellation tests have not run on real Atlas and the kill-race test cannot (SRV, TLS, `$currentOp`); to be
+  run once CI is running (user, 2026-12-07). Left as is, noted by reviewers: a save interrupted across an upgrade from `HEAD` throws "partly
+  stored" instead of completing, and reservation documents `HEAD` left behind have no TTL until a clear; `FinishRetryAttempt` could mask the
+  original exception on corrupt retry state (not run); a cancel landing between the token check and the commit leans on the kill backstop.
+- **Hang dumps.** A hang-blame run left about 18 GB of dumps in `dotnet/tests/MongoDB.AgentFramework.Tests/TestResults/` (git-ignored); delete it.
+
+### L-045 · 2026-12-07 · change · Fixes from the final round of five independent reviews (L-044)
+
+Five fresh reviewers (coverage by mutation, regressions with scale runs, real servers and topologies, cancellation and concurrency, docs and
+suite health) found no blocker; every finding was in the batched clear (L-044) or at its edges, plus one Checkpoint item. Claims were
+reproduced or read in the code before acting. Applied on the user's go-ahead ("Yes").
+- **Batched clear, order and cost.** The batch `find` had a limit and no sort, so each batch deleted an arbitrary 10,000 messages: with random
+  message ids a load during or after an interrupted clear saw thousands of gaps in the sequence (35,000 messages polled during a clear; 200,000
+  with a 1 s timeout left 160,000 spread over the whole range). It now sorts by `sequence`, so an interrupted clear leaves the newest messages
+  (a briefly partial window inside the batch being deleted remains). The batch delete scanned the whole session per batch (35,000 documents
+  examined for a 10,000-id batch, so a clear grew with N squared over the batch size; 1M messages took 40 s, and 26 s with this and the sort);
+  it now carries a hint on `_id`.
+- **Non-string `_id`.** The ids stay `BsonValue`s: one message-shaped document with an integer `_id` made a clear throw a raw
+  `InvalidCastException` and leave everything in place; `HEAD`'s single delete cleared it.
+- **No support, nothing deleted.** On a standalone `mongod` holding 10,000 or more messages (written by `HEAD`) the batches ran before the
+  transaction failed (25,000 became 5,000, then "nothing was cleared"). The session now starts first and, once a full batch is found, a
+  read-only transaction proves support before the first delete; the extra cost is one transaction (two round trips) on a clear that is
+  already large.
+- **Checkpoint store.** The reads that decide whether a retry already stored a checkpoint (`TryConvergeAsync`) go to the primary; with a
+  `secondary` read preference and a lagging secondary an identical retry threw `MongoDBConcurrencyException` in 2 of 3 runs (this predates
+  the change). A driver `TimeoutException` now surfaces as `MongoDBPersistenceException` or `MongoDBRetrievalException` at every catch site, as
+  in History.
+- **Tests.** The coverage reviewer's mutation survivors, now covered: scope isolation of the batched clear (dropping the scope filter survived
+  all existing tests), unacknowledged batch delete, majority and primary reads on the batch, the batch-size boundary and its telemetry count,
+  the support-check message guards, the legacy-reservation scope, `TimeoutException` retryability on save, and the Checkpoint write concern.
+  New for this round: oldest-first (shuffled ids, interrupted clear leaves a suffix), non-string `_id`, no-transactions clear deletes nothing,
+  hint and sort on the wire, the Checkpoint read preference on the wire, Checkpoint timeout mapping. Mutation checks: sort, hint, `BsonValue` ids,
+  the support check, the Checkpoint primary read and the Checkpoint timeout mapping each make a test fail. Review-process labels
+  (`G1` to `G11`, `C1` to `C9`, "Round-2") were removed from test comments and summaries.
+- **Docs.** "at least one full batch (10,000)" (was "more than one"), oldest first and what a load sees, the support check, the stale
+  `af_history_dotnet_test_` sentence, the ADR index row (R-032, L-037) and CHANGELOG lines for both `TimeoutException` mappings and the Checkpoint
+  standalone error.
+- **Left as is.** One cancelled clear was followed by a 3.96 s save from another client (1 of 40 iterations; 100 more found nothing, and no
+  transaction stayed open): a latency tail. A timed-out majority write may already be applied on the primary (documented; a retry converges).
+  Sharded clear while chunks migrate was inconclusive (the reviewer's shard containers were killed). Not run by anyone: Atlas tiers, Stable API
+  strict clients, a step-down inside the final transaction. The 3M-message clear took 7 min 24 s with the server cache limited to 2 GB.
+- Verified after the changes: the full suite on every target framework (no failures, no skips) and a `net472` test compile.

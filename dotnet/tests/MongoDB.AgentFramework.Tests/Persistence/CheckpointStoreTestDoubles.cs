@@ -283,6 +283,8 @@ public class CheckpointCollectionProxy : DispatchProxy
     {
         switch (targetMethod!.Name)
         {
+            case "WithReadPreference":
+                return this;
             case "get_DocumentSerializer":
                 return BsonDocumentSerializer.Instance;
             case "get_Settings":
@@ -493,7 +495,7 @@ public class CheckpointCollectionProxy : DispatchProxy
 
     /// <summary>
     /// The exact server rejection reported when transactions are attempted against a standalone deployment
-    /// (server error code 20, IllegalOperation), used by <see cref="IsTransactionsUnsupported"/> regression
+    /// (server error code 20, IllegalOperation), used by <see cref="MongoDB.AgentFramework.Internal.MongoDBTransactionSupport"/> regression
     /// tests.
     /// </summary>
     internal static MongoCommandException TransactionsUnsupportedException()
