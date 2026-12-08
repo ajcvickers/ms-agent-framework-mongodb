@@ -50,7 +50,7 @@ internal sealed class RecordingEmbeddingGenerator :
     }
 }
 
-internal sealed class MemoryCollectionState
+public sealed class MemoryCollectionState
 {
     private readonly object _attemptLock = new();
 
@@ -124,7 +124,7 @@ internal sealed class MemoryCollectionState
     }
 }
 
-internal class MemoryCollectionProxy : DispatchProxy
+public class MemoryCollectionProxy : DispatchProxy
 {
     public MemoryCollectionState State { get; set; } = null!;
 
@@ -234,7 +234,7 @@ internal class MemoryCollectionProxy : DispatchProxy
     }
 }
 
-internal class SearchIndexManagerProxy : DispatchProxy
+public class SearchIndexManagerProxy : DispatchProxy
 {
     public MemoryCollectionState State { get; set; } = null!;
 
@@ -324,7 +324,7 @@ internal class SearchIndexManagerProxy : DispatchProxy
 /// prove a validation failure never even invokes the client factory -- a strictly stronger assertion than proving
 /// a later step disposes an already-created client.
 /// </summary>
-internal sealed class FakeMongoClientState
+public sealed class FakeMongoClientState
 {
     public Exception? GetDatabaseException { get; set; }
 
@@ -338,7 +338,7 @@ internal sealed class FakeMongoClientState
 /// <see cref="DispatchProxy"/> only needs to handle the specific members exercised by production code
 /// (<c>GetDatabase</c> and <c>Dispose</c>); every other member is intentionally unsupported.
 /// </summary>
-internal class FakeMongoClientProxy : DispatchProxy
+public class FakeMongoClientProxy : DispatchProxy
 {
     public FakeMongoClientState State { get; set; } = null!;
 
@@ -379,7 +379,7 @@ internal class FakeMongoClientProxy : DispatchProxy
 }
 
 /// <summary>Backing state for <see cref="FakeMongoDatabaseProxy"/>: the collection <c>GetCollection</c> returns.</summary>
-internal sealed class FakeMongoDatabaseState
+public sealed class FakeMongoDatabaseState
 {
     public IMongoCollection<BsonDocument>? Collection { get; set; }
 }
@@ -391,7 +391,7 @@ internal sealed class FakeMongoDatabaseState
 /// through in tests that need to prove a validation failure occurs before the client factory is ever invoked --
 /// not merely before a later step throws.
 /// </summary>
-internal class FakeMongoDatabaseProxy : DispatchProxy
+public class FakeMongoDatabaseProxy : DispatchProxy
 {
     public FakeMongoDatabaseState State { get; set; } = null!;
 

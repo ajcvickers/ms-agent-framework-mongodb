@@ -6,7 +6,7 @@ using System.Reflection;
 
 namespace MongoDB.AgentFramework.Tests.History;
 
-internal sealed class HistoryCollectionState
+public sealed class HistoryCollectionState
 {
     private readonly object _gate = new();
 
@@ -40,7 +40,7 @@ internal sealed class HistoryCollectionState
     }
 }
 
-internal class HistoryCollectionProxy : DispatchProxy
+public class HistoryCollectionProxy : DispatchProxy
 {
     public HistoryCollectionState State { get; set; } = null!;
 
@@ -258,7 +258,7 @@ internal class HistoryCollectionProxy : DispatchProxy
     }
 }
 
-internal class HistoryIndexManagerProxy : DispatchProxy
+public class HistoryIndexManagerProxy : DispatchProxy
 {
     public HistoryCollectionState State { get; set; } = null!;
 
@@ -343,7 +343,7 @@ internal sealed class HistoryDeleteResult(long count) : DeleteResult
 /// disposes its owned client if a step after client creation (for example resolving the database/collection)
 /// throws.
 /// </summary>
-internal sealed class FakeMongoClientState
+public sealed class FakeMongoClientState
 {
     public Exception? GetDatabaseException { get; set; }
 
@@ -355,7 +355,7 @@ internal sealed class FakeMongoClientState
 /// <see cref="DispatchProxy"/> only needs to handle the specific members exercised by production code
 /// (<c>GetDatabase</c> and <c>Dispose</c>); every other member is intentionally unsupported.
 /// </summary>
-internal class FakeMongoClientProxy : DispatchProxy
+public class FakeMongoClientProxy : DispatchProxy
 {
     public FakeMongoClientState State { get; set; } = null!;
 

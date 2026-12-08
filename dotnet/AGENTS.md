@@ -119,7 +119,7 @@ A vulnerable floor fails restore (NuGetAudit, NU1901-NU1904, as errors) and the 
   targets `net11.0;net10.0`. To compile the `net472` tests on macOS/Linux (they can't run there), pass
   `-p:NetFrameworkTfm=net472`.
 - Test doubles sit beside the tests that use them, `tests/MongoDB.AgentFramework.Tests/<Feature>/*TestDoubles.cs`
-  (e.g. `History/HistoryTestDoubles.cs`); `tests/IngestionSamples.Tests` uses `Fake*.cs`.
+  (e.g. `History/HistoryTestDoubles.cs`); a `DispatchProxy` subclass, and every type in its signatures, must be `public`, because .NET Framework's proxy generator can't derive from a non-public type (`TypeLoadException: Access is denied`, `net472` only, so a Mac run won't show it); `tests/IngestionSamples.Tests` uses `Fake*.cs`.
 - End-to-end tests: `tests/MongoDB.AgentFramework.Tests/EndToEnd/`.
 - Public API baseline: `src/MongoDB.AgentFramework/PublicAPI.{Shipped,Unshipped}.txt`. An RS0016/RS0017 build
   failure means the public API changed; update `PublicAPI.Unshipped.txt` deliberately.

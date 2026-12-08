@@ -10,7 +10,7 @@ using System.Reflection;
 
 namespace MongoDB.AgentFramework.Tests.Persistence;
 
-internal sealed class SessionCollectionState
+public sealed class SessionCollectionState
 {
     private readonly object _gate = new();
 
@@ -41,7 +41,7 @@ internal sealed class SessionCollectionState
     }
 }
 
-internal sealed class SessionFakeMongoClientState
+public sealed class SessionFakeMongoClientState
 {
     public Exception? GetDatabaseException { get; set; }
 
@@ -54,7 +54,7 @@ internal sealed class SessionFakeMongoClientState
 /// <c>Dispose</c>), used to prove the owned client is disposed if a later validation/connection step fails
 /// during construction.
 /// </summary>
-internal class SessionFakeMongoClientProxy : DispatchProxy
+public class SessionFakeMongoClientProxy : DispatchProxy
 {
     public SessionFakeMongoClientState State { get; set; } = null!;
 
@@ -88,7 +88,7 @@ internal class SessionFakeMongoClientProxy : DispatchProxy
     }
 }
 
-internal class SessionCollectionProxy : DispatchProxy
+public class SessionCollectionProxy : DispatchProxy
 {
     public SessionCollectionState State { get; set; } = null!;
 
@@ -334,7 +334,7 @@ internal class SessionCollectionProxy : DispatchProxy
     }
 }
 
-internal class SessionIndexManagerProxy : DispatchProxy
+public class SessionIndexManagerProxy : DispatchProxy
 {
     public SessionCollectionState State { get; set; } = null!;
 

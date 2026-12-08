@@ -22,7 +22,7 @@ internal static class CheckpointStoreTestSigningKey
     public static byte[] Bytes { get; } = SHA256.HashData("mongodb-agentframework-checkpoint-store-tests"u8.ToArray());
 }
 
-internal sealed class CheckpointCollectionState
+public sealed class CheckpointCollectionState
 {
     private readonly object _gate = new();
 
@@ -93,7 +93,7 @@ internal sealed class CheckpointCollectionState
     }
 }
 
-internal sealed class CheckpointFakeMongoClientState
+public sealed class CheckpointFakeMongoClientState
 {
     public Exception? GetDatabaseException { get; set; }
 
@@ -106,7 +106,7 @@ internal sealed class CheckpointFakeMongoClientState
 /// <c>Dispose</c>), used to prove the owned client is disposed if a later validation/connection step fails
 /// during construction.
 /// </summary>
-internal class CheckpointFakeMongoClientProxy : DispatchProxy
+public class CheckpointFakeMongoClientProxy : DispatchProxy
 {
     public CheckpointFakeMongoClientState State { get; set; } = null!;
 
@@ -145,7 +145,7 @@ internal class CheckpointFakeMongoClientProxy : DispatchProxy
 /// <c>collection.Database.Client</c>, supporting only <c>StartSessionAsync</c> -- the sole client member the
 /// rewritten transactional <c>SaveCheckpointCoreAsync</c> path exercises.
 /// </summary>
-internal class CheckpointFakeSessionClientProxy : DispatchProxy
+public class CheckpointFakeSessionClientProxy : DispatchProxy
 {
     public CheckpointCollectionState State { get; set; } = null!;
 
@@ -177,7 +177,7 @@ internal class CheckpointFakeSessionClientProxy : DispatchProxy
 /// A minimal <see cref="IMongoDatabase"/> test double exposing only <c>Client</c>, reachable via
 /// <c>collection.Database</c>.
 /// </summary>
-internal class CheckpointFakeDatabaseProxy : DispatchProxy
+public class CheckpointFakeDatabaseProxy : DispatchProxy
 {
     public CheckpointCollectionState State { get; set; } = null!;
 
@@ -206,7 +206,7 @@ internal class CheckpointFakeDatabaseProxy : DispatchProxy
 /// "transactions" the same way a real transactional write conflict on the shared sequence-counter document
 /// would), and any exception from the callback rolls back all document mutations made during it.
 /// </summary>
-internal class CheckpointFakeClientSessionHandleProxy : DispatchProxy
+public class CheckpointFakeClientSessionHandleProxy : DispatchProxy
 {
     public CheckpointCollectionState State { get; set; } = null!;
 
@@ -275,7 +275,7 @@ internal class CheckpointFakeClientSessionHandleProxy : DispatchProxy
     public object? ProxiedSelf { get; set; }
 }
 
-internal class CheckpointCollectionProxy : DispatchProxy
+public class CheckpointCollectionProxy : DispatchProxy
 {
     public CheckpointCollectionState State { get; set; } = null!;
 
@@ -582,7 +582,7 @@ internal class CheckpointCollectionProxy : DispatchProxy
     }
 }
 
-internal class CheckpointIndexManagerProxy : DispatchProxy
+public class CheckpointIndexManagerProxy : DispatchProxy
 {
     public CheckpointCollectionState State { get; set; } = null!;
 
