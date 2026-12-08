@@ -107,12 +107,6 @@ internal sealed class MemoryCollectionState
 
     public int ListCallCount { get; set; }
 
-    /// <summary>Records each <c>CreateCollectionAsync</c> call, proving a bounded once-per-instance ensure.</summary>
-    public int CreateCollectionCallCount { get; set; }
-
-    /// <summary>When set, <c>CreateCollectionAsync</c> fails with this exception.</summary>
-    public Exception? CreateCollectionException { get; set; }
-
     public void CaptureAttempt(BsonDocument[] documents)
     {
         lock (_attemptLock)
@@ -145,16 +139,6 @@ internal class MemoryCollectionProxy : DispatchProxy
         if (method == "get_Settings")
         {
             return new MongoCollectionSettings();
-        }
-
-        if (method == "get_CollectionNamespace")
-        {
-            return new CollectionNamespace("test", "memories");
-        }
-
-        if (method == "get_Database")
-        {
-            return MemoryFakeDatabaseProxy.Create(State);
         }
 
         if (method == "get_SearchIndexes")
@@ -534,34 +518,5 @@ internal static class MemoryIndexFixtures
             { "queryable", queryable },
             { "latestDefinition", new BsonDocument("fields", fields) },
         };
-    }
-}
-
-/// <summary>
-/// Fakes <see cref="IMongoDatabase.CreateCollectionAsync"/> only, used by the opt-in auto-index/Ensure paths that
-/// provision the backing collection before creating the Vector Search index.
-/// </summary>
-internal class MemoryFakeDatabaseProxy : DispatchProxy
-{
-    public MemoryCollectionState State { get; set; } = null!;
-
-    protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
-    {
-        if (targetMethod!.Name == "CreateCollectionAsync")
-        {
-            State.CreateCollectionCallCount++;
-            return State.CreateCollectionException is not null
-                ? Task.FromException(State.CreateCollectionException)
-                : Task.CompletedTask;
-        }
-
-        throw new NotSupportedException($"Unexpected database call: {targetMethod}");
-    }
-
-    public static IMongoDatabase Create(MemoryCollectionState state)
-    {
-        var database = DispatchProxy.Create<IMongoDatabase, MemoryFakeDatabaseProxy>();
-        ((MemoryFakeDatabaseProxy)(object)database).State = state;
-        return database;
     }
 }

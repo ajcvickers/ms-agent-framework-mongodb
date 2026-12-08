@@ -2,7 +2,6 @@ using Microsoft.Agents.AI;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using MongoDB.AgentFramework.Internal;
-using MongoDB.AgentFramework.Internal.IndexManagement;
 using MongoDB.AgentFramework.Internal.Observability;
 using MongoDB.AgentFramework.Internal.Persistence;
 using MongoDB.Bson;
@@ -66,7 +65,6 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
     private readonly OwnedResource<IMongoClient>? _client;
     private readonly Func<DateTimeOffset> _clock;
     private readonly ILogger<MongoDBAgentSessionStore> _logger;
-    private int _indexesEnsured;
 
     /// <summary>Creates a store over an injected collection, which remains caller-owned.</summary>
     /// <remarks>
@@ -372,7 +370,6 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(agent);
         BsonDocument scope = Scope(sessionId);
         cancellationToken.ThrowIfCancellationRequested();
-        await EnsureIndexesIfConfiguredAsync(cancellationToken).ConfigureAwait(false);
         return await WithDeadlineAsync(
             async token =>
             {
@@ -440,7 +437,6 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(agent);
         BsonDocument scope = Scope(sessionId);
         cancellationToken.ThrowIfCancellationRequested();
-        await EnsureIndexesIfConfiguredAsync(cancellationToken).ConfigureAwait(false);
         var codec = new AIAgentSessionCodec(agent, serializerOptions);
         return await WithDeadlineAsync(
             async token =>
@@ -554,7 +550,6 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
         long? parsedExpectedVersion = ParseVersionOrNull(expectedVersion);
         BsonDocument scope = Scope(sessionId);
         cancellationToken.ThrowIfCancellationRequested();
-        await EnsureIndexesIfConfiguredAsync(cancellationToken).ConfigureAwait(false);
         var codec = new AIAgentSessionCodec(agent, serializerOptions);
         return await WithDeadlineAsync(
             async token =>
@@ -705,7 +700,6 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
         long? parsedExpectedVersion = ParseVersionOrNull(expectedVersion);
         BsonDocument scope = Scope(sessionId);
         cancellationToken.ThrowIfCancellationRequested();
-        await EnsureIndexesIfConfiguredAsync(cancellationToken).ConfigureAwait(false);
         return await WithDeadlineAsync(
             async token =>
             {
@@ -805,7 +799,6 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        await EnsureIndexesIfConfiguredAsync(cancellationToken).ConfigureAwait(false);
         return await WithDeadlineAsync(
             async token =>
             {
@@ -882,10 +875,6 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        // Regular-index CreateManyAsync auto-creates a missing collection, but ensure it explicitly so the
-        // first-use path behaves identically to the Search-index providers on a brand-new database.
-        await MongoDBCollectionProvisioner.EnsureCollectionExistsAsync(
-            _collection, MapEnsureIndexesException, cancellationToken).ConfigureAwait(false);
         var models = new List<CreateIndexModel<BsonDocument>>
         {
             new(
@@ -924,26 +913,6 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
                 exception);
         }
     }
-
-    /// <summary>
-    /// The opt-in development path: when <see cref="MongoDBAgentSessionStoreOptions.AutoCreateIndexes"/> is set,
-    /// creates the session collection (when missing) and required regular/TTL indexes on first use. Runs at most
-    /// once per store instance; a failure is not latched so a transient error does not permanently disable the
-    /// retry.
-    /// </summary>
-    private async Task EnsureIndexesIfConfiguredAsync(CancellationToken cancellationToken)
-    {
-        if (!_options.AutoCreateIndexes || Volatile.Read(ref _indexesEnsured) == 1)
-        {
-            return;
-        }
-
-        await EnsureIndexesInnerAsync(cancellationToken).ConfigureAwait(false);
-        Volatile.Write(ref _indexesEnsured, 1);
-    }
-
-    private static Exception MapEnsureIndexesException(MongoException exception) =>
-        new MongoDBPersistenceException("MongoDB Session Store index provisioning failed.", exception);
 
     /// <summary>Validates the required regular and TTL indexes without mutating MongoDB.</summary>
     public Task ValidateIndexesAsync(CancellationToken cancellationToken = default) =>

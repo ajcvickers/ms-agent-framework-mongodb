@@ -113,12 +113,6 @@ internal sealed class RAGCollectionState
     public Exception? RunCommandException { get; set; }
 
     public int RunCommandCallCount { get; set; }
-
-    /// <summary>Records each <c>CreateCollectionAsync</c> call, proving a bounded once-per-instance ensure.</summary>
-    public int CreateCollectionCallCount { get; set; }
-
-    /// <summary>When set, <c>CreateCollectionAsync</c> fails with this exception.</summary>
-    public Exception? CreateCollectionException { get; set; }
 }
 
 internal class RAGCollectionProxy : DispatchProxy
@@ -136,11 +130,6 @@ internal class RAGCollectionProxy : DispatchProxy
         if (method == "get_Settings")
         {
             return new MongoCollectionSettings();
-        }
-
-        if (method == "get_CollectionNamespace")
-        {
-            return new CollectionNamespace("test", "rag_chunks");
         }
 
         if (method == "get_SearchIndexes")
@@ -220,14 +209,6 @@ internal class RAGDatabaseProxy : DispatchProxy
             return typeof(Task).GetMethod(nameof(Task.FromResult))!
                 .MakeGenericMethod(resultType)
                 .Invoke(null, [State.BuildInfoResult]);
-        }
-
-        if (targetMethod.Name == "CreateCollectionAsync")
-        {
-            State.CreateCollectionCallCount++;
-            return State.CreateCollectionException is not null
-                ? Task.FromException(State.CreateCollectionException)
-                : Task.CompletedTask;
         }
 
         throw new NotSupportedException($"Unexpected database call: {targetMethod}");
