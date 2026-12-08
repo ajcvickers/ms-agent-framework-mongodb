@@ -163,6 +163,28 @@ fail with migration guidance. History schema version 2 adds canonical scope
 discrimination and is a breaking authorization-boundary change; version 1
 collections require migration before replay or index provisioning.
 
+**Server-side (service-managed) history.** A `ChatHistoryProvider` keeps history
+*client-side*, in MongoDB. Some chat clients keep history on the *service* instead
+and return a `ConversationId` -- the OpenAI/Azure OpenAI **Responses** client (with
+stored output enabled), OpenAI Conversations, and Microsoft Foundry agents. MAF's
+`ChatClientAgent` refuses to combine the two stores for one conversation and throws
+`InvalidOperationException` ("Only ConversationId or ChatHistoryProvider may be
+used, but not both") when a service-managed client returns a conversation id while a
+`ChatHistoryProvider` is configured. This is expected framework behavior, not a
+defect in this package. Choose one history owner:
+
+- To keep MongoDB as the history store, disable the client's stored output so it
+  stops returning a conversation id (for the Responses client, use the
+  stored-output-disabled chat client), and keep `MongoDBChatHistoryProvider`.
+- To let the service own the history, remove the `ChatHistoryProvider` (the
+  `ConversationId` then points at server-side state you do not control).
+- To share one agent definition across both client-managed and service-managed
+  frontends (for example AG-UI, which delegates history to the server), set
+  `ChatClientAgentOptions.ThrowOnChatHistoryProviderConflict = false` (with
+  `WarnOnChatHistoryProviderConflict`/`ClearOnChatHistoryProviderConflict`) so the
+  conflict resolves by disengaging the provider for that invocation instead of
+  throwing.
+
 Run the sample after setting `MONGODB_URI` and `MONGODB_DATABASE`:
 
 ```powershell

@@ -18,6 +18,13 @@ for full detail.
 
 ### Added
 
+- Documented the expected `InvalidOperationException` ("Only ConversationId or ChatHistoryProvider may be used")
+  raised by MAF's `ChatClientAgent` when a service-managed-history chat client (the OpenAI/Azure OpenAI Responses
+  client with stored output, OpenAI Conversations, Foundry agents) is combined with `MongoDBChatHistoryProvider`,
+  with the three resolutions (disable stored output, drop the provider, or set
+  `ChatClientAgentOptions.ThrowOnChatHistoryProviderConflict = false`). See the
+  [.NET Chat History developer guide](../docs/development/history/dotnet-history.md).
+
 - Native reranking for `MongoDBRAGProvider`: `MongoDBRAGProviderOptions.EnableReranking`,
   `RerankModel` (default `rerank-2.5`), and `RerankCandidateCount` append MongoDB's native `$rerank` stage
   (Atlas Native Reranking, GA on MongoDB Atlas with MongoDB 9.0+; requires Native Reranking enabled in Project
