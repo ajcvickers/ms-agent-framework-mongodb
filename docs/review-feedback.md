@@ -304,12 +304,21 @@ MAF has shipped a public (experimental) `AgentSessionStore` in `Microsoft.Agents
 
 **Severity:** minor
 
-Two tests that give a 20 ms deadline and a 1 ms poll interval have failed on wall-clock timing: `MongoDBMemoryIndexAndOwnershipTests.ReadinessDeadlineThrowsStableTimeout`
-(once locally, 39 ms, one target framework of three running in parallel, 2026-12-08; passed 9 of 9 on rerun; the message was not kept) and
-`MongoDBRAGIndexManagerTests.WaitUntilVectorSearchIndexReadyThrowsStableTimeoutOnDeadline` (once in CI on Linux for #50, 2026-12-08: the inner
-exception was a `TimeoutException`, not the expected `MongoDBIndexException`, so the deadline expired before the first poll result was
-observed). A scheduling stall under load is the cause. Drive the deadline with a fake `TimeProvider` instead of wall-clock milliseconds, and
-check the other tests that use 20 ms deadlines or `CancellationTokenSource` timeouts for the same pattern.
+Three tests that race a real clock against a deadline of tens of milliseconds have failed in CI or locally (2026-12-08):
+`MongoDBMemoryIndexAndOwnershipTests.ReadinessDeadlineThrowsStableTimeout` (locally, and on Linux for #51),
+`MongoDBRAGIndexManagerTests.WaitUntilVectorSearchIndexReadyThrowsStableTimeoutOnDeadline` (Linux, #50; the deadline expired before the first
+poll, so the inner exception was a `TimeoutException` and not the expected `MongoDBIndexException`) and
+`MongoDBCheckpointStoreBehaviorTests.RetrieveIndexAsyncAppliesOneOverallRetrievalTimeoutAcrossTheWholeMultiPageOperation` (Evergreen,
+Windows `net472` only: two 40 ms delays against a 60 ms timeout, no exception; the coarse Windows timer, about 15 ms, probably ate the 20 ms of
+slack).
+
+**Mitigated, not fixed:** the three tests now use wide margins (a 300 ms deadline for the readiness tests, and 200 ms delays against a 300 ms
+timeout for the checkpoint test), which costs about a second of test time. **Proper fix, still to do across the codebase:** give the polling
+and timeout code (`BoundedExponentialPolling`, the stores' and providers' retrieval and persistence timeouts, the readiness waits) an injectable
+`TimeProvider` and drive the tests with a fake one, so no test depends on wall-clock milliseconds. The other tests with 20 ms deadlines
+(`MongoDBMemoryProviderTelemetryTests`, `MongoDBRAGProviderTelemetryTests`, `MongoDBRAGProviderSearchTests`, `MongoDBRAGContextProviderTests`,
+`MongoDBCheckpointStoreTelemetryTests` and the other timeout tests in `MongoDBCheckpointStoreBehaviorTests`) wait on an infinite delay, so they
+cannot fail this way, but they still take real time and should move to the fake clock with the rest.
 
 ## Index management
 

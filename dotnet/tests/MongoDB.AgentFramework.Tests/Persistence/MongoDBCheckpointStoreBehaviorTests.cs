@@ -696,17 +696,18 @@ public sealed class MongoDBCheckpointStoreBehaviorTests
         await store.SaveCheckpointAsync("session-index-timeout", "cp-1", payload);
         await store.SaveCheckpointAsync("session-index-timeout", "cp-2", payload);
 
-        // Every fake FindAsync call (the upper-bound snapshot lookup, then each page) delays 40ms.
+        // Every fake FindAsync call (the upper-bound snapshot lookup, then each page) delays 200ms. The margins are wide
+        // (100ms either side) because a Windows timer, notably on .NET Framework, can be off by about 15ms.
         // RetrieveIndexAsync issues at least two such calls for these two checkpoints (the upper-bound lookup,
-        // then one page). Each *individual* 40ms delay would comfortably fit inside a fresh 60ms budget if the
+        // then one page). Each *individual* 200ms delay would comfortably fit inside a fresh 300ms budget if the
         // deadline were (incorrectly) reset per call/page; only a single deadline shared across the whole
-        // operation makes their combined ~80ms elapsed time exceed the 60ms RetrievalTimeout and throw.
-        state.FindDelay = async token => await Task.Delay(TimeSpan.FromMilliseconds(40), token);
+        // operation makes their combined ~400ms elapsed time exceed the 300ms RetrievalTimeout and throw.
+        state.FindDelay = async token => await Task.Delay(TimeSpan.FromMilliseconds(200), token);
         var options = new MongoDBCheckpointStoreOptions
         {
             WorkflowId = "workflow",
             ContinuationTokenSigningKey = CheckpointStoreTestSigningKey.Bytes,
-            RetrievalTimeout = TimeSpan.FromMilliseconds(60),
+            RetrievalTimeout = TimeSpan.FromMilliseconds(300),
         };
         var timeoutStore = new MongoDBCheckpointStore(CheckpointCollectionProxy.Create(state), options);
 
