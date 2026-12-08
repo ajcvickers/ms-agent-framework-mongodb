@@ -74,6 +74,7 @@ Optional: a line or two, only if the title isn't enough.
 | [R-045](#r-045-derive-the-session-store-from-agentsessionstore) | Derive the session store from AgentSessionStore | major |
 | [R-046](#r-046-package-cannot-be-used-with-current-maf) | Package cannot be used with current MAF | blocker |
 | [R-047](#r-047-chat-history-crashes-when-the-rag-provider-is-on-the-same-agent) | Chat History crashes when the RAG provider is on the same agent | blocker |
+| [R-056](#r-056-memory-readiness-deadline-test-is-flaky) | Memory readiness deadline test is flaky | minor |
 
 ## Cross-cutting
 
@@ -298,6 +299,16 @@ exist.
 
 MAF has shipped a public (experimental) `AgentSessionStore` in `Microsoft.Agents.AI.Abstractions` since 1.22.0, so the
 "no public session contract" premise behind R-043, the ADRs and the 1.0 blocker no longer holds.
+
+### R-056: Memory readiness deadline test is flaky
+
+**Severity:** minor
+
+`MongoDBMemoryIndexAndOwnershipTests.ReadinessDeadlineThrowsStableTimeout` failed once (39 ms, one target framework of three running in
+parallel, full suite on `dotnet-history-lossless`, 2026-12-08) and passed 9 of 9 on rerun. The failure message was not kept. It runs against
+real time: a 20 ms deadline with a 1 ms poll over two queued snapshots, so a scheduling stall under parallel load is the likely cause
+(unconfirmed). Reproduce under load and read the failure, then drive the deadline with a fake `TimeProvider` instead of wall-clock
+milliseconds. Check the neighbouring readiness and cancellation tests (20 ms `CancellationTokenSource`) for the same pattern.
 
 ## Index management
 
