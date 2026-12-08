@@ -304,16 +304,17 @@ MAF has shipped a public (experimental) `AgentSessionStore` in `Microsoft.Agents
 
 **Severity:** minor
 
-Three tests that race a real clock against a deadline of tens of milliseconds have failed in CI or locally (2026-12-08):
+Four tests that race a real clock against a short deadline have failed in CI or locally (2026-12-08):
 `MongoDBMemoryIndexAndOwnershipTests.ReadinessDeadlineThrowsStableTimeout` (locally, and on Linux for #51),
 `MongoDBRAGIndexManagerTests.WaitUntilVectorSearchIndexReadyThrowsStableTimeoutOnDeadline` (Linux, #50; the deadline expired before the first
 poll, so the inner exception was a `TimeoutException` and not the expected `MongoDBIndexException`) and
 `MongoDBCheckpointStoreBehaviorTests.RetrieveIndexAsyncAppliesOneOverallRetrievalTimeoutAcrossTheWholeMultiPageOperation` (Evergreen,
 Windows `net472` only: two 40 ms delays against a 60 ms timeout, no exception; the coarse Windows timer, about 15 ms, probably ate the 20 ms of
-slack).
+slack), and `MongoDBRAGIndexManagerTests.EnsureHybridSharesOneOverallDeadlineAcrossBothIndexesInsteadOfDoublingIt` (Evergreen, Windows, two
+target frameworks: the Vector Search index's own wait outran its 600 ms budget on a stalled host, so the error named the wrong index).
 
-**Mitigated, not fixed:** the three tests now use wide margins (a 300 ms deadline for the readiness tests, and 200 ms delays against a 300 ms
-timeout for the checkpoint test), which costs about a second of test time. **Proper fix, still to do across the codebase:** give the polling
+**Mitigated, not fixed:** the four tests now use wide margins (a 300 ms deadline for the readiness tests, 200 ms delays against a 300 ms
+timeout for the checkpoint test, and a 3 s budget with a 750 ms poll for the hybrid test), which costs about five seconds of test time. **Proper fix, still to do across the codebase:** give the polling
 and timeout code (`BoundedExponentialPolling`, the stores' and providers' retrieval and persistence timeouts, the readiness waits) an injectable
 `TimeProvider` and drive the tests with a fake one, so no test depends on wall-clock milliseconds. The other tests with 20 ms deadlines
 (`MongoDBMemoryProviderTelemetryTests`, `MongoDBRAGProviderTelemetryTests`, `MongoDBRAGProviderSearchTests`, `MongoDBRAGContextProviderTests`,
