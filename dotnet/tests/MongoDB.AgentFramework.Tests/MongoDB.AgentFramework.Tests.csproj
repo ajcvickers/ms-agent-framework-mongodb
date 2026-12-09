@@ -4,9 +4,15 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
 
+  <!-- Microsoft.Extensions.TimeProvider.Testing warns that it is untested on net472; it works there (it only needs Microsoft.Bcl.TimeProvider). -->
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net472'">
+    <SuppressTfmSupportBuildWarnings>true</SuppressTfmSupportBuildWarnings>
+  </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="coverlet.collector" />
     <PackageReference Include="JunitXml.TestLogger" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="Testcontainers" />
     <PackageReference Include="xunit.v3" />

@@ -1,4 +1,6 @@
+using Microsoft.Extensions.Time.Testing;
 using MongoDB.AgentFramework.Internal.IndexManagement;
+using MongoDB.AgentFramework.Tests.Infrastructure;
 
 namespace MongoDB.AgentFramework.Tests.Internal.IndexManagement;
 
@@ -6,6 +8,7 @@ namespace MongoDB.AgentFramework.Tests.Internal.IndexManagement;
 /// Public-seam tests for <see cref="BoundedExponentialPolling.RunAsync{T}"/>: bounded exponential backoff,
 /// non-transient fail-fast, a stable last-transient-exception as timeout context, and cancellation semantics that
 /// distinguish the caller's own token from the per-attempt/overall deadline (docs/spec/features/index-management.md).
+/// Timing runs on a fake clock, so no test depends on wall-clock milliseconds (R-056).
 /// </summary>
 public sealed class BoundedExponentialPollingTests
 {
@@ -22,6 +25,7 @@ public sealed class BoundedExponentialPollingTests
             TimeSpan.FromSeconds(5),
             TimeSpan.FromMilliseconds(1),
             TimeSpan.FromMilliseconds(50),
+            TimeProvider.System,
             CancellationToken.None);
 
         Assert.Equal(42, result);
@@ -31,8 +35,10 @@ public sealed class BoundedExponentialPollingTests
     [Fact]
     public async Task RunAsync_retries_a_transient_failure_until_it_succeeds()
     {
+        var clock = new FakeTimeProvider();
         int attempts = 0;
-        int result = await BoundedExponentialPolling.RunAsync(
+
+        int result = await clock.RunAsync(() => BoundedExponentialPolling.RunAsync(
             _ =>
             {
                 attempts++;
@@ -42,10 +48,11 @@ public sealed class BoundedExponentialPollingTests
             },
             static exception => exception is MarkerException,
             static exception => exception,
-            TimeSpan.FromSeconds(5),
-            TimeSpan.FromMilliseconds(1),
-            TimeSpan.FromMilliseconds(50),
-            CancellationToken.None);
+            TimeSpan.FromMinutes(5),
+            TimeSpan.FromSeconds(1),
+            TimeSpan.FromSeconds(50),
+            clock,
+            CancellationToken.None));
 
         Assert.Equal(99, result);
         Assert.Equal(3, attempts);
@@ -63,6 +70,7 @@ public sealed class BoundedExponentialPollingTests
             TimeSpan.FromSeconds(5),
             TimeSpan.FromMilliseconds(1),
             TimeSpan.FromMilliseconds(50),
+            TimeProvider.System,
             CancellationToken.None));
 
         Assert.Equal(1, attempts);
@@ -71,21 +79,88 @@ public sealed class BoundedExponentialPollingTests
     [Fact]
     public async Task RunAsync_calls_onTimeout_with_the_last_transient_exception_when_the_deadline_elapses()
     {
+        var clock = new FakeTimeProvider();
         var lastException = new MarkerException("still not ready");
 
         InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => BoundedExponentialPolling.RunAsync<int>(
+            () => clock.RunAsync(() => BoundedExponentialPolling.RunAsync<int>(
                 _ => throw lastException,
                 static exception => exception is MarkerException,
                 exception => new InvalidOperationException("bounded timeout", exception),
-                TimeSpan.FromMilliseconds(30),
-                TimeSpan.FromMilliseconds(1),
-                TimeSpan.FromMilliseconds(5),
-                CancellationToken.None));
+                TimeSpan.FromSeconds(30),
+                TimeSpan.FromSeconds(1),
+                TimeSpan.FromSeconds(5),
+                clock,
+                CancellationToken.None)));
 
         // The stable, actual last transient failure is preserved as context rather than being replaced by a
         // generic TimeoutException once the deadline elapses.
         Assert.Same(lastException, exception.InnerException);
+    }
+
+    [Fact]
+    public async Task RunAsync_backs_off_exponentially_up_to_the_maximum_interval()
+    {
+        var clock = new FakeTimeProvider();
+        var attemptTimes = new List<TimeSpan>();
+        DateTimeOffset start = clock.GetUtcNow();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => clock.RunAsync(
+                () => BoundedExponentialPolling.RunAsync<int>(
+                    _ =>
+                    {
+                        attemptTimes.Add(clock.GetUtcNow() - start);
+                        throw new MarkerException("not yet");
+                    },
+                    static exception => exception is MarkerException,
+                    exception => new InvalidOperationException("bounded timeout", exception),
+                    TimeSpan.FromSeconds(20),
+                    TimeSpan.FromSeconds(1),
+                    TimeSpan.FromSeconds(4),
+                    clock,
+                    CancellationToken.None),
+                step: TimeSpan.FromMilliseconds(100)));
+
+        // Delays are 1 s, 2 s, 4 s, 4 s, ... (capped), so attempts start at about 0, 1, 3, 7, 11 seconds. The
+        // step is 100 ms, so each observed time may drift by up to one step.
+        Assert.InRange(attemptTimes.Count, 5, 7);
+        AssertNear(TimeSpan.FromSeconds(0), attemptTimes[0]);
+        AssertNear(TimeSpan.FromSeconds(1), attemptTimes[1]);
+        AssertNear(TimeSpan.FromSeconds(3), attemptTimes[2]);
+        AssertNear(TimeSpan.FromSeconds(7), attemptTimes[3]);
+        AssertNear(TimeSpan.FromSeconds(11), attemptTimes[4]);
+
+        static void AssertNear(TimeSpan expected, TimeSpan actual) =>
+            Assert.InRange(actual, expected, expected + TimeSpan.FromMilliseconds(400));
+    }
+
+    [Fact]
+    public async Task RunAsync_reports_the_timeout_when_the_clock_jumps_past_the_deadline_between_attempts()
+    {
+        var clock = new FakeTimeProvider();
+        var lastException = new MarkerException("still not ready");
+        int attempts = 0;
+
+        InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => clock.RunAsync(
+                () => BoundedExponentialPolling.RunAsync<int>(
+                    _ =>
+                    {
+                        attempts++;
+                        throw lastException;
+                    },
+                    static exception => exception is MarkerException,
+                    exception => new InvalidOperationException("bounded timeout", exception),
+                    TimeSpan.FromSeconds(30),
+                    TimeSpan.FromSeconds(1),
+                    TimeSpan.FromSeconds(5),
+                    clock,
+                    CancellationToken.None),
+                step: TimeSpan.FromHours(1)));
+
+        Assert.Same(lastException, exception.InnerException);
+        Assert.True(attempts >= 1);
     }
 
     [Fact]
@@ -110,6 +185,7 @@ public sealed class BoundedExponentialPollingTests
             TimeSpan.FromSeconds(30),
             TimeSpan.FromMilliseconds(1),
             TimeSpan.FromMilliseconds(50),
+            TimeProvider.System,
             cancellation.Token);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task);
@@ -121,81 +197,77 @@ public sealed class BoundedExponentialPollingTests
     {
         // The attempt only observes the per-attempt/deadline-linked token it is given (never the caller's own
         // token directly, and never returning on its own), simulating a MongoDB call that never itself notices
-        // cancellation promptly; RunAsync must still bound the overall wait to roughly `timeout`.
-        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        // cancellation promptly; RunAsync must still bound the overall wait to `timeout`.
+        var clock = new FakeTimeProvider();
+        DateTimeOffset start = clock.GetUtcNow();
 
         InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => BoundedExponentialPolling.RunAsync<int>(
-                async token =>
-                {
-                    await Task.Delay(Timeout.InfiniteTimeSpan, token).ConfigureAwait(false);
-                    return 0;
-                },
-                static _ => false,
-                exception => new InvalidOperationException("bounded timeout", exception),
-                TimeSpan.FromMilliseconds(50),
-                TimeSpan.FromMilliseconds(1),
-                TimeSpan.FromMilliseconds(50),
-                CancellationToken.None));
+            () => clock.RunAsync(
+                () => BoundedExponentialPolling.RunAsync<int>(
+                    async token =>
+                    {
+                        await Task.Delay(Timeout.InfiniteTimeSpan, token).ConfigureAwait(false);
+                        return 0;
+                    },
+                    static _ => false,
+                    exception => new InvalidOperationException("bounded timeout", exception),
+                    TimeSpan.FromSeconds(50),
+                    TimeSpan.FromSeconds(1),
+                    TimeSpan.FromSeconds(50),
+                    clock,
+                    CancellationToken.None),
+                step: TimeSpan.FromSeconds(1)));
 
-        stopwatch.Stop();
         Assert.IsType<TimeoutException>(exception.InnerException);
-        Assert.True(
-            stopwatch.Elapsed < TimeSpan.FromSeconds(5),
-            $"Expected the hung attempt to be bounded by the deadline, but it took {stopwatch.Elapsed}.");
+        Assert.InRange(clock.GetUtcNow() - start, TimeSpan.FromSeconds(50), TimeSpan.FromSeconds(52));
     }
 
     [Fact]
     public async Task RunAsync_bounds_a_truly_uncooperative_attempt_that_ignores_its_token()
     {
-        // Unlike RunAsync_bounds_a_hung_attempt_by_the_remaining_overall_deadline above (whose attempt still
-        // observes its token via Task.Delay(_, token) and therefore self-cancels), this attempt never looks at
-        // the token it is given at all -- simulating a MongoDB call that genuinely never notices cancellation.
-        // Awaiting attempt(token) directly (the pre-fix implementation) would keep RunAsync blocked for the
-        // real, multi-second delay below regardless of `timeout`; RunAsync must still return within the
-        // configured deadline by racing the attempt against its own bound instead of trusting the callback to
-        // cooperate.
-        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        // Unlike the test above (whose attempt still observes its token and self-cancels), this attempt never
+        // looks at the token it is given and never completes, simulating a MongoDB call that genuinely never
+        // notices cancellation. RunAsync must still return at the deadline by racing the attempt against its own
+        // bound instead of trusting the callback to cooperate.
+        var clock = new FakeTimeProvider();
+        var never = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
         int attempts = 0;
 
         InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => BoundedExponentialPolling.RunAsync<int>(
-                async _ =>
+            () => clock.RunAsync(() => BoundedExponentialPolling.RunAsync<int>(
+                _ =>
                 {
                     Interlocked.Increment(ref attempts);
-                    await Task.Delay(TimeSpan.FromSeconds(30)).ConfigureAwait(false);
-                    return 0;
+                    return never.Task;
                 },
                 static _ => false,
                 exception => new InvalidOperationException("bounded timeout", exception),
-                TimeSpan.FromMilliseconds(50),
-                TimeSpan.FromMilliseconds(1),
-                TimeSpan.FromMilliseconds(50),
-                CancellationToken.None));
+                TimeSpan.FromSeconds(50),
+                TimeSpan.FromSeconds(1),
+                TimeSpan.FromSeconds(50),
+                clock,
+                CancellationToken.None)));
 
-        stopwatch.Stop();
         Assert.IsType<TimeoutException>(exception.InnerException);
         Assert.Equal(1, attempts);
-        Assert.True(
-            stopwatch.Elapsed < TimeSpan.FromSeconds(5),
-            $"Expected the uncooperative attempt to still be bounded by the deadline, but it took {stopwatch.Elapsed}.");
     }
 
-    [Fact]
+    [Fact(Timeout = 30_000)]
     public async Task RunAsync_propagates_caller_cancellation_even_when_the_uncooperative_attempt_ignores_its_token()
     {
         // Distinguishes caller cancellation from a bounded timeout even when the attempt itself never observes
-        // any token: the caller's own cancellationToken firing must still surface as OperationCanceledException,
-        // never as onTimeout's exception, exactly like the cooperative case above.
+        // any token and the clock never advances: the caller's own cancellationToken firing must still surface
+        // as OperationCanceledException, never as onTimeout's exception.
+        var clock = new FakeTimeProvider();
         using var cancellation = new CancellationTokenSource();
+        var never = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
         bool onTimeoutCalled = false;
 
         Task<int> task = BoundedExponentialPolling.RunAsync<int>(
-            async _ =>
+            _ =>
             {
                 cancellation.Cancel();
-                await Task.Delay(TimeSpan.FromSeconds(30)).ConfigureAwait(false);
-                return 0;
+                return never.Task;
             },
             static _ => false,
             exception =>
@@ -204,8 +276,9 @@ public sealed class BoundedExponentialPollingTests
                 return new InvalidOperationException("should not be reached", exception);
             },
             TimeSpan.FromSeconds(30),
-            TimeSpan.FromMilliseconds(1),
-            TimeSpan.FromMilliseconds(50),
+            TimeSpan.FromSeconds(1),
+            TimeSpan.FromSeconds(50),
+            clock,
             cancellation.Token);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task);
@@ -222,6 +295,7 @@ public sealed class BoundedExponentialPollingTests
             TimeSpan.Zero,
             TimeSpan.FromMilliseconds(1),
             TimeSpan.FromMilliseconds(50),
+            TimeProvider.System,
             CancellationToken.None));
     }
 }

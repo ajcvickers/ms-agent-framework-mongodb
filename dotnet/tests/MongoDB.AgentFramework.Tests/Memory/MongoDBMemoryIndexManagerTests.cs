@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Time.Testing;
+using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.Bson;
 using MongoDB.Driver;
 
@@ -325,11 +327,13 @@ public sealed class MongoDBMemoryIndexManagerTests
         state.SearchIndexSnapshots.Enqueue([building]);
         state.SearchIndexSnapshots.Enqueue([MemoryIndexFixtures.ValidVectorIndex("facade_vector", "embedding", 3)]);
         MongoDBMemoryIndexManager manager = CreateManager(state);
+        var clock = new FakeTimeProvider();
+        manager.TimeProvider = clock;
 
-        MongoDBIndexInfo info = await manager.EnsureIndexAsync(
+        MongoDBIndexInfo info = await clock.RunAsync(() => manager.EnsureIndexAsync(
             waitUntilReady: true,
-            timeout: TimeSpan.FromSeconds(2),
-            pollInterval: TimeSpan.FromMilliseconds(1));
+            timeout: TimeSpan.FromSeconds(30),
+            pollInterval: TimeSpan.FromSeconds(1)));
 
         Assert.Equal(MongoDBIndexStatus.Ready, info.Status);
     }
@@ -343,11 +347,13 @@ public sealed class MongoDBMemoryIndexManagerTests
                 "facade_vector", "embedding", 3, status: "BUILDING", queryable: false)],
         };
         MongoDBMemoryIndexManager manager = CreateManager(state);
+        var clock = new FakeTimeProvider();
+        manager.TimeProvider = clock;
 
         MongoDBTimeoutException exception = await Assert.ThrowsAsync<MongoDBTimeoutException>(
-            () => manager.WaitUntilReadyAsync(
-                timeout: TimeSpan.FromMilliseconds(300),
-                pollInterval: TimeSpan.FromMilliseconds(1)));
+            () => clock.RunAsync(() => manager.WaitUntilReadyAsync(
+                timeout: TimeSpan.FromSeconds(30),
+                pollInterval: TimeSpan.FromSeconds(1))));
 
         Assert.IsAssignableFrom<MongoDBIndexException>(exception.InnerException);
     }
@@ -361,14 +367,16 @@ public sealed class MongoDBMemoryIndexManagerTests
                 "facade_vector", "embedding", 3, status: "FAILED", queryable: false)],
         };
         MongoDBMemoryIndexManager manager = CreateManager(state);
+        var clock = new FakeTimeProvider();
+        manager.TimeProvider = clock;
 
         // A terminal Failed build never becomes ready on its own, so this must never be retried: exactly one
         // inspection call is made before the actionable, non-transient failure is thrown, regardless of the
         // configured timeout/pollInterval.
         await Assert.ThrowsAsync<MongoDBIndexFailedException>(
-            () => manager.WaitUntilReadyAsync(
-                timeout: TimeSpan.FromSeconds(5),
-                pollInterval: TimeSpan.FromMilliseconds(1)));
+            () => clock.RunAsync(() => manager.WaitUntilReadyAsync(
+                timeout: TimeSpan.FromSeconds(30),
+                pollInterval: TimeSpan.FromSeconds(1))));
 
         Assert.Equal(1, state.ListCallCount);
     }
@@ -390,10 +398,12 @@ public sealed class MongoDBMemoryIndexManagerTests
         state.SearchIndexSnapshots.Enqueue([ready]);
         state.SearchIndexSnapshots.Enqueue([mutatedAfterValidation]);
         MongoDBMemoryIndexManager manager = CreateManager(state);
+        var clock = new FakeTimeProvider();
+        manager.TimeProvider = clock;
 
-        MongoDBIndexInfo info = await manager.WaitUntilReadyAsync(
-            timeout: TimeSpan.FromSeconds(5),
-            pollInterval: TimeSpan.FromMilliseconds(1));
+        MongoDBIndexInfo info = await clock.RunAsync(() => manager.WaitUntilReadyAsync(
+            timeout: TimeSpan.FromSeconds(30),
+            pollInterval: TimeSpan.FromSeconds(1)));
 
         Assert.Equal(MongoDBIndexStatus.Ready, info.Status);
         Assert.True(info.Queryable);
@@ -462,7 +472,7 @@ public sealed class MongoDBMemoryIndexManagerTests
         Assert.Null(state.CreatedSearchIndex);
     }
 
-    [Fact]
+    [Fact(Timeout = 30_000)]
     public async Task WaitUntilReadyPropagatesCancellation()
     {
         var state = new MemoryCollectionState
@@ -471,13 +481,18 @@ public sealed class MongoDBMemoryIndexManagerTests
                 "facade_vector", "embedding", 3, status: "BUILDING", queryable: false)],
         };
         MongoDBMemoryIndexManager manager = CreateManager(state);
-        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(20));
+        var clock = new FakeTimeProvider();
+        manager.TimeProvider = clock;
+        using var cancellation = new CancellationTokenSource();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => manager.WaitUntilReadyAsync(
-                timeout: TimeSpan.FromSeconds(5),
-                pollInterval: TimeSpan.FromSeconds(1),
-                cancellationToken: cancellation.Token));
+        // The clock never advances, so only the caller's cancellation can end the wait.
+        Task poll = manager.WaitUntilReadyAsync(
+            timeout: TimeSpan.FromMinutes(5),
+            pollInterval: TimeSpan.FromSeconds(1),
+            cancellationToken: cancellation.Token);
+        cancellation.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => poll);
     }
 
     [Fact]

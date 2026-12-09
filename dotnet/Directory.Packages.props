@@ -18,11 +18,15 @@
       overridable like the others, so the weekly run can raise them with MEAI/Logging (which need newer ones).
       System.Text.Json is a direct reference on every TFM and, with Microsoft.Bcl.AsyncInterfaces (which it requires at the same
       version), sits at 10.0.16 for GHSA-jhxf-6qff-p2jg (L-048), above what MAF needs.
+      The exception is Microsoft.Bcl.TimeProvider: our own direct reference (the internal TimeProvider seam), not
+      one MAF requires. 8.0.1 is the lowest version Microsoft.Extensions.TimeProvider.Testing 8.10.0 accepts on net472,
+      so a lower floor would never be tested.
     -->
     <BclAsyncInterfacesVersion Condition="'$(BclAsyncInterfacesVersion)' == ''">10.0.16</BclAsyncInterfacesVersion>
     <SystemTextJsonVersion Condition="'$(SystemTextJsonVersion)' == ''">10.0.16</SystemTextJsonVersion>
     <TasksExtensionsVersion Condition="'$(TasksExtensionsVersion)' == ''">4.6.3</TasksExtensionsVersion>
     <DiagnosticSourceVersion Condition="'$(DiagnosticSourceVersion)' == ''">10.0.13</DiagnosticSourceVersion>
+    <BclTimeProviderVersion Condition="'$(BclTimeProviderVersion)' == ''">8.0.1</BclTimeProviderVersion>
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="Microsoft.Agents.AI.Abstractions" Version="$(AgentFrameworkVersion)" />
@@ -34,6 +38,9 @@
     <PackageVersion Include="System.Text.Json" Version="$(SystemTextJsonVersion)" />
     <PackageVersion Include="System.Threading.Tasks.Extensions" Version="$(TasksExtensionsVersion)" />
     <PackageVersion Include="System.Diagnostics.DiagnosticSource" Version="$(DiagnosticSourceVersion)" />
+    <PackageVersion Include="Microsoft.Bcl.TimeProvider" Version="$(BclTimeProviderVersion)" />
+    <!-- Test-only. A 9.x or 10.x bump would raise Microsoft.Bcl.TimeProvider above the library floor in net472 test runs. -->
+    <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="8.10.0" />
     <PackageVersion Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" />
     <PackageVersion Include="xunit.v3" Version="3.2.2" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.1" />

@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Time.Testing;
+using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.Bson;
 
 namespace MongoDB.AgentFramework.Tests.Memory;
@@ -76,11 +78,13 @@ public sealed class MongoDBMemoryIndexAndOwnershipTests
         state.SearchIndexSnapshots.Enqueue([ValidIndex("BUILDING", queryable: false)]);
         state.SearchIndexSnapshots.Enqueue([ValidIndex("READY", queryable: true)]);
         MongoDBMemoryProvider provider = CreateProvider(state);
+        var clock = new FakeTimeProvider();
+        provider.TimeProvider = clock;
 
-        string name = await provider.EnsureVectorSearchIndexAsync(
+        string name = await clock.RunAsync(() => provider.EnsureVectorSearchIndexAsync(
             waitUntilReady: true,
-            timeout: TimeSpan.FromSeconds(1),
-            pollInterval: TimeSpan.FromMilliseconds(1));
+            timeout: TimeSpan.FromSeconds(30),
+            pollInterval: TimeSpan.FromSeconds(1)));
 
         Assert.Equal("agent_framework_memory", name);
         Assert.NotNull(state.CreatedSearchIndex);
@@ -93,32 +97,39 @@ public sealed class MongoDBMemoryIndexAndOwnershipTests
         state.SearchIndexSnapshots.Enqueue([]);
         state.SearchIndexSnapshots.Enqueue([]);
         MongoDBMemoryProvider provider = CreateProvider(state);
+        var clock = new FakeTimeProvider();
+        provider.TimeProvider = clock;
 
         MongoDBTimeoutException exception =
             await Assert.ThrowsAsync<MongoDBTimeoutException>(
-                () => provider.EnsureVectorSearchIndexAsync(
+                () => clock.RunAsync(() => provider.EnsureVectorSearchIndexAsync(
                     waitUntilReady: true,
-                    timeout: TimeSpan.FromMilliseconds(300),
-                    pollInterval: TimeSpan.FromMilliseconds(1)));
+                    timeout: TimeSpan.FromSeconds(30),
+                    pollInterval: TimeSpan.FromSeconds(1))));
 
         Assert.IsAssignableFrom<MongoDBIndexException>(exception.InnerException);
     }
 
-    [Fact]
+    [Fact(Timeout = 30_000)]
     public async Task ReadinessPollingPropagatesCancellation()
     {
         var state = new MemoryCollectionState();
         state.SearchIndexSnapshots.Enqueue([]);
         state.SearchIndexSnapshots.Enqueue([ValidIndex("BUILDING", queryable: false)]);
         MongoDBMemoryProvider provider = CreateProvider(state);
-        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(20));
+        var clock = new FakeTimeProvider();
+        provider.TimeProvider = clock;
+        using var cancellation = new CancellationTokenSource();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => provider.EnsureVectorSearchIndexAsync(
-                waitUntilReady: true,
-                timeout: TimeSpan.FromSeconds(5),
-                pollInterval: TimeSpan.FromSeconds(1),
-                cancellationToken: cancellation.Token));
+        // The clock never advances, so only the caller's cancellation can end the wait.
+        Task<string> poll = provider.EnsureVectorSearchIndexAsync(
+            waitUntilReady: true,
+            timeout: TimeSpan.FromMinutes(5),
+            pollInterval: TimeSpan.FromSeconds(1),
+            cancellationToken: cancellation.Token);
+        cancellation.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => poll);
     }
 
     [Fact]

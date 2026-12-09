@@ -1,6 +1,8 @@
 using Microsoft.Agents.AI.Workflows.Checkpointing;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Time.Testing;
 using MongoDB.AgentFramework.Internal.Observability;
+using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.AgentFramework.Tests.Persistence;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -244,11 +246,13 @@ public sealed class MongoDBCheckpointStoreTelemetryTests
         };
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        MongoDBCheckpointStore store = CreateStore(state, persistenceTimeout: TimeSpan.FromMilliseconds(20));
+        MongoDBCheckpointStore store = CreateStore(state, persistenceTimeout: TimeSpan.FromSeconds(30));
+        var clock = new FakeTimeProvider();
+        store.TimeProvider = clock;
 
         await Assert.ThrowsAsync<MongoDBTimeoutException>(
-            () => store.SaveCheckpointAsync(
-                "session-timeout", "checkpoint-1", JsonSerializer.SerializeToElement("value")));
+            () => clock.RunAsync(() => store.SaveCheckpointAsync(
+                "session-timeout", "checkpoint-1", JsonSerializer.SerializeToElement("value"))));
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
         Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("outcome"));
@@ -264,10 +268,12 @@ public sealed class MongoDBCheckpointStoreTelemetryTests
         };
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        MongoDBCheckpointStore store = CreateStore(state, persistenceTimeout: TimeSpan.FromMilliseconds(20));
+        MongoDBCheckpointStore store = CreateStore(state, persistenceTimeout: TimeSpan.FromSeconds(30));
+        var clock = new FakeTimeProvider();
+        store.TimeProvider = clock;
 
-        await Assert.ThrowsAsync<MongoDBTimeoutException>(() => store.CreateCheckpointAsync(
-            "session-timeout-2", JsonSerializer.SerializeToElement("value")).AsTask());
+        await Assert.ThrowsAsync<MongoDBTimeoutException>(() => clock.RunAsync(() => store.CreateCheckpointAsync(
+            "session-timeout-2", JsonSerializer.SerializeToElement("value")).AsTask()));
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
         Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("outcome"));

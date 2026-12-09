@@ -408,13 +408,10 @@ Windows `net472` only: two 40 ms delays against a 60 ms timeout, no exception; t
 slack), and `MongoDBRAGIndexManagerTests.EnsureHybridSharesOneOverallDeadlineAcrossBothIndexesInsteadOfDoublingIt` (Evergreen, Windows, two
 target frameworks: the Vector Search index's own wait outran its 600 ms budget on a stalled host, so the error named the wrong index).
 
-**Mitigated, not fixed:** the four tests now use wide margins (a 300 ms deadline for the readiness tests, 200 ms delays against a 300 ms
-timeout for the checkpoint test, and a 3 s budget with a 750 ms poll for the hybrid test), which costs about five seconds of test time. **Proper fix, still to do across the codebase:** give the polling
-and timeout code (`BoundedExponentialPolling`, the stores' and providers' retrieval and persistence timeouts, the readiness waits) an injectable
-`TimeProvider` and drive the tests with a fake one, so no test depends on wall-clock milliseconds. The other tests with 20 ms deadlines
-(`MongoDBMemoryProviderTelemetryTests`, `MongoDBRAGProviderTelemetryTests`, `MongoDBRAGProviderSearchTests`, `MongoDBRAGContextProviderTests`,
-`MongoDBCheckpointStoreTelemetryTests` and the other timeout tests in `MongoDBCheckpointStoreBehaviorTests`) wait on an infinite delay, so they
-cannot fail this way, but they still take real time and should move to the fake clock with the rest.
+**Resolved 2026-12-09 (L-046, L-047):** the polling and timeout code takes an internal `TimeProvider` and the tests use a fake clock, so
+no test depends on wall-clock milliseconds; the widened margins are gone. The 5 s single-inspection and success-path readiness tests moved
+too. One real-clock test stays on purpose (`DeadlineClockTests.RealClockStillBoundsAHungOperation`). The History and end-to-end tests that
+need a real server are unchanged.
 
 ## Index management
 

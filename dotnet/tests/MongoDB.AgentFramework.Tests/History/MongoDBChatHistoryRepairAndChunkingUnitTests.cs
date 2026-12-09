@@ -1,4 +1,6 @@
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Time.Testing;
+using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.Bson;
 
 namespace MongoDB.AgentFramework.Tests.History;
@@ -80,6 +82,33 @@ public sealed class MongoDBChatHistoryRepairAndChunkingUnitTests
 
         Assert.Contains("duplicate message ID", exception.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(0, state.TransactionAttempts);
+    }
+
+    [Fact]
+    public async Task PersistenceDeadlineElapsesOnTheProvidersClock()
+    {
+        var clock = new FakeTimeProvider();
+        var state = new HistoryCollectionState
+        {
+            InsertHandler = async (_, token) => await Task.Delay(Timeout.InfiniteTimeSpan, token),
+        };
+        var provider = new MongoDBChatHistoryProvider(
+            HistoryCollectionProxy.Create(state),
+            new MongoDBChatHistoryProviderOptions
+            {
+                ApplicationId = "app",
+                AgentId = "agent",
+                SessionId = "session",
+                MaxMessages = 100,
+                PersistenceTimeout = TimeSpan.FromSeconds(30),
+            })
+        {
+            TimeProvider = clock,
+        };
+
+        await Assert.ThrowsAsync<MongoDBTimeoutException>(() => clock.RunAsync(() => provider.SaveMessagesAsync(
+            "session",
+            [new ChatMessage(ChatRole.User, "hello") { MessageId = "m1" }])));
     }
 
     private static MongoDBChatHistoryProvider CreateProvider(HistoryCollectionState state) =>

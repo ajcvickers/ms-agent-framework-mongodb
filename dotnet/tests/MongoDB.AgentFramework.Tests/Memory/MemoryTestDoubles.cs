@@ -1,4 +1,5 @@
 using Microsoft.Extensions.AI;
+using MongoDB.AgentFramework.Internal;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
 using MongoDB.Bson.Serialization.Serializers;
@@ -18,6 +19,9 @@ internal sealed class RecordingEmbeddingGenerator :
 
     public TimeSpan Delay { get; set; }
 
+    /// <summary>The clock <see cref="Delay"/> is measured on; null means the real clock.</summary>
+    public TimeProvider? Clock { get; set; }
+
     public async Task<GeneratedEmbeddings<Embedding<float>>> GenerateAsync(
         IEnumerable<string> values,
         EmbeddingGenerationOptions? options = null,
@@ -31,7 +35,7 @@ internal sealed class RecordingEmbeddingGenerator :
 
         if (Delay > TimeSpan.Zero)
         {
-            await Task.Delay(Delay, cancellationToken);
+            await (Clock ?? TimeProvider.System).DelayAsync(Delay, cancellationToken);
         }
 
         string[] inputs = values.ToArray();

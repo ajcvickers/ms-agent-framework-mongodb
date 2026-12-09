@@ -20,6 +20,10 @@ public sealed class SessionCollectionState
 
     public Exception? InsertException { get; set; }
 
+    /// <summary>When set, every fake <c>FindAsync</c> call awaits this first (given the call's token) -- used to hang
+    /// a retrieval until its deadline fires.</summary>
+    public Func<CancellationToken, Task>? FindDelay { get; set; }
+
     /// <summary>When set, every fake <c>FindOneAndUpdateAsync</c> call throws this instead of applying the
     /// update -- used to prove a non-duplicate-key <see cref="MongoException"/> during <c>SetAsync</c> is
     /// still wrapped as a stable <see cref="MongoDBPersistenceException"/> rather than leaking the raw driver
@@ -124,8 +128,14 @@ public class SessionCollectionProxy : DispatchProxy
         return collection;
     }
 
-    private Task<IAsyncCursor<BsonDocument>> FindAsync(object?[] args)
+    private async Task<IAsyncCursor<BsonDocument>> FindAsync(object?[] args)
     {
+        var cancellationToken = args.Length > 2 && args[2] is CancellationToken token ? token : default;
+        if (State.FindDelay is { } delay)
+        {
+            await delay(cancellationToken).ConfigureAwait(false);
+        }
+
         BsonDocument filter = Render((FilterDefinition<BsonDocument>)args[0]!);
         var options = (FindOptions<BsonDocument, BsonDocument>)args[1]!;
         IEnumerable<BsonDocument> values = State.Locked(() =>
@@ -147,7 +157,7 @@ public class SessionCollectionProxy : DispatchProxy
             values = values.Take(limit);
         }
 
-        return Task.FromResult<IAsyncCursor<BsonDocument>>(new SessionCursor(values.ToArray()));
+        return new SessionCursor(values.ToArray());
     }
 
     private Task<BsonDocument?> FindOneAndUpdateAsync(object?[] args)

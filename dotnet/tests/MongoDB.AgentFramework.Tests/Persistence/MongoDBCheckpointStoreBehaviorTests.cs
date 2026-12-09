@@ -1,5 +1,8 @@
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.Agents.AI.Workflows.Checkpointing;
+using Microsoft.Extensions.Time.Testing;
+using MongoDB.AgentFramework.Internal;
+using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
 using MongoDB.Bson.Serialization.Serializers;
@@ -686,13 +689,15 @@ public sealed class MongoDBCheckpointStoreBehaviorTests
         {
             FindDelay = async token => await Task.Delay(Timeout.InfiniteTimeSpan, token),
         };
-        var store = CreateStore(state, persistenceTimeout: TimeSpan.FromMilliseconds(20));
+        var store = CreateStore(state, persistenceTimeout: TimeSpan.FromSeconds(30));
+        var clock = new FakeTimeProvider();
+        store.TimeProvider = clock;
 
         // JsonCheckpointStore.CreateCheckpointAsync -- the actual framework hook -- accepts no
         // CancellationToken parameter at all; this proves PersistenceTimeout is still enforced purely from
         // configuration, not merely when a caller happens to pass a token through the richer facade.
-        await Assert.ThrowsAsync<MongoDBTimeoutException>(() =>
-            store.CreateCheckpointAsync("session-timeout", JsonSerializer.SerializeToElement("value")).AsTask());
+        await Assert.ThrowsAsync<MongoDBTimeoutException>(() => clock.RunAsync(() =>
+            store.CreateCheckpointAsync("session-timeout", JsonSerializer.SerializeToElement("value")).AsTask()));
     }
 
     [Fact]
@@ -706,11 +711,16 @@ public sealed class MongoDBCheckpointStoreBehaviorTests
         {
             WorkflowId = "workflow",
             ContinuationTokenSigningKey = CheckpointStoreTestSigningKey.Bytes,
-            RetrievalTimeout = TimeSpan.FromMilliseconds(20),
+            RetrievalTimeout = TimeSpan.FromSeconds(30),
         };
-        var store = new MongoDBCheckpointStore(CheckpointCollectionProxy.Create(state), options);
+        var clock = new FakeTimeProvider();
+        var store = new MongoDBCheckpointStore(CheckpointCollectionProxy.Create(state), options)
+        {
+            TimeProvider = clock,
+        };
 
-        await Assert.ThrowsAsync<MongoDBTimeoutException>(() => store.LoadCheckpointAsync("session-x", "cp-1"));
+        await Assert.ThrowsAsync<MongoDBTimeoutException>(
+            () => clock.RunAsync(() => store.LoadCheckpointAsync("session-x", "cp-1")));
     }
 
     // ---------------------------------------------------------------------------------------------------
@@ -728,25 +738,29 @@ public sealed class MongoDBCheckpointStoreBehaviorTests
         await store.SaveCheckpointAsync("session-index-timeout", "cp-1", payload);
         await store.SaveCheckpointAsync("session-index-timeout", "cp-2", payload);
 
-        // Every fake FindAsync call (the upper-bound snapshot lookup, then each page) delays 200ms. The margins are wide
-        // (100ms either side) because a Windows timer, notably on .NET Framework, can be off by about 15ms.
-        // RetrieveIndexAsync issues at least two such calls for these two checkpoints (the upper-bound lookup,
-        // then one page). Each *individual* 200ms delay would comfortably fit inside a fresh 300ms budget if the
-        // deadline were (incorrectly) reset per call/page; only a single deadline shared across the whole
-        // operation makes their combined ~400ms elapsed time exceed the 300ms RetrievalTimeout and throw.
-        state.FindDelay = async token => await Task.Delay(TimeSpan.FromMilliseconds(200), token);
+        // Every fake FindAsync call (the upper-bound snapshot lookup, then each page) delays 200 ms of virtual
+        // time. RetrieveIndexAsync issues at least two such calls for these two checkpoints (the upper-bound
+        // lookup, then one page). Each *individual* 200 ms delay fits inside a fresh 300 ms budget if the deadline
+        // were (incorrectly) reset per call/page; only a single deadline shared across the whole operation makes
+        // their combined 400 ms exceed the 300 ms RetrievalTimeout and throw.
+        var clock = new FakeTimeProvider();
+        state.FindDelay = token => clock.DelayAsync(TimeSpan.FromMilliseconds(200), token);
         var options = new MongoDBCheckpointStoreOptions
         {
             WorkflowId = "workflow",
             ContinuationTokenSigningKey = CheckpointStoreTestSigningKey.Bytes,
             RetrievalTimeout = TimeSpan.FromMilliseconds(300),
         };
-        var timeoutStore = new MongoDBCheckpointStore(CheckpointCollectionProxy.Create(state), options);
+        var timeoutStore = new MongoDBCheckpointStore(CheckpointCollectionProxy.Create(state), options)
+        {
+            TimeProvider = clock,
+        };
 
         // JsonCheckpointStore.RetrieveIndexAsync -- the actual framework hook -- accepts no CancellationToken
         // at all, proving the single overall deadline is enforced purely from configuration.
-        await Assert.ThrowsAsync<MongoDBTimeoutException>(() =>
-            timeoutStore.RetrieveIndexAsync("session-index-timeout").AsTask());
+        await Assert.ThrowsAsync<MongoDBTimeoutException>(() => clock.RunAsync(
+            () => timeoutStore.RetrieveIndexAsync("session-index-timeout").AsTask(),
+            step: TimeSpan.FromMilliseconds(50)));
     }
 
     [Fact]

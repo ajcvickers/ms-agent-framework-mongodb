@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Time.Testing;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using MongoDB.Driver.Core.Clusters;
@@ -250,7 +251,7 @@ public sealed class MongoDBRAGHybridCapabilityValidationTests
         await provider.ValidateHybridSearchCapabilityAsync();
         Assert.Equal(1, state.RunCommandCallCount);
 
-        clock.UtcNow += TimeSpan.FromSeconds(1);
+        clock.Advance(TimeSpan.FromSeconds(1));
         await provider.ValidateHybridSearchCapabilityAsync();
 
         Assert.Equal(1, state.RunCommandCallCount);
@@ -283,7 +284,7 @@ public sealed class MongoDBRAGHybridCapabilityValidationTests
         provider.TimeProvider = clock;
 
         await provider.ValidateHybridSearchCapabilityAsync();
-        clock.UtcNow += TimeSpan.FromMinutes(10);
+        clock.Advance(TimeSpan.FromMinutes(10));
         await provider.ValidateHybridSearchCapabilityAsync();
 
         Assert.Equal(2, state.RunCommandCallCount);

@@ -36,7 +36,6 @@
     <InjectDiagnosticAttributesOnLegacy>true</InjectDiagnosticAttributesOnLegacy>
     <InjectIsExternalInitOnLegacy>true</InjectIsExternalInitOnLegacy>
     <InjectRequiredMembersOnLegacy>true</InjectRequiredMembersOnLegacy>
-    <InjectTimeProviderOnLegacy>true</InjectTimeProviderOnLegacy>
     <InjectBclPolyfillsOnLegacy>true</InjectBclPolyfillsOnLegacy>
   </PropertyGroup>
 
@@ -73,5 +72,6 @@
     <PackageReference Include="Microsoft.Bcl.AsyncInterfaces" />
     <PackageReference Include="System.Threading.Tasks.Extensions" />
     <PackageReference Include="System.Diagnostics.DiagnosticSource" />
+    <PackageReference Include="Microsoft.Bcl.TimeProvider" />
   </ItemGroup>
 </Project>
