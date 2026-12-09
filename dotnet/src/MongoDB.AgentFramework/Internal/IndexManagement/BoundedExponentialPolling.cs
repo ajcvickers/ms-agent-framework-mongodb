@@ -1,5 +1,3 @@
-using System.Diagnostics;
-
 namespace MongoDB.AgentFramework.Internal.IndexManagement;
 
 /// <summary>
@@ -37,6 +35,7 @@ internal static class BoundedExponentialPolling
     /// <param name="timeout">The total bounded deadline, starting from the first call.</param>
     /// <param name="initialInterval">The delay before the first retry.</param>
     /// <param name="maxInterval">The maximum delay between retries after exponential growth.</param>
+    /// <param name="timeProvider">The clock that measures the deadline, the per-attempt deadline and the delays between attempts.</param>
     /// <param name="cancellationToken">A token checked before every attempt and delay, and linked into every per-attempt token.</param>
     public static async Task<T> RunAsync<T>(
         Func<CancellationToken, Task<T>> attempt,
@@ -45,31 +44,33 @@ internal static class BoundedExponentialPolling
         TimeSpan timeout,
         TimeSpan initialInterval,
         TimeSpan maxInterval,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(attempt);
         ArgumentNullException.ThrowIfNull(isTransient);
         ArgumentNullException.ThrowIfNull(onTimeout);
+        ArgumentNullException.ThrowIfNull(timeProvider);
         if (timeout <= TimeSpan.Zero || initialInterval <= TimeSpan.Zero || maxInterval <= TimeSpan.Zero)
         {
             throw new MongoDBConfigurationException(
                 "timeout, initialInterval, and maxInterval must all be positive.");
         }
 
-        var elapsed = Stopwatch.StartNew();
+        long startTimestamp = timeProvider.GetTimestamp();
         TimeSpan delay = initialInterval < maxInterval ? initialInterval : maxInterval;
         Exception? lastTransientException = null;
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            TimeSpan remainingForAttempt = timeout - elapsed.Elapsed;
+            TimeSpan remainingForAttempt = timeout - timeProvider.GetElapsedTime(startTimestamp);
             if (remainingForAttempt <= TimeSpan.Zero)
             {
                 throw onTimeout(lastTransientException ?? new TimeoutException(
                     $"The operation exceeded its {timeout} deadline."));
             }
 
-            var attemptDeadline = new CancellationTokenSource(remainingForAttempt);
+            var attemptDeadline = timeProvider.CreateDeadlineSource(remainingForAttempt);
             CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(
                 cancellationToken, attemptDeadline.Token);
 
@@ -123,14 +124,14 @@ internal static class BoundedExponentialPolling
                 catch (Exception exception) when (isTransient(exception))
                 {
                     lastTransientException = exception;
-                    TimeSpan remaining = timeout - elapsed.Elapsed;
+                    TimeSpan remaining = timeout - timeProvider.GetElapsedTime(startTimestamp);
                     if (remaining <= TimeSpan.Zero)
                     {
                         throw onTimeout(exception);
                     }
 
                     TimeSpan wait = delay < remaining ? delay : remaining;
-                    await Task.Delay(wait, cancellationToken).ConfigureAwait(false);
+                    await timeProvider.DelayAsync(wait, cancellationToken).ConfigureAwait(false);
                     TimeSpan doubled = delay + delay;
                     delay = doubled < maxInterval ? doubled : maxInterval;
                 }

@@ -64,8 +64,9 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
     private DateTimeOffset? _rerankCapabilityValidatedAt;
 
     /// <summary>
-    /// Test-only seam controlling the clock <see cref="ValidateSearchIndexAsync"/> uses for its bounded cache;
-    /// defaults to <see cref="TimeProvider.System"/> and is never part of the public construction surface.
+    /// Test-only seam controlling the clock behind this provider's <c>RetrievalTimeout</c> deadline and its
+    /// bounded Search-index, Hybrid and rerank capability caches; defaults to <see cref="TimeProvider.System"/>
+    /// and is never part of the public construction surface.
     /// </summary>
     internal TimeProvider TimeProvider { get; set; } = TimeProvider.System;
 
@@ -1292,7 +1293,7 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
         return value!.IsString ? value.AsString : null;
     }
 
-    private static async Task<T> WithDeadlineAsync<T>(
+    private async Task<T> WithDeadlineAsync<T>(
         Func<CancellationToken, Task<T>> operation,
         TimeSpan? timeout,
         string message,
@@ -1303,11 +1304,12 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
             return await operation(cancellationToken).ConfigureAwait(false);
         }
 
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(timeout.Value);
+        using CancellationTokenSource deadline = TimeProvider.CreateDeadlineSource(timeout.Value);
+        using CancellationTokenSource linked =
+            CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
         try
         {
-            return await operation(deadline.Token).ConfigureAwait(false);
+            return await operation(linked.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
         {

@@ -1,5 +1,7 @@
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Time.Testing;
+using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using MongoDB.Driver.Core.Clusters;
@@ -207,21 +209,23 @@ public sealed class MongoDBRAGContextProviderTests
     [Fact]
     public async Task TimeoutFailuresFailOpenToAnEmptyContext()
     {
-        var embeddings = new RecordingEmbeddingGenerator { Delay = TimeSpan.FromSeconds(5) };
+        var clock = new FakeTimeProvider();
+        var embeddings = new RecordingEmbeddingGenerator { Delay = TimeSpan.FromMinutes(5), Clock = clock };
         var options = new MongoDBRAGProviderOptions
         {
             SearchMode = MongoDBSearchMode.VectorAnn,
-            RetrievalTimeout = TimeSpan.FromMilliseconds(20),
+            RetrievalTimeout = TimeSpan.FromSeconds(30),
         };
         MongoDBRAGProvider provider = CreateProvider(new RAGCollectionState(), embeddings, options);
+        provider.TimeProvider = clock;
         var contextProvider = new MongoDBRAGContextProvider(provider);
 
-        AIContext context = await contextProvider.InvokingAsync(
+        AIContext context = await clock.RunAsync(() => contextProvider.InvokingAsync(
             new AIContextProvider.InvokingContext(
                 new StubAgent(),
                 null,
                 new AIContext { Messages = [new ChatMessage(ChatRole.User, "query")] }),
-            default);
+            default).AsTask());
 
         Assert.DoesNotContain(
             context.Messages ?? [],

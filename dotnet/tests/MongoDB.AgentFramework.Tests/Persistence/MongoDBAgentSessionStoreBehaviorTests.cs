@@ -1,5 +1,7 @@
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Time.Testing;
+using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using MongoDB.Driver.Core.Clusters;
@@ -545,6 +547,30 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests
         MongoDBAgentSessionPage page = await store.ListAsync(10);
 
         Assert.Equal(["session-24", "session-25"], page.Items.Select(item => item.SessionId));
+    }
+
+    [Fact]
+    public async Task RetrievalDeadlineElapsesOnTheStoresClock()
+    {
+        var clock = new FakeTimeProvider();
+        var state = new SessionCollectionState
+        {
+            FindDelay = async token => await Task.Delay(Timeout.InfiniteTimeSpan, token),
+        };
+        var store = new MongoDBAgentSessionStore(
+            SessionCollectionProxy.Create(state),
+            new MongoDBAgentSessionStoreOptions
+            {
+                ApplicationId = "app",
+                AgentId = "agent",
+                RetrievalTimeout = TimeSpan.FromSeconds(30),
+            })
+        {
+            TimeProvider = clock,
+        };
+
+        await Assert.ThrowsAsync<MongoDBTimeoutException>(
+            () => clock.RunAsync(() => store.GetAsync("session-timeout", new FakeSessionAgent())));
     }
 
     [Fact]

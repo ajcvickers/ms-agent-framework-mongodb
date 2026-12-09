@@ -22,6 +22,12 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
     /// <summary>The public Agent Framework JSON serialization version.</summary>
     public const int FrameworkSerializationVersion = 1;
 
+    /// <summary>
+    /// Test-only seam for the clock that bounds operation deadlines; defaults to <see cref="TimeProvider.System"/>
+    /// and is never part of the public construction surface.
+    /// </summary>
+    internal TimeProvider TimeProvider { get; set; } = TimeProvider.System;
+
     private const int RetryStateVersion = 2;
 
     // Messages that AI context providers inject (RAG chunks, recalled memories) or that were replayed from history
@@ -1687,7 +1693,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
         return index;
     }
 
-    private static async Task<T> WithDeadlineAsync<T>(
+    private async Task<T> WithDeadlineAsync<T>(
         Func<CancellationToken, Task<T>> operation,
         TimeSpan? timeout,
         string timeoutMessage,
@@ -1698,11 +1704,12 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
             return await operation(cancellationToken).ConfigureAwait(false);
         }
 
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(timeout.Value);
+        using CancellationTokenSource deadline = TimeProvider.CreateDeadlineSource(timeout.Value);
+        using CancellationTokenSource linked =
+            CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
         try
         {
-            return await operation(deadline.Token).ConfigureAwait(false);
+            return await operation(linked.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
         {
@@ -1710,7 +1717,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
         }
     }
 
-    private static async Task WithDeadlineAsync(
+    private async Task WithDeadlineAsync(
         Func<CancellationToken, Task> operation,
         TimeSpan? timeout,
         string timeoutMessage,

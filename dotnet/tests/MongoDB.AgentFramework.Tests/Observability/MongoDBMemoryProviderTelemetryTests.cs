@@ -1,7 +1,9 @@
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Time.Testing;
 using MongoDB.AgentFramework.Internal.Observability;
+using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.AgentFramework.Tests.Memory;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -158,11 +160,13 @@ public sealed class MongoDBMemoryProviderTelemetryTests
         using var scope = new TelemetryTestScope();
         MongoDBMemoryProvider provider = CreateProvider(
             state,
-            options: new MongoDBMemoryProviderOptions { PersistenceTimeout = TimeSpan.FromMilliseconds(20) });
+            options: new MongoDBMemoryProviderOptions { PersistenceTimeout = TimeSpan.FromSeconds(30) });
+        var clock = new FakeTimeProvider();
+        provider.TimeProvider = clock;
 
-        await Assert.ThrowsAsync<MongoDBTimeoutException>(() => provider.StoreAsync(
+        await Assert.ThrowsAsync<MongoDBTimeoutException>(() => clock.RunAsync(() => provider.StoreAsync(
             [new ChatMessage(ChatRole.User, "blue preference")],
-            new MongoDBMemoryScope(userId: "u")));
+            new MongoDBMemoryScope(userId: "u"))));
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
         Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("outcome"));
@@ -173,16 +177,18 @@ public sealed class MongoDBMemoryProviderTelemetryTests
     public async Task SearchAsync_WhenRetrievalDeadlineElapses_RecordsFailedTimeoutNotCancelled()
     {
         var state = new MemoryCollectionState();
-        var embeddings = new RecordingEmbeddingGenerator { Delay = TimeSpan.FromSeconds(30) };
+        var clock = new FakeTimeProvider();
+        var embeddings = new RecordingEmbeddingGenerator { Delay = TimeSpan.FromMinutes(5), Clock = clock };
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
         MongoDBMemoryProvider provider = CreateProvider(
             state,
             embeddings,
-            options: new MongoDBMemoryProviderOptions { RetrievalTimeout = TimeSpan.FromMilliseconds(20) });
+            options: new MongoDBMemoryProviderOptions { RetrievalTimeout = TimeSpan.FromSeconds(30) });
+        provider.TimeProvider = clock;
 
         await Assert.ThrowsAsync<MongoDBTimeoutException>(
-            () => provider.SearchAsync("blue", new MongoDBMemoryScope(userId: "u")));
+            () => clock.RunAsync(() => provider.SearchAsync("blue", new MongoDBMemoryScope(userId: "u"))));
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
         Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("outcome"));

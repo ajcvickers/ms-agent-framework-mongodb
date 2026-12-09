@@ -957,3 +957,52 @@ reproduced or read in the code before acting. Applied on the user's go-ahead ("Y
   Sharded clear while chunks migrate was inconclusive (the reviewer's shard containers were killed). Not run by anyone: Atlas tiers, Stable API
   strict clients, a step-down inside the final transaction. The 3M-message clear took 7 min 24 s with the server cache limited to 2 GB.
 - Verified after the changes: the full suite on every target framework (no failures, no skips) and a `net472` test compile.
+
+### L-046 · 2026-12-09 · decision · Wall-clock deadline tests move to an injectable `TimeProvider` (R-056)
+
+No test may depend on wall-clock milliseconds. Production deadline and polling code takes an internal `TimeProvider`; tests drive it
+with `FakeTimeProvider`. Choices, made with the user:
+
+- **Seam shape:** an internal settable `TimeProvider` property per class (the pattern `MongoDBRAGProvider` already had), defaulting to
+  `TimeProvider.System`; no constructor or public API change. `BoundedExponentialPolling.RunAsync` takes the provider as a required
+  parameter so no caller can silently use the real clock.
+- **net472:** `Microsoft.Bcl.TimeProvider` (floor 8.0.1, property `BclTimeProviderVersion`) replaces the internal shim in
+  `src/LegacySupport/TimeProvider/`, which had only `GetUtcNow()` and could not carry timers, `Delay` or a `CancellationTokenSource`
+  deadline. This adds a `net472`-only runtime dependency (policy text, dependabot ignore and the weekly compatibility workflow updated). 8.0.1 is
+  the lowest version `Microsoft.Extensions.TimeProvider.Testing` 8.10.0 accepts on `net472`, so a lower floor would never be tested.
+- **`#if` in a helper:** `Internal/TimeProviderExtensions.cs` (`CreateDeadlineSource`, `DelayAsync`) has two `#if NET8_0_OR_GREATER`
+  branches because `net472` has neither `new CancellationTokenSource(timeout, provider)` nor `Task.Delay(delay, provider, token)`. A departure
+  from "add a shim rather than `#if`", kept to one small internal file.
+- **Left alone:** `MongoDBTelemetry` (metrics), the `Func<DateTimeOffset>` clocks in the Checkpoint and Session stores, History's abort
+  deadline, retry backoff and `killSessions` timings (R-053/L-044), `DateTime.UtcNow` in History, and the History and end-to-end tests that
+  need a real server.
+- **One deliberate real-clock test:** `DeadlineClockTests.RealClockStillBoundsAHungOperation` (a never-completing operation must eventually
+  time out on the default clock; no margin to flake on).
+
+### L-047 · 2026-12-09 · change · Injectable `TimeProvider` and fake-clock tests (L-046, R-056)
+
+- **Production:** `TimeProviderExtensions`; `BoundedExponentialPolling` (monotonic start, per-attempt deadline, delays); the shared Hybrid
+  deadline in `MongoDBRAGIndexManager`; the readiness waits in `MongoDBMemoryProvider`, `MongoDBMemoryIndexManager` and
+  `MongoDBRAGIndexManager`; `WithDeadlineAsync` in the Memory, RAG, Checkpoint, Session and History classes (now instance methods; the
+  deadline source and the caller's token are linked in that order).
+- **Tests:** the package `FakeTimeProvider` replaces the hand-written one; `FakeClockExtensions.RunAsync` advances virtual time until an
+  operation finishes (the real pause between advances only lets continuations register timers; `maxSteps` is an iteration guard). Converted:
+  the four flaky readiness tests, the Hybrid shared-deadline test (60 s budget, 15 s poll, asserts the Search index was really polled and
+  under 75 s of virtual time), the Checkpoint multi-page retrieval test (200 ms delays on the fake clock against a 300 ms deadline), every
+  10 and 20 ms timeout test, the polling tests (new: backoff schedule, a clock jump past the deadline) and the success-path readiness
+  tests. The widened margins are gone. New: `DeadlineClockTests` (idle clock, caller cancellation not a timeout, real clock), and deadline
+  tests for the session store and History (a `FindDelay` hook on the session double; a `Clock` on both embedding doubles).
+- **Mutation checks:** real clock in polling (three variants), in each of the five deadline helpers, in the two managers and the Memory
+  provider's wait, ignoring elapsed time in the Hybrid wait, and an always-exhausted Hybrid branch each make a test fail. One mutant survives
+  by design (a `Stopwatch` start timestamp on the fake clock: same behaviour on the real clock).
+- **Found on the way:** `RunAsync<T>` in the test helper must cast its lambda to `Func<Task>` (a plain lambda picked the generic overload and
+  recursed); History maps a deadline to `MongoDBTimeoutException`; `IngestionSamples.Tests` wildcard-links `Infrastructure/`, so the helper
+  is excluded there.
+- **Final review (one independent reviewer, read-only):** no critical findings. Fixed: three success-path tests still raced real 1 to 2 s
+  deadlines; the Hybrid test could not tell polling from an exhausted budget. Also done: explicit dependabot ignore, floor rationale text,
+  `SuppressTfmSupportBuildWarnings` scoped to `net472`, `[Fact(Timeout)]` on tests that would hang rather than fail, the helper's inline
+  invariant documented, the remaining 5 s single-inspection tests on the fake clock, and using order.
+- **Not verified:** `net472` only compiles (it cannot run on macOS), so `TimeProviderExtensions`' `net472` branches and `FakeTimeProvider`
+  there are checked by Windows CI. Verified: the full suite on net11.0, net10.0 and net8.0 with Docker, pack and smoke (the package lists
+  `Microsoft.Bcl.TimeProvider` in the `net472` group only), the PublicAPI baseline unchanged, and a 25-run loop of the converted tests under
+  CPU load with no failures.

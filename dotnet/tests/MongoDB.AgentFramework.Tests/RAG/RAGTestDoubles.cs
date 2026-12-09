@@ -1,4 +1,5 @@
 using Microsoft.Extensions.AI;
+using MongoDB.AgentFramework.Internal;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
 using MongoDB.Bson.Serialization.Serializers;
@@ -16,6 +17,9 @@ internal sealed class RecordingEmbeddingGenerator :
     public bool Cancel { get; set; }
 
     public TimeSpan Delay { get; set; }
+
+    /// <summary>The clock <see cref="Delay"/> is measured on; null means the real clock.</summary>
+    public TimeProvider? Clock { get; set; }
 
     public int Dimensions { get; set; } = 3;
 
@@ -43,7 +47,7 @@ internal sealed class RecordingEmbeddingGenerator :
 
         if (Delay > TimeSpan.Zero)
         {
-            await Task.Delay(Delay, cancellationToken);
+            await (Clock ?? TimeProvider.System).DelayAsync(Delay, cancellationToken);
         }
 
         string[] inputs = values.ToArray();
@@ -362,17 +366,6 @@ public class FakeMongoClientProxy : DispatchProxy
         ((FakeMongoClientProxy)(object)client).State = state;
         return client;
     }
-}
-
-/// <summary>
-/// A settable clock used to deterministically test the bounded Search-index validation cache without waiting on
-/// real time or a real network call.
-/// </summary>
-internal sealed class FakeTimeProvider : TimeProvider
-{
-    public DateTimeOffset UtcNow { get; set; } = DateTimeOffset.UtcNow;
-
-    public override DateTimeOffset GetUtcNow() => UtcNow;
 }
 
 internal sealed class ListCursor<T>(IReadOnlyList<T> values) : IAsyncCursor<T>

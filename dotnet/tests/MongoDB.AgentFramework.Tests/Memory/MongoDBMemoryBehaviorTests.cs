@@ -1,5 +1,7 @@
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Time.Testing;
+using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using MongoDB.Driver.Core.Clusters;
@@ -230,22 +232,26 @@ public sealed class MongoDBMemoryBehaviorTests
     [Fact]
     public async Task RetrievalDeadlineUsesStableTimeoutError()
     {
+        var clock = new FakeTimeProvider();
         var provider = new MongoDBMemoryProvider(
             MemoryCollectionProxy.Create(new MemoryCollectionState()),
-            new RecordingEmbeddingGenerator { Delay = TimeSpan.FromSeconds(1) },
+            new RecordingEmbeddingGenerator { Delay = TimeSpan.FromMinutes(5), Clock = clock },
             3,
             _ => new MongoDBMemoryProvider.State(
                 new MongoDBMemoryScope(userId: "user")),
             new MongoDBMemoryProviderOptions
             {
-                RetrievalTimeout = TimeSpan.FromMilliseconds(10),
-            });
+                RetrievalTimeout = TimeSpan.FromSeconds(30),
+            })
+        {
+            TimeProvider = clock,
+        };
 
         MongoDBTimeoutException exception =
             await Assert.ThrowsAsync<MongoDBTimeoutException>(
-                () => provider.SearchAsync(
+                () => clock.RunAsync(() => provider.SearchAsync(
                     "blue",
-                    new MongoDBMemoryScope(userId: "user")));
+                    new MongoDBMemoryScope(userId: "user"))));
 
         Assert.IsAssignableFrom<OperationCanceledException>(exception.InnerException);
     }

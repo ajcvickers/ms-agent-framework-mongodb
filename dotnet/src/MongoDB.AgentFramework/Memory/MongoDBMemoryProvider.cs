@@ -26,6 +26,12 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
         ["mongodb_memory_pending_batches"];
     private const int RetryStateVersion = 1;
 
+    /// <summary>
+    /// Test-only seam for the clock that bounds readiness waits; defaults to <see cref="TimeProvider.System"/> and
+    /// is never part of the public construction surface.
+    /// </summary>
+    internal TimeProvider TimeProvider { get; set; } = TimeProvider.System;
+
     private readonly IMongoCollection<BsonDocument> _collection;
     private readonly IEmbeddingGenerator<string, Embedding<float>> _embeddingGenerator;
     private readonly Func<AgentSession?, State> _stateFactory;
@@ -722,6 +728,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
             deadline,
             delay,
             delay,
+            TimeProvider,
             cancellationToken).ConfigureAwait(false);
     }
 
@@ -1326,7 +1333,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)))
             .ToLowerInvariant();
 
-    private static async Task<T> WithDeadlineAsync<T>(
+    private async Task<T> WithDeadlineAsync<T>(
         Func<CancellationToken, Task<T>> operation,
         TimeSpan? timeout,
         string message,
@@ -1337,11 +1344,12 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
             return await operation(cancellationToken).ConfigureAwait(false);
         }
 
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(timeout.Value);
+        using CancellationTokenSource deadline = TimeProvider.CreateDeadlineSource(timeout.Value);
+        using CancellationTokenSource linked =
+            CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
         try
         {
-            return await operation(deadline.Token).ConfigureAwait(false);
+            return await operation(linked.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
         {

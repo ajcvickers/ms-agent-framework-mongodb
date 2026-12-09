@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using MongoDB.AgentFramework.Internal;
@@ -23,6 +22,12 @@ namespace MongoDB.AgentFramework;
 /// </summary>
 public sealed class MongoDBRAGIndexManager : IAsyncDisposable
 {
+    /// <summary>
+    /// Test-only seam for the clock that bounds readiness waits; defaults to <see cref="TimeProvider.System"/> and
+    /// is never part of the public construction surface.
+    /// </summary>
+    internal TimeProvider TimeProvider { get; set; } = TimeProvider.System;
+
     private readonly IMongoCollection<BsonDocument> _collection;
     private readonly OwnedResource<IMongoClient>? _client;
     private readonly ILogger<MongoDBRAGIndexManager> _logger;
@@ -588,12 +593,12 @@ public sealed class MongoDBRAGIndexManager : IAsyncDisposable
         }
 
         TimeSpan overallTimeout = timeout ?? TimeSpan.FromSeconds(60);
-        Stopwatch elapsed = Stopwatch.StartNew();
+        long startTimestamp = TimeProvider.GetTimestamp();
 
         await EnsureVectorSearchIndexCoreAsync(waitUntilReady: true, overallTimeout, pollInterval, cancellationToken)
             .ConfigureAwait(false);
 
-        TimeSpan remaining = overallTimeout - elapsed.Elapsed;
+        TimeSpan remaining = overallTimeout - TimeProvider.GetElapsedTime(startTimestamp);
         if (remaining <= TimeSpan.Zero)
         {
             // The Vector Search index's wait alone consumed the entire shared budget: the Search index cannot
@@ -840,6 +845,7 @@ public sealed class MongoDBRAGIndexManager : IAsyncDisposable
             timeout ?? TimeSpan.FromSeconds(60),
             pollInterval ?? TimeSpan.FromSeconds(1),
             TimeSpan.FromSeconds(30),
+            TimeProvider,
             cancellationToken);
 
     private async Task<BsonDocument> RequireIndexAsync(string indexName, CancellationToken cancellationToken)

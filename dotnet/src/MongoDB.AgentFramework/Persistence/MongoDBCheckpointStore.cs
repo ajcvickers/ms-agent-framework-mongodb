@@ -42,6 +42,12 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
     /// <summary>The stored MongoDB envelope schema version.</summary>
     public const int SchemaVersion = 1;
 
+    /// <summary>
+    /// Test-only seam for the clock that bounds operation deadlines; defaults to <see cref="TimeProvider.System"/>
+    /// and is never part of the public construction surface.
+    /// </summary>
+    internal TimeProvider TimeProvider { get; set; } = TimeProvider.System;
+
     private const string CheckpointDocType = "checkpoint";
     private const string SequenceCounterDocType = "sequence_counter";
     private const byte ContinuationTokenFormatVersion = 1;
@@ -1615,7 +1621,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
         return index;
     }
 
-    private static async Task<T> WithDeadlineAsync<T>(
+    private async Task<T> WithDeadlineAsync<T>(
         Func<CancellationToken, Task<T>> operation,
         TimeSpan? timeout,
         string timeoutMessage,
@@ -1626,11 +1632,12 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
             return await operation(cancellationToken).ConfigureAwait(false);
         }
 
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(timeout.Value);
+        using CancellationTokenSource deadline = TimeProvider.CreateDeadlineSource(timeout.Value);
+        using CancellationTokenSource linked =
+            CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
         try
         {
-            return await operation(deadline.Token).ConfigureAwait(false);
+            return await operation(linked.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
         {

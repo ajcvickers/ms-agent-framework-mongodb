@@ -1,5 +1,7 @@
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Time.Testing;
 using MongoDB.AgentFramework.Internal.Observability;
+using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.AgentFramework.Tests.RAG;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -137,17 +139,19 @@ public sealed class MongoDBRAGProviderTelemetryTests
         // token is never cancelled here): telemetry must observe the already-translated MongoDBTimeoutException
         // rather than the raw deadline-driven OperationCanceledException.
         var state = new RAGCollectionState();
-        var embeddings = new RecordingEmbeddingGenerator { Delay = TimeSpan.FromSeconds(30) };
+        var clock = new FakeTimeProvider();
+        var embeddings = new RecordingEmbeddingGenerator { Delay = TimeSpan.FromMinutes(5), Clock = clock };
         var options = new MongoDBRAGProviderOptions
         {
             SearchMode = MongoDBSearchMode.VectorAnn,
-            RetrievalTimeout = TimeSpan.FromMilliseconds(20),
+            RetrievalTimeout = TimeSpan.FromSeconds(30),
         };
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
         MongoDBRAGProvider provider = CreateProvider(state, embeddings, options);
+        provider.TimeProvider = clock;
 
-        await Assert.ThrowsAsync<MongoDBTimeoutException>(() => provider.SearchAsync("query"));
+        await Assert.ThrowsAsync<MongoDBTimeoutException>(() => clock.RunAsync(() => provider.SearchAsync("query")));
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
         Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("outcome"));

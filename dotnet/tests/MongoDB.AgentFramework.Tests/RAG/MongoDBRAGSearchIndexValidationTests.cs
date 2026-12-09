@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Time.Testing;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using MongoDB.Driver.Core.Clusters;
@@ -461,7 +462,7 @@ public sealed class MongoDBRAGSearchIndexValidationTests
         await provider.ValidateSearchIndexAsync();
         Assert.Equal(1, state.SearchIndexListCallCount);
 
-        clock.UtcNow += TimeSpan.FromSeconds(1);
+        clock.Advance(TimeSpan.FromSeconds(1));
         await provider.ValidateSearchIndexAsync();
 
         Assert.Equal(1, state.SearchIndexListCallCount);
@@ -494,7 +495,7 @@ public sealed class MongoDBRAGSearchIndexValidationTests
         provider.TimeProvider = clock;
 
         await provider.ValidateSearchIndexAsync();
-        clock.UtcNow += TimeSpan.FromMinutes(10);
+        clock.Advance(TimeSpan.FromMinutes(10));
         await provider.ValidateSearchIndexAsync();
 
         Assert.Equal(2, state.SearchIndexListCallCount);

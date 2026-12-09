@@ -24,7 +24,7 @@
   <ItemGroup>
     <!-- One source for the Atlas-local fixture and MongoTestEnvironment, compiled into this assembly too, so this
          test process gets its own fixture and container (no shared test-support project needed for two files). -->
-    <Compile Include="..\MongoDB.AgentFramework.Tests\Infrastructure\*.cs" Link="Infrastructure\%(Filename)%(Extension)" />
+    <Compile Include="..\MongoDB.AgentFramework.Tests\Infrastructure\*.cs" Exclude="..\MongoDB.AgentFramework.Tests\Infrastructure\FakeClockExtensions.cs" Link="Infrastructure\%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

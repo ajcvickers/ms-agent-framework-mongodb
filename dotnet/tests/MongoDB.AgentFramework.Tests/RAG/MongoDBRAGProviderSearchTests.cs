@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Time.Testing;
+using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using MongoDB.Driver.Core.Clusters;
@@ -283,15 +285,17 @@ public sealed class MongoDBRAGProviderSearchTests
     [Fact]
     public async Task RetrievalTimeoutIsTranslatedToATimeoutException()
     {
-        var embeddings = new RecordingEmbeddingGenerator { Delay = TimeSpan.FromSeconds(5) };
+        var clock = new FakeTimeProvider();
+        var embeddings = new RecordingEmbeddingGenerator { Delay = TimeSpan.FromMinutes(5), Clock = clock };
         var options = new MongoDBRAGProviderOptions
         {
             SearchMode = MongoDBSearchMode.VectorAnn,
-            RetrievalTimeout = TimeSpan.FromMilliseconds(20),
+            RetrievalTimeout = TimeSpan.FromSeconds(30),
         };
         MongoDBRAGProvider provider = CreateProvider(new RAGCollectionState(), embeddings, options);
+        provider.TimeProvider = clock;
 
-        await Assert.ThrowsAsync<MongoDBTimeoutException>(() => provider.SearchAsync("query"));
+        await Assert.ThrowsAsync<MongoDBTimeoutException>(() => clock.RunAsync(() => provider.SearchAsync("query")));
     }
 
     [Fact]

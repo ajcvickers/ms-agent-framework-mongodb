@@ -23,7 +23,8 @@ updates:
       # API or a security fix, never routinely. The weekly compatibility workflow tests the latest stable and preview
       # MAF, each with the latest stable Microsoft.Extensions.AI.Abstractions, Microsoft.Extensions.Logging.Abstractions
       # and MongoDB.Driver (and the net472-only Microsoft.Bcl.AsyncInterfaces, System.Text.Json,
-      # System.Threading.Tasks.Extensions and System.Diagnostics.DiagnosticSource), and dotnet-security.yml's audit
+      # System.Threading.Tasks.Extensions, System.Diagnostics.DiagnosticSource and Microsoft.Bcl.TimeProvider), and
+      # dotnet-security.yml's audit
       # catches a vulnerable floor. Test and build packages still get version updates.
       - dependency-name: "MongoDB.Driver"
         update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
@@ -40,6 +41,8 @@ updates:
       - dependency-name: "System.Threading.Tasks.Extensions"
         update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
       - dependency-name: "System.Diagnostics.DiagnosticSource"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      - dependency-name: "Microsoft.Bcl.TimeProvider"
         update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
       - dependency-name: "System.*"
         update-types: ["version-update:semver-major"]

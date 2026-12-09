@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Time.Testing;
+using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.Bson;
 
 namespace MongoDB.AgentFramework.Tests.RAG;
@@ -336,12 +338,12 @@ public sealed class MongoDBRAGIndexManagerTests
     public async Task EnsureHybridSharesOneOverallDeadlineAcrossBothIndexesInsteadOfDoublingIt()
     {
         // The Vector Search index transitions BUILDING -> BUILDING -> READY, consuming most of the shared
-        // 3000ms budget via WaitUntilReadyAsync's exponential-backoff delays (~750ms then ~1500ms, using the
-        // 750ms pollInterval; the budget is wide because the Windows CI hosts stall for hundreds of ms, R-056). The Search index is (and stays) structurally compatible but perpetually
-        // BUILDING, so it can never itself become ready -- it must time out against whatever sliver of the
-        // 600ms shared deadline remains after the Vector Search index's wait, not a fresh, independent 3000ms of
-        // its own. Before the fix, each Ensure*SearchIndexAsync call received the full 600ms independently, so
-        // the overall call would take close to 6000ms; the fix bounds it near 3000ms total.
+        // 60 s budget (virtual time) via WaitUntilReadyAsync's exponential-backoff delays (15 s then 30 s, using
+        // the 15 s pollInterval). The Search index is (and stays) structurally compatible but perpetually
+        // BUILDING, so it can never itself become ready -- it must time out against the 15 s that remain of the
+        // shared deadline after the Vector Search index's wait, not a fresh, independent 60 s of its own.
+        // Before the fix, each Ensure*SearchIndexAsync call received the full 60 s independently, so the overall
+        // call would take about 105 s of virtual time; the fix bounds it near 60 s total.
         BsonDocument vectorBuilding = RAGIndexFixtures.ValidVectorIndex("facade_vector");
         vectorBuilding["status"] = "BUILDING";
         vectorBuilding["queryable"] = false;
@@ -365,24 +367,27 @@ public sealed class MongoDBRAGIndexManagerTests
         state.SearchIndexSnapshots.Enqueue([vectorBuilding, searchBuilding]); // wait attempt 2 (vector)
         state.SearchIndexSnapshots.Enqueue([vectorReady, searchBuilding]); // wait attempt 3 (vector) -> READY
         MongoDBRAGIndexManager manager = CreateHybridManager(state);
+        var clock = new FakeTimeProvider();
+        manager.TimeProvider = clock;
+        DateTimeOffset start = clock.GetUtcNow();
 
-        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         MongoDBTimeoutException exception = await Assert.ThrowsAsync<MongoDBTimeoutException>(
-            () => manager.EnsureHybridAsync(
+            () => clock.RunAsync(() => manager.EnsureHybridAsync(
                 waitUntilReady: true,
-                timeout: TimeSpan.FromMilliseconds(3000),
-                pollInterval: TimeSpan.FromMilliseconds(750)));
-        stopwatch.Stop();
+                timeout: TimeSpan.FromSeconds(60),
+                pollInterval: TimeSpan.FromSeconds(15))));
 
         Assert.Contains("facade_search", exception.Message);
-        // Fixed behavior: ~2250ms for the Vector Search index's wait (two backoff delays: 750ms + 1500ms) plus
-        // whatever sliver of the 3000ms shared budget remains (~750ms) for the Search index's wait -> ~3000ms
-        // total. Pre-fix behavior: the Search index would instead receive a second, independent 3000ms budget on
-        // top of the Vector Search index's ~2250ms -> ~5250ms total. 4250ms comfortably separates the two while
-        // tolerating ordinary CI scheduling jitter.
+        // The Search index was actually polled with the remaining budget (the last NotReady is the inner
+        // exception); the "budget already exhausted" branch would carry a plain TimeoutException instead.
+        Assert.IsAssignableFrom<MongoDBIndexNotReadyException>(exception.InnerException);
+        // Fixed behavior: 45 s for the Vector Search index's wait (two backoff delays: 15 s + 30 s) plus the
+        // 15 s that remain of the 60 s shared budget for the Search index's wait -> about 60 s of virtual time.
+        // Pre-fix behavior: the Search index would receive a second, independent 60 s budget -> about 105 s.
+        // 75 s separates the two with room for the 1 s advance step.
         Assert.True(
-            stopwatch.Elapsed < TimeSpan.FromMilliseconds(4250),
-            $"Expected the shared deadline to bound total wall-clock time near the single {3000}ms budget, but took {stopwatch.Elapsed}.");
+            clock.GetUtcNow() - start < TimeSpan.FromSeconds(75),
+            $"Expected the shared deadline to bound the call near one 60 s budget, but {clock.GetUtcNow() - start} of virtual time passed.");
     }
 
     [Fact]
@@ -553,11 +558,13 @@ public sealed class MongoDBRAGIndexManagerTests
         state.SearchIndexSnapshots.Enqueue([building]);
         state.SearchIndexSnapshots.Enqueue([RAGIndexFixtures.ValidVectorIndex("facade_vector")]);
         MongoDBRAGIndexManager manager = CreateVectorManager(state);
+        var clock = new FakeTimeProvider();
+        manager.TimeProvider = clock;
 
-        MongoDBIndexInfo info = await manager.EnsureVectorSearchIndexAsync(
+        MongoDBIndexInfo info = await clock.RunAsync(() => manager.EnsureVectorSearchIndexAsync(
             waitUntilReady: true,
-            timeout: TimeSpan.FromSeconds(2),
-            pollInterval: TimeSpan.FromMilliseconds(1));
+            timeout: TimeSpan.FromSeconds(30),
+            pollInterval: TimeSpan.FromSeconds(1)));
 
         Assert.Equal(MongoDBIndexStatus.Ready, info.Status);
     }
@@ -570,11 +577,13 @@ public sealed class MongoDBRAGIndexManagerTests
         building["queryable"] = false;
         var state = new RAGCollectionState { SearchIndexes = [building] };
         MongoDBRAGIndexManager manager = CreateVectorManager(state);
+        var clock = new FakeTimeProvider();
+        manager.TimeProvider = clock;
 
         MongoDBTimeoutException exception = await Assert.ThrowsAsync<MongoDBTimeoutException>(
-            () => manager.WaitUntilVectorSearchIndexReadyAsync(
-                timeout: TimeSpan.FromMilliseconds(300),
-                pollInterval: TimeSpan.FromMilliseconds(1)));
+            () => clock.RunAsync(() => manager.WaitUntilVectorSearchIndexReadyAsync(
+                timeout: TimeSpan.FromSeconds(30),
+                pollInterval: TimeSpan.FromSeconds(1))));
 
         Assert.IsAssignableFrom<MongoDBIndexException>(exception.InnerException);
     }
@@ -587,14 +596,16 @@ public sealed class MongoDBRAGIndexManagerTests
         failed["queryable"] = false;
         var state = new RAGCollectionState { SearchIndexes = [failed] };
         MongoDBRAGIndexManager manager = CreateVectorManager(state);
+        var clock = new FakeTimeProvider();
+        manager.TimeProvider = clock;
 
         // A terminal Failed build never becomes ready on its own, so this must never be retried: exactly one
         // inspection call is made before the actionable, non-transient failure is thrown, regardless of the
         // configured timeout/pollInterval.
         await Assert.ThrowsAsync<MongoDBIndexFailedException>(
-            () => manager.WaitUntilVectorSearchIndexReadyAsync(
-                timeout: TimeSpan.FromSeconds(5),
-                pollInterval: TimeSpan.FromMilliseconds(1)));
+            () => clock.RunAsync(() => manager.WaitUntilVectorSearchIndexReadyAsync(
+                timeout: TimeSpan.FromSeconds(30),
+                pollInterval: TimeSpan.FromSeconds(1))));
 
         Assert.Equal(1, state.SearchIndexListCallCount);
     }
@@ -617,11 +628,13 @@ public sealed class MongoDBRAGIndexManagerTests
         state.SearchIndexSnapshots.Enqueue([building]);
         state.SearchIndexSnapshots.Enqueue([RAGIndexFixtures.ValidVectorIndex("facade_vector")]);
         MongoDBRAGIndexManager manager = CreateVectorManager(state);
+        var clock = new FakeTimeProvider();
+        manager.TimeProvider = clock;
 
-        MongoDBIndexInfo info = await manager.WaitUntilVectorSearchIndexReadyAsync(
-            timeout: TimeSpan.FromSeconds(5),
-            pollInterval: TimeSpan.FromMilliseconds(1),
-            cancellationToken: CancellationToken.None);
+        MongoDBIndexInfo info = await clock.RunAsync(() => manager.WaitUntilVectorSearchIndexReadyAsync(
+            timeout: TimeSpan.FromSeconds(30),
+            pollInterval: TimeSpan.FromSeconds(1),
+            cancellationToken: CancellationToken.None));
 
         Assert.Equal(MongoDBIndexStatus.Ready, info.Status);
         Assert.True(state.SearchIndexListTokens.Count >= 3);
@@ -645,10 +658,12 @@ public sealed class MongoDBRAGIndexManagerTests
         state.SearchIndexSnapshots.Enqueue([ready]);
         state.SearchIndexSnapshots.Enqueue([mutatedAfterValidation]);
         MongoDBRAGIndexManager manager = CreateVectorManager(state);
+        var clock = new FakeTimeProvider();
+        manager.TimeProvider = clock;
 
-        MongoDBIndexInfo info = await manager.WaitUntilVectorSearchIndexReadyAsync(
-            timeout: TimeSpan.FromSeconds(5),
-            pollInterval: TimeSpan.FromMilliseconds(1));
+        MongoDBIndexInfo info = await clock.RunAsync(() => manager.WaitUntilVectorSearchIndexReadyAsync(
+            timeout: TimeSpan.FromSeconds(30),
+            pollInterval: TimeSpan.FromSeconds(1)));
 
         Assert.Equal(MongoDBIndexStatus.Ready, info.Status);
         Assert.True(info.Queryable);
@@ -667,10 +682,12 @@ public sealed class MongoDBRAGIndexManagerTests
         state.SearchIndexSnapshots.Enqueue([ready]);
         state.SearchIndexSnapshots.Enqueue([mutatedAfterValidation]);
         MongoDBRAGIndexManager manager = CreateSearchManager(state);
+        var clock = new FakeTimeProvider();
+        manager.TimeProvider = clock;
 
-        MongoDBIndexInfo info = await manager.WaitUntilSearchIndexReadyAsync(
-            timeout: TimeSpan.FromSeconds(5),
-            pollInterval: TimeSpan.FromMilliseconds(1));
+        MongoDBIndexInfo info = await clock.RunAsync(() => manager.WaitUntilSearchIndexReadyAsync(
+            timeout: TimeSpan.FromSeconds(30),
+            pollInterval: TimeSpan.FromSeconds(1)));
 
         Assert.Equal(MongoDBIndexStatus.Ready, info.Status);
         Assert.True(info.Queryable);
@@ -785,7 +802,7 @@ public sealed class MongoDBRAGIndexManagerTests
         Assert.Null(state.CreatedSearchIndex);
     }
 
-    [Fact]
+    [Fact(Timeout = 30_000)]
     public async Task WaitUntilReadyPropagatesCancellation()
     {
         BsonDocument building = RAGIndexFixtures.ValidVectorIndex("facade_vector");
@@ -793,13 +810,18 @@ public sealed class MongoDBRAGIndexManagerTests
         building["queryable"] = false;
         var state = new RAGCollectionState { SearchIndexes = [building] };
         MongoDBRAGIndexManager manager = CreateVectorManager(state);
-        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(20));
+        var clock = new FakeTimeProvider();
+        manager.TimeProvider = clock;
+        using var cancellation = new CancellationTokenSource();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => manager.WaitUntilVectorSearchIndexReadyAsync(
-                timeout: TimeSpan.FromSeconds(5),
-                pollInterval: TimeSpan.FromSeconds(1),
-                cancellationToken: cancellation.Token));
+        // The clock never advances, so only the caller's cancellation can end the wait.
+        Task poll = manager.WaitUntilVectorSearchIndexReadyAsync(
+            timeout: TimeSpan.FromMinutes(5),
+            pollInterval: TimeSpan.FromSeconds(1),
+            cancellationToken: cancellation.Token);
+        cancellation.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => poll);
     }
 
     [Fact]
