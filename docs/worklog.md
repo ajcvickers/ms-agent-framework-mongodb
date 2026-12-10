@@ -1034,3 +1034,103 @@ with `FakeTimeProvider`. Choices, made with the user:
   `MongoDB.AgentFramework.Tests`. Audit stays on. No Dependabot change (test packages still get updates).
 - **Verified:** `net472` restore (audit on), `net472` compile and `dotnet list package --vulnerable --include-transitive` clean on macOS; full suite
   on `net11.0`, `net10.0` and `net8.0`. **Not verified:** `net472` runtime and Windows CI.
+
+### L-050 · 2026-12-10 · decision · No test doubles unless extremely hard; Persistence tests run on the real server (R-050, first slice)
+
+- **Decision (the user's rule, 2026-12-09):** no test doubles unless testing against the real dependency is extremely hard; use Atlas Local. The one
+  allowed wrapper is `FaultInjector`, a forwarding proxy over a real collection that can fail, hang or hook the nth call (why: a failure at an exact
+  call, such as after the insert reached the server, can't be produced by the server). A new double needs the user's approval. Rule added to AGENTS.md.
+- **Done for Persistence (Session and Checkpoint stores):** both double files are deleted. Data, failure, time and capability tests run on Atlas Local;
+  option-validation, constructor and lifecycle tests run over a lazy real client (`LazyCollection`, no Docker). Real clients replaced the fake-client
+  lifecycle tests, and the telemetry and deadline tests that used the doubles moved too. History, Memory and RAG still have doubles: each is its own R-050 slice.
+- **Result:** the migrated tests all passed on first contact with the real server, and no production defect was found in either store. New tests added
+  against real behavior (concurrent saves, same-id races, rollback after a failed insert, tenant isolation) also passed first time.
+- **Verified:** full suite on `net8.0`, `net10.0`, `net11.0` and `IngestionSamples.Tests`; mutation checks per group (L-054). **Not verified:** `net472` at runtime (L-051).
+
+### L-051 · 2026-12-10 · decision · `net472` runtime gap accepted for the moved tests; manual Windows script as mitigation
+
+- **Gap:** the Windows CI job has no Docker and runs only `Category!=Integration`, so the tests that moved to the real server no longer run on .NET
+  Framework in CI. The `FaultInjector` proxy and the race and `Hang` tests have only been compiled for `net472`, never run.
+- **Mitigation:** `dotnet/scripts/run-net472-tests.ps1` (Windows only, manual; Docker Desktop in Linux-container mode or `-MongoUri`).
+  **Reviewed by reading and one independent static review; NOT executed** (PowerShell is not installed on the dev machine). The first Windows run is
+  the real test; report failures.
+- **See also** L-049 (a separate `net472` test-graph audit failure). The `net472` compile of the whole test project is checked on macOS with `-p:NetFrameworkTfm=net472`.
+
+### L-052 · 2026-12-10 · change · Spike results that shaped the Persistence tests
+
+- **TTL monitor:** `ttlMonitorSleepSecs` can be set with `setParameter` on the pinned Atlas Local image, and real expiry then takes about a second
+  (the default monitor sleeps 60 s). So real-expiry tests are in the normal loop. The parameter is server-wide (AGENTS.md note).
+- **Disposal:** after `MongoClient.Dispose()` every later operation, `GetDatabase` and `GetCollection` throws `ObjectDisposedException`, on a dead host
+  and on a real server. So lifecycle disposal is tested on a real client with no wrapper; a database name containing `.` makes the store's own
+  `GetDatabase` fail after it created its client, which is the trigger. The driver's name validation is eager but narrow (empty, `.`, null char).
+- **Lazy client:** `new MongoClient` starts cluster monitors immediately. A `LazyCollection` store is lazy for the store's operations, not for the
+  driver; it never touches Docker, and the test clients use unique `appName`s so one test's disposal can't hit a shared cluster.
+- **Verified:** run against the pinned Atlas Local image and `MongoDB.Driver` 3.14.1 on `net10.0`.
+
+### L-053 · 2026-12-10 · change · What the real server showed
+
+- **R-053 part 1 reproduces on a real server** (known, still open): a save cancelled or timed out inside its transaction leaves the transaction open
+  on the server. `dropDatabase`, or a save to the same session from a client with its own session pool, waits on the order of a minute and a half
+  (WriteConflict retries until the server reaps it); a client sharing the pool reuses the session and ends it at once. The tests work around it: the
+  persistence-timeout test hangs the save's pre-check find, and the cancellation test uses its own client. No production change.
+- **Contention:** contending saves get `WriteConflict` (112, transient), which the driver's `WithTransactionAsync` retries, not the store. A same-id race
+  gets a real E11000 that the store converges on (same content) or reports as `MongoDBConcurrencyException` (different content); the loser's counter
+  increment rolls back, so no sequence is burned. The duplicate-key branches had not run on a real server before.
+- **Capability:** on a real standalone only the client-side `NotSupportedException` branch is reachable (the driver knows the topology after the store's
+  pre-check connects). The server-side code-20 branch is no longer exercised end to end; the shared classifier (`MongoDBTransactionSupport`) is unit-tested.
+  Look-alike errors (other code-20 text, unrelated `NotSupportedException`) are injected inside a real transaction.
+- **Standalone image:** the official `mongo` image pinned by tag and digest (`StandaloneMongoFixture.Image`; the tag alone is rebuilt in place), started
+  lazily, one container per test process. The capability test is skipped when `MONGODB_URI` is set, citing R-057.
+- **Verified:** with an Atlas Local container as the external deployment (`MONGODB_URI` set), the converted tests passed and the capability test skipped.
+  **Not verified:** any other external deployment, Atlas tiers.
+
+### L-054 · 2026-12-10 · change · Coverage-driven tests for both stores
+
+- **Method:** measured coverage of both stores after the migration, ranked the unexecuted branches by risk, wrote tests for the top tiers, and checked each
+  new test with a mutant of the branch it covers. Order: continuation-token edges (the paging authorization boundary), `ValidateIndexes` mismatch
+  branches, duplicate-key branches with nothing visible to converge on, schema gates, CAS on a missing session, retry convergence, corrupt stored
+  payloads, error mapping for real index-command and driver errors, unacknowledged delete, real TTL expiry (both stores; the Checkpoint test also proves
+  the TTL index's `doc_type` isolation).
+- **Result:** nearly all mutants were killed; the one survivor (the explicit signature-length check, redundant with `FixedTimeEquals`) is equivalent.
+  No production defect found; this slice changes no production code.
+- **Follow-ups (not tested):** the `OperationCanceledException` rethrow catches (neutral; entry-check and mid-call cancellation are covered elsewhere);
+  signed-but-malformed token payloads (need the signing key and its framing); `schema_version` missing or not Int32, and payload or parent fields missing
+  entirely (shapes the stores never write); legacy duplicate-key code 11001; null `database` and `client` arguments of the new constructor overloads;
+  a failing `StartSessionAsync`. Unreachable on a real server: first-batch-empty cursors and the `MongoDBIntegrationException` rethrows.
+- **Verified:** Persistence tests repeated (the TTL pair 10 times together with the rest) without failure. A review found a race between the two TTL tests
+  (one test's fast monitor could reap the other's document before its precondition check); fixed by checking before the TTL index exists.
+
+### L-055 · 2026-12-10 · change · Verification of the Persistence slice and what remains
+
+- **Ran:** the full suite on `net8.0`, `net10.0`, `net11.0` and `IngestionSamples.Tests` after most tasks; the no-Docker fast loop (`DOCKER_HOST` pointed
+  nowhere) passes with no Integration class in it; mutation checks per test group; repeated runs of the Persistence tests; the `net472` compile on
+  macOS; independent review rounds per task, findings fixed.
+- **Did NOT run:** `net472` at runtime; Windows CI for this slice; `run-net472-tests.ps1` (L-051); the external-deployment TTL path (a bounded wait of up to
+  a couple of minutes instead of the fast monitor); Atlas tiers; the weekly real-Atlas job.
+- **Unverified (inferred, not run):** the real-Atlas `integration-persistence` job in `dotnet-integration.yml` (`MONGODB_URI` from a secret; push to
+  `main`, weekly and `workflow_dispatch`; `--framework net11.0`; 45-minute timeout) now runs the whole real-server Persistence suite instead of a
+  handful of tests, and each TTL wait on that path can take up to the bounded longer time. Nobody has timed it: time one `workflow_dispatch` run, or
+  move the slow tests into their own category if it is slow.
+- **Cleanup done on the way:** `IngestionSamples.Tests` links only `AtlasLocalFixture` and `MongoTestEnvironment` (it linked every `Infrastructure/*.cs`);
+  shared helpers for `ReplaceIndexAsync`, the code-20 error (`ServerErrors`) and `WaitUntilReachedAsync`; `FastTtlMonitor` restores the parameter and
+  reports both failures if the wait and the restore both fail.
+- **Deferred follow-ups (minor):** regroup the new Behavior-test sections into dedicated classes (continuation tokens, index validation; the Checkpoint
+  Behavior file is very large); `TenantAndWorkflowScopes...` varies only the tenant; `PagingTheSameSessionFromTwoTenants...` checks latest and index for
+  tenant A only; redundant assertions in the two-writer test; `ServerErrors.CommandFailed` hard-codes the command `insert`; the `RealDatabase` drop
+  test needs no Docker but sits in an Integration-tagged class; the `FaultInjector` race and `Hang` tests have never run on `net472`.
+
+### L-056 · 2026-12-10 · change · Test fixes from three independent reviews of the Persistence slice
+- **What:** fresh agents with no session context reviewed the committed slice through three lenses (test fidelity with their own mutants, concurrency and
+  test infrastructure with stress runs, dependencies/docs/CI/PR stack). Fixed here: the driver-timeout coverage the old double tests had on the save's
+  pre-check read, and every other catch that maps a driver `TimeoutException`, is pinned again (exact wrapper type, inner exception, call log, nothing
+  stored); the server's "no transactions" reply is pinned inside a real transaction; a Session `Create`/`Set` retry with an unrounded explicit expiry
+  converges (BSON keeps milliseconds); `FaultInjector` rejects a second rule for the same call; 30 s guards name the call they waited for (`HangGuard`);
+  test classes dispose their database only if it was created; a misleading Session test name corrected.
+- **Why the race tests pre-create the collection (verified, was "not investigated"):** without it the loser's counter upsert gets no fast `WriteConflict`
+  (implicit collection creation defers the conflict to commit), so the loser never retries, the gate on its second call never fires, and the winner
+  waits out its guard. The pre-create is now one helper with that comment.
+- **Verified:** each new test fails under a scratch mutation of the production code it covers (all killed); full suite on `net8.0`, `net10.0`, `net11.0`
+  and `IngestionSamples.Tests`; no-Docker loop with Docker unreachable; `net472` compile (0 warnings). **Not verified:** as L-051.
+- **Follow-ups (minor):** a small `HangGuard` edge when the guard and the signal complete together; the code-20 test doesn't assert the call log; the
+  `FaultInjector` duplicate-rule test needs no server but sits in an Integration-tagged class; a failing cancellation test can leave a stranded
+  transaction that makes `RealDatabase.DisposeAsync` wait about a minute (bound the drop). The Session store's raw `TimeoutException` finding is R-058.

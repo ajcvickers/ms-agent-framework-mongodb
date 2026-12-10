@@ -14,6 +14,13 @@ public static class MongoTestEnvironment
 
     private static string? s_uri;
 
+    /// <summary>
+    /// True when <c>MONGODB_URI</c> points the tests at an existing deployment instead of the per-process Atlas-local
+    /// container, so server-wide settings and topology are not the test process's to change.
+    /// </summary>
+    public static bool IsExternalDeployment =>
+        !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MONGODB_URI"));
+
     public static string Uri
     {
         get => s_uri ?? throw new InvalidOperationException(UnavailableMessage);

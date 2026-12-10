@@ -1,17 +1,22 @@
 # Working in the .NET package
 
 Inner-loop notes for coding agents (and humans) on `dotnet/`. Commands run from `dotnet/`. Times are wall time on
-a warm machine (Apple silicon), measured 2026-12-02.
+a warm machine (Apple silicon), measured 2026-12-10.
 
 ## Test loops
 
-Fast loop: unit tests only, no Docker, ~5 s.
+Fast loop: unit tests and double-based tests only, no Docker, ~7 s.
 
 ```bash
 dotnet test MongoDB.AgentFramework.slnx --framework net11.0 --filter "Category!=Integration"
 ```
 
-Full loop: every test on every test target framework, needs Docker, ~30 s.
+The fast loop still runs the History, Memory and RAG double-based behavior tests and the pure unit tests. For Persistence it
+now covers only tests that need no server: option validation, constructors, lifecycle, and a few pure-validation tests
+over `LazyCollection` (a real, never-used client). Most Persistence behavior tests are `Integration`
+(`integration-persistence`) and need Docker.
+
+Full loop: every test on every test target framework, needs Docker, ~45 s.
 
 ```bash
 dotnet test MongoDB.AgentFramework.slnx
@@ -25,12 +30,22 @@ Per-feature `--filter` category values: `integration-memory`, `integration-histo
 `integration-rag-vector` job in `.github/workflows/dotnet-integration.yml`), `integration-rag-search`,
 `integration-rag-hybrid`, `integration-index-management`, `integration-persistence`.
 
+TTL tests set the server-wide `ttlMonitorSleepSecs` through `FastTtlMonitor` (serialised; the previous value is restored
+whether or not the wait succeeds, and a failed restore never hides a failed wait). While
+it is set, a test that expects an expired document to survive next to a TTL index could flake. When `MONGODB_URI` is set
+the helper leaves the parameter alone and waits up to a bounded, longer time (that path has never run).
+
 The integration-test contract (both types live in `tests/MongoDB.AgentFramework.Tests/Infrastructure/`):
 
 - Tag the test `[Trait("Category", "Integration")]` (plus its per-feature category above).
 - `await AtlasLocalFixture.EnsureStartedAsync()` before reading `MongoTestEnvironment.Uri`; the container starts
   lazily, so the unit-only loop never needs Docker.
 - Create the test database with `MongoTestEnvironment.CreateDatabaseName(...)` and drop it in `DisposeAsync`.
+
+`net472` runtime tests, Windows only and manual: `scripts/run-net472-tests.ps1` runs the `net472` tests. CI's Windows job
+runs only `Category!=Integration` and has no Docker. It needs Docker Desktop in Linux-container mode, or `-MongoUri`;
+otherwise leave `MONGODB_URI` unset. It has not been run yet (PowerShell is not installed on the dev machine), so treat the
+first Windows run as its test.
 
 Coverage (coverlet; writes one `coverage.cobertura.xml` per test project and target framework):
 
@@ -98,6 +113,9 @@ A vulnerable floor fails restore (NuGetAudit, NU1901-NU1904, as errors) and the 
 ## Rules
 
 - Leave `MONGODB_URI` unset when running tests; each test process starts its own container.
+- No test doubles unless testing against the real dependency is extremely hard: use Atlas Local. The only allowed
+  wrapper is `FaultInjector`, a forwarding proxy over a real collection that can fail, hang or hook the nth call. A new
+  double needs the user's approval.
 - Don't commit with failing tests, or with newly `Skip`ped tests. Every `Skip` cites an `R-NNN` from
   `docs/review-feedback.md`.
 - Log every decision and change in `docs/worklog.md`, newest last (format in its header; never reuse or renumber an
@@ -125,8 +143,9 @@ A vulnerable floor fails restore (NuGetAudit, NU1901-NU1904, as errors) and the 
   `net472` on Windows only (`$(NetFrameworkTfm)`, `tests/Directory.Build.props`); `tests/IngestionSamples.Tests`
   targets `net11.0;net10.0`. To compile the `net472` tests on macOS/Linux (they can't run there), pass
   `-p:NetFrameworkTfm=net472`.
-- Test doubles sit beside the tests that use them, `tests/MongoDB.AgentFramework.Tests/<Feature>/*TestDoubles.cs`
-  (e.g. `History/HistoryTestDoubles.cs`); a `DispatchProxy` subclass, and every type in its signatures, must be `public`, because .NET Framework's proxy generator can't derive from a non-public type (`TypeLoadException: Access is denied`, `net472` only, so a Mac run won't show it); `tests/IngestionSamples.Tests` uses `Fake*.cs`.
+- The Persistence doubles are gone (R-050, L-050); History, Memory and RAG still have `DispatchProxy` doubles beside the
+  tests that use them, `tests/MongoDB.AgentFramework.Tests/<Feature>/*TestDoubles.cs` (e.g. `History/HistoryTestDoubles.cs`),
+  until their R-050 slices. `FaultInjector` is in `Infrastructure/`. A `DispatchProxy` subclass (this includes the `FaultInjector` proxy), and every type in its signatures, must be `public`, because .NET Framework's proxy generator can't derive from a non-public type (`TypeLoadException: Access is denied`, `net472` only, so a Mac run won't show it); `tests/IngestionSamples.Tests` uses `Fake*.cs`.
 - End-to-end tests: `tests/MongoDB.AgentFramework.Tests/EndToEnd/`.
 - Public API baseline: `src/MongoDB.AgentFramework/PublicAPI.{Shipped,Unshipped}.txt`. An RS0016/RS0017 build
   failure means the public API changed; update `PublicAPI.Unshipped.txt` deliberately.

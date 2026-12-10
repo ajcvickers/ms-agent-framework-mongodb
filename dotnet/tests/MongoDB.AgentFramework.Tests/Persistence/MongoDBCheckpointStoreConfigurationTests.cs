@@ -1,4 +1,4 @@
-using System.Text.Json;
+using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.Bson;
 using MongoDB.Driver;
 
@@ -6,6 +6,16 @@ namespace MongoDB.AgentFramework.Tests.Persistence;
 
 public sealed class MongoDBCheckpointStoreConfigurationTests
 {
+    // A store with valid minimal options over a collection that has no server behind it.
+    private static MongoDBCheckpointStore LazyStore() =>
+        new(
+            LazyCollection.Create(),
+            new MongoDBCheckpointStoreOptions
+            {
+                WorkflowId = "workflow",
+                ContinuationTokenSigningKey = CheckpointStoreTestSigningKey.Bytes,
+            });
+
     [Fact]
     public void ValidateAcceptsMinimalRequiredScope()
     {
@@ -128,7 +138,6 @@ public sealed class MongoDBCheckpointStoreConfigurationTests
     [Fact]
     public void ConstructorTrimsScopeIdentifiers()
     {
-        var state = new CheckpointCollectionState();
         var options = new MongoDBCheckpointStoreOptions
         {
             TenantId = " tenant ",
@@ -136,7 +145,7 @@ public sealed class MongoDBCheckpointStoreConfigurationTests
             ContinuationTokenSigningKey = CheckpointStoreTestSigningKey.Bytes,
         };
 
-        var store = new MongoDBCheckpointStore(CheckpointCollectionProxy.Create(state), options);
+        var store = new MongoDBCheckpointStore(LazyCollection.Create(), options);
 
         Assert.False(store.OwnsClient);
     }
@@ -144,9 +153,8 @@ public sealed class MongoDBCheckpointStoreConfigurationTests
     [Fact]
     public void ConstructorRejectsNullOptions()
     {
-        var state = new CheckpointCollectionState();
         Assert.Throws<ArgumentNullException>(() =>
-            new MongoDBCheckpointStore(CheckpointCollectionProxy.Create(state), null!));
+            new MongoDBCheckpointStore(LazyCollection.Create(), null!));
     }
 
     [Fact]
@@ -164,13 +172,7 @@ public sealed class MongoDBCheckpointStoreConfigurationTests
     [Fact]
     public async Task DisposeAsyncIsIdempotentWhenClientIsCallerOwned()
     {
-        var state = new CheckpointCollectionState();
-        var options = new MongoDBCheckpointStoreOptions
-        {
-            WorkflowId = "workflow",
-            ContinuationTokenSigningKey = CheckpointStoreTestSigningKey.Bytes,
-        };
-        var store = new MongoDBCheckpointStore(CheckpointCollectionProxy.Create(state), options);
+        MongoDBCheckpointStore store = LazyStore();
 
         await store.DisposeAsync();
         await store.DisposeAsync();
@@ -178,45 +180,28 @@ public sealed class MongoDBCheckpointStoreConfigurationTests
         Assert.False(store.OwnsClient);
     }
 
-    [Fact]
-    public async Task ConstructorClonesTheContinuationTokenSigningKeyDefensivelyAsync()
+    // The two tests below fail before the store's first server call. Over LazyCollection a regression that reached the
+    // server first would fail with a server-selection timeout instead of the expected exception.
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(10_001)]
+    public async Task ListCheckpointsAsyncRejectsAnOutOfRangeLimit(int limit)
     {
-        // Keep an independent copy of the original key bytes to reconstruct a second, unrelated store below --
-        // this proves what the first store's *token production* actually depended on, without reaching into
-        // private state.
-        byte[] originalKeyBytes = (byte[])CheckpointStoreTestSigningKey.Bytes.Clone();
-        byte[] callerOwnedKey = (byte[])CheckpointStoreTestSigningKey.Bytes.Clone();
+        MongoDBCheckpointStore store = LazyStore();
 
-        var state = new CheckpointCollectionState();
-        var options = new MongoDBCheckpointStoreOptions { WorkflowId = "workflow", ContinuationTokenSigningKey = callerOwnedKey };
-        await using var store = new MongoDBCheckpointStore(CheckpointCollectionProxy.Create(state), options);
+        await Assert.ThrowsAsync<MongoDBConfigurationException>(() => store.ListCheckpointsAsync("session", limit));
+    }
 
-        JsonElement payload = JsonSerializer.SerializeToElement("value");
-        for (int i = 0; i < 2; i++)
-        {
-            await store.SaveCheckpointAsync("session-defensive-copy", $"cp-{i}", payload);
-        }
+    [Fact]
+    public async Task SaveCheckpointAsyncRejectsAnUndefinedPayload()
+    {
+        MongoDBCheckpointStore store = LazyStore();
 
-        // Mutate the caller's original array *after* construction. If the store had merely retained a reference
-        // to this array (instead of cloning it), every continuation token it signs from this point on would be
-        // signed with all-zero bytes instead of the original key material.
-        Array.Clear(callerOwnedKey);
+        MongoDBMappingException exception = await Assert.ThrowsAsync<MongoDBMappingException>(() =>
+            store.SaveCheckpointAsync("session", "cp-1", default(System.Text.Json.JsonElement)));
 
-        MongoDBCheckpointPage page = await store.ListCheckpointsAsync("session-defensive-copy", limit: 1);
-        Assert.NotNull(page.ContinuationToken);
-
-        // An independent store constructed with a fresh copy of the *original* (pre-mutation) key bytes must
-        // still be able to decode the token the first store produced after the mutation. This is only possible
-        // if the first store's internal signing key still held the original bytes -- i.e. it took its own
-        // defensive copy at construction rather than holding a reference to the caller-owned array.
-        var verifyingState = new CheckpointCollectionState();
-        await using var verifyingStore = new MongoDBCheckpointStore(
-            CheckpointCollectionProxy.Create(verifyingState),
-            new MongoDBCheckpointStoreOptions { WorkflowId = "workflow", ContinuationTokenSigningKey = originalKeyBytes });
-        verifyingState.Documents.AddRange(state.Documents);
-
-        MongoDBCheckpointPage decoded = await verifyingStore.ListCheckpointsAsync(
-            "session-defensive-copy", limit: 1, continuationToken: page.ContinuationToken);
-        Assert.NotNull(decoded);
+        Assert.IsType<InvalidOperationException>(exception.InnerException);
     }
 }
