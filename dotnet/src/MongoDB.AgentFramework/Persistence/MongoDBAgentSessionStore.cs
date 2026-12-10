@@ -311,7 +311,7 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
                 {
                     throw;
                 }
-                catch (MongoException exception)
+                catch (Exception exception) when (exception is MongoException or TimeoutException)
                 {
                     throw new MongoDBRetrievalException(
                         "MongoDB Session Store retrieval failed.",
@@ -416,7 +416,7 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
                 {
                     throw;
                 }
-                catch (MongoException exception)
+                catch (Exception exception) when (exception is MongoException or TimeoutException)
                 {
                     throw new MongoDBPersistenceException(
                         "MongoDB Session Store persistence failed.",
@@ -542,7 +542,7 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
                 {
                     throw;
                 }
-                catch (MongoException exception)
+                catch (Exception exception) when (exception is MongoException or TimeoutException)
                 {
                     throw new MongoDBPersistenceException(
                         "MongoDB Session Store persistence failed.",
@@ -643,7 +643,7 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
                 {
                     throw;
                 }
-                catch (MongoException exception)
+                catch (Exception exception) when (exception is MongoException or TimeoutException)
                 {
                     throw new MongoDBPersistenceException(
                         "MongoDB Session Store persistence failed.",
@@ -765,7 +765,7 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
                 {
                     throw;
                 }
-                catch (MongoException exception)
+                catch (Exception exception) when (exception is MongoException or TimeoutException)
                 {
                     throw new MongoDBRetrievalException(
                         "MongoDB Session Store list failed.",
@@ -824,7 +824,7 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
         {
             throw;
         }
-        catch (MongoException exception)
+        catch (Exception exception) when (exception is MongoException or TimeoutException)
         {
             throw new MongoDBPersistenceException(
                 "MongoDB Session Store index provisioning failed.",
@@ -884,7 +884,7 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
         {
             throw;
         }
-        catch (MongoException exception)
+        catch (Exception exception) when (exception is MongoException or TimeoutException)
         {
             throw new MongoDBRetrievalException(
                 "MongoDB Session Store index validation failed.",

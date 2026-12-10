@@ -84,6 +84,8 @@ Optional: a line or two, only if the title isn't enough.
 | [R-055](#r-055-the-history-cancellation-tests-have-not-run-on-real-atlas) | The History cancellation tests have not run on real Atlas | minor |
 | [R-056](#r-056-wall-clock-deadline-tests-are-flaky) | Wall-clock deadline tests are flaky | minor |
 | [R-057](#r-057-standalone-server-capability-tests-cant-run-against-an-external-deployment) | Standalone-server capability tests can't run against an external deployment | minor |
+| [R-058](#r-058-session-store-catches-let-a-raw-driver-timeoutexception-escape) | Session store catches let a raw driver TimeoutException escape | minor |
+| [R-059](#r-059-session-store-follow-up-reads-let-raw-driver-exceptions-escape) | Session store follow-up reads let raw driver exceptions escape | minor |
 
 ## Cross-cutting
 
@@ -420,6 +422,34 @@ target frameworks: the Vector Search index's own wait outran its 600 ms budget o
 no test depends on wall-clock milliseconds; the widened margins are gone. The 5 s single-inspection and success-path readiness tests moved
 too. One real-clock test stays on purpose (`DeadlineClockTests.RealClockStillBoundsAHungOperation`). The History and end-to-end tests that
 need a real server are unchanged.
+
+### R-058: Session store catches let a raw driver TimeoutException escape
+
+**Severity:** minor
+
+Found by the independent review of the Persistence slice (L-056). Every `MongoDBAgentSessionStore` catch site caught only `MongoException`,
+so a driver `System.TimeoutException` (no server could be selected) escaped raw from the driver call it guarded. The Checkpoint store and
+History map it to `MongoDBPersistenceException` or `MongoDBRetrievalException`. Neither the old double tests nor the real-server tests
+covered it.
+
+**Resolved 2026-12-10 (L-057):** at each catch site, a driver `TimeoutException` is mapped like the Checkpoint store, with a test per catch.
+The follow-up reads outside those catches are R-059.
+
+### R-059: Session store follow-up reads let raw driver exceptions escape
+
+**Severity:** minor
+
+Found by the independent review of the R-058 change (L-057). Four `FindOneAsync` reads in `MongoDBAgentSessionStore` are not wrapped, so a
+`MongoException` or a driver `TimeoutException` from them escapes raw from `CreateAsync`, `SetAsync` or `DeleteAsync`: the read of the existing
+session inside Create's duplicate-key handler (about line 391) and inside Set's duplicate-key handler (about 525), the read after a Set whose
+compare-and-swap matched nothing (about 560, outside the try), and the read after a Delete that matched nothing (about 667, outside the try).
+An exception thrown inside a catch handler isn't caught by that try's other clauses. The Checkpoint store wraps its equivalent reads (its
+delete's follow-up read is inside the try, and its existing-checkpoint read helper wraps both call sites, including the one inside a catch
+handler). Open.
+
+Also from that review: since R-058, Get's catch covers `ToRecordAsync`, which calls the agent's `DeserializeSessionAsync` (user code), so a
+`TimeoutException` thrown by a custom agent's deserializer is wrapped as `MongoDBRetrievalException`. Narrowing that try to the `FindOneAsync`
+call would avoid it.
 
 ## Index management
 

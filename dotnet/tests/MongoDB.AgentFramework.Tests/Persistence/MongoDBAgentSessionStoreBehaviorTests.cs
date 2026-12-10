@@ -202,7 +202,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ConcurrentCreatesOfTheSameIdWithDifferentContentLeaveOneDocumentAndOneConflict()
+    public async Task ACreateThatBuiltItsCandidateBeforeAnotherStoreStoredTheSameIdWithDifferentContentConflicts()
     {
         var winnerBag = new AgentSessionStateBag();
         winnerBag.SetValue("value", "winner");
@@ -1014,6 +1014,94 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
             () => store.ListAsync(10));
 
         Assert.Same(injected, thrown.InnerException);
+    }
+
+    // A driver TimeoutException (server selection, connection pool) is not a MongoException. Each catch that maps one
+    // is pinned below, with the exact wrapper type (R-058).
+
+    [Fact]
+    public async Task ADriverTimeoutOnCreateIsAPersistenceFailureAndWritesNothing()
+    {
+        var timeout = new TimeoutException("server selection");
+        FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
+            .FailBefore("InsertOneAsync", 1, timeout);
+
+        MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(() =>
+            CreateStore(collection: injector.Collection)
+                .CreateAsync("session-x", new TestSession(), new FakeSessionAgent()));
+
+        Assert.Same(timeout, exception.InnerException);
+        Assert.Equal(["InsertOneAsync"], injector.Calls);
+        Assert.Empty(await DocumentsAsync());
+    }
+
+    [Fact]
+    public async Task ADriverTimeoutOnSetIsAPersistenceFailureAndWritesNothing()
+    {
+        var timeout = new TimeoutException("server selection");
+        FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
+            .FailBefore("FindOneAndUpdateAsync", 1, timeout);
+
+        MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(() =>
+            CreateStore(collection: injector.Collection)
+                .SetAsync("session-x", new TestSession(), new FakeSessionAgent()));
+
+        Assert.Same(timeout, exception.InnerException);
+        Assert.Equal(["FindOneAndUpdateAsync"], injector.Calls);
+        Assert.Empty(await DocumentsAsync());
+    }
+
+    [Fact]
+    public async Task ADriverTimeoutOnDeleteIsAPersistenceFailureAndLeavesTheSession()
+    {
+        await CreateStore().CreateAsync("session-x", new TestSession(), new FakeSessionAgent());
+        var timeout = new TimeoutException("server selection");
+        FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
+            .FailBefore("DeleteOneAsync", 1, timeout);
+
+        MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(() =>
+            CreateStore(collection: injector.Collection).DeleteAsync("session-x"));
+
+        Assert.Same(timeout, exception.InnerException);
+        Assert.Equal(["DeleteOneAsync"], injector.Calls);
+        Assert.Single(await DocumentsAsync());
+    }
+
+    [Theory]
+    [InlineData("get")]
+    [InlineData("list")]
+    public async Task ADriverTimeoutOnAReadIsARetrievalFailure(string read)
+    {
+        await CreateStore().CreateAsync("session-x", new TestSession(), new FakeSessionAgent());
+        var timeout = new TimeoutException("server selection");
+        FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
+            .FailBefore("FindAsync", 1, timeout);
+        var store = CreateStore(collection: injector.Collection);
+
+        MongoDBRetrievalException exception = await Assert.ThrowsAsync<MongoDBRetrievalException>(() => read switch
+        {
+            "get" => (Task)store.GetAsync("session-x", new FakeSessionAgent()),
+            _ => store.ListAsync(10),
+        });
+
+        Assert.Same(timeout, exception.InnerException);
+        Assert.Equal(["FindAsync"], injector.Calls);
+    }
+
+    [Fact]
+    public async Task ADriverTimeoutWhileProvisioningOrValidatingIndexesIsAPersistenceOrRetrievalFailure()
+    {
+        // The index calls go through the collection's index manager, which FaultInjector doesn't wrap; a real client
+        // with no server behind it gets the driver's own server-selection TimeoutException instead.
+        var store = CreateStore(collection: LazyCollection.Create());
+
+        MongoDBPersistenceException ensure =
+            await Assert.ThrowsAsync<MongoDBPersistenceException>(() => store.EnsureIndexesAsync());
+        Assert.IsType<TimeoutException>(ensure.InnerException);
+
+        MongoDBRetrievalException validate =
+            await Assert.ThrowsAsync<MongoDBRetrievalException>(() => store.ValidateIndexesAsync());
+        Assert.IsType<TimeoutException>(validate.InnerException);
     }
 
     [Fact]

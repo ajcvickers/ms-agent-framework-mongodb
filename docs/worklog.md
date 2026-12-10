@@ -1043,8 +1043,9 @@ with `FakeTimeProvider`. Choices, made with the user:
 - **Done for Persistence (Session and Checkpoint stores):** both double files are deleted. Data, failure, time and capability tests run on Atlas Local;
   option-validation, constructor and lifecycle tests run over a lazy real client (`LazyCollection`, no Docker). Real clients replaced the fake-client
   lifecycle tests, and the telemetry and deadline tests that used the doubles moved too. History, Memory and RAG still have doubles: each is its own R-050 slice.
-- **Result:** the migrated tests all passed on first contact with the real server, and no production defect was found in either store. New tests added
-  against real behavior (concurrent saves, same-id races, rollback after a failed insert, tenant isolation) also passed first time.
+- **Result:** the migrated tests all passed on first contact with the real server, and they found no production defect in either store. New tests added
+  against real behavior (concurrent saves, same-id races, rollback after a failed insert, tenant isolation) also passed first time. The independent
+  review of the slice did find one: the Session store let a raw driver `TimeoutException` escape (R-058, fixed in L-057).
 - **Verified:** full suite on `net8.0`, `net10.0`, `net11.0` and `IngestionSamples.Tests`; mutation checks per group (L-054). **Not verified:** `net472` at runtime (L-051).
 
 ### L-051 · 2026-12-10 · decision · `net472` runtime gap accepted for the moved tests; manual Windows script as mitigation
@@ -1092,7 +1093,8 @@ with `FakeTimeProvider`. Choices, made with the user:
   payloads, error mapping for real index-command and driver errors, unacknowledged delete, real TTL expiry (both stores; the Checkpoint test also proves
   the TTL index's `doc_type` isolation).
 - **Result:** nearly all mutants were killed; the one survivor (the explicit signature-length check, redundant with `FixedTimeEquals`) is equivalent.
-  No production defect found; this slice changes no production code.
+  These tests found no production defect, and this slice changes no production code. The independent review of the slice later found one
+  (R-058, fixed in L-057).
 - **Follow-ups (not tested):** the `OperationCanceledException` rethrow catches (neutral; entry-check and mid-call cancellation are covered elsewhere);
   signed-but-malformed token payloads (need the signing key and its framing); `schema_version` missing or not Int32, and payload or parent fields missing
   entirely (shapes the stores never write); legacy duplicate-key code 11001; null `database` and `client` arguments of the new constructor overloads;
@@ -1134,3 +1136,24 @@ with `FakeTimeProvider`. Choices, made with the user:
 - **Follow-ups (minor):** a small `HangGuard` edge when the guard and the signal complete together; the code-20 test doesn't assert the call log; the
   `FaultInjector` duplicate-rule test needs no server but sits in an Integration-tagged class; a failing cancellation test can leave a stranded
   transaction that makes `RealDatabase.DisposeAsync` wait about a minute (bound the drop). The Session store's raw `TimeoutException` finding is R-058.
+
+### L-057 · 2026-12-10 · change · Session store maps a driver `TimeoutException` (R-058)
+
+- **Finding:** the independent review of the Persistence slice (L-056) found that `MongoDBAgentSessionStore` caught only `MongoException`, so a driver
+  `System.TimeoutException` (no server could be selected) escaped raw from `GetAsync`, `CreateAsync`, `SetAsync`, `DeleteAsync`, `ListAsync`,
+  `EnsureIndexesAsync` and `ValidateIndexesAsync`. The Checkpoint store and History already map it at every catch (L-040 to L-045).
+- **Fix:** each of those catches is now `catch (Exception exception) when (exception is MongoException or TimeoutException)`, as in the Checkpoint store,
+  with the wrapper each site already used for `MongoException`: `MongoDBPersistenceException` for create, set, delete and index provisioning,
+  `MongoDBRetrievalException` for get, list and index validation. The inner exception is kept. Caller cancellation and the store's own deadline
+  (`MongoDBTimeoutException`, a `MongoDBIntegrationException`) are unchanged. No public API change. Telemetry classifies by the wrapper, so a driver
+  timeout is now recorded as `persistence` or `retrieval` (it was `unknown`), as for the Checkpoint store.
+- **Tests (written first, failed with the raw `TimeoutException`):** one per catch in `MongoDBAgentSessionStoreBehaviorTests`, pinning the wrapper type,
+  the inner exception, the `FaultInjector` call log and that nothing was written; the index pair uses `LazyCollection` for the driver's own
+  server-selection timeout. A sibling test that overclaimed "concurrent" is renamed for the interleaving it runs.
+- **Mutation:** reverting any one catch to `MongoException` fails its test (all killed).
+- **Not fixed (follow-up, R-059):** the follow-up reads after a duplicate key (create, unconditional set), after a missed compare-and-swap (set) and
+  after a delete that matched nothing sit outside any catch, so a `MongoException` or `TimeoutException` there still escapes raw. The Checkpoint store
+  wraps its equivalent reads. Also in R-059: Get's catch now covers the agent's `DeserializeSessionAsync` (user code), so a `TimeoutException` from a
+  custom deserializer is wrapped as `MongoDBRetrievalException`; narrowing the try to the read would avoid it.
+- **Verified:** Persistence, Observability and Infrastructure tests on `net11.0`; no-Docker loop with Docker unreachable; `net472` compile (0 warnings);
+  full suite on `net8.0`, `net10.0`, `net11.0` and `IngestionSamples.Tests`. **Not verified:** as L-051.
