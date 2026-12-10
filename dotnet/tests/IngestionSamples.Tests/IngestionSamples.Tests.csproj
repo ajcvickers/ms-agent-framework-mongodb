@@ -23,8 +23,11 @@
 
   <ItemGroup>
     <!-- One source for the Atlas-local fixture and MongoTestEnvironment, compiled into this assembly too, so this
-         test process gets its own fixture and container (no shared test-support project needed for two files). -->
-    <Compile Include="..\MongoDB.AgentFramework.Tests\Infrastructure\*.cs" Exclude="..\MongoDB.AgentFramework.Tests\Infrastructure\FakeClockExtensions.cs" Link="Infrastructure\%(Filename)%(Extension)" />
+         test process gets its own fixture and container. Only these two files: the other Infrastructure files
+         (RealDatabase, FaultInjector, StandaloneMongoFixture and their tests) serve the Persistence tests, and
+         StandaloneMongoFixture registers an assembly fixture this assembly doesn't want. -->
+    <Compile Include="..\MongoDB.AgentFramework.Tests\Infrastructure\AtlasLocalFixture.cs" Link="Infrastructure\AtlasLocalFixture.cs" />
+    <Compile Include="..\MongoDB.AgentFramework.Tests\Infrastructure\MongoTestEnvironment.cs" Link="Infrastructure\MongoTestEnvironment.cs" />
   </ItemGroup>
 
   <ItemGroup>

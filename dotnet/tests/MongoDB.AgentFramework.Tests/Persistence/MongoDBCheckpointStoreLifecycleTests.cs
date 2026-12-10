@@ -1,4 +1,6 @@
 using Microsoft.Agents.AI.Workflows.Checkpointing;
+using MongoDB.AgentFramework.Tests.Infrastructure;
+using MongoDB.Driver;
 
 namespace MongoDB.AgentFramework.Tests.Persistence;
 
@@ -7,7 +9,8 @@ namespace MongoDB.AgentFramework.Tests.Persistence;
 /// resolved Agent Framework assembly, and that every constructor argument is validated entirely before an owned client
 /// is created -- including that an owned client created just before a later validation/connection step fails is still
 /// disposed even though no <see cref="MongoDBCheckpointStore"/> instance is ever returned to the caller (mirrors
-/// <c>MongoDBAgentSessionStoreLifecycleTests</c>).
+/// <c>MongoDBAgentSessionStoreLifecycleTests</c>). Every client is a real <see cref="MongoClient"/> with no server
+/// behind it, so these run in the fast loop without Docker.
 /// </summary>
 public sealed class MongoDBCheckpointStoreLifecycleTests
 {
@@ -17,6 +20,8 @@ public sealed class MongoDBCheckpointStoreLifecycleTests
         ContinuationTokenSigningKey = CheckpointStoreTestSigningKey.Bytes,
     };
 
+    private static string UnreachableConnectionString() => LazyCollection.UnreachableConnectionString("checkpoint-lifecycle");
+
     [Fact]
     public void ConstructorAcceptsTheResolvedAgentFrameworkAssembly()
     {
@@ -24,9 +29,8 @@ public sealed class MongoDBCheckpointStoreLifecycleTests
         // Microsoft.Agents.AI.Workflows version the app resolves -- here the 1.28 floor.
         Version? resolved = typeof(JsonCheckpointStore).Assembly.GetName().Version;
         Assert.True(resolved >= new Version(1, 28, 0, 0), $"Resolved Microsoft.Agents.AI.Workflows {resolved}");
-        var state = new CheckpointCollectionState();
 
-        MongoDBCheckpointStore store = new(CheckpointCollectionProxy.Create(state), ValidOptions);
+        MongoDBCheckpointStore store = new(LazyCollection.Create(), ValidOptions);
 
         Assert.False(store.OwnsClient);
     }
@@ -37,7 +41,7 @@ public sealed class MongoDBCheckpointStoreLifecycleTests
         bool clientFactoryInvoked = false;
 
         Assert.Throws<MongoDBConfigurationException>(() => new MongoDBCheckpointStore(
-            "mongodb://localhost:27017",
+            UnreachableConnectionString(),
             "database",
             "checkpoints",
             new MongoDBCheckpointStoreOptions
@@ -45,10 +49,10 @@ public sealed class MongoDBCheckpointStoreLifecycleTests
                 WorkflowId = "   ",
                 ContinuationTokenSigningKey = CheckpointStoreTestSigningKey.Bytes,
             },
-            clientFactory: _ =>
+            clientFactory: connectionString =>
             {
                 clientFactoryInvoked = true;
-                return CheckpointFakeMongoClientProxy.Create(new CheckpointFakeMongoClientState());
+                return new MongoClient(connectionString);
             }));
 
         Assert.False(clientFactoryInvoked);
@@ -60,14 +64,14 @@ public sealed class MongoDBCheckpointStoreLifecycleTests
         bool clientFactoryInvoked = false;
 
         Assert.Throws<MongoDBConfigurationException>(() => new MongoDBCheckpointStore(
-            "mongodb://localhost:27017",
+            UnreachableConnectionString(),
             databaseName: "   ",
             "checkpoints",
             ValidOptions,
-            clientFactory: _ =>
+            clientFactory: connectionString =>
             {
                 clientFactoryInvoked = true;
-                return CheckpointFakeMongoClientProxy.Create(new CheckpointFakeMongoClientState());
+                return new MongoClient(connectionString);
             }));
 
         Assert.False(clientFactoryInvoked);
@@ -76,34 +80,42 @@ public sealed class MongoDBCheckpointStoreLifecycleTests
     [Fact]
     public void ConnectionStringConstructorDisposesTheOwnedClientWhenLaterValidationFails()
     {
-        var clientState = new CheckpointFakeMongoClientState
-        {
-            GetDatabaseException = new InvalidOperationException("boom"),
-        };
+        MongoClient? created = null;
 
-        Assert.Throws<InvalidOperationException>(() => new MongoDBCheckpointStore(
-            "mongodb://localhost:27017",
-            "database",
+        // "a.b" passes the store's own name check, but the driver rejects a database name containing '.' when the
+        // store resolves its collection, after the owned client exists.
+        Assert.Throws<ArgumentException>(() => new MongoDBCheckpointStore(
+            UnreachableConnectionString(),
+            "a.b",
             "checkpoints",
             ValidOptions,
-            clientFactory: _ => CheckpointFakeMongoClientProxy.Create(clientState)));
+            clientFactory: connectionString => created = new MongoClient(connectionString)));
 
-        // The client was created by the factory before GetDatabase failed; since no MongoDBCheckpointStore
-        // instance is ever returned to the caller, the constructor itself must dispose it or it would leak.
-        Assert.Equal(1, clientState.DisposeCount);
+        // The client was created by the factory before resolving the collection failed; since no
+        // MongoDBCheckpointStore instance is ever returned to the caller, the constructor itself must dispose it or
+        // it would leak. A disposed MongoClient refuses any further use.
+        Assert.NotNull(created);
+        using MongoClient client = created!;
+        Assert.Throws<ObjectDisposedException>(() => client.GetDatabase("database"));
     }
 
     [Fact]
     public async Task ConnectionStringConstructorOwnsAndDisposesClientIdempotently()
     {
+        MongoClient? created = null;
         MongoDBCheckpointStore store = new(
-            "mongodb://localhost:27017",
+            UnreachableConnectionString(),
             "database",
             "checkpoints",
-            ValidOptions);
+            ValidOptions,
+            clientFactory: connectionString => created = new MongoClient(connectionString));
 
         Assert.True(store.OwnsClient);
         await store.DisposeAsync();
         await store.DisposeAsync();
+
+        // Disposing the store disposed the client it created; a disposed MongoClient refuses any further use.
+        Assert.NotNull(created);
+        Assert.Throws<ObjectDisposedException>(() => created!.GetDatabase("database"));
     }
 }

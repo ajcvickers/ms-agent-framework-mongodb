@@ -1,3 +1,4 @@
+using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.Bson;
 using MongoDB.Driver;
 
@@ -92,7 +93,6 @@ public sealed class MongoDBAgentSessionStoreConfigurationTests
     [Fact]
     public void ConstructorTrimsScopeIdentifiers()
     {
-        var state = new SessionCollectionState();
         var options = new MongoDBAgentSessionStoreOptions
         {
             TenantId = " tenant ",
@@ -101,7 +101,7 @@ public sealed class MongoDBAgentSessionStoreConfigurationTests
             UserId = " user ",
         };
 
-        var store = new MongoDBAgentSessionStore(SessionCollectionProxy.Create(state), options);
+        var store = new MongoDBAgentSessionStore(LazyCollection.Create(), options);
 
         Assert.False(store.OwnsClient);
     }
@@ -109,9 +109,8 @@ public sealed class MongoDBAgentSessionStoreConfigurationTests
     [Fact]
     public void ConstructorRejectsNullOptions()
     {
-        var state = new SessionCollectionState();
         Assert.Throws<ArgumentNullException>(() =>
-            new MongoDBAgentSessionStore(SessionCollectionProxy.Create(state), null!));
+            new MongoDBAgentSessionStore(LazyCollection.Create(), null!));
     }
 
     [Fact]
@@ -125,9 +124,8 @@ public sealed class MongoDBAgentSessionStoreConfigurationTests
     [Fact]
     public async Task DisposeAsyncIsIdempotentWhenClientIsCallerOwned()
     {
-        var state = new SessionCollectionState();
         var options = new MongoDBAgentSessionStoreOptions { ApplicationId = "app", AgentId = "agent" };
-        var store = new MongoDBAgentSessionStore(SessionCollectionProxy.Create(state), options);
+        var store = new MongoDBAgentSessionStore(LazyCollection.Create(), options);
 
         await store.DisposeAsync();
         await store.DisposeAsync();

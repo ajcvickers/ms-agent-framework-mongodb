@@ -2,39 +2,17 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Time.Testing;
 using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.AgentFramework.Tests.Memory;
-using MongoDB.AgentFramework.Tests.Persistence;
 
 namespace MongoDB.AgentFramework.Tests.Internal;
 
 /// <summary>
 /// Pins the behaviour around the deadline seam that a plain conversion of the old 20 ms tests would not exercise
-/// (R-056): an idle clock never times an operation out, a caller's own cancellation is never reported as a
-/// timeout, and the default (real) clock still bounds a hung operation.
+/// (R-056): a caller's own cancellation is never reported as a timeout, and the default (real) clock still bounds a
+/// hung operation. The third pin, that an idle clock never times an operation out, runs on a real server:
+/// <c>MongoDBCheckpointStoreBehaviorTests.DeadlineDoesNotFireWhenTheOperationCompletesBeforeTheClockAdvances</c>.
 /// </summary>
 public sealed class DeadlineClockTests
 {
-    [Fact(Timeout = 30_000)]
-    public async Task DeadlineDoesNotFireWhenTheOperationCompletesBeforeTheClockAdvances()
-    {
-        var clock = new FakeTimeProvider();
-        var store = new MongoDBCheckpointStore(
-            CheckpointCollectionProxy.Create(new CheckpointCollectionState()),
-            new MongoDBCheckpointStoreOptions
-            {
-                WorkflowId = "workflow",
-                ContinuationTokenSigningKey = CheckpointStoreTestSigningKey.Bytes,
-                RetrievalTimeout = TimeSpan.FromSeconds(30),
-            })
-        {
-            TimeProvider = clock,
-        };
-
-        // Nothing advances the clock; the operation has no reason to wait, so it must simply finish.
-        var index = await store.RetrieveIndexAsync("no-such-session");
-
-        Assert.Empty(index);
-    }
-
     [Fact(Timeout = 30_000)]
     public async Task CallerCancellationIsNotReportedAsATimeoutEvenThoughTheClockNeverAdvances()
     {

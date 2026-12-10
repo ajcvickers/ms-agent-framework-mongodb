@@ -1,4 +1,4 @@
-using Microsoft.Agents.AI.Workflows.Checkpointing;
+using Microsoft.Agents.AI.Workflows;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using MongoDB.AgentFramework.Internal.Observability;
@@ -19,20 +19,38 @@ namespace MongoDB.AgentFramework.Tests.Observability;
 /// Proves <see cref="MongoDBCheckpointStore"/>'s meaningful public operations each emit exactly one telemetry
 /// activity/log using only the authorized fields, that a sentinel secret embedded in a simulated driver
 /// failure never reaches any log field/message or activity tag, and that cancellation is always recorded as
-/// its own distinct outcome rather than a failure.
+/// its own distinct outcome rather than a failure. Every operation runs against a real server; the driver failure
+/// and the hung call are injected (<see cref="FaultInjector"/>). The cancellation test never reaches a server, so it
+/// is in the fast loop: <see cref="MongoDBCheckpointStoreCancellationTelemetryTests"/>.
 /// </summary>
-public sealed class MongoDBCheckpointStoreTelemetryTests
+[Trait("Category", "Integration")]
+[Trait("Category", "integration-persistence")]
+public sealed class MongoDBCheckpointStoreTelemetryTests : IAsyncLifetime
 {
     private const string SentinelSecret = "SENTINEL-SECRET-3f7b1e9c5a2d8046b9e3f1c7a5d0b2e8";
+    private const string CollectionName = "checkpoints";
+
+    private RealDatabase _db = null!;
+
+    public async ValueTask InitializeAsync() =>
+        _db = await RealDatabase.CreateAsync("checkpoint_telemetry");
+
+    // Null when InitializeAsync failed (no Docker, say); a NullReferenceException here would hide that failure.
+    public async ValueTask DisposeAsync()
+    {
+        if (_db is not null)
+        {
+            await _db.DisposeAsync();
+        }
+    }
 
     [Fact]
     public async Task SaveCheckpointAsync_OnSuccess_RecordsPersistOutcomeAndCount()
     {
-        var state = new CheckpointCollectionState();
         var logger = new RecordingLogger<MongoDBCheckpointStore>();
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        MongoDBCheckpointStore store = CreateStore(state, logger: logger);
+        MongoDBCheckpointStore store = CreateStore(logger: logger);
 
         await store.SaveCheckpointAsync("session-1", "checkpoint-1", JsonSerializer.SerializeToElement("value"));
 
@@ -51,12 +69,11 @@ public sealed class MongoDBCheckpointStoreTelemetryTests
     [Fact]
     public async Task LoadCheckpointAsync_OnSuccess_RecordsLoadOutcomeAndCount()
     {
-        var state = new CheckpointCollectionState();
-        MongoDBCheckpointStore seeder = CreateStore(state);
+        MongoDBCheckpointStore seeder = CreateStore();
         await seeder.SaveCheckpointAsync("session-2", "checkpoint-1", JsonSerializer.SerializeToElement("value"));
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        MongoDBCheckpointStore store = CreateStore(state);
+        MongoDBCheckpointStore store = CreateStore();
 
         MongoDBCheckpointRecord? record = await store.LoadCheckpointAsync("session-2", "checkpoint-1");
 
@@ -70,10 +87,9 @@ public sealed class MongoDBCheckpointStoreTelemetryTests
     [Fact]
     public async Task LoadCheckpointAsync_WhenAbsent_RecordsEmptyOutcome()
     {
-        var state = new CheckpointCollectionState();
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        MongoDBCheckpointStore store = CreateStore(state);
+        MongoDBCheckpointStore store = CreateStore();
 
         MongoDBCheckpointRecord? record = await store.LoadCheckpointAsync("session-3", "missing-checkpoint");
 
@@ -86,12 +102,11 @@ public sealed class MongoDBCheckpointStoreTelemetryTests
     [Fact]
     public async Task GetLatestCheckpointAsync_OnSuccess_RecordsLoadOutcomeAndCount()
     {
-        var state = new CheckpointCollectionState();
-        MongoDBCheckpointStore seeder = CreateStore(state);
+        MongoDBCheckpointStore seeder = CreateStore();
         await seeder.SaveCheckpointAsync("session-4", "checkpoint-1", JsonSerializer.SerializeToElement("value"));
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        MongoDBCheckpointStore store = CreateStore(state);
+        MongoDBCheckpointStore store = CreateStore();
 
         MongoDBCheckpointRecord? record = await store.GetLatestCheckpointAsync("session-4");
 
@@ -105,12 +120,11 @@ public sealed class MongoDBCheckpointStoreTelemetryTests
     [Fact]
     public async Task ListCheckpointsAsync_OnSuccess_RecordsListOutcomeAndCount()
     {
-        var state = new CheckpointCollectionState();
-        MongoDBCheckpointStore seeder = CreateStore(state);
+        MongoDBCheckpointStore seeder = CreateStore();
         await seeder.SaveCheckpointAsync("session-5", "checkpoint-1", JsonSerializer.SerializeToElement("value"));
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        MongoDBCheckpointStore store = CreateStore(state);
+        MongoDBCheckpointStore store = CreateStore();
 
         MongoDBCheckpointPage page = await store.ListCheckpointsAsync("session-5", limit: 10);
 
@@ -124,10 +138,9 @@ public sealed class MongoDBCheckpointStoreTelemetryTests
     [Fact]
     public async Task ListCheckpointsAsync_WhenEmpty_RecordsEmptyOutcome()
     {
-        var state = new CheckpointCollectionState();
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        MongoDBCheckpointStore store = CreateStore(state);
+        MongoDBCheckpointStore store = CreateStore();
 
         MongoDBCheckpointPage page = await store.ListCheckpointsAsync("session-6", limit: 10);
 
@@ -140,12 +153,11 @@ public sealed class MongoDBCheckpointStoreTelemetryTests
     [Fact]
     public async Task DeleteCheckpointAsync_OnSuccess_RecordsDeleteOutcomeAndCount()
     {
-        var state = new CheckpointCollectionState();
-        MongoDBCheckpointStore seeder = CreateStore(state);
+        MongoDBCheckpointStore seeder = CreateStore();
         await seeder.SaveCheckpointAsync("session-7", "checkpoint-1", JsonSerializer.SerializeToElement("value"));
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        MongoDBCheckpointStore store = CreateStore(state);
+        MongoDBCheckpointStore store = CreateStore();
 
         bool deleted = await store.DeleteCheckpointAsync("session-7", "checkpoint-1");
 
@@ -159,10 +171,9 @@ public sealed class MongoDBCheckpointStoreTelemetryTests
     [Fact]
     public async Task DeleteCheckpointAsync_WhenAbsent_RecordsEmptyOutcome()
     {
-        var state = new CheckpointCollectionState();
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        MongoDBCheckpointStore store = CreateStore(state);
+        MongoDBCheckpointStore store = CreateStore();
 
         bool deleted = await store.DeleteCheckpointAsync("session-8", "missing-checkpoint");
 
@@ -175,10 +186,9 @@ public sealed class MongoDBCheckpointStoreTelemetryTests
     [Fact]
     public async Task EnsureIndexesAsync_RecordsEnsureIndexOperationAndOmitsIndexName()
     {
-        var state = new CheckpointCollectionState();
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        MongoDBCheckpointStore store = CreateStore(state);
+        MongoDBCheckpointStore store = CreateStore();
 
         await store.EnsureIndexesAsync();
 
@@ -191,12 +201,11 @@ public sealed class MongoDBCheckpointStoreTelemetryTests
     [Fact]
     public async Task ValidateIndexesAsync_RecordsValidateIndexOperation()
     {
-        var state = new CheckpointCollectionState();
-        MongoDBCheckpointStore seeder = CreateStore(state);
+        MongoDBCheckpointStore seeder = CreateStore();
         await seeder.EnsureIndexesAsync();
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        MongoDBCheckpointStore store = CreateStore(state);
+        MongoDBCheckpointStore store = CreateStore();
 
         await store.ValidateIndexesAsync();
 
@@ -208,11 +217,13 @@ public sealed class MongoDBCheckpointStoreTelemetryTests
     [Fact]
     public async Task SaveCheckpointAsync_WhenDriverThrowsWithSentinelSecret_NeverLeaksSecretAndClassifiesPersistence()
     {
-        var state = new CheckpointCollectionState { InsertException = OfflineException(SentinelSecret) };
+        // The insert runs inside the save's transaction, after the sequence allocation.
+        FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
+            .FailBefore("InsertOneAsync", 1, OfflineException(SentinelSecret));
         var logger = new RecordingLogger<MongoDBCheckpointStore>();
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        MongoDBCheckpointStore store = CreateStore(state, logger: logger);
+        MongoDBCheckpointStore store = CreateStore(logger: logger, collection: injector.Collection);
 
         await Assert.ThrowsAsync<MongoDBPersistenceException>(
             () => store.SaveCheckpointAsync("session-9", "checkpoint-1", JsonSerializer.SerializeToElement("value")));
@@ -227,6 +238,7 @@ public sealed class MongoDBCheckpointStoreTelemetryTests
         }
 
         RecordedLogEntry log = Assert.Single(logger.Entries);
+        Assert.Null(log.Exception); // the caught driver exception is never handed to the logger
         Assert.DoesNotContain(SentinelSecret, log.Message, StringComparison.Ordinal);
         foreach (object? value in log.State.Select(pair => pair.Value))
         {
@@ -237,22 +249,23 @@ public sealed class MongoDBCheckpointStoreTelemetryTests
     [Fact]
     public async Task SaveCheckpointAsync_WhenPersistenceDeadlineElapses_RecordsFailedTimeoutNotCancelled()
     {
-        // A hung sequence-allocation read only ever completes once the deadline-linked token fires (the
-        // caller's own token is never cancelled here): telemetry must observe the already-translated
-        // MongoDBTimeoutException, not the raw deadline-driven OperationCanceledException.
-        var state = new CheckpointCollectionState
-        {
-            FindDelay = async token => await Task.Delay(Timeout.InfiniteTimeSpan, token),
-        };
+        // The save's first call, its pre-check read (before any session or transaction), hangs and only ever
+        // completes once the deadline-linked token fires (the caller's own token is never cancelled here): telemetry
+        // must observe the already-translated MongoDBTimeoutException, not the raw deadline-driven
+        // OperationCanceledException.
+        FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName)).Hang("FindAsync", 1);
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        MongoDBCheckpointStore store = CreateStore(state, persistenceTimeout: TimeSpan.FromSeconds(30));
+        MongoDBCheckpointStore store = CreateStore(
+            persistenceTimeout: TimeSpan.FromSeconds(30), collection: injector.Collection);
         var clock = new FakeTimeProvider();
         store.TimeProvider = clock;
 
-        await Assert.ThrowsAsync<MongoDBTimeoutException>(
-            () => clock.RunAsync(() => store.SaveCheckpointAsync(
-                "session-timeout", "checkpoint-1", JsonSerializer.SerializeToElement("value"))));
+        Task<MongoDBCheckpointRecord> save = store.SaveCheckpointAsync(
+            "session-timeout", "checkpoint-1", JsonSerializer.SerializeToElement("value"));
+        await injector.WaitUntilReachedAsync("FindAsync", 1, save);
+
+        await Assert.ThrowsAsync<MongoDBTimeoutException>(() => clock.RunAsync(() => save));
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
         Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("outcome"));
@@ -262,48 +275,32 @@ public sealed class MongoDBCheckpointStoreTelemetryTests
     [Fact]
     public async Task CreateCheckpointAsync_WhenPersistenceDeadlineElapses_RecordsFailedTimeoutNotCancelled()
     {
-        var state = new CheckpointCollectionState
-        {
-            FindDelay = async token => await Task.Delay(Timeout.InfiniteTimeSpan, token),
-        };
+        // As above, through the framework hook, which takes no cancellation token at all.
+        FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName)).Hang("FindAsync", 1);
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        MongoDBCheckpointStore store = CreateStore(state, persistenceTimeout: TimeSpan.FromSeconds(30));
+        MongoDBCheckpointStore store = CreateStore(
+            persistenceTimeout: TimeSpan.FromSeconds(30), collection: injector.Collection);
         var clock = new FakeTimeProvider();
         store.TimeProvider = clock;
 
-        await Assert.ThrowsAsync<MongoDBTimeoutException>(() => clock.RunAsync(() => store.CreateCheckpointAsync(
-            "session-timeout-2", JsonSerializer.SerializeToElement("value")).AsTask()));
+        Task<CheckpointInfo> create = store.CreateCheckpointAsync(
+            "session-timeout-2", JsonSerializer.SerializeToElement("value")).AsTask();
+        await injector.WaitUntilReachedAsync("FindAsync", 1, create);
+
+        await Assert.ThrowsAsync<MongoDBTimeoutException>(() => clock.RunAsync(() => create));
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
         Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("outcome"));
         Assert.Equal("timeout", activity.GetTagItem("error_category"));
     }
 
-    [Fact]
-    public async Task LoadCheckpointAsync_WhenCanceled_RecordsCancelledOutcomeDistinctFromFailed()
-    {
-        var state = new CheckpointCollectionState();
-        using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
-        using var scope = new TelemetryTestScope();
-        MongoDBCheckpointStore store = CreateStore(state);
-        using var cts = new CancellationTokenSource();
-        cts.Cancel();
-
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => store.LoadCheckpointAsync("session-10", "checkpoint-1", cts.Token));
-
-        Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOutcome.Cancelled, activity.GetTagItem("outcome"));
-        Assert.Null(activity.GetTagItem("error_category"));
-    }
-
-    private static MongoDBCheckpointStore CreateStore(
-        CheckpointCollectionState state,
+    private MongoDBCheckpointStore CreateStore(
         ILogger<MongoDBCheckpointStore>? logger = null,
-        TimeSpan? persistenceTimeout = null) =>
+        TimeSpan? persistenceTimeout = null,
+        IMongoCollection<BsonDocument>? collection = null) =>
         new(
-            CheckpointCollectionProxy.Create(state),
+            collection ?? _db.Collection(CollectionName),
             new MongoDBCheckpointStoreOptions
             {
                 WorkflowId = "workflow",
@@ -312,10 +309,11 @@ public sealed class MongoDBCheckpointStoreTelemetryTests
             },
             logger);
 
+    // The secret is both the exception's message and the server's errmsg, so a leak of either is caught.
     private static MongoCommandException OfflineException(string message) =>
         new(
             new ConnectionId(new ServerId(new ClusterId(), new DnsEndPoint("localhost", 27017))),
-            "insert",
+            message,
             new BsonDocument(),
             new BsonDocument
             {

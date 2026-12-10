@@ -83,6 +83,7 @@ Optional: a line or two, only if the title isn't enough.
 | [R-054](#r-054-tool-approval-with-the-default-per-run-history-persistence-breaks-the-session) | Tool approval with the default per-run history persistence breaks the session | major |
 | [R-055](#r-055-the-history-cancellation-tests-have-not-run-on-real-atlas) | The History cancellation tests have not run on real Atlas | minor |
 | [R-056](#r-056-wall-clock-deadline-tests-are-flaky) | Wall-clock deadline tests are flaky | minor |
+| [R-057](#r-057-standalone-server-capability-tests-cant-run-against-an-external-deployment) | Standalone-server capability tests can't run against an external deployment | minor |
 
 ## Cross-cutting
 
@@ -321,7 +322,7 @@ It won't work against a standalone server, which is common for local development
 **Resolved 2026-12-04 (L-040):** keep the requirement. A standalone `mongod` is a degenerate deployment; Atlas Local (the test container)
 is a single-node replica set, and MongoDB has transactions, so the stores should use them rather than avoid them for one default.
 Chat History now requires transactions too (L-037). Remaining, both done: a clear `MongoDBCapabilityException`, and detection of the
-driver's client-side standalone error (R-051). No test runs against a real standalone `mongod`.
+driver's client-side standalone error (R-051). One test now runs against a real standalone `mongod` (R-051, R-057).
 
 ### R-033: Checkpoint listing downloads full payloads
 
@@ -353,8 +354,10 @@ MAF has shipped a public (experimental) `AgentSessionStore` in `Microsoft.Agents
 
 Against a standalone server the driver usually throws a client-side `NotSupportedException` ("Standalone servers do not
 support transactions") once the topology is connected, not server error code 20, so the store's code-20 check let the raw
-exception escape. Its test only threw a fabricated code-20 error. Fixed with the shared `MongoDBTransactionSupport` helper (L-038);
-no test runs against a real standalone `mongod`.
+exception escape. Its test only threw a fabricated code-20 error. Fixed with the shared `MongoDBTransactionSupport` helper (L-038).
+Since 2026-12-10 (L-053) a Checkpoint store test saves against a real standalone `mongod` in its own container and gets the capability
+exception from the client-side `NotSupportedException`; that is the only branch a real standalone reaches, so the server-side code-20 path is
+covered by the helper's unit tests only. The test is skipped when `MONGODB_URI` is set (R-057).
 
 ### R-053: Checkpoint store transactions strand on cancellation and fail on some client read concerns
 
@@ -371,6 +374,11 @@ pool (a different `ApplicationName`); the Session store uses no transactions.
 
 **Part (2) fixed 2026-12-07 (L-044):** the Checkpoint transaction pins read concern `local`, primary reads and majority write concern,
 with a real-server test on clients that default to `available` and `linearizable`. Part (1), cancellation, is still open.
+
+**Part (1) on a real server (2026-12-10, L-053):** it reproduces. A save cancelled or timed out inside its transaction leaves the transaction open
+(seen as an idle transaction in `$currentOp`); `dropDatabase`, or a save to the same session from a client with its own session pool, then
+waits on the order of a minute and a half. A client sharing the driver's session pool reuses the stranded server session and ends it at once.
+The Persistence tests work around it (the timeout test hangs the pre-check find; the cancellation test uses its own client). Nothing is fixed.
 
 ### R-054: Tool approval with the default per-run history persistence breaks the session
 
@@ -458,6 +466,18 @@ Most coverage runs against `DispatchProxy` doubles that imitate MongoDB, and the
 document size limit, BSON encoding, real duplicate-key errors), so bugs like R-048 and R-049 passed. Move the behavior tests to
 Atlas Local, keep a thin fault-injecting wrapper over a real collection for failures, and shrink the doubles to call counts and
 timing. Needs a design pass first; tracked with the test-double fidelity slice.
+
+**Persistence done 2026-12-10 (L-050):** the Session and Checkpoint store tests run on Atlas Local, their doubles are deleted, and
+`FaultInjector` (a forwarding proxy over a real collection that can fail, hang or hook the nth call) is the one allowed wrapper. History,
+Memory and RAG remain, each its own slice. Open until then.
+
+### R-057: Standalone-server capability tests can't run against an external deployment
+
+**Severity:** minor
+
+The test that proves a store refuses a server without transactions needs a standalone `mongod`, which the test run
+starts in its own container. With `MONGODB_URI` set (an existing deployment, as in the weekly real-Atlas job) no
+standalone server is available, so that test is skipped with this ID.
 
 ## Build, CI and release
 
