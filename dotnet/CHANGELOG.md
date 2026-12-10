@@ -33,7 +33,9 @@ establish a public API compatibility baseline in the SemVer sense -- see
 - `MongoDBAgentSessionStore` -- a facade over
   `AIAgent.SerializeSessionAsync`/`DeserializeSessionAsync`; MAF 1.28 provides a
   public `AgentSessionStore` and adopting it is tracked as R-045. See
-  [Session Store](../dotnet/README.md#session-store).
+  [Session Store](../dotnet/README.md#session-store). On the store's main read
+  and write paths a driver `TimeoutException` surfaces as
+  `MongoDBPersistenceException` or `MongoDBRetrievalException`.
 - `MongoDBCheckpointStore` -- a real `JsonCheckpointStore` implementation for
   resumable Agent Framework workflow checkpoint state and lineage. Its save uses a
   transaction (replica set or sharded cluster; the driver's client-side standalone
