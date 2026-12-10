@@ -22,7 +22,7 @@ updates:
       # central package management a version update would raise a floor, which happens only when we need a newer
       # API or a security fix, never routinely. The weekly compatibility workflow tests the latest stable and preview
       # MAF, each with the latest stable Microsoft.Extensions.AI.Abstractions, Microsoft.Extensions.Logging.Abstractions
-      # and MongoDB.Driver (and the net472-only Microsoft.Bcl.AsyncInterfaces, System.Text.Json,
+      # and MongoDB.Driver (and System.Text.Json, plus the net472-only Microsoft.Bcl.AsyncInterfaces,
       # System.Threading.Tasks.Extensions and System.Diagnostics.DiagnosticSource), and dotnet-security.yml's audit
       # catches a vulnerable floor. Test and build packages still get version updates.
       - dependency-name: "MongoDB.Driver"
