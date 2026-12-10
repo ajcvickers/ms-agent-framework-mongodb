@@ -63,12 +63,13 @@
     <!-- Logging floor is 10.0.13 because Microsoft.Agents.AI.Workflows 1.28.0 requires at least that (see ../../Directory.Packages.props). -->
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
     <PackageReference Include="MongoDB.Driver" />
+    <!-- On net472 and net8.0 this reference sets the System.Text.Json floor (security, see ../../Directory.Packages.props); on net8.0 Microsoft.Extensions.AI.Abstractions would otherwise pull its own minimum (10.0.13). On net10.0 and later NuGet prunes it because it is part of the runtime. -->
+    <PackageReference Include="System.Text.Json" />
   </ItemGroup>
 
   <!-- net472 only: BCL packages that are in-box on net8.0+ but are direct references here because this library compiles against them. -->
   <ItemGroup Condition="'$(TargetFramework)' == 'net472'">
     <PackageReference Include="Microsoft.Bcl.AsyncInterfaces" />
-    <PackageReference Include="System.Text.Json" />
     <PackageReference Include="System.Threading.Tasks.Extensions" />
     <PackageReference Include="System.Diagnostics.DiagnosticSource" />
     <PackageReference Include="Microsoft.Bcl.TimeProvider" />

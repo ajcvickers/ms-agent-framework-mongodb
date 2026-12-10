@@ -58,8 +58,8 @@ temporarily edits the test project and `Directory.Packages.props` and restores t
 ## Dependencies
 
 The library's runtime dependencies (`Microsoft.Agents.AI.Abstractions`, `Microsoft.Agents.AI.Workflows`,
-`Microsoft.Extensions.AI.Abstractions`, `Microsoft.Extensions.Logging.Abstractions`, `MongoDB.Driver`, and for `net472`
-only `Microsoft.Bcl.AsyncInterfaces`, `System.Text.Json`, `System.Threading.Tasks.Extensions`,
+`Microsoft.Extensions.AI.Abstractions`, `Microsoft.Extensions.Logging.Abstractions`, `MongoDB.Driver`, `System.Text.Json`,
+and for `net472` only `Microsoft.Bcl.AsyncInterfaces`, `System.Threading.Tasks.Extensions`,
 `System.Diagnostics.DiagnosticSource` and `Microsoft.Bcl.TimeProvider`) are bare versions in `Directory.Packages.props`. A bare version is a minimum with no upper bound: the floor is the oldest version
 we compile and test against, and what apps get by default, since NuGet picks the lowest version that satisfies every
 constraint. Apps can always take a newer or patched version themselves. There is no runtime version check. Policy (D3,
@@ -69,7 +69,7 @@ constraint. Apps can always take a newer or patched version themselves. There is
 2. We test at the floors on every pull request. Every Monday,
    `.github/workflows/dotnet-agent-framework-compatibility.yml` tests the latest stable and preview MAF (both
    `Microsoft.Agents.AI.*` packages at one version), each with the latest stable `Microsoft.Extensions.AI.Abstractions`,
-   `Microsoft.Extensions.Logging.Abstractions` and `MongoDB.Driver`, and the latest stable `net472`-only packages. It
+   `Microsoft.Extensions.Logging.Abstractions` and `MongoDB.Driver`, and the latest stable `System.Text.Json` and `net472`-only packages. It
    sets them through the `AgentFrameworkVersion`, `ExtensionsAIVersion`, `ExtensionsLoggingVersion`,
    `MongoDBDriverVersion`, `BclAsyncInterfacesVersion`, `SystemTextJsonVersion`, `TasksExtensionsVersion`,
    `DiagnosticSourceVersion` and `BclTimeProviderVersion` properties, which default to the floors, so the floors don't move.
@@ -79,10 +79,13 @@ constraint. Apps can always take a newer or patched version themselves. There is
 
 A floor can't be lower than what another floor requires transitively: restore fails with NU1605 (a package downgrade,
 an error here). Today Agent Framework 1.28.0 requires `Microsoft.Extensions.AI.Abstractions` 10.11.0 and
-`Microsoft.Extensions.Logging.Abstractions` 10.0.13, which set those two floors; the `net472`-only floors are the
+`Microsoft.Extensions.Logging.Abstractions` 10.0.13, which set those two floors; the `System.Text.Json` and `net472`-only floors are the
 versions Agent Framework 1.28.0 requires on `net472` (10.0.13, and 4.6.3 for `System.Threading.Tasks.Extensions`), except
+where a security fix has raised them (`Microsoft.Bcl.AsyncInterfaces` and `System.Text.Json` are at 10.0.16, L-048), and except
 `Microsoft.Bcl.TimeProvider` (8.0.1): our own reference, and the lowest version `Microsoft.Extensions.TimeProvider.Testing`
-8.10.0 accepts on `net472`, so a lower floor would never be tested.
+8.10.0 accepts on `net472`, so a lower floor would never be tested. The `System.Text.Json` floor holds on `net8.0` and
+`net472`; on `net10.0` and later NuGet prunes the reference because it is part of the runtime, so the runtime's patch
+level decides there.
 
 A vulnerable floor fails restore (NuGetAudit, NU1901-NU1904, as errors) and the audit in
 `.github/workflows/dotnet-security.yml`. To ship a security fix:

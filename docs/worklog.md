@@ -1006,3 +1006,31 @@ with `FakeTimeProvider`. Choices, made with the user:
   there are checked by Windows CI. Verified: the full suite on net11.0, net10.0 and net8.0 with Docker, pack and smoke (the package lists
   `Microsoft.Bcl.TimeProvider` in the `net472` group only), the PublicAPI baseline unchanged, and a 25-run loop of the converted tests under
   CPU load with no failures.
+
+### L-048 · 2026-12-10 · change · Raise the `System.Text.Json` floor to 10.0.16 (GHSA-jhxf-6qff-p2jg)
+
+- **Why:** the advisory (high, denial of service, published 2026-12-10) covers `System.Text.Json` 10.0.13, so NuGetAudit failed restore (NU1903)
+  repo-wide. Fixed in 10.0.16 (11.0.1 for 11.x). Policy D3: raise the floor; no release exists yet, so this ships in 0.1.0-preview.1.
+- **Change:** `SystemTextJsonVersion` and `BclAsyncInterfacesVersion` (which `System.Text.Json` 10.0.16 requires; NU1605 otherwise) are 10.0.16.
+  `System.Text.Json` is now a direct reference on every target framework, not `net472` only: on `net8.0` it came transitively from
+  `Microsoft.Extensions.AI.Abstractions` at its own minimum (10.0.13), so a `net472`-only bump left `net8.0` on the vulnerable version
+  (`net10.0` and `net11.0` had no `System.Text.Json` package at all). The packed nuspec lists it for `net8.0` and `net472`; NuGet prunes it
+  for `net10.0` and `net11.0`, where it is part of the runtime, so the floor cannot protect those consumers: they must update their .NET
+  runtime to 10.0.16 / 11.0.1, which the advisory also covers (`Microsoft.NETCore.App.Runtime.*` 10.0.0-10.0.15 and 11.0.0). AGENTS.md,
+  the CHANGELOG, the library csproj comment, the `Directory.Packages.props` comment, the dependabot comment and the compatibility
+  workflow's comment updated; the workflow's logic and the dependabot ignore need no change (they go through the property).
+- **Other packages in the advisory:** on macOS, `Microsoft.Bcl.Cryptography` and `System.Formats.Cbor` were not in the graph and
+  `dotnet list package --vulnerable --include-transitive` reported nothing for any project after the change. But restore on macOS skips
+  the `net472` test target, so that check missed the `net472` test graph, where `Microsoft.Bcl.Cryptography` is (L-049).
+  `Microsoft.NETCore.App.Runtime.*` is the shared runtime (see above).
+- **Verified:** restore, full suite on `net11.0`, `net10.0` and `net8.0` with Docker, pack and smoke. **Not verified:** `net472` runtime (it
+  cannot run on macOS) and Windows CI.
+
+### L-049 · 2026-12-10 · change · Lift `Microsoft.Bcl.Cryptography` to 10.0.16 in the `net472` test graph (GHSA-jhxf-6qff-p2jg)
+
+- **Why:** L-048 checked on macOS, where restore skips the `net472` target of the test project, so it missed that target. There, `Testcontainers`
+  -> `SSH.NET` 2026.0.0 -> `Microsoft.Bcl.Cryptography` 10.0.10 failed NuGetAudit (NU1903). Test-only; the library's graph and nuspec are unchanged.
+- **Change:** `Microsoft.Bcl.Cryptography` 10.0.16 (first patched 10.x) in `Directory.Packages.props`, and a `net472`-only `PackageReference` in
+  `MongoDB.AgentFramework.Tests`. Audit stays on. No Dependabot change (test packages still get updates).
+- **Verified:** `net472` restore (audit on), `net472` compile and `dotnet list package --vulnerable --include-transitive` clean on macOS; full suite
+  on `net11.0`, `net10.0` and `net8.0`. **Not verified:** `net472` runtime and Windows CI.
