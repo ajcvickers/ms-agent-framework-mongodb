@@ -74,8 +74,11 @@ establish a public API compatibility baseline in the SemVer sense -- see
 - Dependencies are now minimums with no upper bound: Microsoft Agent Framework
   (`Microsoft.Agents.AI.Abstractions`, `Microsoft.Agents.AI.Workflows`) 1.28.0,
   `Microsoft.Extensions.AI.Abstractions` 10.11.0,
-  `Microsoft.Extensions.Logging.Abstractions` 10.0.13 and `MongoDB.Driver`
-  3.14.1. Previously Agent Framework was capped below 1.17.0.
+  `Microsoft.Extensions.Logging.Abstractions` 10.0.13, `MongoDB.Driver`
+  3.14.1 and `System.Text.Json` 10.0.16 (declared for `net8.0`, which is new,
+  and `net472`; on `net10.0` and later it is part of the runtime, so the floor
+  cannot protect those apps: they need the 10.0.16 or 11.0.1 runtime for
+  GHSA-jhxf-6qff-p2jg). Previously Agent Framework was capped below 1.17.0.
 
 ### Removed
 
