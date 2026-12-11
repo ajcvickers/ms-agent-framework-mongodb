@@ -24,6 +24,9 @@ internal sealed class TestSession : AgentSession
 
 internal sealed class FakeSessionAgent : AIAgent
 {
+    /// <summary>When set, <see cref="AIAgent.DeserializeSessionAsync"/> throws it (a custom agent's own failure).</summary>
+    public Exception? DeserializeFailure { get; init; }
+
     protected override ValueTask<AgentSession> CreateSessionCoreAsync(
         CancellationToken cancellationToken) =>
         ValueTask.FromResult<AgentSession>(new TestSession());
@@ -38,7 +41,9 @@ internal sealed class FakeSessionAgent : AIAgent
         JsonElement serializedSession,
         JsonSerializerOptions? jsonSerializerOptions,
         CancellationToken cancellationToken) =>
-        ValueTask.FromResult<AgentSession>(new TestSession(AgentSessionStateBag.Deserialize(serializedSession)));
+        DeserializeFailure is { } failure
+            ? throw failure
+            : ValueTask.FromResult<AgentSession>(new TestSession(AgentSessionStateBag.Deserialize(serializedSession)));
 
     protected override Task<AgentResponse> RunCoreAsync(
         IEnumerable<ChatMessage> messages,
