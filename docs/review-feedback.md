@@ -445,11 +445,13 @@ session inside Create's duplicate-key handler (about line 391) and inside Set's 
 compare-and-swap matched nothing (about 560, outside the try), and the read after a Delete that matched nothing (about 667, outside the try).
 An exception thrown inside a catch handler isn't caught by that try's other clauses. The Checkpoint store wraps its equivalent reads (its
 delete's follow-up read is inside the try, and its existing-checkpoint read helper wraps both call sites, including the one inside a catch
-handler). Open.
+handler).
+
+**Resolved 2026-12-11 (L-058):** the four reads map driver failures to `MongoDBPersistenceException`, and Get's try covers only the read.
 
 Also from that review: since R-058, Get's catch covers `ToRecordAsync`, which calls the agent's `DeserializeSessionAsync` (user code), so a
 `TimeoutException` thrown by a custom agent's deserializer is wrapped as `MongoDBRetrievalException`. Narrowing that try to the `FindOneAsync`
-call would avoid it.
+call avoids it (done).
 
 ## Index management
 

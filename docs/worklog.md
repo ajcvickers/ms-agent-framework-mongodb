@@ -1157,3 +1157,18 @@ with `FakeTimeProvider`. Choices, made with the user:
   custom deserializer is wrapped as `MongoDBRetrievalException`; narrowing the try to the read would avoid it.
 - **Verified:** Persistence, Observability and Infrastructure tests on `net11.0`; no-Docker loop with Docker unreachable; `net472` compile (0 warnings);
   full suite on `net8.0`, `net10.0`, `net11.0` and `IngestionSamples.Tests`. **Not verified:** as L-051.
+
+### L-058 · 2026-12-11 · change · Session store maps driver failures in its follow-up reads (R-059)
+
+- **Finding:** R-059, from the review of L-057. The read of the existing session after a duplicate key (create, unconditional set), after a missed
+  compare-and-swap (set) and after a delete that matched nothing ran outside any catch (or inside a catch handler), so a `MongoException` or
+  `TimeoutException` escaped raw.
+- **Fix:** the four reads go through `FindExistingForPersistAsync`, which maps both to `MongoDBPersistenceException` with the inner exception kept, as
+  the Checkpoint store's read helper does. `GetAsync`'s try now covers only the `FindOneAsync` read, so a `TimeoutException` thrown by an agent's own
+  `DeserializeSessionAsync` is no longer wrapped as `MongoDBRetrievalException`. No public API change.
+- **Tests (written first, all failed before the fix):** one theory per follow-up read, run with a `TimeoutException` and a `MongoConnectionException`
+  and pinning the wrapper, the inner exception and the `FaultInjector` call log; one test for the deserializer timeout, through a new optional
+  `FakeSessionAgent.DeserializeFailure`.
+- **Verified:** full suite on `net8.0`, `net10.0`, `net11.0` and `IngestionSamples.Tests`; `net472` compile (0 warnings). **Not verified:** as L-051.
+  No separate mutation run: the red run before the fix is the check.
+
