@@ -1088,6 +1088,95 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         Assert.Equal(["FindAsync"], injector.Calls);
     }
 
+    // The follow-up reads that run after a write found a conflict or matched nothing (R-059) map driver failures too.
+
+    public static TheoryData<Exception> DriverReadFailures => new()
+    {
+        new TimeoutException("server selection"),
+        ConnectionFailure(),
+    };
+
+    [Theory]
+    [MemberData(nameof(DriverReadFailures))]
+    public async Task ADriverFailureReadingTheExistingSessionAfterACreateConflictIsAPersistenceFailure(
+        Exception failure)
+    {
+        await CreateStore().CreateAsync("session-x", new TestSession(), new FakeSessionAgent());
+        FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
+            .FailBefore("FindAsync", 1, failure);
+
+        MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(() =>
+            CreateStore(collection: injector.Collection)
+                .CreateAsync("session-x", new TestSession(), new FakeSessionAgent()));
+
+        Assert.Same(failure, exception.InnerException);
+        Assert.Equal(["InsertOneAsync", "FindAsync"], injector.Calls);
+    }
+
+    [Theory]
+    [MemberData(nameof(DriverReadFailures))]
+    public async Task ADriverFailureReadingTheExistingSessionAfterAnUpsertConflictIsAPersistenceFailure(
+        Exception failure)
+    {
+        await CreateStore().CreateAsync("session-x", new TestSession(), new FakeSessionAgent());
+        await SetStoredFieldAsync("schema_version", 999);
+        FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
+            .FailBefore("FindAsync", 1, failure);
+
+        MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(() =>
+            CreateStore(collection: injector.Collection)
+                .SetAsync("session-x", new TestSession(), new FakeSessionAgent()));
+
+        Assert.Same(failure, exception.InnerException);
+        Assert.Equal(["FindOneAndUpdateAsync", "FindAsync"], injector.Calls);
+    }
+
+    [Theory]
+    [MemberData(nameof(DriverReadFailures))]
+    public async Task ADriverFailureReadingTheExistingSessionAfterAVersionMismatchOnSetIsAPersistenceFailure(
+        Exception failure)
+    {
+        await CreateStore().CreateAsync("session-x", new TestSession(), new FakeSessionAgent());
+        FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
+            .FailBefore("FindAsync", 1, failure);
+
+        MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(() =>
+            CreateStore(collection: injector.Collection)
+                .SetAsync("session-x", new TestSession(), new FakeSessionAgent(), expectedVersion: "99"));
+
+        Assert.Same(failure, exception.InnerException);
+        Assert.Equal(["FindOneAndUpdateAsync", "FindAsync"], injector.Calls);
+    }
+
+    [Theory]
+    [MemberData(nameof(DriverReadFailures))]
+    public async Task ADriverFailureReadingTheExistingSessionAfterAVersionMismatchOnDeleteIsAPersistenceFailure(
+        Exception failure)
+    {
+        await CreateStore().CreateAsync("session-x", new TestSession(), new FakeSessionAgent());
+        FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
+            .FailBefore("FindAsync", 1, failure);
+
+        MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(() =>
+            CreateStore(collection: injector.Collection).DeleteAsync("session-x", expectedVersion: "99"));
+
+        Assert.Same(failure, exception.InnerException);
+        Assert.Equal(["DeleteOneAsync", "FindAsync"], injector.Calls);
+        Assert.Single(await DocumentsAsync());
+    }
+
+    [Fact]
+    public async Task ATimeoutThrownByTheAgentsDeserializerIsNotMappedToARetrievalFailure()
+    {
+        await CreateStore().CreateAsync("session-x", new TestSession(), new FakeSessionAgent());
+        var timeout = new TimeoutException("the agent's own");
+
+        TimeoutException thrown = await Assert.ThrowsAsync<TimeoutException>(() =>
+            CreateStore().GetAsync("session-x", new FakeSessionAgent { DeserializeFailure = timeout }));
+
+        Assert.Same(timeout, thrown);
+    }
+
     [Fact]
     public async Task ADriverTimeoutWhileProvisioningOrValidatingIndexesIsAPersistenceOrRetrievalFailure()
     {
