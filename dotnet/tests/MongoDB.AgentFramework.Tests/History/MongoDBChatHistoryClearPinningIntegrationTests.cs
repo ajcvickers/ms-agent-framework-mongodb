@@ -9,6 +9,8 @@ namespace MongoDB.AgentFramework.Tests.History;
 /// The batched clear and the transaction pin their own read preference and write concern; a client whose defaults
 /// differ (secondary reads, w:1) must not change what a clear or a save does.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("Category", "integration-history")]
 public sealed class MongoDBChatHistoryClearPinningIntegrationTests : IAsyncLifetime
 {
     private readonly List<string> _databases = [];
@@ -31,8 +33,6 @@ public sealed class MongoDBChatHistoryClearPinningIntegrationTests : IAsyncLifet
     }
 
     [Fact]
-    [Trait("Category", "integration-history")]
-    [Trait("Category", "Integration")]
     public async Task ABatchedClearReadsThePrimaryAndDeletesWithMajorityWhateverTheClientDefaultsAre()
     {
         string database = MongoTestEnvironment.CreateDatabaseName("clearpin");
@@ -98,8 +98,6 @@ public sealed class MongoDBChatHistoryClearPinningIntegrationTests : IAsyncLifet
     }
 
     [Fact]
-    [Trait("Category", "integration-history")]
-    [Trait("Category", "Integration")]
     public async Task ASaveAndAClearWorkOnAClientWhoseDefaultReadPreferenceIsASecondary()
     {
         string database = MongoTestEnvironment.CreateDatabaseName("secondarypin");

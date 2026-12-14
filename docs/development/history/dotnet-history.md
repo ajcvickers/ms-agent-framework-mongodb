@@ -198,13 +198,16 @@ identity contract does not imply complete payload or collection interoperability
 
 ## Verification and operations
 
-Offline public-seam tests under
+Public-seam tests under
 `dotnet/tests/MongoDB.AgentFramework.Tests/History` cover exact content and
 additional-property replay, tool call/result order, base lifecycle behavior,
 authorization including tenantless isolation, atomic concurrency, atomic batches
 and commit-order retry, retry idempotency, latest-N, schema migration rejection,
 pending-state recovery and validation, duplicate-key convergence, complete index
-contracts, cancellation, errors, and ownership. The integration tests run on Atlas Local (the
+contracts, cancellation, errors, and ownership. Until 2026-12-11 these ran offline
+on a hand-written collection double; since then the behavior tests run on a real
+server, through `FaultInjector` where they need a fault, and only option and input
+validation, lifecycle and configuration tests stay offline. The integration tests run on Atlas Local (the
 `integration-history` category): each uses its own `aftest_*` database, dropped when the test class is disposed. They cover
 transactions and concurrent writers, cancellation and stranded transactions, the batched clear, index use, and sharding
 filters.

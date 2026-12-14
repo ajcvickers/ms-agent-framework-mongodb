@@ -10,6 +10,8 @@ using MongoDB.Driver.Core.Events;
 namespace MongoDB.AgentFramework.Tests.History;
 
 /// <summary>Counter repair, chunked pre-check and clear paths of the save and clear transactions (R-032), on real Atlas Local.</summary>
+[Trait("Category", "Integration")]
+[Trait("Category", "integration-history")]
 public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
 {
     private MongoClient _client = null!;
@@ -36,8 +38,6 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
     // after the counter delete ran on the server instead, on a private cluster so no other test can reuse (and so
     // abort) the stranded server session.
     [Theory]
-    [Trait("Category", "integration-history")]
-    [Trait("Category", "Integration")]
     [InlineData(false)]
     [InlineData(true)]
     public async Task AClearInterruptedAfterItsCounterDeleteDoesNotBlockAnotherApplicationInstance(bool deadline)
@@ -50,28 +50,25 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
         await seed.EnsureIndexesAsync();
         await seed.SaveMessagesAsync("s", [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
         using var cancellation = new CancellationTokenSource();
-        IMongoCollection<BsonDocument> intercepting = InterceptingCollectionProxy.Create(
-            real,
-            after: async (name, args) =>
-            {
-                if (name == "DeleteOneAsync")
+        // Both interrupt once the counter delete has run on the server: the deadline case holds the next command (the
+        // message delete) until the 2 s PersistenceTimeout cancels it; the other cancels the caller's token.
+        var injector = deadline
+            ? FaultInjector.Over(real).Hang("DeleteManyAsync", 1)
+            : FaultInjector.Over(real).OnCallCompleted(
+                "DeleteOneAsync",
+                1,
+                () =>
                 {
-                    if (deadline)
-                    {
-                        await Task.Delay(Timeout.InfiniteTimeSpan, (CancellationToken)args[^1]!);
-                    }
-                    else
-                    {
-                        cancellation.Cancel();
-                    }
-                }
-            });
+                    cancellation.Cancel();
+                    return Task.CompletedTask;
+                });
         await using var interrupted = new MongoDBChatHistoryProvider(
-            intercepting, Options("s") with { PersistenceTimeout = TimeSpan.FromSeconds(2) });
+            injector.Collection, Options("s") with { PersistenceTimeout = TimeSpan.FromSeconds(2) });
 
         Exception thrown = await Assert.ThrowsAnyAsync<Exception>(
             () => interrupted.ClearMessagesAsync("s", cancellation.Token));
         Assert.True(deadline ? thrown is MongoDBTimeoutException : thrown is OperationCanceledException, thrown.ToString());
+        Assert.Equal(["FindAsync", "DeleteOneAsync", "DeleteManyAsync"], injector.Calls);
 
         using MongoClient otherApplication = PrivateClient("other");
         await using var next = new MongoDBChatHistoryProvider(
@@ -86,8 +83,6 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
     // as "operation was interrupted" on a CountDocuments once). Racy to observe, so this asserts the
     // cause instead: the cancelled transaction's lsid is never used again.
     [Fact]
-    [Trait("Category", "integration-history")]
-    [Trait("Category", "Integration")]
     public async Task ACancelledTransactionsServerSessionIsNeverReused()
     {
         string database = NewDatabase(nameof(ACancelledTransactionsServerSessionIsNeverReused));
@@ -109,18 +104,21 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
         await using var provider = new MongoDBChatHistoryProvider(real, Options("s") with { MaxMessages = 1000 });
         await provider.EnsureIndexesAsync();
         CancellationTokenSource? cancellation = null;
-        IMongoCollection<BsonDocument> intercepting = InterceptingCollectionProxy.Create(
-            real,
-            after: (name, _) =>
-            {
-                if (name == "FindOneAndUpdateAsync")
+        // Each cancelled save cancels once its counter findAndModify has run inside the transaction.
+        var injector = FaultInjector.Over(real);
+        for (int nth = 1; nth <= 10; nth++)
+        {
+            injector.OnCallCompleted(
+                "FindOneAndUpdateAsync",
+                nth,
+                () =>
                 {
                     cancellation?.Cancel();
-                }
+                    return Task.CompletedTask;
+                });
+        }
 
-                return Task.CompletedTask;
-            });
-        await using var cancelling = new MongoDBChatHistoryProvider(intercepting, Options("s"));
+        await using var cancelling = new MongoDBChatHistoryProvider(injector.Collection, Options("s"));
         var cancelledLsids = new List<BsonValue>();
 
         for (int i = 0; i < 10; i++)
@@ -128,6 +126,7 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
             cancellation = new CancellationTokenSource();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelling.SaveMessagesAsync(
                 "s", [new ChatMessage(ChatRole.User, "x") { MessageId = $"x{i}" }], cancellation.Token));
+            Assert.Equal(i + 1, injector.CallCount("FindOneAndUpdateAsync"));
             cancellation.Dispose();
             cancellation = null;
             lock (commands)
@@ -144,6 +143,10 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
             }
         }
 
+        // Every cancelled save reached its insert with the token already cancelled, and went no further.
+        Assert.Equal(
+            Enumerable.Repeat<string[]>(["FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync"], 10).SelectMany(static calls => calls),
+            injector.Calls);
         Assert.Equal(10, cancelledLsids.Distinct().Count());
         Assert.Equal(10, (await provider.GetMessagesAsync("s")).Count);
     }
@@ -151,8 +154,6 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
     // the chunked pre-check. Re-saves of batches spanning chunks are idempotent, and "partly stored" is detected
     // whichever chunk holds the stored or the new identities.
     [Fact]
-    [Trait("Category", "integration-history")]
-    [Trait("Category", "Integration")]
     public async Task PreCheckChunksAreIdempotentAndDetectPartlyStoredBatchesInAnyChunk()
     {
         IMongoCollection<BsonDocument> real = NewCollection(nameof(PreCheckChunksAreIdempotentAndDetectPartlyStoredBatchesInAnyChunk));
@@ -183,8 +184,6 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
 
     // several writers that all hit the deleted counter repair it and all commit, contiguously.
     [Fact]
-    [Trait("Category", "integration-history")]
-    [Trait("Category", "Integration")]
     public async Task ConcurrentWritersAllRepairADeletedCounterAndCommit()
     {
         IMongoCollection<BsonDocument> real = NewCollection(nameof(ConcurrentWritersAllRepairADeletedCounterAndCommit));
@@ -225,8 +224,6 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
     // a duplicate key that is not on the sequence (here a caller's own unique index) is a conflict, writes
     // nothing, and the repair never lowers a counter that is above the stored messages ($max, not $set).
     [Fact]
-    [Trait("Category", "integration-history")]
-    [Trait("Category", "Integration")]
     public async Task ANonSequenceDuplicateIsAConflictAndTheRepairDoesNotLowerTheCounter()
     {
         IMongoCollection<BsonDocument> real = NewCollection(nameof(ANonSequenceDuplicateIsAConflictAndTheRepairDoesNotLowerTheCounter));
@@ -255,8 +252,6 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
     // into the counter: every later $inc would fail ("Failed to apply $inc ... 9223372036854775807") until the session
     // is cleared, even after the bad document is removed.
     [Theory]
-    [Trait("Category", "integration-history")]
-    [Trait("Category", "Integration")]
     [InlineData("long-max")]
     [InlineData("double-huge")]
     [InlineData("string")]
@@ -302,42 +297,96 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
     // the server does not retry a duplicate-key upsert for the writer that loses the race to create the counter
     // document (E11000 on _id_). The repair must retry it, as the document now exists and the $max update applies.
     [Fact]
-    [Trait("Category", "integration-history")]
-    [Trait("Category", "Integration")]
     public async Task ARepairUpsertThatLosesTheCounterCreationRaceIsRetried()
     {
         IMongoCollection<BsonDocument> real = NewCollection(nameof(ARepairUpsertThatLosesTheCounterCreationRaceIsRetried));
         await using var setup = new MongoDBChatHistoryProvider(real, Options("s"));
         await setup.EnsureIndexesAsync();
         await setup.SaveMessagesAsync("s", Batch(["a", "b", "c"]));
+        MongoCommandException lostRace = await CounterCreationDuplicateAsync(real);
         await real.DeleteOneAsync(Kind("sequence"));
-        int upserts = 0;
-        IMongoCollection<BsonDocument> intercepting = InterceptingCollectionProxy.Create(
-            real,
-            before: (name, args) =>
+        // The save's counter findAndModify (in the transaction) is call 1; the repair's non-transactional counter
+        // upsert is call 2 (read from a no-rule run's Calls). It fails as the race's loser does.
+        var injector = FaultInjector.Over(real).OnCall(
+            "FindOneAndUpdateAsync",
+            2,
+            args =>
             {
-                // The repair's counter update is the only FindOneAndUpdateAsync outside a session.
-                if (name == "FindOneAndUpdateAsync" && args[0] is not IClientSessionHandle &&
-                    Interlocked.Increment(ref upserts) == 1)
-                {
-                    throw HistoryCollectionProxy.HistoryDuplicateKey();
-                }
-
-                return Task.CompletedTask;
+                Assert.IsNotAssignableFrom<IClientSessionHandle>(args[0]);
+                return Task.FromException(lostRace);
             });
-        await using var provider = new MongoDBChatHistoryProvider(intercepting, Options("s"));
+        await using var provider = new MongoDBChatHistoryProvider(injector.Collection, Options("s"));
 
         await provider.SaveMessagesAsync("s", Batch(["d"]));
 
+        // The save, its duplicate re-read, the repair (its read, the lost upsert and its retry), then the retried save.
+        Assert.Equal(
+            [
+                "FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync", "FindAsync",
+                "FindAsync", "FindOneAndUpdateAsync", "FindOneAndUpdateAsync",
+                "FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync",
+            ],
+            injector.Calls);
         Assert.Equal(["a", "b", "c", "d"], (await provider.GetMessagesAsync("s")).Select(m => m.MessageId));
-        Assert.True(upserts >= 2, "the repair did not retry its upsert");
+        Assert.Equal(4L, (await real.Find(Kind("sequence")).SingleAsync())["sequence"].ToInt64());
+    }
+
+    // A clear that removes the session's messages while a save is repairing its counter leaves the repair nothing to
+    // raise the counter to: it skips its upsert, and the retried save commits at sequence 1 (the counter it deleted is
+    // gone too).
+    [Fact]
+    public async Task ARepairThatFindsNothingAfterARacingClearStillCommitsTheRetriedSave()
+    {
+        IMongoCollection<BsonDocument> real = NewCollection(nameof(ARepairThatFindsNothingAfterARacingClearStillCommitsTheRetriedSave));
+        await using var setup = new MongoDBChatHistoryProvider(real, Options("s"));
+        await setup.EnsureIndexesAsync();
+        await setup.SaveMessagesAsync("s", Batch(["a", "b", "c"]));
+        await real.DeleteOneAsync(Kind("sequence"));
+        // FindAsync call 1 is the save's pre-check, 2 its re-read after the sequence-index duplicate and 3 the repair's
+        // read of the highest stored sequence (read from a no-rule run's Calls). The other writer's delete goes through
+        // the real collection just before that read, so it is not counted here.
+        var injector = FaultInjector.Over(real).OnCall(
+            "FindAsync",
+            3,
+            async () => Assert.Equal(3, (await real.DeleteManyAsync(Kind("message"))).DeletedCount));
+        await using var provider = new MongoDBChatHistoryProvider(injector.Collection, Options("s"));
+
+        await provider.SaveMessagesAsync("s", Batch(["d"]));
+
+        // The save, its duplicate re-read, the repair's read (no counter upsert follows), then the retried save.
+        Assert.Equal(
+            [
+                "FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync", "FindAsync",
+                "FindAsync",
+                "FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync",
+            ],
+            injector.Calls);
+        BsonDocument stored = await real.Find(Kind("message")).SingleAsync();
+        Assert.Equal("d", stored["message_id"].AsString);
+        Assert.Equal(1L, stored["sequence"].ToInt64());
+        Assert.Equal(1L, (await real.Find(Kind("sequence")).SingleAsync())["sequence"].ToInt64());
+    }
+
+    // A real duplicate-key reply to the repair's kind of upsert: a filter on the counter's _id whose other fields do
+    // not match the stored counter makes the server insert a second document with that _id (E11000 on _id_), the
+    // error the writer that loses the counter-creation race gets.
+    private static async Task<MongoCommandException> CounterCreationDuplicateAsync(IMongoCollection<BsonDocument> real)
+    {
+        BsonDocument counter = await real.Find(Kind("sequence")).SingleAsync();
+        MongoCommandException duplicate = await Assert.ThrowsAsync<MongoCommandException>(
+            () => real.FindOneAndUpdateAsync(
+                Builders<BsonDocument>.Filter.Eq("_id", counter["_id"]) &
+                    Builders<BsonDocument>.Filter.Eq("session_id", "another-session"),
+                Builders<BsonDocument>.Update.Max("sequence", 3L),
+                new FindOneAndUpdateOptions<BsonDocument, BsonDocument> { IsUpsert = true }));
+        Assert.Equal(11000, duplicate.Code);
+        Assert.Contains("index: _id_", duplicate.Message, StringComparison.Ordinal);
+        return duplicate;
     }
 
     // $max, not $set, under concurrency: a writer that commits between the repair's read of the highest stored
     // sequence and its counter update must not be overtaken by a lowered counter (which would conflict the retry).
     [Fact]
-    [Trait("Category", "integration-history")]
-    [Trait("Category", "Integration")]
     public async Task ARepairRacingAnotherWritersCommitDoesNotLowerTheCounter()
     {
         IMongoCollection<BsonDocument> real = NewCollection(nameof(ARepairRacingAnotherWritersCommitDoesNotLowerTheCounter));
@@ -346,30 +395,36 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
         await other.SaveMessagesAsync("s", Batch(["a", "b", "c"]));
         await real.DeleteOneAsync(Kind("sequence"));
         int raced = 0;
-        IMongoCollection<BsonDocument> intercepting = InterceptingCollectionProxy.Create(
-            real,
-            before: async (name, args) =>
+        // Call 2 is the repair's non-transactional counter upsert (call 1 is the save's counter findAndModify, read from a
+        // no-rule run's Calls): the other writer commits after the repair read the highest stored sequence, before it
+        // updates the counter. The other writer uses the real collection, so its calls are not counted here.
+        var injector = FaultInjector.Over(real).OnCall(
+            "FindOneAndUpdateAsync",
+            2,
+            async args =>
             {
-                // The repair's counter update is the only FindOneAndUpdateAsync outside a session.
-                if (name == "FindOneAndUpdateAsync" && args[0] is not IClientSessionHandle &&
-                    Interlocked.Increment(ref raced) == 1)
-                {
-                    await other.SaveMessagesAsync("s", Batch(["q"]));
-                }
+                Assert.IsNotAssignableFrom<IClientSessionHandle>(args[0]);
+                Interlocked.Increment(ref raced);
+                await other.SaveMessagesAsync("s", Batch(["q"]));
             });
-        await using var repairing = new MongoDBChatHistoryProvider(intercepting, Options("s"));
+        await using var repairing = new MongoDBChatHistoryProvider(injector.Collection, Options("s"));
 
         await repairing.SaveMessagesAsync("s", Batch(["d"]));
 
         Assert.Equal(1, raced);
+        Assert.Equal(
+            [
+                "FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync", "FindAsync",
+                "FindAsync", "FindOneAndUpdateAsync",
+                "FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync",
+            ],
+            injector.Calls);
         Assert.Equal(["a", "b", "c", "q", "d"], (await other.GetMessagesAsync("s")).Select(m => m.MessageId));
         Assert.Equal(5L, (await real.Find(Kind("sequence")).SingleAsync())["sequence"].ToInt64());
     }
 
     // the repaired counter carries the session scope, so a clear deletes it and the next save starts at 1.
     [Fact]
-    [Trait("Category", "integration-history")]
-    [Trait("Category", "Integration")]
     public async Task ARepairedCounterIsScopedSoClearResetsIt()
     {
         IMongoCollection<BsonDocument> real = NewCollection(nameof(ARepairedCounterIsScopedSoClearResetsIt));
@@ -395,8 +450,6 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
     // secondaries (a lagging secondary would under-report it). Atlas Local is a direct connection, so this checks the
     // read preference on the wire, as G4 does for the pre-check.
     [Fact]
-    [Trait("Category", "integration-history")]
-    [Trait("Category", "Integration")]
     public async Task TheRepairReadsThePrimaryWhenTheCollectionPrefersSecondaries()
     {
         string database = NewDatabase(nameof(TheRepairReadsThePrimaryWhenTheCollectionPrefersSecondaries));
@@ -438,8 +491,6 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
     // id-less messages saved through the framework keep their fallback ids through the repaired path, and the
     // retry state is retired once the repaired save commits.
     [Fact]
-    [Trait("Category", "integration-history")]
-    [Trait("Category", "Integration")]
     public async Task FrameworkSaveOfIdlessMessagesThroughARepairCommitsAndRetiresRetryState()
     {
         IMongoCollection<BsonDocument> real = NewCollection(nameof(FrameworkSaveOfIdlessMessagesThroughARepairCommitsAndRetiresRetryState));

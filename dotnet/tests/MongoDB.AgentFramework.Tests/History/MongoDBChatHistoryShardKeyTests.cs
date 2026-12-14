@@ -12,6 +12,8 @@ namespace MongoDB.AgentFramework.Tests.History;
 /// These tests check the filter the provider sends; they do not shard a collection (sharded behavior was run by hand, L-041
 /// and L-043).
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("Category", "integration-history")]
 public sealed class MongoDBChatHistoryShardKeyTests : IAsyncLifetime
 {
     private MongoClient _client = null!;
@@ -34,14 +36,12 @@ public sealed class MongoDBChatHistoryShardKeyTests : IAsyncLifetime
     }
 
     [Fact]
-    [Trait("Category", "integration-history")]
-    [Trait("Category", "Integration")]
     public async Task CounterWritesCarryTheShardKeyPrefix()
     {
         string database = MongoTestEnvironment.CreateDatabaseName(nameof(MongoDBChatHistoryShardKeyTests));
         _databases.Add(database);
         var recorder = new CommandRecorder { DatabaseName = database };
-        using MongoClient recording = TransactionTestInfrastructure.CreateRecordingClient(
+        using MongoClient recording = RecordingClients.Create(
             MongoTestEnvironment.Uri, recorder);
         IMongoCollection<BsonDocument> collection =
             recording.GetDatabase(database).GetCollection<BsonDocument>("chat_history");
