@@ -1205,3 +1205,17 @@ with `FakeTimeProvider`. Choices, made with the user:
   unwrapped with the same instance; telemetry classification for the deserializer failure and each follow-up read; caller cancellation and the store's own
   deadline during each follow-up read (a mutant that swallowed the cancellation, or passed no token, survived the earlier tests); the read preference on the wire.
 - **Verified:** full suite on `net8.0`, `net10.0`, `net11.0`; Docker-free loop; `net472` compile. **Not verified:** as L-051.
+
+### L-061 · 2026-12-14 · change · History index methods map a driver `TimeoutException` (R-060); deadline and cancellation tests
+
+- **Fix:** History `EnsureIndexesAsync` and `ValidateIndexesAsync` now catch `MongoException or TimeoutException`, as the Session store does since L-057
+  (`MongoDBPersistenceException` and `MongoDBRetrievalException`, inner exception kept). Test first, Docker-free over `LazyCollection`; it failed with the raw
+  `TimeoutException`.
+- **Tests:** the deadline and the caller's cancellation reach each History server call that a hang can hold: the load (`RetrievalTimeout`), the save's pre-check read,
+  the duplicate-key follow-up read, the counter repair read and upsert, the batched clear's find and delete. A mutant that passed no token at any of these sites, or
+  dropped `RetrievalTimeout`, survived the earlier suite. The index calls can't be held (`FaultInjector` doesn't wrap `collection.Indexes`): a Docker-free test shows the
+  caller's token reaches them.
+- **Finding, no change:** the index methods of all three stores apply no deadline of their own. The option documentation applies the timeouts to save, clear, load
+  (History) and create, set, delete (Session store) only, so this is a design property, not a defect. The calls inside the save's and clear's transactions (the counter
+  update, the insert, the transaction-support check, the in-transaction deletes) have no hold-based test yet.
+- **Verified:** as L-060, plus 17 mutants killed.
