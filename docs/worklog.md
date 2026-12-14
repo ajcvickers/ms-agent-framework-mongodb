@@ -1219,3 +1219,21 @@ with `FakeTimeProvider`. Choices, made with the user:
   (History) and create, set, delete (Session store) only, so this is a design property, not a defect. The calls inside the save's and clear's transactions (the counter
   update, the insert, the transaction-support check, the in-transaction deletes) have no hold-based test yet.
 - **Verified:** as L-060, plus 17 mutants killed.
+
+### L-062 · 2026-12-14 · change · Docker-free History coverage restored in part
+
+- **Why:** after L-059 the Docker-free loop, and with it the Windows `net472` job, ran about a fifth of the History tests, and provider line coverage there
+  fell from about 1,090 of 1,182 lines to roughly 430 to 505 (two reviewers measured it).
+- **Restored (tests only):** the Unauthorized-session test now uses a disposed client, because the call log no longer noticed a session started before the scope
+  check (a mutant proved it); request-shape tests for the load find and the save's pre-check (filter, sort, limit, `MaxAge`, the `_id` hashing), with the scope
+  discriminator checked against the Python contract fixture, which is the `net472` check of the hashing polyfills; the retry-state shape validation; the four
+  database and client constructors; case-sensitive session ids and tenant trimming; the failed-agent-run paths. Fast-loop provider coverage went to 611 of 1,182
+  lines and 120 of 278 branches.
+- **Not restored:** everything that needs a server (save and clear transactions, retries, duplicate handling, repair, index checks) stays Integration. The `net472`
+  runtime behavior of all of it is unverified until a Windows run.
+- **Left open (ranked list kept by the reviewers, not taken):** duplicate-identity checks ignoring `framework_version` and `message_id`; the concurrent-clear
+  branch of the batched delete; the clear telemetry `Empty` outcome; index key direction not validated; request-shape details (the batched delete's projection,
+  ordered inserts, failed-attempt reuse order); `MongoDBTransactionSupport.IsUnsupported` edge cases; `MongoDBChatHistoryInFlightCancelTests` accepts "committed"
+  and never asserts that a cancellation happened; R-049.
+- **Verified:** as L-060.
+

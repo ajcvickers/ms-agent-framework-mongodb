@@ -4,6 +4,7 @@ using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.Bson;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 #pragma warning disable MAAI001
 
@@ -73,19 +74,80 @@ public sealed class MongoDBChatHistoryInputValidationTests
         Assert.Empty(_injector.Calls);
     }
 
-    [Fact]
-    public async Task UnauthorizedSessionIsRejectedBeforeMongoDbAccess()
+    [Theory]
+    [InlineData("other")]
+    [InlineData("Session")] // The session match is ordinal: a case variant is another session.
+    [InlineData("SESSION")]
+    public async Task UnauthorizedSessionIsRejectedBeforeMongoDbAccess(string sessionId)
+    {
+        // The collection's client is disposed, so reaching the client in any way before the scope check (starting a
+        // session, selecting a server, any operation) fails with ObjectDisposedException instead of the expected
+        // exception; the call log alone sees only collection calls, not Database.Client.StartSessionAsync.
+        var injector = FaultInjector.Over(LazyCollection.CreateOverDisposedClient());
+        await using var provider = new MongoDBChatHistoryProvider(injector.Collection, Options());
+
+        await Assert.ThrowsAsync<MongoDBConfigurationException>(
+            () => provider.GetMessagesAsync(sessionId));
+        await Assert.ThrowsAsync<MongoDBConfigurationException>(
+            () => provider.SaveMessagesAsync(sessionId, [new ChatMessage(ChatRole.User, "no")]));
+        await Assert.ThrowsAsync<MongoDBConfigurationException>(
+            () => provider.ClearMessagesAsync(sessionId));
+
+        Assert.Empty(injector.Calls);
+    }
+
+    // The retry state an older or tampered session carries is validated before the save's first server call; each
+    // malformed shape is a configuration failure with migration guidance, never a NullReferenceException or a written
+    // message with an empty identity. The state goes in as raw JSON because the state bag drops null properties.
+    [Theory]
+    [InlineData("""{"version":2,"batches":{"fp":null}}""", "a batch has an invalid shape")]
+    [InlineData("""{"version":2,"batches":{"fp":{"failed":null,"inFlight":{}}}}""", "a batch has an invalid shape")]
+    [InlineData("""{"version":2,"batches":{"fp":{"failed":[],"inFlight":null}}}""", "a batch has an invalid shape")]
+    [InlineData("""{"version":2,"batches":{" ":{"failed":[],"inFlight":{}}}}""", "a batch has an invalid shape")]
+    [InlineData("""{"version":2,"batches":{"fp":{"failed":[],"inFlight":{"":{"ids":{}}}}}}""", "an in-flight attempt ID is empty")]
+    [InlineData("""{"version":2,"batches":{"fp":{"failed":[{"ids":{"0":"id"}}],"inFlight":{"":{"ids":{}}}}}}""", "an in-flight attempt ID is empty")]
+    [InlineData("""{"version":2,"batches":{"fp":{"failed":[],"inFlight":{"a":{"ids":{"0":" "}}}}}}""", "in-flight attempt contains invalid fallback IDs")]
+    [InlineData("""{"version":2,"batches":{"fp":{"failed":[],"inFlight":{"a":{"ids":null}}}}}""", "in-flight attempt contains invalid fallback IDs")]
+    [InlineData("""{"version":2,"batches":{"fp":{"failed":[{"ids":{"0":""}}],"inFlight":{}}}}""", "failed attempt contains invalid fallback IDs")]
+    [InlineData("""{"version":2,"batches":{"fp":{"failed":[{"ids":{"":"id"}}],"inFlight":{}}}}""", "failed attempt contains invalid fallback IDs")]
+    [InlineData("""{"version":2,"batches":{"fp":{"failed":[null],"inFlight":{}}}}""", "failed attempt contains invalid fallback IDs")]
+    [InlineData("""{"version":2,"batches":null}""", "the version is unsupported or required fields are missing")]
+    public async Task FrameworkRejectsAMalformedVersionTwoRetryState(string state, string detail)
     {
         await using MongoDBChatHistoryProvider provider = CreateProvider();
+        var session = new TestSession();
+        session.StateBag.SetValue(provider.StateKeys.Single(), JsonNode.Parse(state));
+        session = new TestSession(AgentSessionStateBag.Deserialize(session.StateBag.Serialize()));
 
-        await Assert.ThrowsAsync<MongoDBConfigurationException>(
-            () => provider.GetMessagesAsync("other"));
-        await Assert.ThrowsAsync<MongoDBConfigurationException>(
-            () => provider.SaveMessagesAsync("other", [new ChatMessage(ChatRole.User, "no")]));
-        await Assert.ThrowsAsync<MongoDBConfigurationException>(
-            () => provider.ClearMessagesAsync("other"));
+        MongoDBConfigurationException exception = await Assert.ThrowsAsync<MongoDBConfigurationException>(
+            async () => await provider.InvokedAsync(Invoked(session, "retry me"), default));
 
+        Assert.Contains("Migration guidance", exception.Message, StringComparison.Ordinal);
+        Assert.Contains($"Detail: {detail}.", exception.Message, StringComparison.Ordinal);
+        // The rejected state is kept (not dropped or replaced), and nothing was sent.
+        Assert.Equal(1, session.StateBag.Count);
         Assert.Empty(_injector.Calls);
+    }
+
+    // A failed agent run (the framework's InvokedContext with an exception and no response messages) stores nothing and
+    // leaves the session state alone: the framework skips StoreChatHistoryAsync for it, and the provider doesn't
+    // override that.
+    [Fact]
+    public async Task AFailedAgentRunStoresNothingAndLeavesSessionStateUntouched()
+    {
+        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        var session = new TestSession();
+        var context = new ChatHistoryProvider.InvokedContext(
+            new StubAgent(),
+            session,
+            [new ChatMessage(ChatRole.User, "question") { MessageId = "q" }],
+            new InvalidOperationException("the agent run failed"));
+
+        await provider.InvokedAsync(context, default);
+
+        Assert.Null(context.ResponseMessages);
+        Assert.Empty(_injector.Calls);
+        Assert.Equal(0, session.StateBag.Count);
     }
 
     [Fact]

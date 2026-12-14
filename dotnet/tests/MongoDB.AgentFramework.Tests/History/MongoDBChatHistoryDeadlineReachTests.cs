@@ -2,7 +2,6 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Time.Testing;
 using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.Bson;
-using MongoDB.Driver;
 
 namespace MongoDB.AgentFramework.Tests.History;
 
