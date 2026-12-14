@@ -1,4 +1,5 @@
 using MongoDB.AgentFramework.Tests.Infrastructure;
+using MongoDB.AgentFramework.Tests.Observability;
 using MongoDB.Driver;
 
 namespace MongoDB.AgentFramework.Tests.History;
@@ -145,6 +146,89 @@ public sealed class MongoDBChatHistoryProviderLifecycleTests
         Assert.Throws<ArgumentNullException>(() => new MongoDBChatHistoryProvider(
             collection: null!,
             ValidOptions()));
+    }
+
+    [Fact]
+    public void NullDatabaseOrClientIsRejectedByEveryOverload()
+    {
+        var logger = new RecordingLogger<MongoDBChatHistoryProvider>();
+
+        Assert.Equal("database", Assert.Throws<ArgumentNullException>(() => new MongoDBChatHistoryProvider(
+            (IMongoDatabase)null!, "messages", ValidOptions())).ParamName);
+        Assert.Equal("database", Assert.Throws<ArgumentNullException>(() => new MongoDBChatHistoryProvider(
+            (IMongoDatabase)null!, "messages", ValidOptions(), logger)).ParamName);
+        Assert.Equal("client", Assert.Throws<ArgumentNullException>(() => new MongoDBChatHistoryProvider(
+            (IMongoClient)null!, "database", "messages", ValidOptions())).ParamName);
+        Assert.Equal("client", Assert.Throws<ArgumentNullException>(() => new MongoDBChatHistoryProvider(
+            (IMongoClient)null!, "database", "messages", ValidOptions(), logger)).ParamName);
+        Assert.Empty(logger.Entries);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData(null)]
+    public void BlankDatabaseOrCollectionNamesAreRejectedByEveryOverload(string? blank)
+    {
+        IMongoDatabase database = LazyCollection.Create().Database;
+        IMongoClient client = database.Client;
+        var logger = new RecordingLogger<MongoDBChatHistoryProvider>();
+
+        Assert.Contains("collectionName", Assert.Throws<MongoDBConfigurationException>(
+            () => new MongoDBChatHistoryProvider(database, blank!, ValidOptions())).Message, StringComparison.Ordinal);
+        Assert.Contains("collectionName", Assert.Throws<MongoDBConfigurationException>(
+            () => new MongoDBChatHistoryProvider(database, blank!, ValidOptions(), logger)).Message, StringComparison.Ordinal);
+        Assert.Contains("databaseName", Assert.Throws<MongoDBConfigurationException>(
+            () => new MongoDBChatHistoryProvider(client, blank!, "messages", ValidOptions())).Message, StringComparison.Ordinal);
+        Assert.Contains("databaseName", Assert.Throws<MongoDBConfigurationException>(
+            () => new MongoDBChatHistoryProvider(client, blank!, "messages", ValidOptions(), logger)).Message, StringComparison.Ordinal);
+        Assert.Contains("collectionName", Assert.Throws<MongoDBConfigurationException>(
+            () => new MongoDBChatHistoryProvider(client, "database", blank!, ValidOptions())).Message, StringComparison.Ordinal);
+        Assert.Contains("collectionName", Assert.Throws<MongoDBConfigurationException>(
+            () => new MongoDBChatHistoryProvider(client, "database", blank!, ValidOptions(), logger)).Message, StringComparison.Ordinal);
+        Assert.Empty(logger.Entries);
+    }
+
+    [Fact]
+    public void InvalidOptionsAreRejectedByTheDatabaseAndClientOverloads()
+    {
+        IMongoDatabase database = LazyCollection.Create().Database;
+
+        Assert.Throws<ArgumentNullException>(() => new MongoDBChatHistoryProvider(database, "messages", null!));
+        Assert.Throws<MongoDBConfigurationException>(() => new MongoDBChatHistoryProvider(
+            database, "messages", ValidOptions() with { MaxMessages = 0 }));
+        Assert.Throws<ArgumentNullException>(() => new MongoDBChatHistoryProvider(
+            database.Client, "database", "messages", null!));
+        Assert.Throws<MongoDBConfigurationException>(() => new MongoDBChatHistoryProvider(
+            database.Client, "database", "messages", ValidOptions() with { SessionId = " " }));
+    }
+
+    // The database and client overloads leave the injected resources caller-owned and pass the logger through: an
+    // empty save finishes before any server call and logs its outcome.
+    [Fact]
+    public async Task DatabaseAndClientOverloadsAreCallerOwnedAndPassTheLoggerThrough()
+    {
+        IMongoDatabase database = LazyCollection.Create().Database;
+        var databaseLogger = new RecordingLogger<MongoDBChatHistoryProvider>();
+        var clientLogger = new RecordingLogger<MongoDBChatHistoryProvider>();
+        await using var overDatabase = new MongoDBChatHistoryProvider(database, "messages", ValidOptions(), databaseLogger);
+        await using var overClient = new MongoDBChatHistoryProvider(
+            database.Client, "database", "messages", ValidOptions(), clientLogger);
+        await using var overDatabaseNoLogger = new MongoDBChatHistoryProvider(database, "messages", ValidOptions());
+        await using var overClientNoLogger = new MongoDBChatHistoryProvider(
+            database.Client, "database", "messages", ValidOptions());
+
+        await overDatabase.SaveMessagesAsync("session", []);
+        await overClient.SaveMessagesAsync("session", []);
+        await overDatabaseNoLogger.SaveMessagesAsync("session", []);
+        await overClientNoLogger.SaveMessagesAsync("session", []);
+
+        Assert.Single(databaseLogger.Entries);
+        Assert.Single(clientLogger.Entries);
+        Assert.False(overDatabase.OwnsClient);
+        Assert.False(overClient.OwnsClient);
+        Assert.False(overDatabaseNoLogger.OwnsClient);
+        Assert.False(overClientNoLogger.OwnsClient);
     }
 
     private static string UnreachableConnectionString() => LazyCollection.UnreachableConnectionString("history-lifecycle");
