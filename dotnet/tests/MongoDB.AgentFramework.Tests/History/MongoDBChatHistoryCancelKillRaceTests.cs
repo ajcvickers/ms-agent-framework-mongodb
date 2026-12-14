@@ -15,6 +15,8 @@ namespace MongoDB.AgentFramework.Tests.History;
 /// and stays open, holding the session's counter, until the server reaps it about 60 s later. A proxy holds back the
 /// bytes of any command carrying <c>startTransaction</c> for 300 ms, so the kill always arrives first.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("Category", "integration-history")]
 public sealed class MongoDBChatHistoryCancelKillRaceTests : IAsyncLifetime
 {
     private MongoClient _client = null!;
@@ -37,8 +39,6 @@ public sealed class MongoDBChatHistoryCancelKillRaceTests : IAsyncLifetime
     }
 
     [Theory]
-    [Trait("Category", "integration-history")]
-    [Trait("Category", "Integration")]
     [InlineData("save")]
     [InlineData("clear")]
     public async Task ACancelOvertakenByTheTransactionStartLeavesNoTransactionOpen(string operation)

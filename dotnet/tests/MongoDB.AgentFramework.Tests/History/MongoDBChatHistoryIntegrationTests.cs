@@ -4,6 +4,8 @@ using MongoDB.Driver;
 
 namespace MongoDB.AgentFramework.Tests.History;
 
+[Trait("Category", "Integration")]
+[Trait("Category", "integration-history")]
 public sealed class MongoDBChatHistoryIntegrationTests : IAsyncLifetime
 {
     private MongoClient _client = null!;
@@ -32,8 +34,6 @@ public sealed class MongoDBChatHistoryIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    [Trait("Category", "integration-history")]
-    [Trait("Category", "Integration")]
     public async Task ExactReloadRetryIsolationAndAuthorizedCleanup()
     {
         _databaseName = MongoTestEnvironment.CreateDatabaseName(nameof(ExactReloadRetryIsolationAndAuthorizedCleanup));
@@ -120,8 +120,6 @@ public sealed class MongoDBChatHistoryIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    [Trait("Category", "integration-history")]
-    [Trait("Category", "Integration")]
     public async Task NumbersAndTextReadBackExactlyFromARealServer()
     {
         _databaseName = MongoTestEnvironment.CreateDatabaseName(nameof(NumbersAndTextReadBackExactlyFromARealServer));
@@ -151,7 +149,7 @@ public sealed class MongoDBChatHistoryIntegrationTests : IAsyncLifetime
                 .Find(MongoDB.Driver.Builders<MongoDB.Bson.BsonDocument>.Filter.Eq("_kind", "message"))
                 .ToListAsync();
             Assert.Equal(messages.Length, stored.Count);
-            // The bytes survive a real BSON round trip untouched; the in-memory double never encodes them.
+            // The bytes survive a real BSON round trip untouched.
             foreach (ChatMessage message in messages)
             {
                 MongoDB.Bson.BsonDocument document = stored.Single(d => d["stable_message_id"] == message.MessageId);
@@ -172,8 +170,6 @@ public sealed class MongoDBChatHistoryIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    [Trait("Category", "integration-history")]
-    [Trait("Category", "Integration")]
     public async Task LatestWindowOfBinaryPayloadsIsReturnedChronologically()
     {
         IMongoCollection<MongoDB.Bson.BsonDocument> collection =
@@ -190,8 +186,6 @@ public sealed class MongoDBChatHistoryIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    [Trait("Category", "integration-history")]
-    [Trait("Category", "Integration")]
     public async Task VersionTwoDocumentsInARealCollectionAreRejectedAndClearable()
     {
         IMongoCollection<MongoDB.Bson.BsonDocument> collection =
@@ -227,8 +221,6 @@ public sealed class MongoDBChatHistoryIntegrationTests : IAsyncLifetime
     }
 
     [Theory]
-    [Trait("Category", "integration-history")]
-    [Trait("Category", "Integration")]
     [InlineData("document")]
     [InlineData("truncated-bytes")]
     public async Task CorruptVersionThreePayloadInARealCollectionIsAMappingFailure(string shape)
@@ -254,8 +246,6 @@ public sealed class MongoDBChatHistoryIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    [Trait("Category", "integration-history")]
-    [Trait("Category", "Integration")]
     public async Task MessageNearTheDocumentSizeLimitRoundTripsAndResavesIdempotently()
     {
         IMongoCollection<MongoDB.Bson.BsonDocument> collection =

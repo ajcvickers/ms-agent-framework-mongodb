@@ -1172,3 +1172,20 @@ with `FakeTimeProvider`. Choices, made with the user:
 - **Verified:** full suite on `net8.0`, `net10.0`, `net11.0` and `IngestionSamples.Tests`; `net472` compile (0 warnings). **Not verified:** as L-051.
   No separate mutation run: the red run before the fix is the check.
 
+### L-059 · 2026-12-11 · change · History tests run on Atlas Local (R-050, History slice)
+
+- **What:** every History test that ran on `HistoryTestDoubles` now runs on Atlas Local, or in the Docker-free fast loop when it makes no server call. This
+  includes the History telemetry tests. Deleted: `HistoryTestDoubles.cs`, `HistoryTestDoublesTests.cs`, `FailingCollectionProxy.cs`, the
+  `InterceptingCollectionProxy` and `TransactionTestInfrastructure.cs`. Added or changed: `FaultInjector` gained `OnCallCompleted`, argument-aware hooks and
+  `ReplaceResult<T>`; `LostCommitReply` moved to `Infrastructure/` and re-wraps derived collections (an approved second wrapper, composes with
+  `FaultInjector`); `CommandRecorder` and `RecordingClients` moved to `Infrastructure/`; `HistoryRealServerTestBase` and `LargeHistory`.
+- **Real server vs double (tests now assert the real behavior):** a duplicate-key race first yields a `WriteConflict` and a driver re-run of the transaction;
+  on a real standalone the driver itself throws `NotSupportedException` (the "client" shape), and the code-20 "server" shape is injected; a `FailAfter` insert
+  aborts the transaction, so a retry starts clean. Two standalone-server tests skip under `MONGODB_URI`, citing R-057.
+- **New tests:** index validation and provisioning failure mapping, the TTL-index check, counter repair after a racing clear, an abort that fails during
+  cancellation, stored version field types.
+- **Verified:** full suite on `net8.0`, `net10.0`, `net11.0` and `IngestionSamples.Tests` (also from a clean export); Docker-free loop; `net472` compile
+  (0 warnings); the History category ten times under full CPU load; mutation checks per task; per-task reviews and three whole-slice reviews.
+  **Not verified:** as L-051, and the weekly real-Atlas job's duration with the whole History suite (R-055).
+- **Gap accepted (extends L-051):** the Windows `net472` job runs `Category!=Integration` without Docker, so the moved tests no longer run on .NET
+  Framework in CI; see L-062 for what was won back.

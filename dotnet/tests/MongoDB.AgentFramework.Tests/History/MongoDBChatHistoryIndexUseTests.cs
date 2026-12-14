@@ -11,6 +11,8 @@ namespace MongoDB.AgentFramework.Tests.History;
 /// does not imply { $type: "string" } to it, so without an explicit $type term every load, clear and counter repair
 /// scans the whole collection (every session's documents).
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("Category", "integration-history")]
 public sealed class MongoDBChatHistoryIndexUseTests : IAsyncLifetime
 {
     private static readonly string[] SessionFields = ["lsid", "txnNumber", "startTransaction", "autocommit", "$db",
@@ -36,14 +38,12 @@ public sealed class MongoDBChatHistoryIndexUseTests : IAsyncLifetime
     }
 
     [Fact]
-    [Trait("Category", "integration-history")]
-    [Trait("Category", "Integration")]
     public async Task LoadsClearsAndCounterRepairsUseTheSessionIndexes()
     {
         string database = MongoTestEnvironment.CreateDatabaseName(nameof(MongoDBChatHistoryIndexUseTests));
         _databases.Add(database);
         var recorder = new CommandRecorder { DatabaseName = database };
-        using MongoClient recording = TransactionTestInfrastructure.CreateRecordingClient(
+        using MongoClient recording = RecordingClients.Create(
             MongoTestEnvironment.Uri, recorder);
         IMongoCollection<BsonDocument> collection =
             recording.GetDatabase(database).GetCollection<BsonDocument>("chat_history");

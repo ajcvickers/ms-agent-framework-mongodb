@@ -10,6 +10,8 @@ namespace MongoDB.AgentFramework.Tests.History;
 /// test does). The driver may surface that as something other than OperationCanceledException; the transaction must
 /// still not be left open on the server, and the caller must still see a cancellation.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("Category", "integration-history")]
 public sealed class MongoDBChatHistoryInFlightCancelTests : IAsyncLifetime
 {
     private MongoClient _client = null!;
@@ -32,8 +34,6 @@ public sealed class MongoDBChatHistoryInFlightCancelTests : IAsyncLifetime
     }
 
     [Theory]
-    [Trait("Category", "integration-history")]
-    [Trait("Category", "Integration")]
     [InlineData(5)]
     [InlineData(20)]
     [InlineData(60)]
@@ -48,18 +48,16 @@ public sealed class MongoDBChatHistoryInFlightCancelTests : IAsyncLifetime
         await seed.EnsureIndexesAsync();
         await seed.SaveMessagesAsync("s", [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
         using var cancellation = new CancellationTokenSource();
-        IMongoCollection<BsonDocument> intercepting = InterceptingCollectionProxy.Create(
-            real,
-            before: (name, _) =>
+        // Start the cancel timer as the insert is about to be sent, so it fires while the insert is on the wire.
+        var injector = FaultInjector.Over(real).OnCall(
+            "InsertManyAsync",
+            1,
+            () =>
             {
-                if (name == "InsertManyAsync")
-                {
-                    cancellation.CancelAfter(delayMs);
-                }
-
+                cancellation.CancelAfter(delayMs);
                 return Task.CompletedTask;
             });
-        await using var interrupted = new MongoDBChatHistoryProvider(intercepting, Options());
+        await using var interrupted = new MongoDBChatHistoryProvider(injector.Collection, Options());
         ChatMessage[] large = Enumerable.Range(0, 40)
             .Select(i => new ChatMessage(ChatRole.User, new string('x', 1024 * 1024)) { MessageId = $"big{i}" })
             .ToArray();
@@ -70,6 +68,7 @@ public sealed class MongoDBChatHistoryInFlightCancelTests : IAsyncLifetime
         TestContext.Current.TestOutputHelper?.WriteLine($"outcome: {thrown?.GetType().FullName ?? "committed"}");
         // Either the save won the race (committed) or the caller sees a cancellation.
         Assert.True(thrown is null or OperationCanceledException, thrown?.ToString());
+        Assert.Equal(["FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync"], injector.Calls);
 
         using MongoClient otherApplication = PrivateClient("other");
         await using var next = new MongoDBChatHistoryProvider(

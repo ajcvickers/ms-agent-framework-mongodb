@@ -216,6 +216,140 @@ public sealed class FaultInjectorTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task OnCallCompletedRunsAfterTheServerCommittedTheWrite()
+    {
+        IMongoCollection<BsonDocument> real = _db.Collection();
+        long seenByHook = -1;
+        var injector = FaultInjector.Over(real).OnCallCompleted(
+            "InsertOneAsync",
+            1,
+            async () => seenByHook = await real.CountDocumentsAsync(new BsonDocument()));
+
+        await injector.Collection.InsertOneAsync(new BsonDocument("_id", 1));
+
+        Assert.Equal(1, seenByHook);
+    }
+
+    [Fact]
+    public async Task AnExceptionFromOnCallCompletedFailsTheCallButTheWriteStays()
+    {
+        IMongoCollection<BsonDocument> real = _db.Collection();
+        var boom = new InvalidOperationException("hook");
+        var injector = FaultInjector.Over(real).OnCallCompleted("InsertOneAsync", 1, () => throw boom);
+
+        InvalidOperationException thrown = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            injector.Collection.InsertOneAsync(new BsonDocument("_id", 1)));
+
+        Assert.Same(boom, thrown);
+        Assert.Equal(1, await real.CountDocumentsAsync(new BsonDocument()));
+    }
+
+    [Fact]
+    public async Task OnCallCompletedOnACallWithAResultRunsAfterTheRealCallAndBeforeTheCallerGetsIt()
+    {
+        IMongoCollection<BsonDocument> real = _db.Collection();
+        await real.InsertOneAsync(new BsonDocument("_id", 1));
+        bool hookRan = false;
+        var injector = FaultInjector.Over(real).OnCallCompleted("CountDocumentsAsync", 1, async () =>
+        {
+            // Removing the document here can't change the count the caller sees: the real call already completed.
+            await real.DeleteOneAsync(new BsonDocument("_id", 1));
+            hookRan = true;
+        });
+
+        long count = await injector.Collection.CountDocumentsAsync(new BsonDocument());
+
+        Assert.True(hookRan);
+        Assert.Equal(1, count);
+        Assert.Equal(0, await real.CountDocumentsAsync(new BsonDocument()));
+    }
+
+    [Fact]
+    public async Task AnExceptionFromOnCallCompletedOnACallWithAResultPropagates()
+    {
+        IMongoCollection<BsonDocument> real = _db.Collection();
+        var boom = new InvalidOperationException("hook");
+        var injector = FaultInjector.Over(real).OnCallCompleted("CountDocumentsAsync", 1, () => throw boom);
+
+        InvalidOperationException thrown = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            injector.Collection.CountDocumentsAsync(new BsonDocument()));
+
+        Assert.Same(boom, thrown);
+    }
+
+    [Fact]
+    public async Task ReplaceResultReturnsTheSubstituteButTheServerDidTheWork()
+    {
+        IMongoCollection<BsonDocument> real = _db.Collection();
+        await real.InsertOneAsync(new BsonDocument("_id", 1));
+        var injector = FaultInjector.Over(real)
+            .ReplaceResult<DeleteResult>("DeleteOneAsync", 1, _ => DeleteResult.Unacknowledged.Instance);
+
+        DeleteResult result = await injector.Collection.DeleteOneAsync(new BsonDocument("_id", 1));
+
+        Assert.False(result.IsAcknowledged);
+        Assert.Equal(0, await real.CountDocumentsAsync(new BsonDocument()));
+    }
+
+    [Fact]
+    public async Task ReplaceResultOnACallWithoutAResultFailsTheTest()
+    {
+        var injector = FaultInjector.Over(_db.Collection())
+            .ReplaceResult<DeleteResult>("InsertOneAsync", 1, result => result);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            injector.Collection.InsertOneAsync(new BsonDocument("_id", 1)));
+    }
+
+    [Fact]
+    public async Task OnCallReceivesTheCallArguments()
+    {
+        IMongoCollection<BsonDocument> real = _db.Collection();
+        BsonDocument? seen = null;
+        var injector = FaultInjector.Over(real).OnCall(
+            "InsertOneAsync",
+            1,
+            args =>
+            {
+                seen = args.OfType<BsonDocument>().Single();
+                return Task.CompletedTask;
+            });
+
+        await injector.Collection.InsertOneAsync(new BsonDocument("_id", 7));
+
+        Assert.Equal(7, seen!["_id"].AsInt32);
+    }
+
+    [Fact]
+    public async Task OnCallCompletedReceivesTheCallArguments()
+    {
+        IMongoCollection<BsonDocument> real = _db.Collection();
+        BsonDocument? seen = null;
+        var injector = FaultInjector.Over(real).OnCallCompleted(
+            "InsertOneAsync",
+            1,
+            args =>
+            {
+                seen = args.OfType<BsonDocument>().Single();
+                return Task.CompletedTask;
+            });
+
+        await injector.Collection.InsertOneAsync(new BsonDocument("_id", 8));
+
+        Assert.Equal(8, seen!["_id"].AsInt32);
+    }
+
+    [Fact]
+    public void OnlyOneRuleCanTargetACall()
+    {
+        var injector = FaultInjector.Over(_db.Collection())
+            .OnCallCompleted("InsertOneAsync", 1, () => Task.CompletedTask);
+
+        Assert.Throws<InvalidOperationException>(() =>
+            injector.OnCall("InsertOneAsync", 1, () => Task.CompletedTask));
+    }
+
+    [Fact]
     public async Task WithReadPreferenceKeepsTheRulesAndCounts()
     {
         var injector = FaultInjector.Over(_db.Collection()).FailBefore("FindAsync", 2, new MongoClientException("second"));
