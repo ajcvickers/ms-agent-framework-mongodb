@@ -1171,16 +1171,118 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         Assert.Single(await DocumentsAsync());
     }
 
+    // A follow-up read honors the caller's token and the store's own deadline like the write before it: cancellation
+    // is never reported as a persistence failure.
+
+    [Theory]
+    [InlineData("create")]
+    [InlineData("upsert")]
+    [InlineData("set")]
+    [InlineData("delete")]
+    public async Task ACallerCancellationDuringAFollowUpReadSurfacesAsACancellation(string trigger)
+    {
+        FollowUpRead write = await SessionStoreFollowUpReads.ArrangeAsync(_db.Collection(CollectionName), trigger);
+        FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName)).Hang("FindAsync", 1);
+        using var cancellation = new CancellationTokenSource();
+
+        Task operation = write.Run(CreateStore(collection: injector.Collection), cancellation.Token);
+        await injector.WaitUntilReachedAsync("FindAsync", 1, operation);
+        cancellation.Cancel();
+        await HangGuard.WaitAsync(Task.WhenAny(operation), "the write to end after its token was cancelled");
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => operation);
+        Assert.Equal([write.Write, "FindAsync"], injector.Calls);
+    }
+
+    [Theory]
+    [InlineData("create")]
+    [InlineData("upsert")]
+    [InlineData("set")]
+    [InlineData("delete")]
+    public async Task ThePersistenceDeadlineElapsingDuringAFollowUpReadIsATimeout(string trigger)
+    {
+        TimeSpan timeout = TimeSpan.FromSeconds(30);
+        FollowUpRead write = await SessionStoreFollowUpReads.ArrangeAsync(_db.Collection(CollectionName), trigger);
+        FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName)).Hang("FindAsync", 1);
+        var store = CreateStore(collection: injector.Collection, persistenceTimeout: timeout);
+        var clock = new FakeTimeProvider();
+        store.TimeProvider = clock;
+        DateTimeOffset start = clock.GetUtcNow();
+
+        Task operation = write.Run(store, CancellationToken.None);
+        // The write before the read runs on the real server; the clock only moves once the read is held.
+        await injector.WaitUntilReachedAsync("FindAsync", 1, operation);
+
+        await Assert.ThrowsAsync<MongoDBTimeoutException>(() => clock.RunAsync(() => operation));
+        Assert.True(clock.GetUtcNow() - start >= timeout);
+        Assert.Equal([write.Write, "FindAsync"], injector.Calls);
+    }
+
+    // A follow-up read decides whether a write conflicted or already happened, so it goes to the primary: a lagging
+    // secondary may not have the first attempt's write and would report a false conflict or a false "no session". Atlas
+    // Local is one node behind a direct connection, so the read preference is asserted on the wire, not by where the
+    // read lands.
+
+    [Theory]
+    [InlineData("create")]
+    [InlineData("upsert")]
+    [InlineData("set")]
+    [InlineData("delete")]
+    public async Task AFollowUpReadGoesToThePrimaryOnACollectionThatReadsFromSecondaries(string trigger)
+    {
+        FollowUpRead write = await SessionStoreFollowUpReads.ArrangeAsync(_db.Collection(CollectionName), trigger);
+        var recorder = new CommandRecorder { DatabaseName = _db.Name };
+        using MongoClient client = RecordingClients.Create(MongoTestEnvironment.Uri, recorder);
+        var store = CreateStore(collection: client.GetDatabase(_db.Name)
+            .GetCollection<BsonDocument>(CollectionName)
+            .WithReadPreference(ReadPreference.Secondary));
+
+        Exception? thrown = await Record.ExceptionAsync(() => write.Run(store, CancellationToken.None));
+
+        Assert.Equal(write.Outcome, thrown?.GetType());
+        BsonDocument find = Assert.Single(FindCommands(recorder));
+        Assert.True(
+            !find.Contains("$readPreference") || find["$readPreference"]["mode"] == "primary",
+            find.ToString());
+    }
+
     [Fact]
-    public async Task ATimeoutThrownByTheAgentsDeserializerIsNotMappedToARetrievalFailure()
+    public async Task GetAsyncReadsWithTheCollectionsReadPreference()
     {
         await CreateStore().CreateAsync("session-x", new TestSession(), new FakeSessionAgent());
-        var timeout = new TimeoutException("the agent's own");
+        var recorder = new CommandRecorder { DatabaseName = _db.Name };
+        using MongoClient client = RecordingClients.Create(MongoTestEnvironment.Uri, recorder);
+        var store = CreateStore(collection: client.GetDatabase(_db.Name)
+            .GetCollection<BsonDocument>(CollectionName)
+            .WithReadPreference(ReadPreference.Secondary));
 
-        TimeoutException thrown = await Assert.ThrowsAsync<TimeoutException>(() =>
-            CreateStore().GetAsync("session-x", new FakeSessionAgent { DeserializeFailure = timeout }));
+        Assert.NotNull(await store.GetAsync("session-x", new FakeSessionAgent()));
 
-        Assert.Same(timeout, thrown);
+        BsonDocument find = Assert.Single(FindCommands(recorder));
+        Assert.Equal("secondary", find["$readPreference"]["mode"].AsString);
+    }
+
+    // The agent's own DeserializeSessionAsync runs outside the read's try, so whatever it throws, a driver exception
+    // type included, is the agent's failure and escapes unwrapped, never as a retrieval failure (R-059).
+
+    public static TheoryData<Exception> AgentDeserializerFailures => new()
+    {
+        ConnectionFailure(),
+        ServerErrors.CommandFailed(2, "the agent's own"),
+        new TimeoutException("the agent's own"),
+        new InvalidOperationException("the agent's own"),
+    };
+
+    [Theory]
+    [MemberData(nameof(AgentDeserializerFailures))]
+    public async Task AFailureThrownByTheAgentsDeserializerEscapesUnwrapped(Exception failure)
+    {
+        await CreateStore().CreateAsync("session-x", new TestSession(), new FakeSessionAgent());
+
+        Exception thrown = await Assert.ThrowsAnyAsync<Exception>(() =>
+            CreateStore().GetAsync("session-x", new FakeSessionAgent { DeserializeFailure = failure }));
+
+        Assert.Same(failure, thrown);
     }
 
     [Fact]
@@ -1288,7 +1390,8 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         Func<DateTimeOffset>? clock = null,
         IMongoCollection<BsonDocument>? collection = null,
         string? userId = null,
-        TimeSpan? retrievalTimeout = null)
+        TimeSpan? retrievalTimeout = null,
+        TimeSpan? persistenceTimeout = null)
     {
         var options = new MongoDBAgentSessionStoreOptions
         {
@@ -1298,6 +1401,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
             UserId = userId,
             DefaultExpiration = defaultExpiration,
             RetrievalTimeout = retrievalTimeout,
+            PersistenceTimeout = persistenceTimeout,
         };
         IMongoCollection<BsonDocument> target = collection ?? _db.Collection(CollectionName);
         return clock is null
@@ -1306,6 +1410,13 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     }
 
     private Task<List<BsonDocument>> DocumentsAsync() => _db.DocumentsAsync(CollectionName);
+
+    private static IEnumerable<BsonDocument> FindCommands(CommandRecorder recorder)
+    {
+        IReadOnlyList<string> commands = recorder.Commands;
+        IReadOnlyList<BsonDocument> documents = recorder.Documents;
+        return Enumerable.Range(0, commands.Count).Where(index => commands[index] == "find").Select(index => documents[index]);
+    }
 
     /// <summary>An hour from now, with a sub-millisecond part a BSON date can't hold.</summary>
     private static DateTimeOffset SubMillisecondExpiry()

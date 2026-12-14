@@ -247,6 +247,61 @@ public sealed class MongoDBAgentSessionStoreTelemetryTests : IAsyncLifetime
         }
     }
 
+    // An agent's own deserializer failure is not a retrieval failure (R-059), even when it throws a driver exception
+    // type, so it is classified like any other exception the store doesn't map.
+
+    public static TheoryData<Exception> AgentDeserializerFailures => new()
+    {
+        OfflineException("the agent's own"),
+        new TimeoutException("the agent's own"),
+    };
+
+    [Theory]
+    [MemberData(nameof(AgentDeserializerFailures))]
+    public async Task GetAsync_WhenTheAgentsDeserializerThrows_ClassifiesTheLoadFailureAsUnknown(Exception failure)
+    {
+        await CreateStore().CreateAsync("session-8", new TestSession(), new FakeSessionAgent());
+        using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
+        using var scope = new TelemetryTestScope();
+        MongoDBAgentSessionStore store = CreateStore();
+
+        Exception thrown = await Assert.ThrowsAnyAsync<Exception>(
+            () => store.GetAsync("session-8", new FakeSessionAgent { DeserializeFailure = failure }));
+
+        Assert.Same(failure, thrown);
+        Activity activity = Assert.Single(activities.StoppedUnder(scope));
+        Assert.Equal(MongoDBTelemetryOperation.Load, activity.GetTagItem("operation"));
+        Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("outcome"));
+        Assert.Equal("unknown", activity.GetTagItem("error_category"));
+    }
+
+    // A driver failure in the read a write makes after a conflict or a no-match is a persistence failure (R-059).
+
+    [Theory]
+    [InlineData("create")]
+    [InlineData("upsert")]
+    [InlineData("set")]
+    [InlineData("delete")]
+    public async Task AWrite_WhenItsFollowUpReadFails_ClassifiesTheFailureAsPersistence(string trigger)
+    {
+        FollowUpRead write = await SessionStoreFollowUpReads.ArrangeAsync(_db.Collection(CollectionName), trigger);
+        FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
+            .FailBefore("FindAsync", 1, OfflineException("simulated connection failure"));
+        using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
+        using var scope = new TelemetryTestScope();
+        MongoDBAgentSessionStore store = CreateStore(collection: injector.Collection);
+
+        await Assert.ThrowsAsync<MongoDBPersistenceException>(() => write.Run(store, CancellationToken.None));
+
+        Assert.Equal([write.Write, "FindAsync"], injector.Calls);
+        Activity activity = Assert.Single(activities.StoppedUnder(scope));
+        Assert.Equal(
+            trigger == "delete" ? MongoDBTelemetryOperation.Delete : MongoDBTelemetryOperation.Persist,
+            activity.GetTagItem("operation"));
+        Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("outcome"));
+        Assert.Equal("persistence", activity.GetTagItem("error_category"));
+    }
+
     private MongoDBAgentSessionStore CreateStore(
         ILogger<MongoDBAgentSessionStore>? logger = null,
         IMongoCollection<BsonDocument>? collection = null) =>

@@ -35,7 +35,9 @@ establish a public API compatibility baseline in the SemVer sense -- see
   public `AgentSessionStore` and adopting it is tracked as R-045. See
   [Session Store](../dotnet/README.md#session-store). On the store's main read
   and write paths a driver `TimeoutException` surfaces as
-  `MongoDBPersistenceException` or `MongoDBRetrievalException`.
+  `MongoDBPersistenceException` or `MongoDBRetrievalException`. An exception thrown by the
+  agent's own `DeserializeSessionAsync` is not wrapped: `GetAsync` lets it reach the caller as thrown.
+  The reads that check for an existing session after a conflicting write go to the primary.
 - `MongoDBCheckpointStore` -- a real `JsonCheckpointStore` implementation for
   resumable Agent Framework workflow checkpoint state and lineage. Its save uses a
   transaction (replica set or sharded cluster; the driver's client-side standalone
