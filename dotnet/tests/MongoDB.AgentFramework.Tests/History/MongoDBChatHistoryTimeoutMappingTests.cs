@@ -60,3 +60,53 @@ public sealed class MongoDBChatHistoryTimeoutMappingTests : HistoryRealServerTes
     private FaultInjector TimeoutOnFirstFind() =>
         FaultInjector.Over(Collection).FailBefore("FindAsync", 1, new TimeoutException("server selection"));
 }
+
+/// <summary>
+/// The index calls go through the collection's index manager, which <see cref="FaultInjector"/> doesn't wrap, so these
+/// use a real client with no server behind it (<see cref="LazyCollection"/>): the driver's own server selection fails
+/// or is cancelled. No Docker, so they run in the fast loop.
+/// </summary>
+public sealed class MongoDBChatHistoryIndexCallFailureTests
+{
+    [Fact]
+    public async Task ADriverTimeoutWhileProvisioningOrValidatingIndexesIsAPersistenceOrRetrievalFailure()
+    {
+        await using var provider = new MongoDBChatHistoryProvider(LazyCollection.Create(), Options());
+
+        MongoDBPersistenceException ensure =
+            await Assert.ThrowsAsync<MongoDBPersistenceException>(() => provider.EnsureIndexesAsync());
+        Assert.IsType<TimeoutException>(ensure.InnerException);
+
+        MongoDBRetrievalException validate =
+            await Assert.ThrowsAsync<MongoDBRetrievalException>(() => provider.ValidateIndexesAsync());
+        Assert.IsType<TimeoutException>(validate.InnerException);
+    }
+
+    // The caller's token reaches the index call itself: the method has passed its own up-front check and returned while
+    // the driver selects a server (up to 500 ms), so cancelling now can only stop the driver. A call made without the
+    // token would wait out the selection and fail as a provisioning or validation failure instead.
+    [Fact]
+    public async Task ACallerCancellationWhileTheDriverSelectsAServerSurfacesAsACancellation()
+    {
+        await using var provider = new MongoDBChatHistoryProvider(LazyCollection.Create(), Options());
+
+        using (var cancellation = new CancellationTokenSource())
+        {
+            Task ensure = provider.EnsureIndexesAsync(cancellation.Token);
+            Assert.False(ensure.IsCompleted);
+            cancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ensure);
+        }
+
+        using (var cancellation = new CancellationTokenSource())
+        {
+            Task validate = provider.ValidateIndexesAsync(cancellation.Token);
+            Assert.False(validate.IsCompleted);
+            cancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => validate);
+        }
+    }
+
+    private static MongoDBChatHistoryProviderOptions Options() =>
+        new() { ApplicationId = "app", AgentId = "agent", SessionId = "session" };
+}
