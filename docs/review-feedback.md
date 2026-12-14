@@ -86,6 +86,7 @@ Optional: a line or two, only if the title isn't enough.
 | [R-057](#r-057-standalone-server-capability-tests-cant-run-against-an-external-deployment) | Standalone-server capability tests can't run against an external deployment | minor |
 | [R-058](#r-058-session-store-catches-let-a-raw-driver-timeoutexception-escape) | Session store catches let a raw driver TimeoutException escape | minor |
 | [R-059](#r-059-session-store-follow-up-reads-let-raw-driver-exceptions-escape) | Session store follow-up reads let raw driver exceptions escape | minor |
+| [R-060](#r-060-history-index-methods-let-a-raw-driver-timeoutexception-escape) | History index methods let a raw driver TimeoutException escape | minor |
 | [R-061](#r-061-session-store-follow-up-reads-ignore-the-primary-read-preference) | Session store follow-up reads ignore the primary read preference | minor |
 
 ## Cross-cutting
@@ -285,6 +286,16 @@ recoverable (`doc.<field>.buffer.toString('utf8')`). A BSON string would also be
 say whether readability was weighed against Binary, and it is unchecked whether a string can hold every payload the serializers produce.
 Revisit for all three stores together: Binary or string, a schema or format version bump for each, the serialize and deserialize code, the
 duplicate and identity checks that compare bytes, and tests. Reading `message` in History is the case that prompted it.
+
+### R-060: History index methods let a raw driver TimeoutException escape
+
+**Severity:** minor
+
+Found by an external review (L-060). `MongoDBChatHistoryProvider.EnsureIndexesAsync` and `ValidateIndexesAsync` caught only `MongoException`, so a driver
+`System.TimeoutException` (no server could be selected) escaped raw. The Session store was fixed for the same thing in R-058; History was missed.
+
+**Resolved 2026-12-14 (L-061):** both catch `MongoException or TimeoutException` and map to `MongoDBPersistenceException` and
+`MongoDBRetrievalException`, with a Docker-free test over `LazyCollection`.
 
 ## RAG (vector, full-text, hybrid)
 
