@@ -1,9 +1,12 @@
 using Microsoft.Extensions.AI;
+using MongoDB.Bson;
 using System.Text.Json;
 
 namespace MongoDB.AgentFramework.Tests.History;
 
-public sealed class MongoDBChatHistoryContractTests
+[Trait("Category", "Integration")]
+[Trait("Category", "integration-history")]
+public sealed class MongoDBChatHistoryContractTests : HistoryRealServerTestBase
 {
     [Fact]
     public async Task MatchesLanguageNeutralLatestAndRetryFixture()
@@ -19,10 +22,9 @@ public sealed class MongoDBChatHistoryContractTests
             MongoDBChatHistoryProvider.FrameworkSerializationVersion,
             root.GetProperty("framework_version").GetInt32());
         Assert.Equal(JsonValueKind.Null, scope.GetProperty("user_id").ValueKind);
-        var state = new HistoryCollectionState();
-        var provider = new MongoDBChatHistoryProvider(
-            HistoryCollectionProxy.Create(state),
-            new MongoDBChatHistoryProviderOptions
+        await PrepareAsync();
+        await using MongoDBChatHistoryProvider provider = CreateProvider(
+            options: new MongoDBChatHistoryProviderOptions
             {
                 TenantId = scope.GetProperty("tenant_id").GetString(),
                 ApplicationId = scope.GetProperty("application_id").GetString()!,
@@ -48,11 +50,10 @@ public sealed class MongoDBChatHistoryContractTests
                 .EnumerateArray()
                 .Select(value => value.GetString()),
             restored.Select(message => message.MessageId));
-        Assert.Equal(
-            root.GetProperty("retry_expected_document_count").GetInt32(),
-            state.Documents.Count(document => document["_kind"] == "message"));
+        List<BsonDocument> stored = await MessageDocumentsAsync();
+        Assert.Equal(root.GetProperty("retry_expected_document_count").GetInt32(), stored.Count);
         Assert.All(
-            state.Documents.Where(document => document["_kind"] == "message"),
+            stored,
             document => Assert.Equal(
                 root.GetProperty("expected_scope_discriminator").GetString(),
                 document["scope_discriminator"].AsString));

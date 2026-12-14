@@ -13,6 +13,8 @@ using System.Text.Json;
 namespace MongoDB.AgentFramework.Tests.History;
 
 /// <summary>Edge cases of the transactional History save and clear, on real Atlas Local.</summary>
+[Trait("Category", "Integration")]
+[Trait("Category", "integration-history")]
 public sealed class MongoDBChatHistoryTransactionEdgeCaseTests : IAsyncLifetime
 {
     private MongoClient _client = null!;
@@ -36,8 +38,6 @@ public sealed class MongoDBChatHistoryTransactionEdgeCaseTests : IAsyncLifetime
 
     // PersistenceTimeout through the new transaction flow, and the timed-out attempt's fallback id is reused.
     [Fact]
-    [Trait("Category", "integration-history")]
-    [Trait("Category", "Integration")]
     public async Task SaveBlockedOnAHeldCounterTimesOutAndTheRetryReusesItsFallbackId()
     {
         IMongoCollection<BsonDocument> real = NewCollection(nameof(SaveBlockedOnAHeldCounterTimesOutAndTheRetryReusesItsFallbackId));
@@ -77,8 +77,6 @@ public sealed class MongoDBChatHistoryTransactionEdgeCaseTests : IAsyncLifetime
 
     // ClearMessagesAsync timeout through its transaction leaves the session intact.
     [Fact]
-    [Trait("Category", "integration-history")]
-    [Trait("Category", "Integration")]
     public async Task ClearBlockedOnAHeldCounterTimesOutAndDeletesNothing()
     {
         IMongoCollection<BsonDocument> real = NewCollection(nameof(ClearBlockedOnAHeldCounterTimesOutAndDeletesNothing));
@@ -104,8 +102,6 @@ public sealed class MongoDBChatHistoryTransactionEdgeCaseTests : IAsyncLifetime
 
     // caller cancellation inside the clear transaction surfaces as cancellation, not a persistence failure.
     [Fact]
-    [Trait("Category", "integration-history")]
-    [Trait("Category", "Integration")]
     public async Task ClearCancelledInsideItsTransactionIsCancellationAndRollsBack()
     {
         IMongoCollection<BsonDocument> real = NewCollection(nameof(ClearCancelledInsideItsTransactionIsCancellationAndRollsBack));
@@ -113,30 +109,27 @@ public sealed class MongoDBChatHistoryTransactionEdgeCaseTests : IAsyncLifetime
         await seed.EnsureIndexesAsync();
         await seed.SaveMessagesAsync("cancel", [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
         using var cancellation = new CancellationTokenSource();
-        IMongoCollection<BsonDocument> intercepting = InterceptingCollectionProxy.Create(
-            real,
-            before: (name, _) =>
+        // Cancel as the transaction's first command (the counter delete) is about to be sent.
+        var injector = FaultInjector.Over(real).OnCall(
+            "DeleteOneAsync",
+            1,
+            () =>
             {
-                if (name == "DeleteOneAsync")
-                {
-                    cancellation.Cancel();
-                }
-
+                cancellation.Cancel();
                 return Task.CompletedTask;
             });
-        await using var provider = new MongoDBChatHistoryProvider(intercepting, Options("cancel"));
+        await using var provider = new MongoDBChatHistoryProvider(injector.Collection, Options("cancel"));
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => provider.ClearMessagesAsync("cancel", cancellation.Token));
 
+        Assert.Equal(["FindAsync", "DeleteOneAsync"], injector.Calls);
         Assert.Equal(1, await CountAsync(real, "message"));
         Assert.Equal(1, await CountAsync(real, "sequence"));
     }
 
     // the pre-check reads from the primary even when the injected collection prefers secondaries.
     [Fact]
-    [Trait("Category", "integration-history")]
-    [Trait("Category", "Integration")]
     public async Task PreCheckReadsFromThePrimaryWhenTheCollectionPrefersSecondaries()
     {
         string database = NewDatabase(nameof(PreCheckReadsFromThePrimaryWhenTheCollectionPrefersSecondaries));
@@ -170,8 +163,6 @@ public sealed class MongoDBChatHistoryTransactionEdgeCaseTests : IAsyncLifetime
 
     // Retention and MaxAge use the commit-time created_at; expires_at is exactly created_at + Retention.
     [Fact]
-    [Trait("Category", "integration-history")]
-    [Trait("Category", "Integration")]
     public async Task CreatedAtAndExpiresAtAreWrittenAndMaxAgeReadsTheMessageBack()
     {
         IMongoCollection<BsonDocument> real = NewCollection(nameof(CreatedAtAndExpiresAtAreWrittenAndMaxAgeReadsTheMessageBack));
@@ -199,8 +190,6 @@ public sealed class MongoDBChatHistoryTransactionEdgeCaseTests : IAsyncLifetime
     // a mixed explicit/fallback batch whose explicit message is already stored is a conflict, writes nothing,
     // and retires the framework retry state (spec: "conflict and retire ids").
     [Fact]
-    [Trait("Category", "integration-history")]
-    [Trait("Category", "Integration")]
     public async Task MixedBatchWithAnAlreadyStoredExplicitMessageIsAConflictAndRetiresRetryState()
     {
         IMongoCollection<BsonDocument> real = NewCollection(nameof(MixedBatchWithAnAlreadyStoredExplicitMessageIsAConflictAndRetiresRetryState));
@@ -226,8 +215,6 @@ public sealed class MongoDBChatHistoryTransactionEdgeCaseTests : IAsyncLifetime
     // two providers on one session racing explicit-id batches that overlap on one id: exactly one batch wins,
     // the other is a conflict, nothing partial is left, and sequences stay contiguous.
     [Fact]
-    [Trait("Category", "integration-history")]
-    [Trait("Category", "Integration")]
     public async Task OverlappingExplicitBatchesFromTwoProvidersOneWinsWhole()
     {
         IMongoCollection<BsonDocument> real = NewCollection(nameof(OverlappingExplicitBatchesFromTwoProvidersOneWinsWhole));
@@ -266,8 +253,6 @@ public sealed class MongoDBChatHistoryTransactionEdgeCaseTests : IAsyncLifetime
 
     // large batches commit in one transaction with contiguous, in-order sequences.
     [Theory]
-    [Trait("Category", "integration-history")]
-    [Trait("Category", "Integration")]
     [InlineData(500, 10)]
     [InlineData(5000, 10)]
     [InlineData(60, 1024 * 1024)]   // ~60 MB: the driver splits the insert into several commands in one transaction
@@ -295,8 +280,6 @@ public sealed class MongoDBChatHistoryTransactionEdgeCaseTests : IAsyncLifetime
     // clear resets the counter on the real server, so the next save starts at sequence 1 (counter scope fields
     // written by $setOnInsert must match clear's scope filter).
     [Fact]
-    [Trait("Category", "integration-history")]
-    [Trait("Category", "Integration")]
     public async Task ClearResetsTheCounterSoTheNextSaveStartsAtOne()
     {
         IMongoCollection<BsonDocument> real = NewCollection(nameof(ClearResetsTheCounterSoTheNextSaveStartsAtOne));

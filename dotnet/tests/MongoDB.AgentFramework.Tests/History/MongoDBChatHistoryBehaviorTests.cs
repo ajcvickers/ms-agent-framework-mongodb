@@ -1,5 +1,6 @@
 using Microsoft.Extensions.AI;
 using Microsoft.Agents.AI;
+using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using MongoDB.Driver.Core.Clusters;
@@ -13,13 +14,15 @@ using System.Text.Json;
 
 namespace MongoDB.AgentFramework.Tests.History;
 
-public sealed class MongoDBChatHistoryBehaviorTests
+[Trait("Category", "Integration")]
+[Trait("Category", "integration-history")]
+public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
 {
     [Fact]
     public async Task MessagesRoundTripLosslesslyInDeterministicOrder()
     {
-        var state = new HistoryCollectionState();
-        var provider = CreateProvider(state);
+        await PrepareAsync();
+        await using MongoDBChatHistoryProvider provider = CreateProvider();
         var messages = new[]
         {
             new ChatMessage(
@@ -66,8 +69,9 @@ public sealed class MongoDBChatHistoryBehaviorTests
         Assert.Equal(
             "preserve-me",
             restored[0].AdditionalProperties!["unknown_future_property"]?.ToString());
-        Assert.Equal([1L, 2L, 3L], MessageDocuments(state).Select(d => d["sequence"].AsInt64));
-        Assert.All(MessageDocuments(state), document =>
+        List<BsonDocument> stored = await MessageDocumentsAsync();
+        Assert.Equal([1L, 2L, 3L], stored.Select(d => d["sequence"].AsInt64));
+        Assert.All(stored, document =>
         {
             Assert.Equal(MongoDBChatHistoryProvider.SchemaVersion, document["schema_version"]);
             Assert.Equal(1, document["framework_version"]);
@@ -78,8 +82,8 @@ public sealed class MongoDBChatHistoryBehaviorTests
     [Fact]
     public async Task PublicFrameworkContentTypesRemainGroupedAndPolymorphic()
     {
-        var state = new HistoryCollectionState();
-        var provider = CreateProvider(state);
+        await PrepareAsync();
+        await using MongoDBChatHistoryProvider provider = CreateProvider();
         var approvedCall = new FunctionCallContent("approval-call", "remove", null);
         AIContent[] contents =
         [
@@ -121,31 +125,38 @@ public sealed class MongoDBChatHistoryBehaviorTests
     [Fact]
     public async Task LatestNIsScopedInMongoThenReturnedChronologically()
     {
-        var state = new HistoryCollectionState();
-        var provider = CreateProvider(state, ValidOptions() with { MaxMessages = 2 });
+        await PrepareAsync();
+        var recorder = new CommandRecorder { DatabaseName = Db.Name };
+        using MongoClient recording = RecordingClients.Create(MongoTestEnvironment.Uri, recorder);
+        await using MongoDBChatHistoryProvider provider = CreateProvider(
+            RecordingCollection(recording),
+            Options() with { MaxMessages = 2 });
         await provider.SaveMessagesAsync(
             "session",
             Enumerable.Range(0, 3).Select(index =>
                 new ChatMessage(ChatRole.User, index.ToString()) { MessageId = $"m-{index}" }));
+        recorder.Clear();
 
         IReadOnlyList<ChatMessage> messages = await provider.GetMessagesAsync("session");
 
         Assert.Equal(["m-1", "m-2"], messages.Select(m => m.MessageId));
-        Assert.Equal(-1, state.LastFindSort!["sequence"]);
-        Assert.Equal(2, state.LastFindLimit);
-        Assert.Equal("app", state.LastFindFilter!["application_id"]);
-        Assert.Equal("agent", state.LastFindFilter["agent_id"]);
-        Assert.Equal("session", state.LastFindFilter["session_id"]);
+        // The latest-N cut happens on the server: the load is one find, newest first, limited to MaxMessages.
+        BsonDocument find = Assert.Single(recorder.Documents);
+        Assert.Equal("find", find.GetElement(0).Name);
+        Assert.Equal(new BsonDocument("sequence", -1), find["sort"]);
+        Assert.Equal(2, find["limit"].ToInt32());
+        Assert.Equal("app", find["filter"]["application_id"]);
+        Assert.Equal("agent", find["filter"]["agent_id"]);
+        Assert.Equal("session", find["filter"]["session_id"]);
     }
 
     [Fact]
     public async Task TenantlessScopeCannotReadOrClearTenantScopedDocuments()
     {
-        var state = new HistoryCollectionState();
-        var tenantless = CreateProvider(state);
-        var tenant = CreateProvider(
-            state,
-            ValidOptions() with { TenantId = "tenant-a" });
+        await PrepareAsync();
+        await using MongoDBChatHistoryProvider tenantless = CreateProvider();
+        await using MongoDBChatHistoryProvider tenant = CreateProvider(
+            options: Options() with { TenantId = "tenant-a" });
         await tenantless.SaveMessagesAsync(
             "session",
             [new ChatMessage(ChatRole.User, "tenantless") { MessageId = "tenantless" }]);
@@ -156,13 +167,14 @@ public sealed class MongoDBChatHistoryBehaviorTests
         Assert.Equal(
             ["tenantless"],
             (await tenantless.GetMessagesAsync("session")).Select(message => message.MessageId));
+        List<BsonDocument> stored = await AllDocumentsAsync();
         BsonDocument tenantlessDocument =
-            MessageDocuments(state).Single(document => document["message_id"] == "tenantless");
+            stored.Single(document => document["_kind"] == "message" && document["message_id"] == "tenantless");
         Assert.True(tenantlessDocument["tenant_id"].IsBsonNull);
         Assert.True(tenantlessDocument["user_id"].IsBsonNull);
         Assert.NotEqual(
             tenantlessDocument["scope_discriminator"],
-            MessageDocuments(state).Single(document => document["message_id"] == "tenant")[
+            stored.Single(document => document["_kind"] == "message" && document["message_id"] == "tenant")[
                 "scope_discriminator"]);
 
         Assert.Equal(1, await tenantless.ClearMessagesAsync("session"));
@@ -174,10 +186,12 @@ public sealed class MongoDBChatHistoryBehaviorTests
     [Fact]
     public async Task AgeAndRetentionAreAppliedServerSideAndToStoredEnvelope()
     {
-        var state = new HistoryCollectionState();
-        var provider = CreateProvider(
-            state,
-            ValidOptions() with
+        await PrepareAsync();
+        var recorder = new CommandRecorder { DatabaseName = Db.Name };
+        using MongoClient recording = RecordingClients.Create(MongoTestEnvironment.Uri, recorder);
+        await using MongoDBChatHistoryProvider provider = CreateProvider(
+            RecordingCollection(recording),
+            Options() with
             {
                 MaxAge = TimeSpan.FromDays(7),
                 Retention = TimeSpan.FromDays(30),
@@ -185,19 +199,21 @@ public sealed class MongoDBChatHistoryBehaviorTests
         await provider.SaveMessagesAsync(
             "session",
             [new ChatMessage(ChatRole.User, "retained") { MessageId = "retained" }]);
+        recorder.Clear();
 
         await provider.GetMessagesAsync("session");
 
-        BsonDocument document = Assert.Single(MessageDocuments(state));
+        BsonDocument document = Assert.Single(await MessageDocumentsAsync());
         Assert.True(document.Contains("expires_at"));
-        Assert.True(state.LastFindFilter!["created_at"].AsBsonDocument.Contains("$gte"));
+        BsonDocument find = Assert.Single(recorder.Documents);
+        Assert.True(find["filter"]["created_at"].AsBsonDocument.Contains("$gte"));
     }
 
     [Fact]
     public async Task StableBatchRetryIsIdempotent()
     {
-        var state = new HistoryCollectionState();
-        var provider = CreateProvider(state);
+        await PrepareAsync();
+        await using MongoDBChatHistoryProvider provider = CreateProvider();
         ChatMessage[] messages =
         [
             new(ChatRole.User, "same") { MessageId = "stable-1" },
@@ -207,57 +223,61 @@ public sealed class MongoDBChatHistoryBehaviorTests
         await provider.SaveMessagesAsync("session", messages);
         await provider.SaveMessagesAsync("session", messages);
 
-        Assert.Equal(2, MessageDocuments(state).Count);
+        Assert.Equal(2, (await MessageDocumentsAsync()).Count);
     }
 
     [Fact]
     public async Task DirectFallbackIdsAreReusedOnlyForFailedRetry()
     {
-        var state = new HistoryCollectionState { InsertException = OfflineException() };
-        var provider = CreateProvider(state);
+        await PrepareAsync();
+        var failedInsert = new List<BsonDocument>();
+        var injector = FaultInjector.Over(Collection)
+            .OnCall("InsertManyAsync", 1, RecordThenFail(failedInsert, OfflineException()));
+        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
-        await Assert.ThrowsAsync<MongoDBPersistenceException>(
+        MongoDBPersistenceException failure = await Assert.ThrowsAsync<MongoDBPersistenceException>(
             () => provider.SaveMessagesAsync(
                 "session",
                 [new ChatMessage(ChatRole.User, "same")]));
-        string failedId = state.InsertAttempts[0]["stable_message_id"].AsString;
+        Assert.IsType<MongoConnectionException>(failure.InnerException);
+        Assert.Equal(["FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync"], injector.Calls);
+        Assert.Empty(await AllDocumentsAsync());
+        string failedId = Assert.Single(failedInsert)["stable_message_id"].AsString;
 
-        state.InsertException = null;
         await provider.SaveMessagesAsync(
             "session",
             [new ChatMessage(ChatRole.User, "same")]);
-        string retryId = state.InsertAttempts[1]["stable_message_id"].AsString;
         await provider.SaveMessagesAsync(
             "session",
             [new ChatMessage(ChatRole.User, "same")]);
-        string laterId = state.InsertAttempts[2]["stable_message_id"].AsString;
 
+        List<BsonDocument> stored = await MessageDocumentsAsync();
+        Assert.Equal(2, stored.Count);
+        string retryId = stored[0]["stable_message_id"].AsString;
+        string laterId = stored[1]["stable_message_id"].AsString;
         Assert.Equal(failedId, retryId);
         Assert.NotEqual(retryId, laterId);
-        Assert.Equal(2, MessageDocuments(state).Count);
     }
 
     [Fact]
     public async Task FailedBatchIsAtomicAndWhenRetriedAfterALaterBatchIsOrderedAfterIt()
     {
-        var state = new HistoryCollectionState();
-        int inserts = 0;
-        state.InsertHandler = (_, _) =>
-            ++inserts == 2
-                ? Task.FromException(OfflineException())
-                : Task.CompletedTask;
-        var provider = CreateProvider(state);
+        await PrepareAsync();
+        // The insert reaches the server inside the transaction and then fails, so only the rollback removes it.
+        var injector = FaultInjector.Over(Collection).FailAfter("InsertManyAsync", 1, OfflineException());
+        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
         ChatMessage[] firstBatch =
         [
             new(ChatRole.User, "a") { MessageId = "a" },
             new(ChatRole.Assistant, "b") { MessageId = "b" },
         ];
 
-        await Assert.ThrowsAsync<MongoDBPersistenceException>(
+        MongoDBPersistenceException failure = await Assert.ThrowsAsync<MongoDBPersistenceException>(
             () => provider.SaveMessagesAsync("session", firstBatch));
-        Assert.Empty(MessageDocuments(state));
-        Assert.DoesNotContain(state.Documents, document => document["_kind"] == "sequence");
-        state.InsertHandler = null;
+        Assert.IsType<MongoConnectionException>(failure.InnerException);
+        Assert.Equal(["FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync"], injector.Calls);
+        Assert.Empty(await MessageDocumentsAsync());
+        Assert.DoesNotContain(await AllDocumentsAsync(), document => document["_kind"] == "sequence");
         await provider.SaveMessagesAsync(
             "session",
             [new ChatMessage(ChatRole.User, "later") { MessageId = "later" }]);
@@ -270,22 +290,23 @@ public sealed class MongoDBChatHistoryBehaviorTests
                 ["a"] = 2,
                 ["b"] = 3,
             },
-            MessageDocuments(state).ToDictionary(
+            (await MessageDocumentsAsync()).ToDictionary(
                 document => document["message_id"].AsString,
                 document => document["sequence"].AsInt64));
         Assert.Equal(
             ["later", "a", "b"],
             (await provider.GetMessagesAsync("session")).Select(message => message.MessageId));
         Assert.DoesNotContain(
-            state.Documents,
+            await AllDocumentsAsync(),
             document => document["_kind"] == "reservation");
     }
 
     [Fact]
     public async Task SeparateIdenticalSuccessfulTurnsReceiveDistinctIds()
     {
-        var state = new HistoryCollectionState();
-        var provider = CreateProvider(state);
+        await PrepareAsync();
+        var injector = FaultInjector.Over(Collection);
+        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
         await provider.SaveMessagesAsync(
             "session",
@@ -294,35 +315,39 @@ public sealed class MongoDBChatHistoryBehaviorTests
             "session",
             [new ChatMessage(ChatRole.User, "same")]);
 
-        Assert.Equal(2, state.InsertAttempts.Count);
-        Assert.NotEqual(
-            state.InsertAttempts[0]["stable_message_id"],
-            state.InsertAttempts[1]["stable_message_id"]);
-        Assert.Equal(2, MessageDocuments(state).Count);
+        Assert.Equal(2, injector.CallCount("InsertManyAsync"));
+        List<BsonDocument> stored = await MessageDocumentsAsync();
+        Assert.Equal(2, stored.Count);
+        Assert.NotEqual(stored[0]["stable_message_id"], stored[1]["stable_message_id"]);
     }
 
     [Fact]
     public async Task FrameworkRetrySurvivesSessionSerializationAndProviderRecreation()
     {
-        var state = new HistoryCollectionState { InsertException = OfflineException() };
-        MongoDBChatHistoryProvider firstProvider = CreateProvider(state);
+        await PrepareAsync();
+        var failedInsert = new List<BsonDocument>();
+        var injector = FaultInjector.Over(Collection)
+            .OnCall("InsertManyAsync", 1, RecordThenFail(failedInsert, OfflineException()));
+        await using MongoDBChatHistoryProvider firstProvider = CreateProvider(injector.Collection);
         var session = new TestSession();
         session.StateBag.SetValue("unrelated", new { value = 42 });
 
-        await Assert.ThrowsAsync<MongoDBPersistenceException>(
+        MongoDBPersistenceException failure = await Assert.ThrowsAsync<MongoDBPersistenceException>(
             async () => await firstProvider.InvokedAsync(
                 Invoked(session, "retry me"),
                 default));
-        string failedId = state.InsertAttempts[0]["stable_message_id"].AsString;
+        Assert.IsType<MongoConnectionException>(failure.InnerException);
+        Assert.Equal(["FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync"], injector.Calls);
+        Assert.Empty(await AllDocumentsAsync());
+        string failedId = Assert.Single(failedInsert)["stable_message_id"].AsString;
         Assert.Single(firstProvider.StateKeys);
 
         var restored = new TestSession(
             AgentSessionStateBag.Deserialize(session.StateBag.Serialize()));
-        state.InsertException = null;
-        MongoDBChatHistoryProvider recreatedProvider = CreateProvider(state);
+        await using MongoDBChatHistoryProvider recreatedProvider = CreateProvider(injector.Collection);
         await recreatedProvider.InvokedAsync(Invoked(restored, "retry me"), default);
 
-        Assert.Equal(failedId, state.InsertAttempts[1]["stable_message_id"].AsString);
+        Assert.Equal(failedId, Assert.Single(await MessageDocumentsAsync())["stable_message_id"].AsString);
         Assert.True(restored.StateBag.TryGetValue(
             "unrelated",
             out Dictionary<string, int>? unrelated));
@@ -336,27 +361,17 @@ public sealed class MongoDBChatHistoryBehaviorTests
     [Fact]
     public async Task InFlightFrameworkStateRecoversAfterProviderRecreation()
     {
-        var state = new HistoryCollectionState();
-        var firstStarted = new TaskCompletionSource(
-            TaskCreationOptions.RunContinuationsAsynchronously);
-        int transactionNumber = 0;
-        // Hold the first attempt just before its transaction (the fake serializes transaction bodies, so holding
-        // it inside would block the second attempt). Its fallback id is already in the session state by then.
-        state.BeforeTransaction = async cancellationToken =>
-        {
-            if (Interlocked.Increment(ref transactionNumber) == 1)
-            {
-                firstStarted.SetResult();
-                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
-            }
-        };
-        MongoDBChatHistoryProvider firstProvider = CreateProvider(state);
+        await PrepareAsync();
+        // Hold the first attempt at its first transaction command (the counter), before anything reaches the server.
+        // Its fallback id is already in the session state by then.
+        var injector = FaultInjector.Over(Collection).Hang("FindOneAndUpdateAsync", 1);
+        await using MongoDBChatHistoryProvider firstProvider = CreateProvider(injector.Collection);
         var original = new TestSession();
         using var cancellation = new CancellationTokenSource();
         Task firstAttempt = firstProvider.InvokedAsync(
             Invoked(original, "retry me"),
             cancellation.Token).AsTask();
-        await firstStarted.Task;
+        await injector.WaitUntilReachedAsync("FindOneAndUpdateAsync", 1, firstAttempt);
         // The in-flight state holds the attempt id and the fallback id; both are GUIDs.
         string[] persistedIds = System.Text.RegularExpressions.Regex.Matches(
             original.StateBag.Serialize().GetRawText(),
@@ -366,12 +381,15 @@ public sealed class MongoDBChatHistoryBehaviorTests
 
         var restored = new TestSession(
             AgentSessionStateBag.Deserialize(original.StateBag.Serialize()));
-        MongoDBChatHistoryProvider recreatedProvider = CreateProvider(state);
+        await using MongoDBChatHistoryProvider recreatedProvider = CreateProvider(injector.Collection);
         await recreatedProvider.InvokedAsync(Invoked(restored, "retry me"), default);
         cancellation.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => firstAttempt);
 
-        Assert.Contains(state.InsertAttempts[0]["stable_message_id"].AsString, persistedIds);
+        Assert.Equal(
+            ["FindAsync", "FindOneAndUpdateAsync", "FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync"],
+            injector.Calls);
+        Assert.Contains(Assert.Single(await MessageDocumentsAsync())["stable_message_id"].AsString, persistedIds);
         Assert.False(restored.StateBag.TryGetValue<Dictionary<string, object>>(
             recreatedProvider.StateKeys.Single(),
             out _));
@@ -380,29 +398,25 @@ public sealed class MongoDBChatHistoryBehaviorTests
     [Fact]
     public async Task CancelledFrameworkAttemptReusesThenRetiresFallbackId()
     {
-        var state = new HistoryCollectionState();
-        bool cancel = true;
-        state.InsertHandler = (_, cancellationToken) =>
-        {
-            if (cancel)
-            {
-                cancel = false;
-                return Task.FromException(new OperationCanceledException(cancellationToken));
-            }
-
-            return Task.CompletedTask;
-        };
-        MongoDBChatHistoryProvider provider = CreateProvider(state);
+        await PrepareAsync();
+        var cancelledInsert = new List<BsonDocument>();
+        var injector = FaultInjector.Over(Collection)
+            .OnCall("InsertManyAsync", 1, RecordThenFail(cancelledInsert, new OperationCanceledException()));
+        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
         var session = new TestSession();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             async () => await provider.InvokedAsync(Invoked(session, "same"), default));
-        string cancelledId = state.InsertAttempts[0]["stable_message_id"].AsString;
+        Assert.Equal(["FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync"], injector.Calls);
+        Assert.Empty(await AllDocumentsAsync());
+        string cancelledId = Assert.Single(cancelledInsert)["stable_message_id"].AsString;
         await provider.InvokedAsync(Invoked(session, "same"), default);
-        string retryId = state.InsertAttempts[1]["stable_message_id"].AsString;
         await provider.InvokedAsync(Invoked(session, "same"), default);
-        string laterId = state.InsertAttempts[2]["stable_message_id"].AsString;
 
+        List<BsonDocument> stored = await MessageDocumentsAsync();
+        Assert.Equal(2, stored.Count);
+        string retryId = stored[0]["stable_message_id"].AsString;
+        string laterId = stored[1]["stable_message_id"].AsString;
         Assert.Equal(cancelledId, retryId);
         Assert.NotEqual(retryId, laterId);
     }
@@ -410,173 +424,106 @@ public sealed class MongoDBChatHistoryBehaviorTests
     [Fact]
     public async Task ConcurrentIdenticalFrameworkAttemptsUseDistinctIds()
     {
-        var state = new HistoryCollectionState();
-        var bothStarted = new TaskCompletionSource(
-            TaskCreationOptions.RunContinuationsAsynchronously);
-        int started = 0;
-        // The fake serializes transaction bodies (a write conflict on the counter would), so hold both attempts
-        // before the transaction instead of inside it. Both have already allocated their fallback ids.
-        state.BeforeTransaction = async cancellationToken =>
-        {
-            if (Interlocked.Increment(ref started) == 2)
-            {
-                bothStarted.SetResult();
-            }
-
-            await bothStarted.Task.WaitAsync(cancellationToken);
-        };
-        MongoDBChatHistoryProvider provider = CreateProvider(state);
+        await PrepareAsync();
+        await using MongoDBChatHistoryProvider provider = CreateProvider();
         var session = new TestSession();
 
+        // No barrier: each attempt records its fallback id in the session state before its first server call, and
+        // both make several real round trips, so the second attempt always starts while the first is in flight. The
+        // two transactions conflict on the counter for real; the driver retries the loser.
         await Task.WhenAll(
             provider.InvokedAsync(Invoked(session, "same"), default).AsTask(),
             provider.InvokedAsync(Invoked(session, "same"), default).AsTask());
 
-        Assert.Equal(2, state.InsertAttempts.Count);
-        Assert.NotEqual(
-            state.InsertAttempts[0]["stable_message_id"],
-            state.InsertAttempts[1]["stable_message_id"]);
+        List<BsonDocument> stored = await MessageDocumentsAsync();
+        Assert.Equal(2, stored.Count);
+        Assert.NotEqual(stored[0]["stable_message_id"], stored[1]["stable_message_id"]);
         Assert.False(session.StateBag.TryGetValue<Dictionary<string, object>>(
             provider.StateKeys.Single(),
             out _));
     }
 
-    [Theory]
-    [InlineData(99, false)]
-    [InlineData(1, true)]
-    public async Task FrameworkRejectsUnsupportedOrMalformedRetryState(
-        int version,
-        bool malformed)
-    {
-        MongoDBChatHistoryProvider provider = CreateProvider(new HistoryCollectionState());
-        var session = new TestSession();
-        session.StateBag.SetValue(
-            provider.StateKeys.Single(),
-            malformed
-                ? new { Version = version, Batches = new[] { "invalid" } }
-                : (object)new { Version = version, Batches = new { } });
-        session = new TestSession(
-            AgentSessionStateBag.Deserialize(session.StateBag.Serialize()));
-
-        MongoDBConfigurationException exception =
-            await Assert.ThrowsAsync<MongoDBConfigurationException>(
-                async () => await provider.InvokedAsync(
-                    Invoked(session, "retry me"),
-                    default));
-
-        Assert.Contains("migration", exception.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(1, session.StateBag.Count);
-    }
-
-    [Fact]
-    public async Task FrameworkRejectsAmbiguousVersionOneRetryState()
-    {
-        MongoDBChatHistoryProvider provider = CreateProvider(new HistoryCollectionState());
-        var session = new TestSession();
-        session.StateBag.SetValue(
-            provider.StateKeys.Single(),
-            new
-            {
-                Version = 1,
-                Batches = new Dictionary<string, object>(),
-            });
-        session = new TestSession(
-            AgentSessionStateBag.Deserialize(session.StateBag.Serialize()));
-
-        MongoDBConfigurationException exception =
-            await Assert.ThrowsAsync<MongoDBConfigurationException>(
-                async () => await provider.InvokedAsync(
-                    Invoked(session, "retry me"),
-                    default));
-
-        Assert.Contains("migration", exception.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(1, session.StateBag.Count);
-    }
-
     [Fact]
     public async Task CompatibleDuplicateKeyRaceConvergesAndRetiresFallbackId()
     {
-        var state = new HistoryCollectionState();
-        bool race = true;
-        state.InsertHandler = (document, _) =>
+        await PrepareAsync();
+        var raced = new List<BsonDocument>();
+        // Another writer stores, outside the transaction, exactly the documents this save is about to insert.
+        var injector = FaultInjector.Over(Collection).OnCall("InsertManyAsync", 1, async args =>
         {
-            if (race)
-            {
-                race = false;
-                state.Documents.Add(document);
-                return Task.FromException(DuplicateKeyException());
-            }
-
-            return Task.CompletedTask;
-        };
-        var provider = CreateProvider(state);
+            BsonDocument[] copies = Pending(args);
+            raced.AddRange(copies);
+            await Collection.InsertManyAsync(copies);
+        });
+        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
         await provider.SaveMessagesAsync(
             "session",
             [new ChatMessage(ChatRole.User, "same")]);
-        string convergedId = state.InsertAttempts[0]["stable_message_id"].AsString;
+
+        // The server first reports a write conflict (the competing insert committed after the
+        // transaction's snapshot), so the driver runs the transaction again; that insert is the duplicate key, and the
+        // read after it finds the batch stored.
+        Assert.Equal(
+            ["FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync", "FindOneAndUpdateAsync", "InsertManyAsync", "FindAsync"],
+            injector.Calls);
+        string convergedId = Assert.Single(raced)["stable_message_id"].AsString;
         await provider.SaveMessagesAsync(
             "session",
             [new ChatMessage(ChatRole.User, "same")]);
 
-        Assert.NotEqual(convergedId, state.InsertAttempts[1]["stable_message_id"].AsString);
-        Assert.Equal(2, MessageDocuments(state).Count);
+        List<BsonDocument> stored = await MessageDocumentsAsync();
+        Assert.Equal(2, stored.Count);
+        Assert.Equal(convergedId, stored[0]["stable_message_id"].AsString);
+        Assert.NotEqual(convergedId, stored[1]["stable_message_id"].AsString);
     }
 
     [Fact]
     public async Task IncompatibleDuplicateKeyRaceFailsAndRetiresFallbackId()
     {
-        var state = new HistoryCollectionState();
-        state.InsertHandler = (document, _) =>
+        await PrepareAsync();
+        var raced = new List<BsonDocument>();
+        // Another writer stores, outside the transaction, a document with the same identity and a different payload.
+        var injector = FaultInjector.Over(Collection).OnCall("InsertManyAsync", 1, async args =>
         {
-            BsonDocument incompatible = document.DeepClone().AsBsonDocument;
-            incompatible["message"] = new BsonBinaryData(
+            BsonDocument[] copies = Pending(args);
+            copies[0]["message"] = new BsonBinaryData(
                 System.Text.Encoding.UTF8.GetBytes("""{"role":"assistant"}"""),
                 BsonBinarySubType.Binary);
-            state.Documents.Add(incompatible);
-            return Task.FromException(DuplicateKeyException());
-        };
-        var provider = CreateProvider(state);
+            raced.AddRange(copies);
+            await Collection.InsertManyAsync(copies);
+        });
+        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
         await Assert.ThrowsAsync<MongoDBPersistenceException>(
             () => provider.SaveMessagesAsync(
                 "session",
                 [new ChatMessage(ChatRole.User, "same")]));
-        string incompatibleId = state.InsertAttempts[0]["stable_message_id"].AsString;
+        // As in the compatible race, a write conflict first, then the duplicate key and the read that finds it.
+        Assert.Equal(
+            ["FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync", "FindOneAndUpdateAsync", "InsertManyAsync", "FindAsync"],
+            injector.Calls);
+        string incompatibleId = Assert.Single(raced)["stable_message_id"].AsString;
 
-        state.InsertHandler = null;
         await provider.SaveMessagesAsync(
             "session",
             [new ChatMessage(ChatRole.User, "same")]);
 
-        Assert.NotEqual(incompatibleId, state.InsertAttempts[1]["stable_message_id"].AsString);
-    }
-
-    [Fact]
-    public async Task UnauthorizedSessionIsRejectedBeforeMongoDbAccess()
-    {
-        var state = new HistoryCollectionState();
-        var provider = CreateProvider(state);
-
-        await Assert.ThrowsAsync<MongoDBConfigurationException>(
-            () => provider.GetMessagesAsync("other"));
-        await Assert.ThrowsAsync<MongoDBConfigurationException>(
-            () => provider.SaveMessagesAsync("other", [new ChatMessage(ChatRole.User, "no")]));
-        await Assert.ThrowsAsync<MongoDBConfigurationException>(
-            () => provider.ClearMessagesAsync("other"));
-
-        Assert.Equal(0, state.OperationCount);
+        List<BsonDocument> stored = await MessageDocumentsAsync();
+        Assert.Equal(2, stored.Count);
+        Assert.Equal(incompatibleId, stored[0]["stable_message_id"].AsString);
+        Assert.NotEqual(incompatibleId, stored[1]["stable_message_id"].AsString);
     }
 
     [Fact]
     public async Task ClearDeletesOnlyAuthorizedMessagesAndSequence()
     {
-        var state = new HistoryCollectionState();
-        var provider = CreateProvider(state);
+        await PrepareAsync();
+        await using MongoDBChatHistoryProvider provider = CreateProvider();
         await provider.SaveMessagesAsync(
             "session",
             [new ChatMessage(ChatRole.User, "delete") { MessageId = "delete-me" }]);
-        state.Documents.Add(
+        await Collection.InsertOneAsync(
             new BsonDocument
             {
                 { "_id", "other" },
@@ -589,36 +536,62 @@ public sealed class MongoDBChatHistoryBehaviorTests
         long count = await provider.ClearMessagesAsync("session");
 
         Assert.Equal(1, count);
-        Assert.Single(state.Documents);
-        Assert.Equal("other", state.Documents[0]["_id"]);
+        BsonDocument remaining = Assert.Single(await AllDocumentsAsync());
+        Assert.Equal("other", remaining["_id"]);
     }
 
+    // An envelope field with an unknown value, the right value as another BSON number type (mongosh writes a plain 3 as a
+    // double), or no value at all fails as a mapping error with migration guidance, not as a raw InvalidCastException.
     [Theory]
-    [InlineData("schema_version")]
-    [InlineData("framework_version")]
-    public async Task UnknownVersionsFailWithMigrationGuidance(string versionField)
+    [InlineData("schema_version", "unknown")]
+    [InlineData("schema_version", "double")]
+    [InlineData("schema_version", "int64")]
+    [InlineData("schema_version", "missing")]
+    [InlineData("framework_version", "unknown")]
+    [InlineData("framework_version", "double")]
+    [InlineData("framework_version", "int64")]
+    [InlineData("framework_version", "missing")]
+    [InlineData("message", "missing")]
+    public async Task UnknownVersionsFailWithMigrationGuidance(string field, string stored)
     {
-        var state = new HistoryCollectionState();
-        var provider = CreateProvider(state);
+        await PrepareAsync();
+        await using MongoDBChatHistoryProvider provider = CreateProvider();
         await provider.SaveMessagesAsync(
             "session",
             [new ChatMessage(ChatRole.User, "hello") { MessageId = "m-1" }]);
-        MessageDocuments(state)[0][versionField] = 99;
+        BsonValue current = Assert.Single(await MessageDocumentsAsync())[field];
+        await UpdateStoredMessageAsync(
+            stored switch
+            {
+                "unknown" => Builders<BsonDocument>.Update.Set(field, 99),
+                "double" => Builders<BsonDocument>.Update.Set(field, new BsonDouble(current.AsInt32)),
+                "int64" => Builders<BsonDocument>.Update.Set(field, new BsonInt64(current.AsInt32)),
+                _ => Builders<BsonDocument>.Update.Unset(field),
+            });
+        BsonDocument document = Assert.Single(await MessageDocumentsAsync());
+        Assert.Equal(
+            stored switch
+            {
+                "unknown" => (BsonType?)BsonType.Int32,
+                "double" => BsonType.Double,
+                "int64" => BsonType.Int64,
+                _ => null,
+            },
+            document.TryGetValue(field, out BsonValue value) ? value.BsonType : null);
 
         MongoDBMappingException exception = await Assert.ThrowsAsync<MongoDBMappingException>(
             () => provider.GetMessagesAsync("session"));
 
         Assert.Contains("migration", exception.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(exception.InnerException);
     }
 
     [Fact]
     public async Task RegularIndexesAreProvisionedOnlyExplicitly()
     {
-        var state = new HistoryCollectionState();
-        var provider = CreateProvider(
-            state,
-            ValidOptions() with { Retention = TimeSpan.FromDays(30) });
-        Assert.Empty(state.CreatedIndexes);
+        await using MongoDBChatHistoryProvider provider = CreateProvider(
+            options: Options() with { Retention = TimeSpan.FromDays(30) });
+        Assert.Empty(await IndexesAsync());
 
         IReadOnlyList<string> names = await provider.EnsureIndexesAsync();
 
@@ -629,32 +602,35 @@ public sealed class MongoDBChatHistoryBehaviorTests
                 "history_expiration_ttl",
             ],
             names);
-        Assert.True(state.CreatedIndexes[0].Options.Unique);
-        Assert.Equal(TimeSpan.Zero, state.CreatedIndexes[2].Options.ExpireAfter);
+        Dictionary<string, BsonDocument> indexes = (await IndexesAsync()).ToDictionary(index => index["name"].AsString);
+        Assert.True(indexes["history_scoped_message_unique"]["unique"].ToBoolean());
+        Assert.Equal(0, indexes["history_expiration_ttl"]["expireAfterSeconds"].ToDouble());
         await provider.ValidateIndexesAsync();
     }
 
     [Fact]
     public async Task IndexValidationRejectsUniqueAndPartialFilterMismatches()
     {
-        var state = new HistoryCollectionState();
-        var provider = CreateProvider(state);
+        await using MongoDBChatHistoryProvider provider = CreateProvider();
         await provider.EnsureIndexesAsync();
-        CreateIndexModel<BsonDocument> original = state.CreatedIndexes[0];
-        state.CreatedIndexes[0] = new CreateIndexModel<BsonDocument>(
-            Builders<BsonDocument>.IndexKeys.Ascending("wrong"),
-            original.Options);
+        await Db.ReplaceIndexAsync(
+            CollectionName,
+            Index("history_scoped_message_unique", new BsonDocument("wrong", 1), unique: true, HistoryPartialFilter()));
         await Assert.ThrowsAsync<MongoDBIndexMismatchException>(
             () => provider.ValidateIndexesAsync());
 
-        state.CreatedIndexes[0] = original;
-        state.CreatedIndexes[0].Options.Unique = false;
+        await Db.ReplaceIndexAsync(
+            CollectionName,
+            Index("history_scoped_message_unique", ScopedKeys("stable_message_id"), unique: false, HistoryPartialFilter()));
         await Assert.ThrowsAsync<MongoDBIndexMismatchException>(
             () => provider.ValidateIndexesAsync());
 
-        state.CreatedIndexes[0].Options.Unique = true;
-        state.CreatedIndexes[1].Options.PartialFilterExpression =
-            new BsonDocument("_kind", "wrong");
+        await Db.ReplaceIndexAsync(
+            CollectionName,
+            Index("history_scoped_message_unique", ScopedKeys("stable_message_id"), unique: true, HistoryPartialFilter()));
+        await Db.ReplaceIndexAsync(
+            CollectionName,
+            Index("history_scoped_sequence", ScopedKeys("sequence"), unique: true, new BsonDocument("_kind", "wrong")));
         await Assert.ThrowsAsync<MongoDBIndexMismatchException>(
             () => provider.ValidateIndexesAsync());
     }
@@ -662,41 +638,140 @@ public sealed class MongoDBChatHistoryBehaviorTests
     [Fact]
     public async Task IndexValidationRejectsCompleteTtlDefinitionMismatches()
     {
-        var state = new HistoryCollectionState();
-        var provider = CreateProvider(
-            state,
-            ValidOptions() with { Retention = TimeSpan.FromDays(1) });
+        await using MongoDBChatHistoryProvider provider = CreateProvider(
+            options: Options() with { Retention = TimeSpan.FromDays(1) });
         await provider.EnsureIndexesAsync();
-        state.CreatedIndexes[2].Options.Unique = true;
+        await Db.ReplaceIndexAsync(
+            CollectionName,
+            Index("history_expiration_ttl", new BsonDocument("expires_at", 1), unique: true, HistoryPartialFilter(), TimeSpan.Zero));
         await Assert.ThrowsAsync<MongoDBIndexMismatchException>(
             () => provider.ValidateIndexesAsync());
 
-        state.CreatedIndexes[2].Options.Unique = false;
-        state.CreatedIndexes[2].Options.PartialFilterExpression =
-            new BsonDocument("_kind", "wrong");
+        await Db.ReplaceIndexAsync(
+            CollectionName,
+            Index("history_expiration_ttl", new BsonDocument("expires_at", 1), unique: false, new BsonDocument("_kind", "wrong"), TimeSpan.Zero));
         await Assert.ThrowsAsync<MongoDBIndexMismatchException>(
             () => provider.ValidateIndexesAsync());
 
-        state.CreatedIndexes[2].Options.PartialFilterExpression =
-            new BsonDocument
-            {
-                { "_kind", "message" },
-                { "scope_discriminator", new BsonDocument("$type", "string") },
-            };
-        state.CreatedIndexes[2].Options.ExpireAfter = TimeSpan.FromSeconds(1);
+        await Db.ReplaceIndexAsync(
+            CollectionName,
+            Index("history_expiration_ttl", new BsonDocument("expires_at", 1), unique: false, HistoryPartialFilter(), TimeSpan.FromSeconds(1)));
         await Assert.ThrowsAsync<MongoDBIndexMismatchException>(
             () => provider.ValidateIndexesAsync());
+
+        // The right keys, uniqueness and partial filter, but a plain index, not a TTL one: nothing would ever expire.
+        await Db.ReplaceIndexAsync(
+            CollectionName,
+            Index("history_expiration_ttl", new BsonDocument("expires_at", 1), unique: false, HistoryPartialFilter()));
+        Assert.False(
+            (await IndexesAsync()).Single(index => index["name"] == "history_expiration_ttl").Contains("expireAfterSeconds"));
+        MongoDBIndexMismatchException plain = await Assert.ThrowsAsync<MongoDBIndexMismatchException>(
+            () => provider.ValidateIndexesAsync());
+        Assert.Contains("'history_expiration_ttl'", plain.Message, StringComparison.Ordinal);
+        Assert.Null(plain.InnerException);
+    }
+
+    // A required index that is absent is reported as missing, by name, so a caller can tell it from a mismatch and
+    // run EnsureIndexesAsync. "no-collection": nothing was ever created (the driver turns listIndexes' NamespaceNotFound
+    // into an empty list); "sequence-dropped": one index was removed; "ttl-not-created": the indexes were created
+    // without Retention and the provider now sets it.
+    [Theory]
+    [InlineData("no-collection", "history_scoped_message_unique")]
+    [InlineData("sequence-dropped", "history_scoped_sequence")]
+    [InlineData("ttl-not-created", "history_expiration_ttl")]
+    public async Task IndexValidationReportsAMissingIndexByName(string setup, string missing)
+    {
+        if (setup != "no-collection")
+        {
+            await PrepareAsync();
+        }
+
+        if (setup == "sequence-dropped")
+        {
+            await Collection.Indexes.DropOneAsync("history_scoped_sequence");
+        }
+
+        List<string> before = (await IndexesAsync()).Select(static index => index["name"].AsString).ToList();
+        await using MongoDBChatHistoryProvider provider = CreateProvider(
+            options: setup == "ttl-not-created" ? Options() with { Retention = TimeSpan.FromDays(1) } : null);
+
+        MongoDBIndexMissingException exception = await Assert.ThrowsAsync<MongoDBIndexMissingException>(
+            () => provider.ValidateIndexesAsync());
+
+        Assert.Contains($"'{missing}'", exception.Message, StringComparison.Ordinal);
+        Assert.Null(exception.InnerException);
+        // Validation creates nothing: not the collection, not an index.
+        Assert.Equal(before, (await IndexesAsync()).Select(static index => index["name"].AsString));
+        Assert.Equal(
+            setup != "no-collection",
+            (await (await Db.Database.ListCollectionNamesAsync()).ToListAsync()).Contains(CollectionName));
+    }
+
+    // A server failure while creating the indexes is a MongoDBPersistenceException with the server's error inside:
+    // "same-name-other-keys" is an index left under a History name by another definition, "view" a view where the
+    // collection should be. FaultInjector can't produce this: the index manager is not a Task-returning collection
+    // method, so the proxy forwards it unwrapped.
+    [Theory]
+    [InlineData("same-name-other-keys")]
+    [InlineData("view")]
+    public async Task IndexProvisioningFailureIsAPersistenceException(string conflict)
+    {
+        if (conflict == "view")
+        {
+            await CreateViewAsync();
+        }
+        else
+        {
+            await Collection.Indexes.CreateOneAsync(
+                Index("history_scoped_message_unique", new BsonDocument("wrong", 1), unique: true, HistoryPartialFilter()));
+        }
+
+        await using MongoDBChatHistoryProvider provider = CreateProvider();
+
+        MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(
+            () => provider.EnsureIndexesAsync());
+
+        Assert.Contains("index provisioning failed", exception.Message, StringComparison.Ordinal);
+        MongoCommandException inner = Assert.IsAssignableFrom<MongoCommandException>(exception.InnerException);
+        if (conflict == "view")
+        {
+            Assert.Equal("CommandNotSupportedOnView", inner.CodeName);
+            Assert.Equal("view", await CollectionTypeAsync());
+        }
+        else
+        {
+            // createIndexes is all or nothing: the conflicting index is left as it was and no other is created.
+            BsonDocument left = Assert.Single(await IndexesAsync());
+            Assert.Equal(new BsonDocument("wrong", 1), left["key"]);
+        }
+    }
+
+    // A server failure while listing the indexes (the collection is a view) is a MongoDBRetrievalException with the
+    // server's error inside, not a raw driver exception and not "missing".
+    [Fact]
+    public async Task IndexValidationFailureIsARetrievalException()
+    {
+        await CreateViewAsync();
+        await using MongoDBChatHistoryProvider provider = CreateProvider();
+
+        MongoDBRetrievalException exception = await Assert.ThrowsAsync<MongoDBRetrievalException>(
+            () => provider.ValidateIndexesAsync());
+
+        Assert.Contains("index validation failed", exception.Message, StringComparison.Ordinal);
+        MongoCommandException inner = Assert.IsAssignableFrom<MongoCommandException>(exception.InnerException);
+        Assert.Equal("CommandNotSupportedOnView", inner.CodeName);
+        Assert.Equal("view", await CollectionTypeAsync());
     }
 
     [Fact]
     public async Task VersionOneDocumentsAreRejectedWithBreakingMigrationGuidance()
     {
-        var state = new HistoryCollectionState();
-        var provider = CreateProvider(state);
+        await PrepareAsync();
+        await using MongoDBChatHistoryProvider provider = CreateProvider();
         await provider.SaveMessagesAsync(
             "session",
             [new ChatMessage(ChatRole.User, "legacy") { MessageId = "legacy" }]);
-        MessageDocuments(state).Single()["schema_version"] = 1;
+        await UpdateStoredMessageAsync(Builders<BsonDocument>.Update.Set("schema_version", 1));
 
         MongoDBMappingException exception = await Assert.ThrowsAsync<MongoDBMappingException>(
             () => provider.GetMessagesAsync("session"));
@@ -708,8 +783,8 @@ public sealed class MongoDBChatHistoryBehaviorTests
     [Fact]
     public async Task LosslessFixturesReadBackExactly()
     {
-        var state = new HistoryCollectionState();
-        MongoDBChatHistoryProvider provider = CreateProvider(state);
+        await PrepareAsync();
+        await using MongoDBChatHistoryProvider provider = CreateProvider();
         ChatMessage[] messages = LosslessMessageFixtures.Create();
 
         await provider.SaveMessagesAsync("session", messages);
@@ -755,8 +830,8 @@ public sealed class MongoDBChatHistoryBehaviorTests
             MessageId = "m",
             AdditionalProperties = new AdditionalPropertiesDictionary { ["v"] = value },
         };
-        var state = new HistoryCollectionState();
-        MongoDBChatHistoryProvider provider = CreateProvider(state);
+        await PrepareAsync();
+        await using MongoDBChatHistoryProvider provider = CreateProvider();
 
         await provider.SaveMessagesAsync("session", [message]);
 
@@ -766,13 +841,13 @@ public sealed class MongoDBChatHistoryBehaviorTests
     [Fact]
     public async Task StoredPayloadIsTheExactSerializerBytes()
     {
-        var state = new HistoryCollectionState();
-        MongoDBChatHistoryProvider provider = CreateProvider(state);
+        await PrepareAsync();
+        await using MongoDBChatHistoryProvider provider = CreateProvider();
         ChatMessage[] messages = LosslessMessageFixtures.Create();
 
         await provider.SaveMessagesAsync("session", messages);
 
-        Dictionary<string, BsonValue> stored = MessageDocuments(state)
+        Dictionary<string, BsonValue> stored = (await MessageDocumentsAsync())
             .ToDictionary(d => d["stable_message_id"].AsString, d => d["message"]);
         foreach (ChatMessage message in messages)
         {
@@ -785,26 +860,27 @@ public sealed class MongoDBChatHistoryBehaviorTests
     [Fact]
     public async Task RetryWithSeparateEqualMessageInstancesConverges()
     {
-        var state = new HistoryCollectionState();
-        MongoDBChatHistoryProvider provider = CreateProvider(state);
+        await PrepareAsync();
+        await using MongoDBChatHistoryProvider provider = CreateProvider();
 
         await provider.SaveMessagesAsync("session", LosslessMessageFixtures.Create());
         await provider.SaveMessagesAsync("session", LosslessMessageFixtures.Create());
 
-        Assert.Equal(LosslessMessageFixtures.Create().Length, MessageDocuments(state).Count);
+        Assert.Equal(LosslessMessageFixtures.Create().Length, (await MessageDocumentsAsync()).Count);
     }
 
     [Fact]
     public async Task VersionTwoDocumentsAreRejectedWithBreakingMigrationGuidance()
     {
-        var state = new HistoryCollectionState();
-        MongoDBChatHistoryProvider provider = CreateProvider(state);
+        await PrepareAsync();
+        await using MongoDBChatHistoryProvider provider = CreateProvider();
         await provider.SaveMessagesAsync(
             "session",
             [new ChatMessage(ChatRole.User, "legacy") { MessageId = "legacy" }]);
-        BsonDocument stored = MessageDocuments(state).Single();
-        stored["schema_version"] = 2;
-        stored["message"] = BsonDocument.Parse("""{"role":"user","contents":[{"$type":"text","text":"legacy"}]}""");
+        await UpdateStoredMessageAsync(
+            Builders<BsonDocument>.Update
+                .Set("schema_version", 2)
+                .Set("message", BsonDocument.Parse("""{"role":"user","contents":[{"$type":"text","text":"legacy"}]}""")));
 
         MongoDBMappingException exception = await Assert.ThrowsAsync<MongoDBMappingException>(
             () => provider.GetMessagesAsync("session"));
@@ -816,12 +892,13 @@ public sealed class MongoDBChatHistoryBehaviorTests
     [Fact]
     public async Task NonBinaryPayloadInAVersionThreeDocumentIsRejected()
     {
-        var state = new HistoryCollectionState();
-        MongoDBChatHistoryProvider provider = CreateProvider(state);
+        await PrepareAsync();
+        await using MongoDBChatHistoryProvider provider = CreateProvider();
         await provider.SaveMessagesAsync(
             "session",
             [new ChatMessage(ChatRole.User, "text") { MessageId = "m-1" }]);
-        MessageDocuments(state).Single()["message"] = BsonDocument.Parse("""{"role":"user"}""");
+        await UpdateStoredMessageAsync(
+            Builders<BsonDocument>.Update.Set("message", BsonDocument.Parse("""{"role":"user"}""")));
 
         MongoDBMappingException exception = await Assert.ThrowsAsync<MongoDBMappingException>(
             () => provider.GetMessagesAsync("session"));
@@ -832,8 +909,8 @@ public sealed class MongoDBChatHistoryBehaviorTests
     [Fact]
     public async Task ConcurrentBatchesReceiveUniqueMonotonicSequences()
     {
-        var state = new HistoryCollectionState();
-        var provider = CreateProvider(state);
+        await PrepareAsync();
+        await using MongoDBChatHistoryProvider provider = CreateProvider();
 
         await Task.WhenAll(
             provider.SaveMessagesAsync(
@@ -849,14 +926,14 @@ public sealed class MongoDBChatHistoryBehaviorTests
                     new ChatMessage(ChatRole.Assistant, "d") { MessageId = "d" },
                 ]));
 
-        Assert.Equal([1L, 2L, 3L, 4L], MessageDocuments(state).Select(d => d["sequence"]).Select(v => v.AsInt64).Order());
+        Assert.Equal([1L, 2L, 3L, 4L], (await MessageDocumentsAsync()).Select(d => d["sequence"].AsInt64));
     }
 
     [Fact]
     public async Task BaseProviderOwnsFilteringMergingAndSourceAttribution()
     {
-        var state = new HistoryCollectionState();
-        var provider = CreateProvider(state);
+        await PrepareAsync();
+        await using MongoDBChatHistoryProvider provider = CreateProvider();
         await provider.SaveMessagesAsync(
             "session",
             [new ChatMessage(ChatRole.User, "old") { MessageId = "old" }]);
@@ -880,25 +957,35 @@ public sealed class MongoDBChatHistoryBehaviorTests
                 [new ChatMessage(ChatRole.Assistant, "answer") { MessageId = "answer" }]),
             default);
 
-        Assert.Equal(["old", "new", "answer"], MessageDocuments(state).Select(d => d["message_id"].AsString));
+        Assert.Equal(
+            ["old", "new", "answer"],
+            (await MessageDocumentsAsync()).Select(d => d["message_id"].AsString));
     }
 
     [Fact]
     public async Task CancellationAndStableOperationalErrorsPropagate()
     {
-        var state = new HistoryCollectionState
-        {
-            Failure = new MongoConnectionException(
-                new ConnectionId(
-                    new ServerId(new ClusterId(), new DnsEndPoint("localhost", 27017))),
-                "offline"),
-        };
-        var provider = CreateProvider(state);
+        await PrepareAsync();
+        using var cancellation = new CancellationTokenSource();
+        var injector = FaultInjector.Over(Collection)
+            .FailBefore("FindAsync", 1, OfflineException())
+            .FailBefore("FindAsync", 2, OfflineException())
+            .FailBefore("FindAsync", 3, new OperationCanceledException())
+            .OnCall(
+                "FindAsync",
+                4,
+                () =>
+                {
+                    cancellation.Cancel();
+                    return Task.CompletedTask;
+                });
+        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
         MongoDBRetrievalException retrieval = await Assert.ThrowsAsync<MongoDBRetrievalException>(
             () => provider.GetMessagesAsync("session"));
         Assert.IsType<MongoConnectionException>(retrieval.InnerException);
 
+        // The save's first call is its pre-check read.
         MongoDBPersistenceException persistence =
             await Assert.ThrowsAsync<MongoDBPersistenceException>(
                 () => provider.SaveMessagesAsync(
@@ -906,39 +993,68 @@ public sealed class MongoDBChatHistoryBehaviorTests
                     [new ChatMessage(ChatRole.User, "message")]));
         Assert.IsType<MongoConnectionException>(persistence.InnerException);
 
-        state.Failure = new OperationCanceledException();
+        // A cancellation raised by the driver is not wrapped.
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => provider.GetMessagesAsync("session"));
 
-        state.Failure = null;
-        using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        // The caller's token, cancelled while the read is on its way to the server: the driver itself cancels it.
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => provider.GetMessagesAsync("session", cancellation.Token));
+
+        // An already-cancelled token stops the load before any call.
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => provider.GetMessagesAsync("session", cancellation.Token));
+
+        Assert.Equal(["FindAsync", "FindAsync", "FindAsync", "FindAsync"], injector.Calls);
+        Assert.Empty(await AllDocumentsAsync());
     }
 
     [Fact]
-    public async Task ConnectionStringClientIsOwnedAndInjectedCollectionIsNot()
+    public async Task ACancelAfterTheInsertSucceededPersistsNothingAndTheNextSaveWorks()
     {
-        var injected = CreateProvider(new HistoryCollectionState());
-        var owned = new MongoDBChatHistoryProvider(
-            "mongodb://localhost:27017",
-            "history_test",
-            "messages",
-            ValidOptions());
+        await PrepareAsync();
+        var recorder = new CommandRecorder { DatabaseName = Db.Name };
+        // Its own client, so its own server-session pool: another instance's save can't end the interrupted
+        // transaction by reusing its server session.
+        using MongoClient interruptedApplication = RecordingClients.Create(MongoTestEnvironment.Uri, recorder);
+        using var cts = new CancellationTokenSource();
+        // The insert has reached the server inside the transaction; the cancel lands before the commit.
+        var injector = FaultInjector.Over(RecordingCollection(interruptedApplication)).OnCallCompleted(
+            "InsertManyAsync",
+            1,
+            () =>
+            {
+                cts.Cancel();
+                return Task.CompletedTask;
+            });
+        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
+        ChatMessage[] batch = [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }];
 
-        Assert.False(injected.OwnsClient);
-        Assert.True(owned.OwnsClient);
-        await injected.DisposeAsync();
-        await owned.DisposeAsync();
-        await owned.DisposeAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => provider.SaveMessagesAsync("session", batch, cts.Token));
+
+        Assert.Equal(["FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync"], injector.Calls);
+        // The load-bearing check: the provider aborts the transaction on the server and never commits it.
+        Assert.Contains("abortTransaction", recorder.Commands);
+        Assert.DoesNotContain("commitTransaction", recorder.Commands);
+        Assert.Empty(await AllDocumentsAsync());
+
+        // Follow-up smoke check (the abort assertion above is what proves the cleanup): another instance can save,
+        // and the interrupted provider's own retry then works too.
+        await using MongoDBChatHistoryProvider other = CreateProvider(
+            options: Options() with { PersistenceTimeout = TimeSpan.FromSeconds(20) });
+        await other.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "b") { MessageId = "b" }]);
+        await provider.SaveMessagesAsync("session", batch);
+        Assert.Equal(
+            ["b", "a"],
+            (await MessageDocumentsAsync()).Select(document => document["message_id"].AsString));
     }
 
     [Fact]
     public async Task DefaultStoreFilterKeepsOnlyExternalRequestMessages()
     {
-        var state = new HistoryCollectionState();
-        MongoDBChatHistoryProvider provider = CreateProvider(state);
+        await PrepareAsync();
+        await using MongoDBChatHistoryProvider provider = CreateProvider();
 
         await provider.InvokedAsync(
             new ChatHistoryProvider.InvokedContext(
@@ -963,8 +1079,8 @@ public sealed class MongoDBChatHistoryBehaviorTests
     {
         // R-047: provider output can carry values System.Text.Json cannot write (a BsonDocument). The default
         // filter drops it before serialization, so the run does not fail.
-        var state = new HistoryCollectionState();
-        MongoDBChatHistoryProvider provider = CreateProvider(state);
+        await PrepareAsync();
+        await using MongoDBChatHistoryProvider provider = CreateProvider();
         var context = new ChatMessage(ChatRole.User, "injected context")
         {
             AdditionalProperties = new AdditionalPropertiesDictionary { ["raw"] = new BsonDocument("a", 1) },
@@ -978,16 +1094,15 @@ public sealed class MongoDBChatHistoryBehaviorTests
                 [new ChatMessage(ChatRole.Assistant, "answer")]),
             default);
 
-        Assert.Equal(2, MessageDocuments(state).Count);
+        Assert.Equal(2, (await MessageDocumentsAsync()).Count);
     }
 
     [Fact]
     public async Task ExplicitStoreFilterReplacesTheDefault()
     {
-        var state = new HistoryCollectionState();
-        MongoDBChatHistoryProvider provider = CreateProvider(
-            state,
-            ValidOptions() with { StoreInputRequestMessageFilter = static messages => messages });
+        await PrepareAsync();
+        await using MongoDBChatHistoryProvider provider = CreateProvider(
+            options: Options() with { StoreInputRequestMessageFilter = static messages => messages });
 
         await provider.InvokedAsync(
             new ChatHistoryProvider.InvokedContext(
@@ -1005,65 +1120,21 @@ public sealed class MongoDBChatHistoryBehaviorTests
         Assert.Equal(["question", "injected context", "answer"], stored.Select(message => message.Text));
     }
 
-    [Fact]
-    public async Task UnserializableMessagesFailWithAMappingExceptionOnEveryStorePath()
-    {
-        // R-047: a value System.Text.Json cannot write must surface as the package's mapping exception, not as a raw
-        // InvalidCastException, both for a direct save and when the default filter is opted out of.
-        var unserializable = new ChatMessage(ChatRole.User, "question")
-        {
-            AdditionalProperties = new AdditionalPropertiesDictionary { ["raw"] = new BsonDocument("a", 1) },
-        };
-        var state = new HistoryCollectionState();
-        MongoDBChatHistoryProvider provider = CreateProvider(state);
-
-        await Assert.ThrowsAsync<MongoDBMappingException>(
-            () => provider.SaveMessagesAsync("session", [unserializable]));
-
-        MongoDBChatHistoryProvider optedOut = CreateProvider(
-            state,
-            ValidOptions() with { StoreInputRequestMessageFilter = static messages => messages });
-        await Assert.ThrowsAsync<MongoDBMappingException>(
-            async () => await optedOut.InvokedAsync(
-                new ChatHistoryProvider.InvokedContext(new StubAgent(), new TestSession(), [unserializable], []),
-                default));
-        Assert.Empty(MessageDocuments(state));
-    }
-
-    [Theory]
-    [InlineData(double.NaN)]
-    [InlineData(double.PositiveInfinity)]
-    public async Task NonFiniteNumbersFailWithAMappingException(double value)
-    {
-        // System.Text.Json refuses NaN and infinity with an ArgumentException, which must not escape raw.
-        var message = new ChatMessage(ChatRole.User, "question")
-        {
-            AdditionalProperties = new AdditionalPropertiesDictionary { ["p"] = value },
-        };
-        var state = new HistoryCollectionState();
-        MongoDBChatHistoryProvider provider = CreateProvider(state);
-
-        await Assert.ThrowsAsync<MongoDBMappingException>(
-            () => provider.SaveMessagesAsync("session", [message]));
-
-        Assert.Empty(MessageDocuments(state));
-        Assert.Equal(0, state.OperationCount);
-    }
-
     [Theory]
     [InlineData("""{"role":"user","contents":[{"$type":"data","uri":"data:bad"}]}""")]
     [InlineData("""{"role":"user","contents":[{"$type":"functionCall"}]}""")]
     [InlineData("""{"role":"","contents":[]}""")]
     public async Task CorruptStoredPayloadFailsWithAMappingException(string json)
     {
-        var state = new HistoryCollectionState();
-        MongoDBChatHistoryProvider provider = CreateProvider(state);
+        await PrepareAsync();
+        await using MongoDBChatHistoryProvider provider = CreateProvider();
         await provider.SaveMessagesAsync(
             "session",
             [new ChatMessage(ChatRole.User, "text") { MessageId = "m-1" }]);
-        MessageDocuments(state).Single()["message"] = new BsonBinaryData(
-            System.Text.Encoding.UTF8.GetBytes(json),
-            BsonBinarySubType.Binary);
+        await UpdateStoredMessageAsync(
+            Builders<BsonDocument>.Update.Set(
+                "message",
+                new BsonBinaryData(System.Text.Encoding.UTF8.GetBytes(json), BsonBinarySubType.Binary)));
 
         await Assert.ThrowsAsync<MongoDBMappingException>(
             () => provider.GetMessagesAsync("session"));
@@ -1074,8 +1145,8 @@ public sealed class MongoDBChatHistoryBehaviorTests
     {
         // The default filter applies to the framework's store path only. A direct save is the caller's explicit,
         // exact batch.
-        var state = new HistoryCollectionState();
-        MongoDBChatHistoryProvider provider = CreateProvider(state);
+        await PrepareAsync();
+        await using MongoDBChatHistoryProvider provider = CreateProvider();
 
         await provider.SaveMessagesAsync(
             "session",
@@ -1089,34 +1160,11 @@ public sealed class MongoDBChatHistoryBehaviorTests
     }
 
     [Fact]
-    public async Task BatchOfOnlyInjectedMessagesStoresNothingAndLeavesSessionStateUntouched()
-    {
-        var state = new HistoryCollectionState();
-        MongoDBChatHistoryProvider provider = CreateProvider(state);
-        var session = new TestSession();
-
-        await provider.InvokedAsync(
-            new ChatHistoryProvider.InvokedContext(
-                new StubAgent(),
-                session,
-                [
-                    new ChatMessage(ChatRole.User, "injected context")
-                        .WithAgentRequestMessageSource(AgentRequestMessageSourceType.AIContextProvider, "rag"),
-                ],
-                []),
-            default);
-
-        Assert.Empty(MessageDocuments(state));
-        Assert.Empty(state.InsertAttempts);
-        Assert.Equal(0, session.StateBag.Count);
-    }
-
-    [Fact]
     public async Task OnlyTheExternalSourceTypeIsStoredByDefault()
     {
         // Any other source type is excluded, including custom ones that third-party context providers stamp.
-        var state = new HistoryCollectionState();
-        MongoDBChatHistoryProvider provider = CreateProvider(state);
+        await PrepareAsync();
+        await using MongoDBChatHistoryProvider provider = CreateProvider();
 
         await provider.InvokedAsync(
             new ChatHistoryProvider.InvokedContext(
@@ -1134,17 +1182,59 @@ public sealed class MongoDBChatHistoryBehaviorTests
         Assert.Equal(["question"], stored.Select(message => message.Text));
     }
 
-    private static MongoDBChatHistoryProvider CreateProvider(
-        HistoryCollectionState state,
-        MongoDBChatHistoryProviderOptions? options = null) =>
-        new(HistoryCollectionProxy.Create(state), options ?? ValidOptions());
+    private Task UpdateStoredMessageAsync(UpdateDefinition<BsonDocument> update) =>
+        Collection.UpdateOneAsync(Builders<BsonDocument>.Filter.Eq("_kind", "message"), update);
 
-    private static MongoDBChatHistoryProviderOptions ValidOptions() =>
-        new()
+    private async Task<List<BsonDocument>> IndexesAsync() =>
+        (await (await Collection.Indexes.ListAsync()).ToListAsync())
+            .Where(index => index["name"] != "_id_")
+            .ToList();
+
+    // Makes the History collection a view (of a collection that need not exist), so index commands on it fail on the server.
+    private Task CreateViewAsync() =>
+        Db.Database.CreateViewAsync<BsonDocument, BsonDocument>(
+            CollectionName,
+            "source",
+            new EmptyPipelineDefinition<BsonDocument>());
+
+    private async Task<string> CollectionTypeAsync() =>
+        (await (await Db.Database.ListCollectionsAsync(
+                new ListCollectionsOptions { Filter = new BsonDocument("name", CollectionName) }))
+            .SingleAsync())["type"].AsString;
+
+    // The History index definitions, built here so a test can put back or alter one on the real collection.
+    private static BsonDocument ScopedKeys(string last) =>
+        new() { { "scope_discriminator", 1 }, { "session_id", 1 }, { last, 1 } };
+
+    private static BsonDocument HistoryPartialFilter() =>
+        new() { { "_kind", "message" }, { "scope_discriminator", new BsonDocument("$type", "string") } };
+
+    private static CreateIndexModel<BsonDocument> Index(
+        string name,
+        BsonDocument keys,
+        bool unique,
+        BsonDocument partialFilter,
+        TimeSpan? expireAfter = null) =>
+        new(
+            new BsonDocumentIndexKeysDefinition<BsonDocument>(keys),
+            new CreateIndexOptions<BsonDocument>
+            {
+                Name = name,
+                Unique = unique,
+                PartialFilterExpression = partialFilter,
+                ExpireAfter = expireAfter,
+            });
+
+    // The documents an InsertManyAsync call is about to insert, copied.
+    private static BsonDocument[] Pending(object?[] args) =>
+        args.OfType<IEnumerable<BsonDocument>>().First().Select(d => d.DeepClone().AsBsonDocument).ToArray();
+
+    // An OnCall hook that records the documents the call was about to insert, then fails the call before it is sent.
+    private static Func<object?[], Task> RecordThenFail(List<BsonDocument> sink, Exception exception) =>
+        args =>
         {
-            ApplicationId = "app",
-            AgentId = "agent",
-            SessionId = "session",
+            sink.AddRange(Pending(args));
+            return Task.FromException(exception);
         };
 
     private static ChatHistoryProvider.InvokedContext Invoked(
@@ -1161,25 +1251,6 @@ public sealed class MongoDBChatHistoryBehaviorTests
             new ConnectionId(
                 new ServerId(new ClusterId(), new DnsEndPoint("localhost", 27017))),
             "offline");
-
-    private static MongoCommandException DuplicateKeyException()
-    {
-        var connectionId = new ConnectionId(
-            new ServerId(new ClusterId(), new DnsEndPoint("localhost", 27017)));
-        return new MongoCommandException(
-            connectionId,
-            "insert",
-            new BsonDocument(),
-            new BsonDocument
-            {
-                { "ok", 0 },
-                { "code", 11000 },
-                { "errmsg", "duplicate" },
-            });
-    }
-
-    private static List<BsonDocument> MessageDocuments(HistoryCollectionState state) =>
-        state.Documents.Where(document => document["_kind"] == "message").ToList();
 
     private sealed class TestSession : AgentSession
     {

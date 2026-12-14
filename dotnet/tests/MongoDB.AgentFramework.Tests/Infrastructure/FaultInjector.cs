@@ -86,16 +86,39 @@ public sealed class FaultInjector
     }
 
     public FaultInjector FailBefore(string method, int nth, Exception exception) =>
-        Add(new Rule(method, nth, Phase.Before, exception, null));
+        Add(new Rule(method, nth, Phase.Before, exception, null, null));
 
     public FaultInjector FailAfter(string method, int nth, Exception exception) =>
-        Add(new Rule(method, nth, Phase.After, exception, null));
+        Add(new Rule(method, nth, Phase.After, exception, null, null));
 
     public FaultInjector Hang(string method, int nth) =>
-        Add(new Rule(method, nth, Phase.Hang, null, null));
+        Add(new Rule(method, nth, Phase.Hang, null, null, null));
 
     public FaultInjector OnCall(string method, int nth, Func<Task> hook) =>
-        Add(new Rule(method, nth, Phase.Hook, null, hook));
+        Add(new Rule(method, nth, Phase.Hook, null, _ => hook(), null));
+
+    /// <summary>Like <see cref="OnCall(string, int, Func{Task})"/>, with the arguments of the call that is about to be forwarded.</summary>
+    public FaultInjector OnCall(string method, int nth, Func<object?[], Task> hook) =>
+        Add(new Rule(method, nth, Phase.Hook, null, hook, null));
+
+    /// <summary>
+    /// Runs <paramref name="hook"/> after the real server completed the call and before the call returns, for
+    /// example to cancel a token while the write has succeeded and nothing is committed yet. An exception from the
+    /// hook fails the call; what the server did stays.
+    /// </summary>
+    public FaultInjector OnCallCompleted(string method, int nth, Func<Task> hook) =>
+        Add(new Rule(method, nth, Phase.Completed, null, _ => hook(), null));
+
+    /// <summary>Like <see cref="OnCallCompleted(string, int, Func{Task})"/>, with the arguments of the call that completed.</summary>
+    public FaultInjector OnCallCompleted(string method, int nth, Func<object?[], Task> hook) =>
+        Add(new Rule(method, nth, Phase.Completed, null, hook, null));
+
+    /// <summary>
+    /// Forwards the call to the real server, then returns <paramref name="replace"/>(result) to the caller. For a
+    /// result the server can't be made to produce, such as an unacknowledged <see cref="DeleteResult"/>.
+    /// </summary>
+    public FaultInjector ReplaceResult<T>(string method, int nth, Func<T, T> replace) =>
+        Add(new Rule(method, nth, Phase.Replace, null, null, result => replace((T)result!)));
 
     // One rule per call: a second rule for the same call would never run, so registering one is a test bug.
     private FaultInjector Add(Rule rule)
@@ -147,9 +170,15 @@ public sealed class FaultInjector
 
     internal IMongoCollection<BsonDocument> Rewrap(IMongoCollection<BsonDocument> inner) => Wrap(inner);
 
-    internal enum Phase { Before, After, Hang, Hook }
+    internal enum Phase { Before, After, Hang, Hook, Completed, Replace }
 
-    internal sealed record Rule(string Method, int Nth, Phase Phase, Exception? Exception, Func<Task>? Hook);
+    internal sealed record Rule(
+        string Method,
+        int Nth,
+        Phase Phase,
+        Exception? Exception,
+        Func<object?[], Task>? Hook,
+        Func<object?, object?>? Replace);
 }
 
 public class FaultInjectingCollectionProxy : DispatchProxy
@@ -192,7 +221,13 @@ public class FaultInjectingCollectionProxy : DispatchProxy
         FaultInjector.Rule? rule = Injector.Record(method.Name);
         await BeforeAsync(rule, args).ConfigureAwait(false);
         await ((Task)Forward(method, args)!).ConfigureAwait(false);
-        After(rule);
+        if (rule?.Phase == FaultInjector.Phase.Replace)
+        {
+            throw new InvalidOperationException(
+                $"ReplaceResult on {rule.Method} needs a call that returns a result; this call returns none.");
+        }
+
+        await AfterAsync(rule, args).ConfigureAwait(false);
     }
 
     private async Task<T> RunAsyncOf<T>(MethodInfo method, object?[] args)
@@ -200,8 +235,8 @@ public class FaultInjectingCollectionProxy : DispatchProxy
         FaultInjector.Rule? rule = Injector.Record(method.Name);
         await BeforeAsync(rule, args).ConfigureAwait(false);
         T result = await ((Task<T>)Forward(method, args)!).ConfigureAwait(false);
-        After(rule);
-        return result;
+        await AfterAsync(rule, args).ConfigureAwait(false);
+        return rule?.Phase == FaultInjector.Phase.Replace ? (T)rule.Replace!(result)! : result;
     }
 
     private static async Task BeforeAsync(FaultInjector.Rule? rule, object?[] args)
@@ -222,16 +257,20 @@ public class FaultInjectingCollectionProxy : DispatchProxy
                 await Task.Delay(Timeout.Infinite, token).ConfigureAwait(false);
                 break;
             case FaultInjector.Phase.Hook:
-                await rule.Hook!().ConfigureAwait(false);
+                await rule.Hook!(args).ConfigureAwait(false);
                 break;
         }
     }
 
-    private static void After(FaultInjector.Rule? rule)
+    private static async Task AfterAsync(FaultInjector.Rule? rule, object?[] args)
     {
-        if (rule?.Phase == FaultInjector.Phase.After)
+        switch (rule?.Phase)
         {
-            throw rule.Exception!;
+            case FaultInjector.Phase.After:
+                throw rule.Exception!;
+            case FaultInjector.Phase.Completed:
+                await rule.Hook!(args).ConfigureAwait(false);
+                break;
         }
     }
 

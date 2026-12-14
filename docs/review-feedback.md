@@ -500,8 +500,11 @@ Atlas Local, keep a thin fault-injecting wrapper over a real collection for fail
 timing. Needs a design pass first; tracked with the test-double fidelity slice.
 
 **Persistence done 2026-12-10 (L-050):** the Session and Checkpoint store tests run on Atlas Local, their doubles are deleted, and
-`FaultInjector` (a forwarding proxy over a real collection that can fail, hang or hook the nth call) is the one allowed wrapper. History,
-Memory and RAG remain, each its own slice. Open until then.
+`FaultInjector` (a forwarding proxy over a real collection that can fail, hang or hook the nth call) is the one allowed wrapper.
+
+**History done 2026-12-11 (L-059):** the History tests run on Atlas Local and `HistoryTestDoubles` and the older fault helpers are deleted;
+`LostCommitReply` is the one approved sibling wrapper. L-062 records what the Docker-free loop lost and won back. Memory and RAG remain, each its own
+slice. Open until then.
 
 ### R-057: Standalone-server capability tests can't run against an external deployment
 
@@ -509,7 +512,7 @@ Memory and RAG remain, each its own slice. Open until then.
 
 The test that proves a store refuses a server without transactions needs a standalone `mongod`, which the test run
 starts in its own container. With `MONGODB_URI` set (an existing deployment, as in the weekly real-Atlas job) no
-standalone server is available, so that test is skipped with this ID.
+standalone server is available, so that test is skipped with this ID. Two History tests (the no-transactions cases) are skipped the same way.
 
 ## Build, CI and release
 
