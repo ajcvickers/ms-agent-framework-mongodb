@@ -9,220 +9,248 @@ namespace MongoDB.AgentFramework.Tests.History;
 /// A clear deletes the session's messages in bounded batches outside a transaction, then removes the counter and
 /// the remainder in one small transaction, so a very large session never outlives the server's transaction limits.
 /// </summary>
-public sealed class MongoDBChatHistoryBatchedClearUnitTests
+[Trait("Category", "Integration")]
+[Trait("Category", "integration-history")]
+public sealed class MongoDBChatHistoryBatchedClearUnitTests : HistoryRealServerTestBase
 {
     [Fact(Timeout = 60_000)]
     public async Task AClearOfSeveralBatchesDeletesInBatchesThenInOneSmallTransaction()
     {
-        var state = new HistoryCollectionState();
-        MongoDBChatHistoryProvider provider = CreateProvider(state);
-        await provider.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "seed") { MessageId = "seed" }]);
-        int total = (MongoDBChatHistoryProvider.ClearBatchSize * 2) + 5;
-        Seed(state, total);
-        int attemptsBefore = state.TransactionAttempts;
+        await PrepareAsync();
+        await SeedAsync(TwoBatchesAndFive);
+        var recorder = new CommandRecorder { DatabaseName = Db.Name };
+        using MongoClient recording = RecordingClients.Create(MongoTestEnvironment.Uri, recorder);
+        // Identity replacements: each records the real result of one delete (two batches, then the transaction's
+        // message and reservation deletes).
+        long[] deleted = new long[4];
+        var injector = FaultInjector.Over(RecordingCollection(recording));
+        for (int nth = 1; nth <= deleted.Length; nth++)
+        {
+            int slot = nth - 1;
+            injector.ReplaceResult<DeleteResult>("DeleteManyAsync", nth, result =>
+            {
+                deleted[slot] = result.DeletedCount;
+                return result;
+            });
+        }
+
+        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
         long cleared = await provider.ClearMessagesAsync("session");
 
-        Assert.Equal(total, cleared);
-        Assert.Empty(state.Documents);
+        Assert.Equal(TwoBatchesAndFive, cleared);
+        Assert.Empty(await AllDocumentsAsync());
+        // Batch read, the support check, a batch, the next batch read and batch, the read that finds less than a batch,
+        // then the transaction: counter, messages, reservations.
+        Assert.Equal(
+            [
+                "FindAsync", "FindAsync", "DeleteManyAsync", "FindAsync", "DeleteManyAsync", "FindAsync",
+                "DeleteOneAsync", "DeleteManyAsync", "DeleteManyAsync",
+            ],
+            injector.Calls);
         // One read-only transaction proves transactions are supported before anything is deleted; one removes the rest.
-        Assert.Equal(attemptsBefore + 2, state.TransactionAttempts);
-        Assert.Equal(2, state.DeleteManyCalls.Count(static call => !call.InTransaction));
-        Assert.All(
-            state.DeleteManyCalls.Where(static call => !call.InTransaction),
-            static call => Assert.Equal(MongoDBChatHistoryProvider.ClearBatchSize, call.Deleted));
-        Assert.All(
-            state.DeleteManyCalls.Where(static call => call.InTransaction),
-            static call => Assert.True(call.Deleted <= 5, "the transaction removes only the remainder"));
+        Assert.Equal(2, Transactions(recorder));
+        Assert.Equal(2, Count(recorder, "commitTransaction"));
+        Assert.Equal(0, Count(recorder, "abortTransaction"));
+        Assert.Equal(2, NonTransactionalDeletes(recorder));
+        Assert.Equal(
+            [MongoDBChatHistoryProvider.ClearBatchSize, MongoDBChatHistoryProvider.ClearBatchSize, 5L, 0L],
+            deleted);
     }
 
     [Fact(Timeout = 60_000)]
     public async Task AClearOfOneBatchOrLessUsesOnlyTheTransaction()
     {
-        var state = new HistoryCollectionState();
-        MongoDBChatHistoryProvider provider = CreateProvider(state);
-        await provider.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "seed") { MessageId = "seed" }]);
+        await PrepareAsync();
+        await SeedAsync(1);
+        var recorder = new CommandRecorder { DatabaseName = Db.Name };
+        using MongoClient recording = RecordingClients.Create(MongoTestEnvironment.Uri, recorder);
+        var injector = FaultInjector.Over(RecordingCollection(recording));
+        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
         long cleared = await provider.ClearMessagesAsync("session");
 
         Assert.Equal(1, cleared);
-        Assert.DoesNotContain(state.DeleteManyCalls, static call => !call.InTransaction);
+        Assert.Empty(await AllDocumentsAsync());
+        // No support check and no batch: the read finds less than a batch, then the one transaction.
+        Assert.Equal(["FindAsync", "DeleteOneAsync", "DeleteManyAsync", "DeleteManyAsync"], injector.Calls);
+        Assert.Equal(1, Transactions(recorder));
+        Assert.Equal(0, NonTransactionalDeletes(recorder));
+        Assert.Equal(3, Count(recorder, "delete"));
     }
 
     [Fact(Timeout = 60_000)]
     public async Task AClearThatFailsBetweenBatchesIsRetriedToCompletion()
     {
-        var state = new HistoryCollectionState();
-        MongoDBChatHistoryProvider provider = CreateProvider(state);
-        await provider.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "seed") { MessageId = "seed" }]);
-        int total = (MongoDBChatHistoryProvider.ClearBatchSize * 2) + 5;
-        Seed(state, total);
+        await PrepareAsync();
+        await SeedAsync(TwoBatchesAndFive);
         using var cancellation = new CancellationTokenSource();
-        state.AfterNonTransactionalDelete = _ => cancellation.Cancel();
+        // The first batch delete has completed on the server; the cancel lands before the next batch is read.
+        var injector = FaultInjector.Over(Collection).OnCallCompleted("DeleteManyAsync", 1, () =>
+        {
+            cancellation.Cancel();
+            return Task.CompletedTask;
+        });
+        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => provider.ClearMessagesAsync("session", cancellation.Token));
 
+        Assert.Equal(["FindAsync", "FindAsync", "DeleteManyAsync"], injector.Calls);
         // One batch went and the counter is intact, so the session still works and a retry finishes the job.
-        Assert.Contains(state.Documents, static document => document["_kind"] == "sequence");
-        state.AfterNonTransactionalDelete = null;
+        Assert.Equal(TwoBatchesAndFive, (await CounterAsync())["sequence"].ToInt64());
+        Assert.Equal(TwoBatchesAndFive - MongoDBChatHistoryProvider.ClearBatchSize, (await MessageDocumentsAsync()).Count);
         long cleared = await provider.ClearMessagesAsync("session");
-        Assert.Equal(total - MongoDBChatHistoryProvider.ClearBatchSize, cleared);
-        Assert.Empty(state.Documents);
+        Assert.Equal(TwoBatchesAndFive - MongoDBChatHistoryProvider.ClearBatchSize, cleared);
+        Assert.Empty(await AllDocumentsAsync());
     }
 
     [Fact(Timeout = 60_000)]
     public async Task AClearThatStopsAfterABatchLeavesTheNewestMessagesNotAHistoryWithHoles()
     {
-        var state = new HistoryCollectionState();
-        MongoDBChatHistoryProvider provider = CreateProvider(state);
-        await provider.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "seed") { MessageId = "seed" }]);
-        int total = (MongoDBChatHistoryProvider.ClearBatchSize * 2) + 5;
-        Seed(state, total);
-        // Message ids are random in practice, so the order the server walks an id index is not the sequence order.
-        var random = new Random(7);
-        BsonDocument[] shuffled = state.Documents.OrderBy(_ => random.Next()).ToArray();
-        state.Documents.Clear();
-        state.Documents.AddRange(shuffled);
+        await PrepareAsync();
+        // Message ids are random in practice, so neither the order the server walks an id index nor the insertion
+        // order is the sequence order.
+        await SeedAsync(TwoBatchesAndFive, new Random(7));
         using var cancellation = new CancellationTokenSource();
-        state.AfterNonTransactionalDelete = _ => cancellation.Cancel();
+        var injector = FaultInjector.Over(Collection).OnCallCompleted("DeleteManyAsync", 1, () =>
+        {
+            cancellation.Cancel();
+            return Task.CompletedTask;
+        });
+        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => provider.ClearMessagesAsync("session", cancellation.Token));
 
-        long[] remaining = state.Documents
-            .Where(static document => document["_kind"] == "message")
+        Assert.Equal(["FindAsync", "FindAsync", "DeleteManyAsync"], injector.Calls);
+        long[] remaining = (await MessageDocumentsAsync())
             .Select(static document => document["sequence"].ToInt64())
-            .Order()
             .ToArray();
-        Assert.Equal(total - MongoDBChatHistoryProvider.ClearBatchSize, remaining.Length);
+        Assert.Equal(TwoBatchesAndFive - MongoDBChatHistoryProvider.ClearBatchSize, remaining.Length);
+        // MessageDocumentsAsync sorts by sequence; a contiguous suffix starts right after the first batch. That the
+        // provider's batches take the lowest sequences first (so a dropped Sort is caught here) depends on which index
+        // the planner walks for the batch query.
         Assert.Equal(MongoDBChatHistoryProvider.ClearBatchSize + 1L, remaining[0]);
-        Assert.Equal(total, remaining[^1]);
+        Assert.Equal(TwoBatchesAndFive, remaining[^1]);
     }
 
     [Fact(Timeout = 60_000)]
     public async Task AMessageDocumentWithANonStringIdDoesNotStopTheClear()
     {
-        var state = new HistoryCollectionState();
-        MongoDBChatHistoryProvider provider = CreateProvider(state);
+        await PrepareAsync();
+        await using MongoDBChatHistoryProvider provider = CreateProvider();
         await provider.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "seed") { MessageId = "seed" }]);
-        BsonDocument foreign = state.Documents.Single(static document => document["_kind"] == "message")
-            .DeepClone().AsBsonDocument;
+        BsonDocument foreign = Assert.Single(await MessageDocumentsAsync()).DeepClone().AsBsonDocument;
         foreign["_id"] = 12345;
         foreign["stable_message_id"] = "foreign";
         foreign["sequence"] = 2L;
-        state.Documents.Add(foreign);
+        await Collection.InsertOneAsync(foreign);
+        // A full batch more after it, so the foreign document is in the first batch the clear reads by _id (a
+        // two-message session would go straight to the transaction, which deletes by filter).
+        List<BsonDocument> copies = LargeHistory.Copies(foreign, MongoDBChatHistoryProvider.ClearBatchSize + 2);
+        copies.RemoveAt(0);
+        await LargeHistory.InsertAsync(Collection, copies);
 
         long cleared = await provider.ClearMessagesAsync("session");
 
-        Assert.Equal(2, cleared);
-        Assert.Empty(state.Documents);
+        Assert.Equal(MongoDBChatHistoryProvider.ClearBatchSize + 2L, cleared);
+        Assert.Empty(await AllDocumentsAsync());
     }
 
     [Fact(Timeout = 60_000)]
     public async Task ADeploymentWithoutTransactionsFailsALargeClearBeforeAnythingIsDeleted()
     {
-        var state = new HistoryCollectionState();
-        MongoDBChatHistoryProvider provider = CreateProvider(state);
-        await provider.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "seed") { MessageId = "seed" }]);
-        Seed(state, (MongoDBChatHistoryProvider.ClearBatchSize * 2) + 5);
-        int documents = state.Documents.Count;
-        state.TransactionsUnsupportedException = new NotSupportedException("Standalone servers do not support transactions.");
-
-        await Assert.ThrowsAsync<MongoDBCapabilityException>(() => provider.ClearMessagesAsync("session"));
-
-        Assert.Equal(documents, state.Documents.Count);
-        Assert.Empty(state.DeleteManyCalls);
-    }
-
-    private static void Seed(HistoryCollectionState state, int total)
-    {
-        BsonDocument template = state.Documents.Single(static document => document["_kind"] == "message");
-        for (int index = 1; index < total; index++)
+        Assert.SkipWhen(
+            MongoTestEnvironment.IsExternalDeployment,
+            "R-057: a standalone mongod can't be created when MONGODB_URI points at an existing deployment");
+        // A standalone can't save (saves need transactions), so the history an earlier build left there is copied from
+        // one the provider wrote on Atlas Local.
+        await PrepareAsync();
+        await SeedAsync(1);
+        List<BsonDocument> written = await AllDocumentsAsync();
+        BsonDocument message = Assert.Single(written, static document => document["_kind"] == "message");
+        BsonDocument counter = Assert.Single(written, static document => document["_kind"] == "sequence");
+        counter["sequence"] = (long)TwoBatchesAndFive;
+        using var client = new MongoClient(await StandaloneMongoFixture.GetUriAsync());
+        string databaseName = MongoTestEnvironment.CreateDatabaseName("history_standalone_clear");
+        IMongoCollection<BsonDocument> standalone =
+            client.GetDatabase(databaseName).GetCollection<BsonDocument>(CollectionName);
+        try
         {
-            BsonDocument clone = template.DeepClone().AsBsonDocument;
-            clone["_id"] = $"seeded-{index}";
-            clone["sequence"] = index + 1L;
-            state.Documents.Add(clone);
+            await using (MongoDBChatHistoryProvider setup = CreateProvider(standalone))
+            {
+                await setup.EnsureIndexesAsync();
+            }
+
+            await LargeHistory.InsertAsync(standalone, [counter, message, .. LargeHistory.Copies(message, TwoBatchesAndFive)]);
+            var injector = FaultInjector.Over(standalone);
+            await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
+
+            MongoDBCapabilityException exception = await Assert.ThrowsAsync<MongoDBCapabilityException>(
+                () => provider.ClearMessagesAsync("session"));
+
+            // The first batch read has connected, so the driver refuses the support check's transaction itself.
+            Assert.IsType<NotSupportedException>(exception.InnerException);
+            Assert.Equal(["FindAsync"], injector.Calls);
+            Assert.Equal(TwoBatchesAndFive + 1, await standalone.CountDocumentsAsync(FilterDefinition<BsonDocument>.Empty));
+        }
+        finally
+        {
+            await client.DropDatabaseAsync(databaseName);
         }
     }
 
-    private static MongoDBChatHistoryProvider CreateProvider(HistoryCollectionState state) =>
-        new(HistoryCollectionProxy.Create(state), new MongoDBChatHistoryProviderOptions
+    // Saves one message through the provider, then copies it to sequences 2..total and raises the counter to match.
+    private async Task SeedAsync(int total, Random? random = null)
+    {
+        await using (MongoDBChatHistoryProvider setup = CreateProvider())
         {
-            ApplicationId = "app",
-            AgentId = "agent",
-            SessionId = "session",
-        });
+            await setup.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "seed") { MessageId = "seed" }]);
+        }
+
+        await LargeHistory.SeedAsync(Collection, total, random);
+    }
+
+    private async Task<BsonDocument> CounterAsync() =>
+        Assert.Single(await AllDocumentsAsync(), static document => document["_kind"] == "sequence");
+
 }
 
-public sealed class MongoDBChatHistoryBatchedClearIntegrationTests : IAsyncLifetime
+[Trait("Category", "Integration")]
+[Trait("Category", "integration-history")]
+public sealed class MongoDBChatHistoryBatchedClearIntegrationTests : HistoryRealServerTestBase
 {
-    private string? _database;
-    private MongoClient? _admin;
-
-    public async ValueTask InitializeAsync()
-    {
-        await AtlasLocalFixture.EnsureStartedAsync();
-        _admin = new MongoClient(MongoTestEnvironment.Uri);
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        if (_database is not null)
-        {
-            await _admin!.DropDatabaseAsync(_database);
-        }
-
-        _admin?.Dispose();
-    }
-
-    [Fact]
-    [Trait("Category", "integration-history")]
-    [Trait("Category", "Integration")]
+    [Fact(Timeout = 60_000)]
     public async Task AClearOfSeveralBatchesLeavesNothingAndTheSessionStartsAgainAtOne()
     {
-        _database = MongoTestEnvironment.CreateDatabaseName("batchclear");
-        var recorder = new CommandRecorder { DatabaseName = _database };
-        using MongoClient client = TransactionTestInfrastructure.CreateRecordingClient(
-            MongoTestEnvironment.Uri, recorder);
-        IMongoCollection<BsonDocument> collection =
-            client.GetDatabase(_database).GetCollection<BsonDocument>("chat_history");
-        await using var provider = new MongoDBChatHistoryProvider(collection, Options());
-        await provider.EnsureIndexesAsync();
-        await provider.SaveMessagesAsync("s", [new ChatMessage(ChatRole.User, "seed") { MessageId = "seed" }]);
-        BsonDocument template = await collection.Find(new BsonDocument("_kind", "message")).SingleAsync();
-        int total = (MongoDBChatHistoryProvider.ClearBatchSize * 2) + 5;
-        var clones = new List<BsonDocument>(total);
-        for (int index = 1; index < total; index++)
-        {
-            BsonDocument clone = template.DeepClone().AsBsonDocument;
-            clone["_id"] = $"seeded-{index}";
-            clone["stable_message_id"] = $"seeded-{index}";
-            clone["sequence"] = index + 1L;
-            clones.Add(clone);
-        }
+        await PrepareAsync();
+        await SeedAsync(TwoBatchesAndFive);
+        var recorder = new CommandRecorder { DatabaseName = Db.Name };
+        using MongoClient recording = RecordingClients.Create(MongoTestEnvironment.Uri, recorder);
+        await using MongoDBChatHistoryProvider provider = CreateProvider(RecordingCollection(recording));
 
-        await collection.InsertManyAsync(clones);
-        await collection.UpdateOneAsync(
-            new BsonDocument("_kind", "sequence"),
-            Builders<BsonDocument>.Update.Set("sequence", (long)total));
-        recorder.Clear();
+        long cleared = await provider.ClearMessagesAsync("session");
 
-        long cleared = await provider.ClearMessagesAsync("s");
-
-        Assert.Equal(total, cleared);
-        Assert.Equal(0, await collection.CountDocumentsAsync(new BsonDocument()));
+        Assert.Equal(TwoBatchesAndFive, cleared);
+        Assert.Empty(await AllDocumentsAsync());
         // A support check (read-only transaction), two batch deletes, then the final transaction's counter, message and
         // reservation deletes.
-        Assert.Equal(5, recorder.Commands.Count(static command => command == "delete"));
-        Assert.Equal(2, recorder.Commands.Count(static command => command == "commitTransaction"));
+        Assert.Equal(5, Count(recorder, "delete"));
+        Assert.Equal(2, Count(recorder, "commitTransaction"));
 
-        await provider.SaveMessagesAsync("s", [new ChatMessage(ChatRole.User, "again") { MessageId = "again" }]);
-        BsonDocument stored = await collection.Find(new BsonDocument("_kind", "message")).SingleAsync();
-        Assert.Equal(1L, stored["sequence"].ToInt64());
+        await provider.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "again") { MessageId = "again" }]);
+        BsonDocument stored = Assert.Single(await MessageDocumentsAsync());
+        Assert.Equal(1L, stored["sequence"].AsInt64);
     }
 
-    private static MongoDBChatHistoryProviderOptions Options() =>
-        new() { ApplicationId = "batchclear", AgentId = "agent", SessionId = "s" };
+    private async Task SeedAsync(int total)
+    {
+        await using (MongoDBChatHistoryProvider setup = CreateProvider())
+        {
+            await setup.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "seed") { MessageId = "seed" }]);
+        }
+
+        await LargeHistory.SeedAsync(Collection, total);
+    }
 }
