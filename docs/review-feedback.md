@@ -86,6 +86,7 @@ Optional: a line or two, only if the title isn't enough.
 | [R-057](#r-057-standalone-server-capability-tests-cant-run-against-an-external-deployment) | Standalone-server capability tests can't run against an external deployment | minor |
 | [R-058](#r-058-session-store-catches-let-a-raw-driver-timeoutexception-escape) | Session store catches let a raw driver TimeoutException escape | minor |
 | [R-059](#r-059-session-store-follow-up-reads-let-raw-driver-exceptions-escape) | Session store follow-up reads let raw driver exceptions escape | minor |
+| [R-061](#r-061-session-store-follow-up-reads-ignore-the-primary-read-preference) | Session store follow-up reads ignore the primary read preference | minor |
 
 ## Cross-cutting
 
@@ -452,6 +453,19 @@ handler).
 Also from that review: since R-058, Get's catch covers `ToRecordAsync`, which calls the agent's `DeserializeSessionAsync` (user code), so a
 `TimeoutException` thrown by a custom agent's deserializer is wrapped as `MongoDBRetrievalException`. Narrowing that try to the `FindOneAsync`
 call avoids it (done).
+
+Consequences found by an external review (L-060): any exception from the deserializer, not only a `TimeoutException`, now escapes unwrapped, and the
+telemetry category of the follow-up reads changed; both are now pinned by tests. The follow-up reads' read preference is R-061.
+
+### R-061: Session store follow-up reads ignore the primary read preference
+
+**Severity:** minor
+
+Found by an external review (L-060). The follow-up reads after a duplicate key, a missed compare-and-swap or a delete that matched nothing used the collection's
+read preference, so on a replica set a read could reach a secondary that did not yet have the first attempt's write and report a false conflict or a false
+"no session". The Checkpoint store forces primary for the equivalent reads.
+
+**Resolved 2026-12-14 (L-060):** `FindExistingForPersistAsync` reads from the primary; `GetAsync` and `ListAsync` keep the configured preference. Tested on the wire.
 
 ## Index management
 

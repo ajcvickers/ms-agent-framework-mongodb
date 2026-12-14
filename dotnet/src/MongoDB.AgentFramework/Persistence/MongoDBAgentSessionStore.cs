@@ -958,14 +958,15 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
         _options.DefaultExpiration is { } defaultExpiration ? now + defaultExpiration : null;
 
     // The read-only follow-up a write makes after a conflict or a no-match. It runs outside the write's own catch
-    // (or inside a catch handler), so it maps driver failures itself (R-059).
+    // (or inside a catch handler), so it maps driver failures itself (R-059). Primary: a secondary may not have the
+    // first attempt's write yet, and a read that misses it reports a false conflict or a false "no session".
     private async Task<BsonDocument?> FindExistingForPersistAsync(
         BsonDocument scope,
         CancellationToken cancellationToken)
     {
         try
         {
-            return await FindOneAsync(IdentityFilter(scope), cancellationToken).ConfigureAwait(false);
+            return await FindOneAsync(IdentityFilter(scope), cancellationToken, primary: true).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is MongoException or TimeoutException)
         {
@@ -975,9 +976,12 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
 
     private async Task<BsonDocument?> FindOneAsync(
         FilterDefinition<BsonDocument> filter,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool primary = false)
     {
-        using IAsyncCursor<BsonDocument> cursor = await _collection.FindAsync(
+        IMongoCollection<BsonDocument> collection =
+            primary ? _collection.WithReadPreference(ReadPreference.Primary) : _collection;
+        using IAsyncCursor<BsonDocument> cursor = await collection.FindAsync(
             filter,
             new FindOptions<BsonDocument, BsonDocument> { Limit = 1 },
             cancellationToken).ConfigureAwait(false);

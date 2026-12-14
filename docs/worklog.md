@@ -1189,3 +1189,19 @@ with `FakeTimeProvider`. Choices, made with the user:
   **Not verified:** as L-051, and the weekly real-Atlas job's duration with the whole History suite (R-055).
 - **Gap accepted (extends L-051):** the Windows `net472` job runs `Category!=Integration` without Docker, so the moved tests no longer run on .NET
   Framework in CI; see L-062 for what was won back.
+
+### L-060 · 2026-12-14 · change · Session store follow-ups after an external review of R-059 (R-061; erratum to L-058)
+
+- **Source:** four independent reviews (two lenses: missing coverage and unexpected behavior changes; two models) of L-058 and L-059.
+- **Erratum to L-058:** (1) it said Get's narrowing stops a `TimeoutException` from a custom deserializer being wrapped. In fact any exception from the agent's
+  `DeserializeSessionAsync`, including any `MongoException`, now escapes `GetAsync` unwrapped (was `MongoDBRetrievalException`), and the telemetry
+  `error_category` of that Load failure is `unknown` (was `retrieval`). Decision (user): keep it. A failure in user code is not a retrieval failure, and it matches
+  the write paths, where `ToRecordAsync` already ran outside the try. Now pinned by tests. (2) "as the Checkpoint store's read helper does" held for the exception
+  mapping only: the follow-up reads used the collection's read preference, while the Checkpoint store forces primary (R-061, fixed here).
+- **Change:** the four follow-up reads (`FindExistingForPersistAsync` only) read from the primary, as the Checkpoint store does. `GetAsync` and `ListAsync` are
+  unchanged. A follow-up read still uses the collection's read concern, as in the Checkpoint store. The follow-up reads' telemetry `error_category` is
+  `persistence` (was `unknown`), now pinned.
+- **Tests (the behavior pins passed at once and were mutation-checked; the primary-read tests failed first):** deserializer failures of four exception types escape
+  unwrapped with the same instance; telemetry classification for the deserializer failure and each follow-up read; caller cancellation and the store's own
+  deadline during each follow-up read (a mutant that swallowed the cancellation, or passed no token, survived the earlier tests); the read preference on the wire.
+- **Verified:** full suite on `net8.0`, `net10.0`, `net11.0`; Docker-free loop; `net472` compile. **Not verified:** as L-051.
