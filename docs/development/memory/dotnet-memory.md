@@ -33,11 +33,11 @@ Optional positive `RetrievalTimeout` and `PersistenceTimeout` values bound the
 complete embedding/database operation. Deadline expiry raises
 `MongoDBTimeoutException`; caller cancellation remains `OperationCanceledException`.
 
-A search against a missing or still-building Vector Search index returns nothing, with no error. Set
+A search against a missing Vector Search index returns nothing, with no error (on Atlas Local 8.3.2 a search against an index that is still PENDING fails instead; on 9.0.9 it returns nothing). Set
 `DiagnoseEmptySearch` (default `false`, added 2026-12-15) to have a search that returns no results list the configured
 index once and log a warning if it is missing, not yet queryable, or failed. The empty result is still returned, the
 index name is not logged, and a warning repeats only when the problem changes or returns after the index was seen
-healthy or a search finds results. A queryable index is healthy whatever its status. It needs the privilege to list
+healthy or a search finds results. An index that reports `queryable: true` is healthy whatever its status, except one whose status is FAILED, which still warns "failed" (the status is checked first). It needs the privilege to list
 search indexes and adds one `listSearchIndexes` call to each empty search; an inspection that fails is logged at debug
 level (with the exception type and server code, never the index name) and never changes the result. The inspection runs
 inside the retrieval deadline, so a hung inspection makes the search time out. It does not check an index's type or
@@ -145,7 +145,7 @@ separately authorized principal.
 
 Public-seam tests are under
 `dotnet/tests/MongoDB.AgentFramework.Tests/Memory/` (updated 2026-12-14). The
-behavior tests run against Atlas Local (a pinned container started once per test
+behavior tests run against Atlas Local (a container of `mongodb/mongodb-atlas-local:latest`, or the image `ATLAS_LOCAL_IMAGE` names, started once per test
 process, or the deployment `MONGODB_URI` names), with no server double and no
 skip; the Docker-free tests cover option and input validation, constructors and
 lifecycle. The index-manager tests run on Atlas Local too. Faults a real server

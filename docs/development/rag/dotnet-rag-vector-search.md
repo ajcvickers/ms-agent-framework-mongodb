@@ -150,7 +150,22 @@ When `NumCandidates` is not explicitly configured for `VectorAnn`, `MongoDBRAGPr
   and an internally-triggered cancellation (one the caller's own token did not request) is translated to
   `MongoDBTimeoutException`.
 - No write operation of any kind is issued by `SearchAsync` or the pipeline it builds — retrieval is entirely
-  read-only, verified directly in `MongoDBRAGProviderSearchTests`.
+  read-only, verified by the collection-call allow-list in `MongoDBRAGProviderSearchFaultTests` (a search issues aggregates and nothing else).
+
+A vector, exact-nearest-neighbour or full-text search against a missing index returns nothing, with no error (on Atlas Local 8.3.2 a search against an index that is still PENDING fails instead; on 9.0.9 it returns nothing). Set
+`MongoDBRAGProviderOptions.DiagnoseEmptySearch` (default `false`, added 2026-12-15) to have a search that returns no
+results list the index or indexes its mode queries (the vector index for `VectorAnn`/`VectorEnn`, the search index for
+`FullText`, both for `HybridRrf`, vector first) and log a warning for one that is missing, not yet queryable, or failed.
+The empty result is still returned and the index name is not logged: the warning names the kind ("vector search index"
+or "search index"). Each kind remembers its own last problem, so a warning repeats only when that kind's problem changes
+or returns after the index was seen healthy or a search finds results. An index that reports `queryable: true` is healthy whatever its status, except one whose status is FAILED, which still warns "failed" (the status is checked first).
+It needs the privilege to list search indexes and adds one `listSearchIndexes` call per inspected index to each empty
+search; an inspection that fails is logged at debug level (with the exception type and server code, never the index
+name) and never changes the result. The inspection runs inside the retrieval deadline, so a hung inspection makes the
+search time out. It does not check an index's type or definition: a READY index of the wrong type or definition is not
+reported; use `ValidateSearchIndexAsync`/`ValidateHybridSearchCapabilityAsync` for that.
+For `HybridRrf` the capability pre-check already reports a missing or not-ready index as an exception, so the diagnosis
+covers an index that regresses within that check's cache window.
 
 ## `MongoDBRAGContextProvider` before-invoke adapter
 
@@ -216,7 +231,7 @@ Tests live under `dotnet/tests/MongoDB.AgentFramework.Tests/RAG/` and were writt
   **options** validation running before a client is created (proven with an internal `clientFactory` test seam
   that must never be invoked, including for an invalid-but-non-null `options` such as an out-of-range `TopK`), and
   disposal of the owned client when a later step (resolving the database/collection) fails.
-- `MongoDBRAGProviderSearchTests` — ANN/ENN filter-in-stage placement, `numCandidates`/`limit`/`exact` wiring,
+- `MongoDBRAGVectorSearchTests` (with `MongoDBRAGProviderSearchFaultTests`, `MongoDBRAGProviderOfflineTests` and `MongoDBRAGScoreMappingTests`) — ANN/ENN filter-in-stage placement, `numCandidates`/`limit`/`exact` wiring,
   capability gating before any embedding/network call, empty-query rejection, embedding dimension/finiteness
   validation, missing-ID/missing-text mapping errors (each fixture now includes a valid `_ragScore` so the test
   actually exercises the ID/text mapping path rather than failing earlier on score validation), missing-optional-

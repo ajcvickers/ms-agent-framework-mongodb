@@ -149,7 +149,7 @@ CancellationToken)` seam, mirroring `ValidateSearchIndexAsync`'s
   is **explicitly cleared** rather than left in place (see
   [Explicit cache invalidation on refresh](#explicit-cache-invalidation-on-refresh-review-fix) below).
 - Calling this method against a mode other than `HybridRrf` throws `MongoDBCapabilityException` without any network
-  call (`RunCommandCallCount`/`SearchIndexListCallCount` both remain `0`).
+  call (`injector.CallCount("Database.RunCommandAsync")` and `injector.CallCount("SearchIndexes.ListAsync")` both remain `0`).
 - `OperationCanceledException` always propagates unchanged, never wrapped.
 - If the aggregation itself still fails with a `MongoCommandException` recognizable as "the deployment does not
   support/allow `$rankFusion`" (an unrecognized-pipeline-stage/command-not-supported server error code, or an error
@@ -158,9 +158,9 @@ CancellationToken)` seam, mirroring `ValidateSearchIndexAsync`'s
   the pre-flight `buildInfo` check reports `8.0+` but `$rankFusion` is still disabled/unavailable; it does not
   replace the mandatory pre-aggregation validation above.
 
-Tests live in `MongoDBRAGHybridCapabilityValidationTests`, using a new `RAGDatabaseProxy` test double (faking
-`IMongoDatabase.RunCommandAsync<TResult>` for `buildInfo`, added alongside the existing `RAGCollectionProxy`/
-`RAGSearchIndexManagerProxy`) and reusing `FakeTimeProvider`. They cover: server version below 8, exactly 8, an
+Tests live in `MongoDBRAGHybridCapabilityValidationTests`, running against real Atlas Local indexes, with `FaultInjector`
+replacing the `buildInfo` reply of `Database.RunCommandAsync` where the test needs an old or unparsable server version
+(the Atlas Local image's own version is real), and reusing `FakeTimeProvider`. They cover: server version below 8, exactly 8, an
 unparsable version string, a `buildInfo` failure wrapped as `MongoDBCapabilityException`, cancellation propagation,
 missing vector index, missing search index, wrong vector index type, mismatched vector dimension, vector index
 missing the configured field, not-ready vector/search index rejection (and allowance when `requireReady: false`),
@@ -168,10 +168,10 @@ success with both valid indexes, mode gating (no network calls for a non-`Hybrid
 behavior (TTL reuse, `refresh: true` bypass, TTL expiry, and no stale-serving across a `requireReady` escalation),
 mandatory-filter field validation against both indexes (missing/wrong-type Vector Search filter field, unmapped/
 incompatible Search field, nested AND/OR coverage, and the no-cache-on-unverified-dynamic-mapping behavior).
-`MongoDBRAGProviderSearchTests` additionally covers `SearchAsync` invoking validation before aggregating (and never
+`MongoDBRAGHybridSearchFaultTests` additionally covers `SearchAsync` invoking validation before aggregating (and never
 aggregating when it fails), reusing the cache across calls, and wrapping a recognized `$rankFusion`-unsupported
 command error as `MongoDBCapabilityException` while an unrelated command error still becomes
-`MongoDBRetrievalException`.
+`MongoDBRetrievalException`; `MongoDBRAGHybridSearchTests` covers the stage shape the real server receives.
 
 ### Value-category-aware Search filter compatibility (review fix)
 
@@ -211,7 +211,7 @@ time.
   category propagation; a string value rejected against a `string`-mapped field and accepted against a
   `token`-mapped field; a numeric value rejected against a `token`-only mapping; a mixed string/numeric membership
   filter rejected against a single-type mapping and accepted against a multi-type mapping array (extending
-  `RAGIndexFixtures.ValidSearchIndex` with a new `multiTypeFilterFieldTypes` parameter); and nested AND/OR filters
+  `RAGIndexDocuments.ValidSearchIndex` with a new `multiTypeFilterFieldTypes` parameter); and nested AND/OR filters
   carrying different value categories per branch.
 
 ### Explicit cache invalidation on refresh (review fix)
@@ -259,6 +259,10 @@ translation, and the read-only guarantee. Result mapping (`MapId`, `MapScore`, `
 metadata/source resolution) is identical across all four modes, since every pipeline routes through the same
 `MapResult`.
 
+The opt-in `MongoDBRAGProviderOptions.DiagnoseEmptySearch` also covers `HybridRrf` (it inspects the vector index, then
+the search index; see [the vector-search page](dotnet-rag-vector-search.md)). The capability pre-check already throws for
+a missing or not-ready index, so the diagnosis only adds a warning for a regression inside the pre-check's cache window.
+
 ## Verification
 
 Tests live under `dotnet/tests/MongoDB.AgentFramework.Tests/RAG/` and were written test-first (red before green):
@@ -267,7 +271,7 @@ Tests live under `dotnet/tests/MongoDB.AgentFramework.Tests/RAG/` and were writt
   input branches' independent filter placement, candidate limits, weights, and the `scoreDetails` opt-in/omission.
 - `MongoDBRAGResultTests` — the new `ScoreDetails` property's default (`null`), content preservation, and
   immutability against both source and getter-snapshot mutation.
-- `MongoDBRAGProviderSearchTests` — rank-fusion stage/dual-filter structure, weights/candidate limits, fused score
+- `MongoDBRAGHybridSearchTests` — rank-fusion stage/dual-filter structure, weights/candidate limits, fused score
   and complete raw-document preservation, `scoreDetails` opt-in, and the absence of a `$project` stage. The
   `UnsupportedModesAreRejectedBeforeAnyEmbeddingOrNetworkCall` theory was removed: `HybridRrf` was its last
   remaining case, and no unsupported mode remains once this slice lands.
@@ -276,7 +280,7 @@ Tests live under `dotnet/tests/MongoDB.AgentFramework.Tests/RAG/` and were writt
   was removed when this slice first landed; the mandatory-validation review fix (below) reintroduced a directly
   reachable `MongoDBCapabilityException` trigger through `SearchAsync` itself (missing/misconfigured index, or a
   recognized `$rankFusion`-unsupported command error), so context-adapter fail-open behavior for Hybrid capability
-  failures is now covered again via `MongoDBRAGProviderSearchTests`' capability-validation tests.
+  failures is now covered again via `MongoDBRAGHybridSearchFaultTests`' capability-validation tests.
 - `MongoDBRAGContractTests` — a new
   `MandatoryFilterIsCompletelyAndIndependentlyTranslatedIntoBothHybridInputBranches` test asserting a multi-branch
   AND/OR/IN/range `MandatoryFilter` translates completely and independently into both `$vectorSearch.filter` and
