@@ -33,6 +33,16 @@ Optional positive `RetrievalTimeout` and `PersistenceTimeout` values bound the
 complete embedding/database operation. Deadline expiry raises
 `MongoDBTimeoutException`; caller cancellation remains `OperationCanceledException`.
 
+A search against a missing or still-building Vector Search index returns nothing, with no error. Set
+`DiagnoseEmptySearch` (default `false`, added 2026-12-15) to have a search that returns no results list the configured
+index once and log a warning if it is missing, not yet queryable, or failed. The empty result is still returned, the
+index name is not logged, and a warning repeats only when the problem changes or returns after the index was seen
+healthy or a search finds results. A queryable index is healthy whatever its status. It needs the privilege to list
+search indexes and adds one `listSearchIndexes` call to each empty search; an inspection that fails is logged at debug
+level (with the exception type and server code, never the index name) and never changes the result. The inspection runs
+inside the retrieval deadline, so a hung inspection makes the search time out. It does not check an index's type or
+definition: a READY index of the wrong type or definition is not reported; use `ValidateVectorSearchIndexAsync` for that.
+
 ## Data and control flow
 
 `StoreAsync` accepts Agent Framework `ChatMessage` values, selects non-empty

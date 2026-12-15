@@ -54,6 +54,17 @@ public sealed class MongoDBMemoryProviderOptions
     /// <summary>Gets or sets optional retention. Null stores permanent memories.</summary>
     public TimeSpan? Retention { get; set; }
 
+    /// <summary>
+    /// Gets or sets whether a search that returns no results also inspects the configured Vector Search index, once,
+    /// and logs a warning if it is missing, not yet queryable (the listing's queryable flag is false), or failed. The empty result is still returned. The
+    /// inspection is a read-only index listing: it needs the privilege to list search indexes and adds one
+    /// <c>listSearchIndexes</c> call to every search that returns nothing (a failed inspection is logged at debug
+    /// level and never changes the search outcome). It does not check an index's type or definition: a READY, queryable index
+    /// of the wrong type or definition is not reported (use <see cref="MongoDBMemoryProvider.ValidateVectorSearchIndexAsync"/>
+    /// for that). The default, <see langword="false"/>, makes no extra call.
+    /// </summary>
+    public bool DiagnoseEmptySearch { get; set; }
+
     /// <summary>Validates all options without contacting MongoDB.</summary>
     public void Validate()
     {
@@ -122,6 +133,7 @@ public sealed class MongoDBMemoryProviderOptions
             RetrievalTimeout = RetrievalTimeout,
             PersistenceTimeout = PersistenceTimeout,
             Retention = Retention,
+            DiagnoseEmptySearch = DiagnoseEmptySearch,
         };
     }
 

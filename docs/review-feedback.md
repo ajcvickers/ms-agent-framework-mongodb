@@ -90,6 +90,7 @@ Optional: a line or two, only if the title isn't enough.
 | [R-061](#r-061-session-store-follow-up-reads-ignore-the-primary-read-preference) | Session store follow-up reads ignore the primary read preference | minor |
 | [R-062](#r-062-search-index-create-misses-atlas-locals-duplicate-index-names-error) | Search index create misses Atlas Local's "duplicate index names" error | minor |
 | [R-063](#r-063-the-memory-index-update-path-is-only-tested-against-atlas-locals-rejection) | The Memory index update path is only tested against Atlas Local's rejection | minor |
+| [R-064](#r-064-search-against-a-missing-vector-index-returns-nothing-without-a-diagnostic) | Search against a missing vector index returns nothing without a diagnostic | minor |
 
 ## Cross-cutting
 
@@ -503,6 +504,17 @@ update tests assert the manager's request and the server's rejection, and `Ensur
 
 **Open:** add real-Atlas-only coverage (a successful update and the re-inspection after it) that runs when `MONGODB_URI` is set and is skipped on Atlas Local with
 this ID, and make the two update tests accept a successful update on a real deployment.
+
+### R-064: Search against a missing vector index returns nothing without a diagnostic
+
+**Severity:** minor
+
+On Atlas Local (and Atlas) a `$vectorSearch` against an index that does not exist, or is still building, returns an empty result rather than an error, so a
+misconfigured index name or a forgotten `EnsureVectorSearchIndexAsync` looks like "no memories" and nothing is logged.
+
+**Resolved 2026-12-15:** opt-in `MongoDBMemoryProviderOptions.DiagnoseEmptySearch` makes an empty Memory search list the index once (inside the retrieval deadline) and
+warn if it is missing, not yet queryable or failed; the warning does not name the index, warns again only when the problem changes or a search finds results in between, and a failed inspection is a debug log
+that never changes the result. Default off, so no extra call. Memory only (RAG has the same blind spot: open, to be done in the RAG R-050 slice).
 
 ## Index management
 
