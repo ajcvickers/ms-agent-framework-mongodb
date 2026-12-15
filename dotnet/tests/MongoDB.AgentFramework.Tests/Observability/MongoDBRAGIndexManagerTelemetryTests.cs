@@ -1,6 +1,9 @@
 using Microsoft.Extensions.Logging;
 using MongoDB.AgentFramework.Internal.Observability;
+using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.AgentFramework.Tests.RAG;
+using MongoDB.Bson;
+using MongoDB.Driver;
 using System.Diagnostics;
 
 namespace MongoDB.AgentFramework.Tests.Observability;
@@ -11,23 +14,36 @@ namespace MongoDB.AgentFramework.Tests.Observability;
 /// (<see cref="MongoDBRAGIndexManager.ValidateHybridAsync"/>, <see cref="MongoDBRAGIndexManager.CreateHybridAsync"/>,
 /// <see cref="MongoDBRAGIndexManager.EnsureHybridAsync"/>) which internally drive both the Vector and Search
 /// index operations never record more than the outer, single activity/log, and that no index name is ever
-/// exposed as a telemetry tag or log field.
+/// exposed as a telemetry tag or log field. These run on a real Atlas Local server.
 /// </summary>
-public sealed class MongoDBRAGIndexManagerTelemetryTests
+/// <remarks>
+/// Differences from the hand-written double: indexes are real, so a new index lists as PENDING (not queryable) right after
+/// it is created; tests that validate an index they created wait for it to be queryable first (before the capture starts),
+/// and the create/ensure tests check the real listing afterwards (both Hybrid indexes exist, which is what makes "exactly
+/// one activity" meaningful). The old cancellation test cancelled before the call; here the real listing call is in flight
+/// (held by <c>Hang</c>) when the token is cancelled. Activities are isolated from parallel tests by the
+/// <see cref="TelemetryTestScope"/> trace root, as before.
+/// </remarks>
+[Trait("Category", "Integration")]
+[Trait("Category", "integration-index-management")]
+public sealed class MongoDBRAGIndexManagerTelemetryTests : RAGRealServerTestBase
 {
-    [Fact]
+    private const string VectorName = "facade_vector";
+    private const string SearchName = "facade_search";
+    private const string List = "SearchIndexes.ListAsync";
+    private static readonly TimeSpan IndexDeadline = TimeSpan.FromSeconds(30);
+
+    [Fact(Timeout = 60_000)]
     public async Task ListIndexesAsync_RecordsListOperationAndCount()
     {
-        var state = new RAGCollectionState
-        {
-            SearchIndexes = [RAGIndexFixtures.ValidVectorIndex("facade_vector", "embedding", 3)],
-        };
+        await ProvisionAsync(VectorDef(), null);
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        MongoDBRAGIndexManager manager = CreateVectorManager(state);
+        MongoDBRAGIndexManager manager = CreateVectorManager();
 
-        await manager.ListIndexesAsync();
+        IReadOnlyList<MongoDBIndexInfo> listed = await manager.ListIndexesAsync();
 
+        Assert.Single(listed);
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
         Assert.Equal(MongoDBTelemetryFeature.Rag, activity.GetTagItem("feature"));
         Assert.Equal(MongoDBTelemetryOperation.List, activity.GetTagItem("operation"));
@@ -36,13 +52,13 @@ public sealed class MongoDBRAGIndexManagerTelemetryTests
         Assert.All(activity.TagObjects, tag => Assert.NotEqual("index_name", tag.Key));
     }
 
-    [Fact]
+    [Fact(Timeout = 60_000)]
     public async Task GetVectorSearchIndexAsync_WhenMissing_RecordsEmptyOutcome()
     {
-        var state = new RAGCollectionState();
+        Assert.Empty(await RAGSearchHelpers.ListIndexesAsync(Collection));
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        MongoDBRAGIndexManager manager = CreateVectorManager(state);
+        MongoDBRAGIndexManager manager = CreateVectorManager();
 
         MongoDBIndexInfo? index = await manager.GetVectorSearchIndexAsync();
 
@@ -52,14 +68,13 @@ public sealed class MongoDBRAGIndexManagerTelemetryTests
         Assert.Equal(MongoDBTelemetryOutcome.Empty, activity.GetTagItem("outcome"));
     }
 
-    [Fact]
+    [Fact(Timeout = 60_000)]
     public async Task ValidateVectorSearchIndexAsync_WhenMissing_RecordsFailedOutcome()
     {
-        var state = new RAGCollectionState();
         var logger = new RecordingLogger<MongoDBRAGIndexManager>();
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        MongoDBRAGIndexManager manager = CreateVectorManager(state, logger);
+        MongoDBRAGIndexManager manager = CreateVectorManager(logger: logger);
 
         await Assert.ThrowsAsync<MongoDBIndexMissingException>(() => manager.ValidateVectorSearchIndexAsync());
 
@@ -72,20 +87,13 @@ public sealed class MongoDBRAGIndexManagerTelemetryTests
         Assert.All(log.State, pair => Assert.NotEqual("index_name", pair.Key));
     }
 
-    [Fact]
+    [Fact(Timeout = 60_000)]
     public async Task ValidateHybridAsync_OnSuccess_RecordsExactlyOneActivityNotTwoOrThree()
     {
-        var state = new RAGCollectionState
-        {
-            SearchIndexes =
-            [
-                RAGIndexFixtures.ValidVectorIndex("facade_vector", "embedding", 3),
-                RAGIndexFixtures.ValidSearchIndex("facade_search", textFieldNames: ["text"]),
-            ],
-        };
+        await ProvisionAsync(VectorDef(), SearchDef());
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        MongoDBRAGIndexManager manager = CreateHybridManager(state);
+        MongoDBRAGIndexManager manager = CreateHybridManager();
 
         await manager.ValidateHybridAsync();
 
@@ -96,60 +104,66 @@ public sealed class MongoDBRAGIndexManagerTelemetryTests
         Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("outcome"));
     }
 
-    [Fact]
+    [Fact(Timeout = 60_000)]
     public async Task CreateHybridAsync_OnSuccess_RecordsExactlyOneActivityNotTwoOrThree()
     {
-        var state = new RAGCollectionState();
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        MongoDBRAGIndexManager manager = CreateHybridManager(state);
+        MongoDBRAGIndexManager manager = CreateHybridManager();
 
         await manager.CreateHybridAsync();
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
         Assert.Equal(MongoDBTelemetryOperation.EnsureIndex, activity.GetTagItem("operation"));
         Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("outcome"));
+        // Both indexes were really created by that one call.
+        await RAGSearchHelpers.WaitForIndexAsync(Collection, VectorName, queryable: false, IndexDeadline);
+        await RAGSearchHelpers.WaitForIndexAsync(Collection, SearchName, queryable: false, IndexDeadline);
     }
 
-    [Fact]
+    [Fact(Timeout = 60_000)]
     public async Task EnsureVectorSearchIndexAsync_WithWaitUntilReady_RecordsExactlyOneActivityNotTwo()
     {
-        var state = new RAGCollectionState();
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        MongoDBRAGIndexManager manager = CreateVectorManager(state);
+        MongoDBRAGIndexManager manager = CreateVectorManager();
 
-        await manager.EnsureVectorSearchIndexAsync(waitUntilReady: true);
+        MongoDBIndexInfo info = await manager.EnsureVectorSearchIndexAsync(waitUntilReady: true);
 
+        // The internal readiness wait must reuse the outer activity rather than record a second, nested one.
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
         Assert.Equal(MongoDBTelemetryOperation.EnsureIndex, activity.GetTagItem("operation"));
         Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("outcome"));
+        // Real server: the wait returned only once the index was queryable.
+        Assert.Equal(VectorName, info.Name);
+        Assert.True((await RAGSearchHelpers.ListIndexesAsync(Collection)).Single()["queryable"].ToBoolean());
     }
 
-    [Fact]
+    [Fact(Timeout = 60_000)]
     public async Task EnsureHybridAsync_OnSuccess_RecordsExactlyOneActivityNotThree()
     {
-        var state = new RAGCollectionState();
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        MongoDBRAGIndexManager manager = CreateHybridManager(state);
+        MongoDBRAGIndexManager manager = CreateHybridManager();
 
         await manager.EnsureHybridAsync();
 
-        // Internally drives both EnsureVectorSearchIndexCoreAsync and EnsureSearchIndexCoreAsync (each of
-        // which could themselves wait for readiness); only the outer Hybrid operation must be recorded.
+        // Internally drives both the vector and the search ensure (each of which could themselves wait for readiness);
+        // only the outer Hybrid operation must be recorded.
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
         Assert.Equal(MongoDBTelemetryOperation.EnsureIndex, activity.GetTagItem("operation"));
         Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("outcome"));
+        await RAGSearchHelpers.WaitForIndexAsync(Collection, VectorName, queryable: false, IndexDeadline);
+        await RAGSearchHelpers.WaitForIndexAsync(Collection, SearchName, queryable: false, IndexDeadline);
     }
 
-    [Fact]
+    [Fact(Timeout = 60_000)]
     public async Task DropVectorSearchIndexAsync_RecordsDeleteOutcomeAndOmitsIndexName()
     {
-        var state = new RAGCollectionState();
+        await ProvisionAsync(VectorDef(), null);
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        MongoDBRAGIndexManager manager = CreateVectorManager(state);
+        MongoDBRAGIndexManager manager = CreateVectorManager();
 
         await manager.DropVectorSearchIndexAsync();
 
@@ -157,37 +171,39 @@ public sealed class MongoDBRAGIndexManagerTelemetryTests
         Assert.Equal(MongoDBTelemetryOperation.Delete, activity.GetTagItem("operation"));
         Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("outcome"));
         Assert.All(activity.TagObjects, tag => Assert.NotEqual("index_name", tag.Key));
+        await RAGSearchHelpers.WaitForIndexAbsentAsync(Collection, VectorName, IndexDeadline);
     }
 
-    [Fact]
+    [Fact(Timeout = 30_000)]
     public async Task ValidateVectorSearchIndexAsync_WhenCanceled_RecordsCancelledOutcomeDistinctFromFailed()
     {
-        var state = new RAGCollectionState();
+        var injector = FaultInjector.Over(Collection).Hang(List, 1);
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        MongoDBRAGIndexManager manager = CreateVectorManager(state);
+        MongoDBRAGIndexManager manager = CreateVectorManager(injector.Collection);
         using var cts = new CancellationTokenSource();
+
+        // The caller cancels while the validation is parked in the hung listing call.
+        Task validate = manager.ValidateVectorSearchIndexAsync(cancellationToken: cts.Token);
+        await injector.WaitUntilReachedAsync(List, 1, validate);
         cts.Cancel();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => manager.ValidateVectorSearchIndexAsync(cancellationToken: cts.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => validate);
 
+        Assert.Equal(1, injector.CallCount(List));
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
         Assert.Equal(MongoDBTelemetryOutcome.Cancelled, activity.GetTagItem("outcome"));
         Assert.Null(activity.GetTagItem("error_category"));
     }
 
-    private static MongoDBRAGIndexManager CreateVectorManager(
-        RAGCollectionState state, ILogger<MongoDBRAGIndexManager>? logger = null) =>
-        new(RAGCollectionProxy.Create(state), VectorDefinition(), searchDefinition: null, logger);
+    private MongoDBRAGIndexManager CreateVectorManager(
+        IMongoCollection<BsonDocument>? collection = null, ILogger<MongoDBRAGIndexManager>? logger = null) =>
+        new(collection ?? Collection, VectorDef(), searchDefinition: null, logger);
 
-    private static MongoDBRAGIndexManager CreateHybridManager(
-        RAGCollectionState state, ILogger<MongoDBRAGIndexManager>? logger = null) =>
-        new(RAGCollectionProxy.Create(state), VectorDefinition(), SearchDefinition(), logger);
+    private MongoDBRAGIndexManager CreateHybridManager(ILogger<MongoDBRAGIndexManager>? logger = null) =>
+        new(Collection, VectorDef(), SearchDef(), logger);
 
-    private static MongoDBVectorSearchIndexDefinition VectorDefinition() =>
-        new("facade_vector", "embedding", 3);
+    private static MongoDBVectorSearchIndexDefinition VectorDef() => new(VectorName, "embedding", 3);
 
-    private static MongoDBSearchIndexDefinition SearchDefinition() =>
-        new("facade_search", ["text"]);
+    private static MongoDBSearchIndexDefinition SearchDef() => new(SearchName, ["text"]);
 }

@@ -9,7 +9,7 @@ namespace MongoDB.AgentFramework.Tests.Memory;
 /// <summary>
 /// <see cref="MongoDBMemoryIndexManager"/> tests that need a state a real Atlas Local server can't be made to produce on
 /// demand: a rival caller that wins a create race, an index stuck BUILDING or FAILED, a privilege or server error, a
-/// poll that never returns, an update that Atlas Local rejects. Every call goes through a <see cref="FaultInjector"/>
+/// poll that never returns, an update that Atlas Local (before 9) rejects. Every call goes through a <see cref="FaultInjector"/>
 /// over a real collection, so the real server stays behind every call. The only server state ever replaced is an index
 /// listing (BUILDING, FAILED), and each use says what it simulates.
 /// </summary>
@@ -283,22 +283,45 @@ public sealed class MongoDBMemoryIndexManagerFaultTests : MemoryRealServerTestBa
         Assert.Equal(0, injector.CallCount(Create));
     }
 
-    // ---- Update. Atlas Local rejects updateSearchIndex for a vectorSearch index ('Command updateSearchIndex failed:
-    // "mappings" is required.': it validates the new definition as a `search` index, and the command carries no type), so
-    // a successful update can't be exercised here, and no update result is faked. These tests prove what the manager
-    // REQUESTS (the index name and definition it sends), and that the server's rejection surfaces as the manager's
-    // persistence exception. Real Atlas is expected to accept the update.
+    // ---- Update. The server decides what a vector index update does (R-063), so these tests branch on its version.
+    // Atlas Local 8.3.2 (mongot 1.69.0) rejects updateSearchIndex for a vectorSearch index ('Command updateSearchIndex
+    // failed: "mappings" is required.': it validates the new definition as a `search` index, and the command carries no
+    // type); there the tests prove what the manager REQUESTS (the index name and definition it sends) and that the
+    // rejection surfaces as the manager's persistence exception. Atlas Local 9.0.9 (mongot 1.80.0) and real Atlas accept
+    // the update; there the tests assert the success path: the same request, the listing's definition really replaced, the
+    // index READY and queryable afterwards.
     //
-    // NOT expressible on Atlas Local: EnsureThrowsMismatchWhenTheIndexStillDoesNotMatchAfterUpdating (Ensure's
-    // re-inspection after a successful update that left the definition stale). It needs an update that succeeds, and
-    // the update call has no result a rule could replace. Its contract is therefore untested here (see the task report).
+    // Ensure's re-inspection after a successful update that left the definition stale is expressible only where the update
+    // succeeds (9.x and real Atlas): EnsureThrowsMismatchWhenTheUpdatedIndexStillDoesNotMatch replaces the post-update
+    // listing, as the RAG manager's counterpart does. Where the server rejects the update (8.3.2) there is no successful
+    // update to re-inspect.
 
-    // Atlas Local only: this asserts the manager's request AND Atlas Local's rejection of the update, so it would FAIL
-    // against a real Atlas deployment (where the update succeeds). Real-Atlas update coverage is an open question for
-    // the user; there is deliberately no skip and no MONGODB_URI branch.
+    /// <summary>
+    /// Polls the real listing until the index is READY with <paramref name="dimensions"/> dimensions in its latest
+    /// definition; bounded. Atlas Local 9.0.9 lists an updated index as BUILDING with <c>queryable: true</c> for about 3 s.
+    /// </summary>
+    private async Task<BsonDocument> WaitReadyWithDimensionsAsync(int dimensions)
+    {
+        DateTime stop = DateTime.UtcNow + TimeSpan.FromSeconds(30);
+        while (true)
+        {
+            BsonDocument? index = (await ListRealIndexesAsync()).FirstOrDefault(i => i["name"] == FacadeIndex);
+            if (index is not null
+                && index["status"] == "READY"
+                && index["latestDefinition"]["fields"][0]["numDimensions"].ToInt32() == dimensions)
+            {
+                return index;
+            }
+
+            Assert.True(DateTime.UtcNow < stop, $"Index '{FacadeIndex}' was not READY with {dimensions} dimensions within 30 s.");
+            await Task.Delay(TimeSpan.FromMilliseconds(250));
+        }
+    }
+
     [Fact]
     public async Task EnsureUpdatesWhenExistingIndexDoesNotMatchDefinition()
     {
+        TestServerVersion version = await TestServerVersion.GetAsync();
         await PrepareAsync();
         await CreateRealIndexAsync(FacadeIndex, 99);
         var injector = FaultInjector.Over(Collection);
@@ -312,23 +335,71 @@ public sealed class MongoDBMemoryIndexManagerFaultTests : MemoryRealServerTestBa
         });
         MongoDBMemoryIndexManager manager = CreateManager(injector.Collection);
 
-        // The stale index (dimensions=99) is reconciled by an update, never by a create. Atlas Local rejects the update.
-        MongoDBPersistenceException exception =
-            await Assert.ThrowsAsync<MongoDBPersistenceException>(() => manager.EnsureIndexAsync());
+        // The stale index (dimensions=99) is reconciled by an update, never by a create.
+        if (!version.AcceptsVectorSearchIndexUpdate)
+        {
+            // Observed on Atlas Local 8.3.2: the server rejects the update.
+            MongoDBPersistenceException exception =
+                await Assert.ThrowsAsync<MongoDBPersistenceException>(() => manager.EnsureIndexAsync());
 
-        Assert.IsAssignableFrom<MongoException>(exception.InnerException);
+            Assert.IsAssignableFrom<MongoException>(exception.InnerException);
+        }
+        else
+        {
+            // Observed on Atlas Local 9.0.9: the update succeeds and Ensure's re-inspection sees the new definition (the
+            // index is BUILDING for a few seconds, then READY).
+            MongoDBIndexInfo info = await manager.EnsureIndexAsync();
+
+            Assert.Equal(FacadeIndex, info.Name);
+            Assert.NotEqual(MongoDBIndexStatus.Failed, info.Status);
+            BsonDocument listed = await WaitReadyWithDimensionsAsync(3);
+            Assert.True(listed["queryable"].ToBoolean());
+            await manager.ValidateIndexAsync(requireReady: true);
+        }
+
         Assert.Equal(1, injector.CallCount(Update));
         Assert.Equal(0, injector.CallCount(Create));
         Assert.Equal(FacadeIndex, updatedName);
         Assert.Equal(VectorSearchIndexEquivalence.BuildDefinition(Definition()), updatedDefinition);
     }
 
-    // Atlas Local only: this asserts the manager's request AND Atlas Local's rejection of the update, so it would FAIL
-    // against a real Atlas deployment (where the update succeeds). Real-Atlas update coverage is an open question for
-    // the user; there is deliberately no skip and no MONGODB_URI branch.
+    [Fact]
+    public async Task EnsureThrowsMismatchWhenTheUpdatedIndexStillDoesNotMatch()
+    {
+        TestServerVersion version = await TestServerVersion.GetAsync();
+        await PrepareAsync();
+        await CreateRealIndexAsync(FacadeIndex, 99);
+        var injector = FaultInjector.Over(Collection);
+        MongoDBMemoryIndexManager manager = CreateManager(injector.Collection);
+
+        if (!version.AcceptsVectorSearchIndexUpdate)
+        {
+            // Observed on Atlas Local 8.3.2: the server rejects the update, so there is no successful update to re-inspect
+            // (EnsureUpdatesWhenExistingIndexDoesNotMatchDefinition asserts the rejection).
+            await Assert.ThrowsAsync<MongoDBPersistenceException>(() => manager.EnsureIndexAsync());
+            Assert.Equal(1, injector.CallCount(Update));
+            return;
+        }
+
+        // Observed on Atlas Local 9.0.9: the update succeeds. Call 2 of the listing (Ensure's re-inspection after the
+        // update) is given the old definition again, as if the update had not taken effect: a real listing shows the new
+        // one at once, so a stale result can't be produced on demand.
+        injector.ReplaceResult(List, 2, Listing(MemoryIndexDocuments.ValidVectorIndex(FacadeIndex, "embedding", 99)));
+
+        MongoDBIndexMismatchException mismatch =
+            await Assert.ThrowsAsync<MongoDBIndexMismatchException>(() => manager.EnsureIndexAsync());
+
+        Assert.Contains("99", mismatch.Message);
+        Assert.Equal(1, injector.CallCount(Update));
+        Assert.Equal(0, injector.CallCount(Create));
+        // The update really happened (it is the listing that was replaced): the real index now has 3 dimensions.
+        await WaitReadyWithDimensionsAsync(3);
+    }
+
     [Fact]
     public async Task UpdateReplacesDefinitionOfAnExistingIndexOnlyWhenExplicitlyCalled()
     {
+        TestServerVersion version = await TestServerVersion.GetAsync();
         await PrepareAsync();
         await CreateRealIndexAsync(FacadeIndex, 99);
         var injector = FaultInjector.Over(Collection);
@@ -348,9 +419,24 @@ public sealed class MongoDBMemoryIndexManagerFaultTests : MemoryRealServerTestBa
         await Assert.ThrowsAsync<MongoDBIndexMismatchException>(() => manager.ValidateIndexAsync(requireReady: false));
         Assert.Equal(0, injector.CallCount(Update));
 
-        // Positive: the explicit call updates once, with the manager's name and definition (and the server's rejection
-        // surfaces as the manager's persistence exception).
-        await Assert.ThrowsAsync<MongoDBPersistenceException>(() => manager.UpdateIndexAsync());
+        // Positive: the explicit call updates once, with the manager's name and definition.
+        if (!version.AcceptsVectorSearchIndexUpdate)
+        {
+            // Observed on Atlas Local 8.3.2: the server's rejection surfaces as the manager's persistence exception.
+            await Assert.ThrowsAsync<MongoDBPersistenceException>(() => manager.UpdateIndexAsync());
+        }
+        else
+        {
+            // Observed on Atlas Local 9.0.9: the update succeeds; the definition is replaced, and the index is BUILDING for a
+            // few seconds, then READY.
+            await manager.UpdateIndexAsync();
+
+            BsonDocument listed = await WaitReadyWithDimensionsAsync(3);
+            Assert.True(listed["queryable"].ToBoolean());
+            Assert.Single(await ListRealIndexesAsync());
+            await manager.ValidateIndexAsync(requireReady: true);
+            Assert.Equal(0, injector.CallCount(Create));
+        }
 
         Assert.Equal(1, injector.CallCount(Update));
         Assert.Equal(FacadeIndex, updatedName);
