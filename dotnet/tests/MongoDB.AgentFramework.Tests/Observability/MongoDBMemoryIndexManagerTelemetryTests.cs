@@ -1,6 +1,9 @@
 using Microsoft.Extensions.Logging;
 using MongoDB.AgentFramework.Internal.Observability;
+using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.AgentFramework.Tests.Memory;
+using MongoDB.Bson;
+using MongoDB.Driver;
 using System.Diagnostics;
 
 namespace MongoDB.AgentFramework.Tests.Observability;
@@ -9,20 +12,20 @@ namespace MongoDB.AgentFramework.Tests.Observability;
 /// Proves <see cref="MongoDBMemoryIndexManager"/>'s public entry points each emit exactly one telemetry
 /// activity/log using only the authorized operation vocabulary, that <see cref="MongoDBMemoryIndexManager.EnsureIndexAsync"/>
 /// waiting for readiness never produces a duplicate nested activity/log for its internal wait, and that no
-/// index name is ever exposed as a telemetry tag or log field.
+/// index name is ever exposed as a telemetry tag or log field. These run on a real Atlas Local server.
 /// </summary>
-public sealed class MongoDBMemoryIndexManagerTelemetryTests
+[Trait("Category", "Integration")]
+[Trait("Category", "integration-index-management")]
+public sealed class MongoDBMemoryIndexManagerTelemetryTests : MemoryRealServerTestBase
 {
     [Fact]
     public async Task ListIndexesAsync_RecordsListOperationAndCount()
     {
-        var state = new MemoryCollectionState
-        {
-            SearchIndexes = [MemoryIndexFixtures.ValidVectorIndex("facade_vector", "embedding", 3)],
-        };
+        await PrepareAsync();
+        await CreateRealIndexAsync();
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        MongoDBMemoryIndexManager manager = CreateManager(state);
+        MongoDBMemoryIndexManager manager = CreateManager();
 
         await manager.ListIndexesAsync();
 
@@ -37,10 +40,10 @@ public sealed class MongoDBMemoryIndexManagerTelemetryTests
     [Fact]
     public async Task GetIndexAsync_WhenMissing_RecordsEmptyOutcome()
     {
-        var state = new MemoryCollectionState();
+        await PrepareAsync();
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        MongoDBMemoryIndexManager manager = CreateManager(state);
+        MongoDBMemoryIndexManager manager = CreateManager();
 
         MongoDBIndexInfo? index = await manager.GetIndexAsync();
 
@@ -54,11 +57,11 @@ public sealed class MongoDBMemoryIndexManagerTelemetryTests
     [Fact]
     public async Task ValidateIndexAsync_WhenMissing_RecordsFailedOutcome()
     {
-        var state = new MemoryCollectionState();
+        await PrepareAsync();
         var logger = new RecordingLogger<MongoDBMemoryIndexManager>();
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        MongoDBMemoryIndexManager manager = CreateManager(state, logger);
+        MongoDBMemoryIndexManager manager = CreateManager(logger: logger);
 
         await Assert.ThrowsAsync<MongoDBIndexMissingException>(() => manager.ValidateIndexAsync());
 
@@ -68,34 +71,61 @@ public sealed class MongoDBMemoryIndexManagerTelemetryTests
         Assert.NotNull(activity.GetTagItem("error_category"));
 
         RecordedLogEntry log = Assert.Single(logger.Entries);
-        Assert.DoesNotContain("facade_vector", log.Message, StringComparison.Ordinal);
+        // The failure the caller gets names the index (MongoDBIndexMissingException: "Vector Search index 'facade_vector'
+        // does not exist"), so this guards against the log copying the exception message. It is a leak guard on a
+        // fixed log template, not proof of what the template says; the field check below covers the structured state.
+        Assert.DoesNotContain(FacadeIndex, log.Message, StringComparison.Ordinal);
         Assert.All(log.State, pair => Assert.NotEqual("index_name", pair.Key));
     }
 
     [Fact]
     public async Task EnsureIndexAsync_WithWaitUntilReady_RecordsExactlyOneActivityNotTwo()
     {
-        var state = new MemoryCollectionState();
+        await PrepareAsync();
+        // Listing calls: 1 finds the index missing, 2 re-inspects it after the create, 3 onward are the readiness wait.
+        // Calls 3 and 4 are replaced with a BUILDING listing (the server's own reply is read and discarded), so the wait
+        // has to poll at least twice more whatever the real index is doing; the real listing is back from call 5.
+        BsonDocument building = MemoryIndexDocuments.ValidVectorIndex(
+            FacadeIndex, "embedding", 3, status: "BUILDING", queryable: false);
+        var injector = FaultInjector.Over(Collection);
+        foreach (int call in new[] { 3, 4 })
+        {
+            injector.ReplaceResult<IAsyncCursor<BsonDocument>>(
+                "SearchIndexes.ListAsync",
+                call,
+                real =>
+                {
+                    real.Dispose();
+                    return new ListCursor<BsonDocument>([building]);
+                });
+        }
+
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        MongoDBMemoryIndexManager manager = CreateManager(state);
+        MongoDBMemoryIndexManager manager = CreateManager(injector.Collection);
 
-        await manager.EnsureIndexAsync(waitUntilReady: true);
+        await manager.EnsureIndexAsync(
+            waitUntilReady: true, timeout: TimeSpan.FromMinutes(2), pollInterval: TimeSpan.FromMilliseconds(50));
 
         // The internal readiness wait must reuse EnsureIndexAsync's own outer activity/log rather than
         // recording a second, nested one for WaitUntilReadyCoreAsync.
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
         Assert.Equal(MongoDBTelemetryOperation.EnsureIndex, activity.GetTagItem("operation"));
         Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("outcome"));
+        // The wait looped: it saw both replaced BUILDING listings before the real one.
+        Assert.True(injector.CallCount("SearchIndexes.ListAsync") >= 5);
+        Assert.True((await ListRealIndexesAsync()).Single()["queryable"].ToBoolean());
     }
 
     [Fact]
     public async Task DropIndexAsync_RecordsDeleteOutcomeAndOmitsIndexName()
     {
-        var state = new MemoryCollectionState();
+        await PrepareAsync();
+        await CreateRealIndexAsync();
+        await WaitQueryableAsync(FacadeIndex);
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        MongoDBMemoryIndexManager manager = CreateManager(state);
+        MongoDBMemoryIndexManager manager = CreateManager();
 
         await manager.DropIndexAsync();
 
@@ -105,28 +135,29 @@ public sealed class MongoDBMemoryIndexManagerTelemetryTests
         Assert.All(activity.TagObjects, tag => Assert.NotEqual("index_name", tag.Key));
     }
 
-    [Fact]
+    [Fact(Timeout = 30_000)]
     public async Task ValidateIndexAsync_WhenCanceled_RecordsCancelledOutcomeDistinctFromFailed()
     {
-        var state = new MemoryCollectionState();
+        await PrepareAsync();
+        var injector = FaultInjector.Over(Collection).Hang("SearchIndexes.ListAsync", 1);
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        MongoDBMemoryIndexManager manager = CreateManager(state);
+        MongoDBMemoryIndexManager manager = CreateManager(injector.Collection);
         using var cts = new CancellationTokenSource();
+
+        // The caller cancels while the validation is parked in the hung listing call.
+        Task validate = manager.ValidateIndexAsync(cancellationToken: cts.Token);
+        await injector.WaitUntilReachedAsync("SearchIndexes.ListAsync", 1, validate);
         cts.Cancel();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => manager.ValidateIndexAsync(cancellationToken: cts.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => validate);
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
         Assert.Equal(MongoDBTelemetryOutcome.Cancelled, activity.GetTagItem("outcome"));
         Assert.Null(activity.GetTagItem("error_category"));
     }
 
-    private static MongoDBMemoryIndexManager CreateManager(
-        MemoryCollectionState state, ILogger<MongoDBMemoryIndexManager>? logger = null) =>
-        new(MemoryCollectionProxy.Create(state), Definition(), logger);
-
-    private static MongoDBVectorSearchIndexDefinition Definition() =>
-        new("facade_vector", "embedding", 3);
+    private MongoDBMemoryIndexManager CreateManager(
+        IMongoCollection<BsonDocument>? collection = null, ILogger<MongoDBMemoryIndexManager>? logger = null) =>
+        new(collection ?? Collection, new MongoDBVectorSearchIndexDefinition(FacadeIndex, "embedding", 3), logger);
 }

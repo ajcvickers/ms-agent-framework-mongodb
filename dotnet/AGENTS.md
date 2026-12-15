@@ -11,10 +11,11 @@ Fast loop: unit tests and double-based tests only, no Docker, ~7 s.
 dotnet test MongoDB.AgentFramework.slnx --framework net11.0 --filter "Category!=Integration"
 ```
 
-The fast loop still runs the Memory and RAG double-based behavior tests and the pure unit tests. For Persistence and
-History it now covers only tests that need no server: option and input validation, constructors, lifecycle, and a few
-pure-validation tests over `LazyCollection` (a real, never-used client). Their behavior tests are `Integration`
-(`integration-persistence`, `integration-history`) and need Docker.
+The fast loop still runs RAG's double-based behavior tests and the pure unit tests. For Persistence, History and
+Memory it now covers only tests that need no server: option and input validation, constructors, lifecycle and
+ownership over lazy clients, and a few offline tests over `LazyCollection` (a real, never-used client), some behind a
+`FaultInjector`. Their behavior tests are `Integration` (`integration-persistence`, `integration-history`,
+`integration-memory`, `integration-index-management`) and need Docker.
 
 Full loop: every test on every test target framework, needs Docker, ~45 s.
 
@@ -43,6 +44,15 @@ The integration-test contract (`AtlasLocalFixture`, `MongoTestEnvironment` and `
 - Create the test database with `MongoTestEnvironment.CreateDatabaseName(...)` and drop it in `DisposeAsync`.
   `RealDatabase.CreateAsync(...)` does both (it also starts the container and disposes the client), and
   `History/HistoryRealServerTestBase` wraps it for the History tests.
+
+Atlas Local notes (behaviour that bit the Memory slice; not rules): an identical duplicate `createSearchIndex` is a
+no-op (a real "already exists" needs a differing definition); the loser of two overlapping creates of the SAME index
+gets "duplicate index names for the same collection" (`MongoDBSearchIndexes.IsAlreadyExists` recognises it);
+`updateSearchIndex` is rejected for vector indexes; a created vector index is Building for about a second and then
+queryable, and a search right after a store can return nothing for about a second (use the `MemoryRealServerTestBase`
+helpers). The two Memory update tests document Atlas Local's rejection and would fail on a real Atlas deployment
+(`MONGODB_URI`), so the weekly real-Atlas job's `integration-index-management` run is expected to fail on them until
+their follow-up (a real-Atlas update test) is done.
 
 `net472` runtime tests, Windows only and manual: `scripts/run-net472-tests.ps1` runs the `net472` tests. CI's Windows job
 runs only `Category!=Integration` and has no Docker. It needs Docker Desktop in Linux-container mode, or `-MongoUri`;
@@ -119,9 +129,15 @@ A vulnerable floor fails restore (NuGetAudit, NU1901-NU1904, as errors) and the 
   wrappers are `FaultInjector` and its sibling `LostCommitReply`, both in `Infrastructure/`. `FaultInjector` is a
   forwarding proxy over a real collection that can fail, hang or hook the nth call (before it with `FailBefore`/`OnCall`,
   or after it has completed with `FailAfter`/`OnCallCompleted`), with hooks that can see the call's arguments, and can
-  replace a call's result (`ReplaceResult`). `LostCommitReply` wraps a collection, and the client and sessions reached
-  through it, so a transaction commits on the server but the caller sees a connection failure; it composes with
-  `FaultInjector`. A new double needs the user's approval.
+  replace a call's result (`ReplaceResult`, `ReplaceResultFromCall`). It also covers search-index calls
+  (`SearchIndexes.<Method>`). `ReplaceResult`/`ReplaceResultFromCall` may substitute only a result the server can't be
+  made to produce on demand: an unacknowledged `DeleteResult`, a FAILED or long-BUILDING index listing, or an empty
+  "not yet listed"/"vanished" listing for races. It never fakes a success, and each use carries a comment naming what
+  it simulates. Never run `clock.RunAsync` (it advances the fake clock continuously) over real server calls; use the
+  injector's `Reached`/`WaitUntilReachedAsync` plus an `ObservedClock` (`Memory/ObservedClock.cs`) handshake.
+  `LostCommitReply` wraps a collection, and the client and sessions reached through it, so a transaction commits on the
+  server but the caller sees a connection failure; it composes with `FaultInjector`. A new double needs the user's
+  approval.
 - Don't commit with failing tests, or with newly `Skip`ped tests. Every `Skip` cites an `R-NNN` from
   `docs/review-feedback.md`.
 - Log every decision and change in `docs/worklog.md`, newest last (format in its header; never reuse or renumber an
@@ -149,9 +165,14 @@ A vulnerable floor fails restore (NuGetAudit, NU1901-NU1904, as errors) and the 
   `net472` on Windows only (`$(NetFrameworkTfm)`, `tests/Directory.Build.props`); `tests/IngestionSamples.Tests`
   targets `net11.0;net10.0`. To compile the `net472` tests on macOS/Linux (they can't run there), pass
   `-p:NetFrameworkTfm=net472`.
-- The Persistence doubles are gone (R-050, L-050), and so are History's (R-050, History slice); Memory and RAG still have
-  `DispatchProxy` doubles beside the tests that use them, `tests/MongoDB.AgentFramework.Tests/<Feature>/*TestDoubles.cs`
-  (e.g. `Memory/MemoryTestDoubles.cs`), until their R-050 slices. `FaultInjector` and `LostCommitReply` are in `Infrastructure/`. A `DispatchProxy` subclass (this includes the `FaultInjector` and `LostCommitReply` proxies), and every type in its signatures, must be `public`, because .NET Framework's proxy generator can't derive from a non-public type (`TypeLoadException: Access is denied`, `net472` only, so a Mac run won't show it); `tests/IngestionSamples.Tests` uses `Fake*.cs`.
+- The Persistence, History and Memory server doubles are gone (R-050); RAG still has its own `DispatchProxy` doubles in
+  `RAG/RAGTestDoubles.cs` (with its own `FakeMongoClientProxy`, `ListCursor<T>` and `RecordingEmbeddingGenerator`)
+  until its R-050 slice. `Memory/MemoryTestDoubles.cs` keeps only the embedding-model stand-in and a cursor helper.
+  `FaultInjector` and `LostCommitReply` are in `Infrastructure/`.
+  A `DispatchProxy` subclass (this includes the `FaultInjector` and `LostCommitReply` proxies), and every type in its
+  signatures, must be `public`, because .NET Framework's proxy generator can't derive from a non-public type
+  (`TypeLoadException: Access is denied`, `net472` only, so a Mac run won't show it);
+  `tests/IngestionSamples.Tests` uses `Fake*.cs`.
 - End-to-end tests: `tests/MongoDB.AgentFramework.Tests/EndToEnd/`.
 - Public API baseline: `src/MongoDB.AgentFramework/PublicAPI.{Shipped,Unshipped}.txt`. An RS0016/RS0017 build
   failure means the public API changed; update `PublicAPI.Unshipped.txt` deliberately.

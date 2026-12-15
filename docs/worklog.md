@@ -1237,3 +1237,46 @@ with `FakeTimeProvider`. Choices, made with the user:
   and never asserts that a cancellation happened; R-049.
 - **Verified:** as L-060.
 
+
+### L-063 · 2026-12-14 · decision · Memory tests run on the real server; `FaultInjector` wraps search indexes (R-050, third slice)
+
+- **Decision:** every Memory test that ran on `MemoryCollectionProxy`/`MemoryCollectionState` (provider, index manager, telemetry, deadline) runs on Atlas Local, or in the
+  Docker-free loop when it makes no server call. The user chose, for the index manager's scripted states, to widen `FaultInjector` rather than keep a search-index double.
+  Spec `docs/superpowers/specs/2026-12-14-memory-real-server-tests-design.md`, plan `.../plans/2026-12-14-memory-real-server-tests.md` (both untracked).
+- **Rulings taken while carrying it out:** `ReplaceResult`/`ReplaceResultFromCall` on `SearchIndexes.ListAsync` may fabricate listings the server can't produce on demand
+  (FAILED, long BUILDING, and an empty "not yet listed" or "vanished" listing for races); it never fakes a success, and each use carries a comment. This is wider than the spec's
+  FAILED/BUILDING wording. Memory's fake-client doubles were deleted too: the plan assumed RAG used them, but RAG has its own copies.
+- **`net472` runtime gap:** accepted again for the moved tests (as L-051); `scripts/run-net472-tests.ps1` is the mitigation.
+
+### L-064 · 2026-12-14 · change · Memory tests moved onto Atlas Local; the Memory doubles are deleted (R-050)
+
+- **Tooling:** `FaultInjector` wraps `collection.SearchIndexes` (rule names `SearchIndexes.<Method>`, same rule kinds) and gains `ReplaceResultFromCall`; its overlap rule rejects only
+  real overlaps. New `Memory/MemoryRealServerTestBase` (bounded helpers for an index that is still building and a search that lags a store; a control-document form for "returns
+  nothing"), `ObservedClock` (a `FakeTimeProvider` that records timer due times, so a test advances the clock only once the code is sitting in its delay), `ExceptionChain`,
+  `ServerErrors.CommandFailed(code, codeName, message)`.
+- **Moved:** the provider behavior, contract and integration tests, the index manager tests (real indexes for create, ensure, drop, mismatch and races; injected listings for FAILED,
+  BUILDING, privilege errors and hangs), ownership and readiness, the Memory telemetry and deadline tests. Constructor, lifecycle and ownership tests use real lazy clients and run
+  without Docker. Deleted: `MemoryCollectionProxy`, `MemoryCollectionState`, Memory's search-index manager proxy, the fake database and delete-result doubles, `MemoryIndexFixtures`
+  and Memory's `FakeMongoClient*`. `RecordingEmbeddingGenerator` and `ListCursor<T>` stay in `Memory/MemoryTestDoubles.cs` (RAG has its own copies).
+- **Added by the move:** a Review Focus set (two scopes never cross through search, list, delete and clear-session; an empty result is genuinely empty; request shapes on the wire),
+  a deadline test where the embedding step hangs, and a coverage pass. Provider line coverage with Docker went from about 86% to 100%, the index manager from about 97% to 99%.
+  Docker-free (what the Windows `net472` job runs) the provider went from about 82% to 78% and the index manager from about 92% to 56%: create, ensure, update, get and wait need a
+  real listing, and a stand-in for one would be a new double. Accepted by the user.
+- **Flake loop:** ten runs of the real-server Memory categories, about 21 s each; the only failure was the concurrent-`Ensure` test, fixed in L-066.
+- **Not verified:** `net472` at runtime, Windows CI for this slice, the weekly real-Atlas job (now runs the whole Memory suite; never timed).
+
+### L-065 · 2026-12-14 · decision · Atlas Local can't run a vector index update; the gap is accepted and filed (R-063)
+
+- **Finding:** Atlas Local rejects `updateSearchIndex` for vector search indexes (`"mappings" is required`), so a successful update can't be produced there.
+- **Decision (user):** the two update tests assert the manager's request and the server's rejection; `EnsureThrowsMismatchWhenTheIndexStillDoesNotMatchAfterUpdating` is not migrated, so
+  `Ensure`'s re-inspection after a successful update is untested; filed as R-063. The weekly real-Atlas job's `integration-index-management` run is expected to fail on the two update tests until
+  R-063 is done.
+
+### L-066 · 2026-12-15 · change · Search index create recognises Atlas Local's "duplicate index names" error (R-062)
+
+- **Why:** the real server showed what the double hid: when several `Ensure` calls create the same index at once, the loser's `createSearchIndexes` fails with
+  `duplicate index names for the same collection` (not code 68, no "already exists"). `MongoDBSearchIndexes.IsAlreadyExists` missed it, so `Ensure` threw `MongoDBPersistenceException`
+  instead of being idempotent (4 of 10 runs of the concurrent test). The shared helper means the RAG index manager had the same problem.
+- **Change:** `IsAlreadyExists` also matches `duplicate index names`; a unit case pins the message shape and the concurrent test now passes. The idempotent `Ensure` re-inspects after an
+  already-exists failure, and `Create*` still reports `MongoDBIndexAlreadyExistsException`, so the wider match hides nothing there. The user decided to fix it.
+- **Verified:** concurrent test 10 of 10; full suite on `net8.0`, `net10.0`, `net11.0`.
