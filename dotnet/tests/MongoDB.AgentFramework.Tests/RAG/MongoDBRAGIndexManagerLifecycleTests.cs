@@ -1,3 +1,7 @@
+using MongoDB.AgentFramework.Tests.Infrastructure;
+using MongoDB.Bson;
+using MongoDB.Driver;
+
 namespace MongoDB.AgentFramework.Tests.RAG;
 
 /// <summary>
@@ -13,28 +17,38 @@ public sealed class MongoDBRAGIndexManagerLifecycleTests
     [Fact]
     public async Task InjectedResourcesRemainCallerOwned()
     {
-        var state = new RAGCollectionState();
+        using var client = new MongoClient(LazyCollection.UnreachableConnectionString("rag-injected"));
         MongoDBRAGIndexManager manager = new(
-            RAGCollectionProxy.Create(state),
+            client.GetDatabase("database").GetCollection<BsonDocument>("chunks"),
             vectorDefinition: new MongoDBVectorSearchIndexDefinition("facade_vector", "embedding", 3));
 
         Assert.False(manager.OwnsClient);
         await manager.DisposeAsync();
         await manager.DisposeAsync();
+
+        // The caller's client is still usable: an operation fails only because no server is reachable, not because
+        // the manager disposed the client.
+        await Assert.ThrowsAsync<TimeoutException>(() => client.ListDatabaseNamesAsync());
     }
 
     [Fact]
     public async Task ConnectionStringConstructorOwnsAndDisposesClientIdempotently()
     {
+        MongoClient? created = null;
         MongoDBRAGIndexManager manager = new(
             "mongodb://localhost:27017",
             "database",
             "chunks",
-            vectorDefinition: new MongoDBVectorSearchIndexDefinition("facade_vector", "embedding", 3));
+            new MongoDBVectorSearchIndexDefinition("facade_vector", "embedding", 3),
+            searchDefinition: null,
+            clientFactory: _ => created = new MongoClient(LazyCollection.UnreachableConnectionString("rag-owned")));
 
         Assert.True(manager.OwnsClient);
         await manager.DisposeAsync();
         await manager.DisposeAsync();
+
+        Assert.NotNull(created);
+        Assert.Throws<ObjectDisposedException>(() => created!.GetDatabase("database"));
     }
 
     [Fact]
@@ -53,7 +67,7 @@ public sealed class MongoDBRAGIndexManagerLifecycleTests
             clientFactory: _ =>
             {
                 clientFactoryInvoked = true;
-                return FakeMongoClientProxy.Create(new FakeMongoClientState());
+                return new MongoClient(LazyCollection.UnreachableConnectionString("rag"));
             }));
 
         Assert.False(clientFactoryInvoked);
@@ -76,7 +90,7 @@ public sealed class MongoDBRAGIndexManagerLifecycleTests
             clientFactory: _ =>
             {
                 clientFactoryInvoked = true;
-                return FakeMongoClientProxy.Create(new FakeMongoClientState());
+                return new MongoClient(LazyCollection.UnreachableConnectionString("rag"));
             }));
 
         Assert.False(clientFactoryInvoked);
@@ -85,21 +99,77 @@ public sealed class MongoDBRAGIndexManagerLifecycleTests
     [Fact]
     public void ConnectionStringConstructorDisposesOwnedClientWhenLaterValidationFails()
     {
-        var clientState = new FakeMongoClientState
-        {
-            GetDatabaseException = new InvalidOperationException("boom"),
-        };
+        MongoClient? created = null;
 
-        Assert.Throws<InvalidOperationException>(() => new MongoDBRAGIndexManager(
+        // "a.b" passes the manager's own name checks, but the driver rejects a database name containing '.' when the
+        // manager resolves its collection, after the owned client exists.
+        Assert.ThrowsAny<ArgumentException>(() => new MongoDBRAGIndexManager(
             "mongodb://localhost:27017",
-            "database",
+            "a.b",
             "chunks",
             new MongoDBVectorSearchIndexDefinition("facade_vector", "embedding", 3),
             searchDefinition: null,
-            clientFactory: _ => FakeMongoClientProxy.Create(clientState)));
+            clientFactory: _ => created = new MongoClient(LazyCollection.UnreachableConnectionString("rag-later"))));
 
         // The client was created by the factory before GetDatabase failed; since no MongoDBRAGIndexManager
         // instance is ever returned to the caller, the constructor itself must dispose it or it would leak.
-        Assert.Equal(1, clientState.DisposeCount);
+        Assert.NotNull(created);
+        using MongoClient client = created!;
+        Assert.Throws<ObjectDisposedException>(() => client.GetDatabase("database"));
+    }
+
+    [Fact]
+    public void ConstructorRequiresAtLeastOneDefinition()
+    {
+        MongoDBConfigurationException exception = Assert.Throws<MongoDBConfigurationException>(
+            () => new MongoDBRAGIndexManager(LazyCollection.Create()));
+
+        Assert.Contains("vectorDefinition", exception.Message);
+    }
+
+    [Fact]
+    public async Task GetVectorSearchIndexThrowsConfigurationWhenNotConfigured()
+    {
+        MongoDBRAGIndexManager manager = new(
+            LazyCollection.Create(),
+            searchDefinition: new MongoDBSearchIndexDefinition("facade_search", ["text"]));
+
+        await Assert.ThrowsAsync<MongoDBConfigurationException>(() => manager.GetVectorSearchIndexAsync());
+    }
+
+    [Fact]
+    public async Task GetSearchIndexThrowsConfigurationWhenNotConfigured()
+    {
+        MongoDBRAGIndexManager manager = new(
+            LazyCollection.Create(),
+            vectorDefinition: new MongoDBVectorSearchIndexDefinition("facade_vector", "embedding", 3));
+
+        await Assert.ThrowsAsync<MongoDBConfigurationException>(() => manager.GetSearchIndexAsync());
+    }
+
+    [Fact]
+    public async Task ValidateHybridRequiresBothDefinitionsConfigured()
+    {
+        MongoDBRAGIndexManager manager = new(
+            LazyCollection.Create(),
+            new MongoDBVectorSearchIndexDefinition("facade_vector", "embedding", 3));
+
+        await Assert.ThrowsAsync<MongoDBConfigurationException>(() => manager.ValidateHybridAsync());
+    }
+
+    [Fact]
+    public async Task InjectedCollectionRemainsCallerOwned()
+    {
+        using var client = new MongoClient(LazyCollection.UnreachableConnectionString("rag-hybrid"));
+        MongoDBRAGIndexManager manager = new(
+            client.GetDatabase("database").GetCollection<BsonDocument>("documents"),
+            new MongoDBVectorSearchIndexDefinition("facade_vector", "embedding", 3),
+            new MongoDBSearchIndexDefinition("facade_search", ["text"]));
+
+        await manager.DisposeAsync();
+        await manager.DisposeAsync();
+
+        Assert.False(manager.OwnsClient);
+        await Assert.ThrowsAsync<TimeoutException>(() => client.ListDatabaseNamesAsync());
     }
 }

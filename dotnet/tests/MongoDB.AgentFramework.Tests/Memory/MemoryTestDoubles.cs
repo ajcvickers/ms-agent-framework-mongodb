@@ -6,8 +6,8 @@ namespace MongoDB.AgentFramework.Tests.Memory;
 
 // Memory has no server doubles left: its behavior tests run on Atlas Local. This file (kept under its old name)
 // holds only two helpers: RecordingEmbeddingGenerator, the embedding-model stand-in used by the Memory and EndToEnd
-// tests, and ListCursor<T>, a cursor helper used by the Memory fault tests. RAG has its own copies of both (and of
-// its client double) in RAG/RAGTestDoubles.cs, in its own namespace, until its R-050 slice.
+// tests, and ListCursor<T>, a cursor helper used by the Memory fault tests. RAG has its own
+// copies of both in RAG/RAGTestSupport.cs, in its own namespace.
 
 internal sealed class RecordingEmbeddingGenerator :
     IEmbeddingGenerator<string, Embedding<float>>

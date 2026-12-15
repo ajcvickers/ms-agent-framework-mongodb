@@ -3,7 +3,7 @@
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using MongoDB.AgentFramework.Tests.RAG;
-using MongoDB.Bson;
+using static MongoDB.AgentFramework.Tests.RAG.RAGChunkDocuments;
 
 namespace MongoDB.AgentFramework.Tests.EndToEnd;
 
@@ -12,19 +12,22 @@ namespace MongoDB.AgentFramework.Tests.EndToEnd;
 /// replays retrieved chunks next to a fresh injection from the second turn on. These tests pin the supported fix:
 /// an external-only store filter on that provider.
 /// </summary>
-public sealed class InMemoryHistoryInteropTests
+[Trait("Category", "Integration")]
+[Trait("Category", "integration-rag")]
+public sealed class InMemoryHistoryInteropTests : RAGRealServerTestBase
 {
     private const string RetrievedText = "Widgets ship in blue for tenant A.";
 
     [Fact]
     public async Task ExternalOnlyStoreFilterKeepsRagContextOutOfInMemoryHistory()
     {
-        var state = new RAGCollectionState { Results = [ChunkDocument()] };
-        var ragProvider = new MongoDBRAGProvider(
-            RAGCollectionProxy.Create(state),
-            new RecordingEmbeddingGenerator(),
-            3,
+        await SeedAsync(Chunk("chunk-1", RetrievedText, QueryEmbedding, "tenant-a"));
+        await ProvisionAsync(vector: true, search: false);
+        MongoDBRAGProvider ragProvider = CreateProvider(
             new MongoDBRAGProviderOptions { SearchMode = MongoDBSearchMode.VectorAnn });
+
+        // Atlas Search indexes the seeded chunk asynchronously: wait until a search returns it, so both runs do.
+        await RAGSearchHelpers.SearchUntilCountAsync(ragProvider, "blue widgets", 1, TimeSpan.FromSeconds(30));
         var chatClient = new RecordingChatClient("first-reply", "second-reply");
         var agent = new ChatClientAgent(
             chatClient,
@@ -42,7 +45,6 @@ public sealed class InMemoryHistoryInteropTests
         AgentSession session = await agent.CreateSessionAsync();
 
         await agent.RunAsync("blue widgets", session);
-        state.Results = [ChunkDocument()]; // The test double's mapping consumes the document it returns.
         await agent.RunAsync("more blue widgets", session);
 
         Assert.Equal(2, chatClient.Requests.Count);
@@ -53,7 +55,4 @@ public sealed class InMemoryHistoryInteropTests
                 message => message.Text?.Contains(RetrievedText, StringComparison.Ordinal) == true);
         }
     }
-
-    private static BsonDocument ChunkDocument() =>
-        new() { { "_id", "chunk-1" }, { "text", RetrievedText }, { "_ragScore", 0.9 } };
 }

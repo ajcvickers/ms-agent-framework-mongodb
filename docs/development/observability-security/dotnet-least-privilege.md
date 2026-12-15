@@ -38,12 +38,9 @@ operation, never implicit at construction/agent-hook time) and
 **RAG's runtime role deserves emphasis**: unlike every other feature, RAG's runtime identity needs no write
 privilege at all. `MongoDBRAGProvider.SearchAsync` and its supporting validation methods only ever issue
 `aggregate`/`listSearchIndexes`/`runCommand` (buildInfo capability check) calls; there is no code path anywhere in
-`MongoDBRAGProvider` that inserts, updates, replaces, upserts, or deletes a document. This is enforced
-incidentally by every RAG test's fake collection double (`RAGCollectionProxy`,
-`dotnet/tests/MongoDB.AgentFramework.Tests/RAG/RAGTestDoubles.cs`), which only implements
-`AggregateAsync`/`get_SearchIndexes`/`get_Database`/`get_DocumentSerializer`/`get_Settings` and throws
-`NotSupportedException` for anything else -- a mutating call from `MongoDBRAGProvider` would immediately fail
-every existing RAG test, not only a dedicated one.
+`MongoDBRAGProvider` that inserts, updates, replaces, upserts, or deletes a document. The RAG tests run against a real Atlas
+Local server (the old restricted fake collection double is gone), so this property rests on the code
+itself: `MongoDBRAGProvider` only ever calls the read operations listed above.
 
 ## Exact built-in/custom MongoDB role names remain deployment-specific
 

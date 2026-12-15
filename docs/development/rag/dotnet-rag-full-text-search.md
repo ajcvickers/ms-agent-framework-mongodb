@@ -128,8 +128,8 @@ Memory's `EnsureVectorSearchIndexAsync`/`ValidateVectorSearchIndexAsync` pattern
   as a capability-detection concern rather than a generic retrieval failure.
 - `OperationCanceledException` always propagates unchanged, never wrapped.
 
-Tests live in `MongoDBRAGSearchIndexValidationTests`, using a new `RAGSearchIndexManagerProxy` test double (faking
-`SearchIndexes.ListAsync`, mirroring Memory's equivalent proxy) and a settable-clock `FakeTimeProvider`. They cover:
+Tests live in `MongoDBRAGSearchIndexValidationTests`, running against real Atlas Local search indexes (with `FaultInjector` over
+`SearchIndexes.ListAsync` for call counts and for index definitions the server refuses to hold) and a settable-clock `FakeTimeProvider`. They cover:
 missing index, wrong index type, missing/wrong-type configured text field, nested dotted field paths, dynamic-
 mapping field-skip (both the boolean and object `mappings.dynamic` shapes), a malformed `mappings.dynamic` shape, a
 multi-type field mapping accepted because any applicable definition is text-compatible, a multi-type field mapping
@@ -197,6 +197,10 @@ translation to `MongoDBTimeoutException` through the same `WithDeadlineAsync` wr
 on this path. Result mapping (`MapId`, `MapScore`, `RawDocument` preservation, metadata/source resolution) is
 identical to the vector pipeline, since both pipelines route through the same `MapResult`.
 
+A FullText search against a missing or unbuilt search index returns nothing, with no error; the opt-in
+`MongoDBRAGProviderOptions.DiagnoseEmptySearch` inspects the search index after an empty search and logs a warning
+(see [the vector-search page](dotnet-rag-vector-search.md)).
+
 ## `MongoDBRAGContextProvider`
 
 No changes were required: the adapter composes `SearchAsync` opaquely and is entirely mode-agnostic, so citation
@@ -216,7 +220,7 @@ Tests live under `dotnet/tests/MongoDB.AgentFramework.Tests/RAG/` and were writt
   `HybridRrf`), null-argument rejection, connection-string client ownership/disposal idempotency, and — mirroring
   the vector family's hardening — argument and **options** validation running before a client is created (proven
   with the internal `clientFactory` test seam) and owned-client disposal when a later step fails.
-- `MongoDBRAGProviderSearchTests` — `$search` stage shape with the configured index/text fields, mandatory-filter
+- `MongoDBRAGFullTextSearchTests` — `$search` stage shape with the configured index/text fields, mandatory-filter
   placement inside `compound.filter`, a dedicated proof that `FullText` never invokes an embedding generator even
   when one is configured (using the vector-family constructor with `SearchMode = FullText`), native `searchScore`
   capture and complete raw-document preservation, and the absence of a narrowing `$project` stage. The existing

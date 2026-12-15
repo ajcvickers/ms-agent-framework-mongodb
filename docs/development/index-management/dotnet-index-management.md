@@ -251,9 +251,9 @@ Per docs/spec/features/index-management.md's required-privileges table:
 | Role/workload | Required operation categories | Facade usage |
 | --- | --- | --- |
 | Memory runtime (`MongoDBMemoryProvider`) | Read/aggregate/insert on the memory collection, plus Search query permissions (and `listSearchIndexes`, only for the optional `DiagnoseEmptySearch`) | Never constructs `MongoDBMemoryIndexManager` for mutation; `ValidateVectorSearchIndexAsync` only. |
-| RAG runtime (`MongoDBRAGProvider`) | Read/aggregate on the knowledge collection, plus Search query permissions | Never constructs `MongoDBRAGIndexManager` for mutation; `ValidateSearchIndexAsync`/`ValidateHybridSearchCapabilityAsync` only. |
+| RAG runtime (`MongoDBRAGProvider`) | Read/aggregate on the knowledge collection, plus Search query permissions, plus `listSearchIndexes` (HybridRrf searches and the `Validate*` methods always; other modes only for the optional `DiagnoseEmptySearch`) and `buildInfo` for HybridRrf and reranking | Never constructs `MongoDBRAGIndexManager` for mutation; `ValidateSearchIndexAsync`/`ValidateHybridSearchCapabilityAsync` only. |
 | Index provisioner (deployment tooling) | List/create/update/drop Search indexes on approved collections | Constructs `MongoDBMemoryIndexManager`/`MongoDBRAGIndexManager` explicitly, typically under a distinct, more privileged connection string than the runtime provider uses. `Ensure*`/`Update*`/`Drop*`. |
-| Integration tests | Create/drop test-prefixed collections and indexes in an isolated database | Uses a uniquely named database per test and drops it afterwards; runs on Atlas Local (`MONGODB_URI` points it at an existing deployment instead). |
+| Integration tests | Create/drop test-prefixed collections and indexes in an isolated database | Uses a uniquely named database per test and drops it afterwards; runs on Atlas Local (`mongodb/mongodb-atlas-local:latest`, or the image `ATLAS_LOCAL_IMAGE` names; `MONGODB_URI` points it at an existing deployment instead). |
 
 Runtime identities should **not** receive index-management privileges
 (`createSearchIndexes`/`dropSearchIndexes`/`updateSearchIndexes`); only a
@@ -266,7 +266,8 @@ remains deferred.
 
 Public-seam tests are under
 `dotnet/tests/MongoDB.AgentFramework.Tests/Memory/` and
-`dotnet/tests/MongoDB.AgentFramework.Tests/RAG/MongoDBRAGIndexManagerTests.cs`.
+`dotnet/tests/MongoDB.AgentFramework.Tests/RAG/` (`MongoDBRAGIndexManagerRealServerTests.cs`,
+`MongoDBRAGIndexManagerFaultTests.cs` and `MongoDBRAGIndexManagerLifecycleTests.cs`).
 The Memory index-manager tests (updated 2026-12-14) run against Atlas Local with
 no server double: `MongoDBMemoryIndexManagerRealServerTests.cs` and
 `MongoDBMemoryIndexAndReadinessRealServerTests.cs` use the real server, and
@@ -274,22 +275,29 @@ no server double: `MongoDBMemoryIndexManagerRealServerTests.cs` and
 `FaultInjector` for what the server can't be made to produce (a rival creator, a
 FAILED or BUILDING index, privilege errors, a hung poll); only an index listing
 is ever replaced. `MongoDBMemoryIndexManagerTests.cs` keeps the Docker-free
-constructor and ownership tests. Atlas Local rejects `updateSearchIndex` for a
-vector index, so the Memory update tests assert the manager's request and the
-server's rejection, and the re-validation that follows a *successful* update is
-not covered for Memory. Concurrent `Ensure` has a test
+constructor and ownership tests. Atlas Local 8.3.2 rejects `updateSearchIndex` for
+a vector index and 9.0.9 accepts it, so the Memory update tests branch on the
+server version: on 8.3.2 they assert the manager's request and the server's
+rejection, on 9.x the request, the replaced definition in the listing and a
+READY index; the re-validation after a *successful* update that left the
+definition stale is not covered for Memory. Concurrent `Ensure` has a test
 (`ConcurrentEnsureCallsAllSucceedWithExactlyOneWinningCreate`): on Atlas Local
 the loser of overlapping creates of the same index gets "duplicate index names
 for the same collection", which the helper now recognises as already-exists
-(updated 2026-12-15). The RAG tests still use small
-boundary fakes (`RAGTestDoubles.cs`, extended with `CreateOneAsync`/
-`DropOneAsync`/`UpdateAsync` proxy support, `ListCallCount`/
-`SearchIndexListCallCount` attempt counters, and exception injection). They
-cover every operation's missing/present/mismatch/compatible-difference/
+(updated 2026-12-15). The RAG tests now also run on Atlas Local, with
+`FaultInjector` (over the collection, `collection.SearchIndexes` and
+`collection.Database`) for call counts and injected failures; the only RAG
+server double left is `RAG/RerankDoubles.cs`, for `$rerank`, which Atlas Local
+rejects. They cover every operation's missing/present/mismatch/compatible-difference/
 not-ready/failed paths, `Create*`'s non-idempotent already-exists behavior
 (both pre-check and create-race), `Ensure*`'s update-on-mismatch and
-mandatory post-attempt re-validation (including a rival concurrent creator
-winning with an *incompatible* definition), a terminal `Failed` index never
+mandatory post-attempt re-validation for the Search index (including a rival
+concurrent creator winning with an *incompatible* definition; Atlas Local
+8.3.2 rejects a vector-index update and 9.0.9 accepts it, R-063, so for the vector
+index the update tests branch on the server version: the request and the server's
+rejection on 8.3.2, the request, the replaced definition and a READY index on
+9.x, and the re-inspection after a *successful* vector update that left the
+definition stale is tested on 9.x by replacing the post-update listing), a terminal `Failed` index never
 being polled/retried (asserted via the attempt counters equaling one),
 privilege-vs-capability error distinction, idempotent concurrent
 `Ensure`/`Drop` under real `Task.WhenAll` races, and `WaitUntilReadyAsync`

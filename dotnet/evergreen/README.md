@@ -44,7 +44,8 @@ PACKAGE_VERSION=... bash dotnet/evergreen/run-smoke-tests.sh   # needs the packe
 
 Test results (JUnit XML) go to `dotnet/artifacts/test-results`, packages to `dotnet/artifacts/nuget`. The smoke script
 edits the test project and `Directory.Packages.props` and writes a `nuget.config`, and puts them back on exit. Leave
-`MONGODB_URI` unset so the integration tests start their own Atlas Local container. Signing, push and the SSDLC
+`MONGODB_URI` unset so the integration tests start their own Atlas Local container (`mongodb/mongodb-atlas-local:latest`, checked
+for a newer image on each start; set `ATLAS_LOCAL_IMAGE` to a full image reference to run another version). Signing, push and the SSDLC
 reports need Evergreen credentials and can't run locally.
 
 `verify-sourcelink.sh` fails the pack if a Release build has no SourceLink file for a target framework (the packed PDBs would

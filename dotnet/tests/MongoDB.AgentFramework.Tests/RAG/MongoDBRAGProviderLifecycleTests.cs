@@ -1,3 +1,7 @@
+using MongoDB.AgentFramework.Tests.Infrastructure;
+using MongoDB.Bson;
+using MongoDB.Driver;
+
 namespace MongoDB.AgentFramework.Tests.RAG;
 
 public sealed class MongoDBRAGProviderLifecycleTests
@@ -5,9 +9,10 @@ public sealed class MongoDBRAGProviderLifecycleTests
     [Fact]
     public async Task InjectedResourcesRemainCallerOwned()
     {
+        using var client = new MongoClient(LazyCollection.UnreachableConnectionString("rag-injected"));
         var embeddings = new RecordingEmbeddingGenerator();
         MongoDBRAGProvider provider = new(
-            RAGCollectionProxy.Create(new RAGCollectionState()),
+            client.GetDatabase("database").GetCollection<BsonDocument>("chunks"),
             embeddings,
             3,
             new MongoDBRAGProviderOptions { SearchMode = MongoDBSearchMode.VectorAnn });
@@ -17,64 +22,80 @@ public sealed class MongoDBRAGProviderLifecycleTests
 
         Assert.False(provider.OwnsClient);
         Assert.Empty(embeddings.Calls);
+
+        // The caller's client is still usable: an operation fails only because no server is reachable, not because
+        // the provider disposed the client.
+        await Assert.ThrowsAsync<TimeoutException>(() => client.ListDatabaseNamesAsync());
     }
 
     [Fact]
     public async Task ConnectionStringConstructorOwnsAndDisposesClientIdempotently()
     {
+        MongoClient? created = null;
         MongoDBRAGProvider provider = new(
             "mongodb://localhost:27017",
             "database",
             "chunks",
             new RecordingEmbeddingGenerator(),
             3,
-            new MongoDBRAGProviderOptions { SearchMode = MongoDBSearchMode.VectorAnn });
+            new MongoDBRAGProviderOptions { SearchMode = MongoDBSearchMode.VectorAnn },
+            logger: null,
+            clientFactory: _ => created = new MongoClient(LazyCollection.UnreachableConnectionString("rag-owned")));
 
         Assert.True(provider.OwnsClient);
         await provider.DisposeAsync();
         await provider.DisposeAsync();
+
+        // Disposing the provider disposed the client it created; a disposed MongoClient refuses any further use.
+        Assert.NotNull(created);
+        Assert.Throws<ObjectDisposedException>(() => created!.GetDatabase("database"));
     }
 
     [Fact]
     public void ConnectionStringConstructorDisposesOwnedClientWhenLaterValidationFails()
     {
-        var clientState = new FakeMongoClientState
-        {
-            GetDatabaseException = new InvalidOperationException("boom"),
-        };
+        MongoClient? created = null;
 
-        Assert.Throws<InvalidOperationException>(() => new MongoDBRAGProvider(
+        // "a.b" passes the provider's own name checks, but the driver rejects a database name containing '.' when the
+        // provider resolves its collection, after the owned client exists.
+        Assert.ThrowsAny<ArgumentException>(() => new MongoDBRAGProvider(
             "mongodb://localhost:27017",
-            "database",
+            "a.b",
             "chunks",
             new RecordingEmbeddingGenerator(),
             3,
             new MongoDBRAGProviderOptions { SearchMode = MongoDBSearchMode.VectorAnn },
             logger: null,
-            clientFactory: _ => FakeMongoClientProxy.Create(clientState)));
+            clientFactory: _ => created = new MongoClient(LazyCollection.UnreachableConnectionString("rag-later"))));
 
         // The client was created by the factory before GetDatabase failed; since no MongoDBRAGProvider instance
         // is ever returned to the caller, the constructor itself must dispose it or it would otherwise leak.
-        Assert.Equal(1, clientState.DisposeCount);
+        Assert.NotNull(created);
+        using MongoClient client = created!;
+        Assert.Throws<ObjectDisposedException>(() => client.GetDatabase("database"));
     }
 
-    [Fact]
-    public void ConnectionStringConstructorValidatesArgumentsBeforeCreatingAClient()
+    [Theory]
+    [InlineData("database", "chunks", 0)]
+    [InlineData("", "chunks", 3)]
+    [InlineData("database", "", 3)]
+    public void ConnectionStringConstructorValidatesArgumentsBeforeCreatingAClient(
+        string databaseName, string collectionName, int vectorDimensions)
     {
         bool clientFactoryInvoked = false;
 
         Assert.Throws<MongoDBConfigurationException>(() => new MongoDBRAGProvider(
             "mongodb://localhost:27017",
-            "database",
-            "chunks",
+            databaseName,
+            collectionName,
             new RecordingEmbeddingGenerator(),
-            vectorDimensions: 0,
+            vectorDimensions,
             new MongoDBRAGProviderOptions { SearchMode = MongoDBSearchMode.VectorAnn },
             logger: null,
             clientFactory: _ =>
             {
                 clientFactoryInvoked = true;
-                return FakeMongoClientProxy.Create(new FakeMongoClientState());
+                return new MongoClient(LazyCollection.UnreachableConnectionString("rag"));
             }));
 
         // Argument validation that does not require a client runs first, so a validation failure never creates
@@ -103,7 +124,7 @@ public sealed class MongoDBRAGProviderLifecycleTests
             clientFactory: _ =>
             {
                 clientFactoryInvoked = true;
-                return FakeMongoClientProxy.Create(new FakeMongoClientState());
+                return new MongoClient(LazyCollection.UnreachableConnectionString("rag"));
             }));
 
         Assert.False(clientFactoryInvoked);
@@ -137,7 +158,7 @@ public sealed class MongoDBRAGProviderLifecycleTests
             clientFactory: _ =>
             {
                 clientFactoryInvoked = true;
-                return FakeMongoClientProxy.Create(new FakeMongoClientState());
+                return new MongoClient(LazyCollection.UnreachableConnectionString("rag"));
             }));
 
         Assert.False(clientFactoryInvoked);
@@ -159,7 +180,9 @@ public sealed class MongoDBRAGProviderLifecycleTests
             {
                 SearchMode = MongoDBSearchMode.VectorAnn,
                 MetadataFieldNames = new SingleUseFieldNames(["field"], toleratedEnumerations: 2),
-            });
+            },
+            logger: null,
+            clientFactory: _ => new MongoClient(LazyCollection.UnreachableConnectionString("rag-once")));
 
         Assert.True(provider.OwnsClient);
         await provider.DisposeAsync();
@@ -169,7 +192,7 @@ public sealed class MongoDBRAGProviderLifecycleTests
     public void NonPositiveVectorDimensionsAreRejected()
     {
         Assert.Throws<MongoDBConfigurationException>(() => new MongoDBRAGProvider(
-            RAGCollectionProxy.Create(new RAGCollectionState()),
+            LazyCollection.Create(),
             new RecordingEmbeddingGenerator(),
             0,
             new MongoDBRAGProviderOptions { SearchMode = MongoDBSearchMode.VectorAnn }));
@@ -179,7 +202,7 @@ public sealed class MongoDBRAGProviderLifecycleTests
     public void InvalidOptionsAreRejectedAtConstructionTime()
     {
         Assert.Throws<MongoDBConfigurationException>(() => new MongoDBRAGProvider(
-            RAGCollectionProxy.Create(new RAGCollectionState()),
+            LazyCollection.Create(),
             new RecordingEmbeddingGenerator(),
             3,
             new MongoDBRAGProviderOptions
@@ -203,7 +226,7 @@ public sealed class MongoDBRAGProviderLifecycleTests
     public void NullEmbeddingGeneratorIsRejected()
     {
         Assert.Throws<ArgumentNullException>(() => new MongoDBRAGProvider(
-            RAGCollectionProxy.Create(new RAGCollectionState()),
+            LazyCollection.Create(),
             embeddingGenerator: null!,
             3,
             new MongoDBRAGProviderOptions { SearchMode = MongoDBSearchMode.VectorAnn }));
@@ -213,7 +236,7 @@ public sealed class MongoDBRAGProviderLifecycleTests
     public void NullOptionsAreRejected()
     {
         Assert.Throws<ArgumentNullException>(() => new MongoDBRAGProvider(
-            RAGCollectionProxy.Create(new RAGCollectionState()),
+            LazyCollection.Create(),
             new RecordingEmbeddingGenerator(),
             3,
             options: null!));
@@ -223,7 +246,7 @@ public sealed class MongoDBRAGProviderLifecycleTests
     public async Task FullTextOnlyCollectionConstructorDoesNotRequireAnEmbeddingGenerator()
     {
         MongoDBRAGProvider provider = new(
-            RAGCollectionProxy.Create(new RAGCollectionState()),
+            LazyCollection.Create(),
             new MongoDBRAGProviderOptions { SearchMode = MongoDBSearchMode.FullText });
 
         await provider.DisposeAsync();
@@ -238,7 +261,7 @@ public sealed class MongoDBRAGProviderLifecycleTests
     public void FullTextOnlyConstructorsRejectModesThatRequireVectorConfiguration(MongoDBSearchMode mode)
     {
         Assert.Throws<MongoDBConfigurationException>(() => new MongoDBRAGProvider(
-            RAGCollectionProxy.Create(new RAGCollectionState()),
+            LazyCollection.Create(),
             new MongoDBRAGProviderOptions { SearchMode = mode }));
     }
 
@@ -254,41 +277,46 @@ public sealed class MongoDBRAGProviderLifecycleTests
     public void FullTextOnlyCollectionConstructorRejectsNullOptions()
     {
         Assert.Throws<ArgumentNullException>(() => new MongoDBRAGProvider(
-            RAGCollectionProxy.Create(new RAGCollectionState()),
+            LazyCollection.Create(),
             options: null!));
     }
 
     [Fact]
     public async Task FullTextOnlyConnectionStringConstructorOwnsAndDisposesClientIdempotently()
     {
+        MongoClient? created = null;
         MongoDBRAGProvider provider = new(
-            "mongodb://localhost:27017",
-            "database",
-            "chunks",
-            new MongoDBRAGProviderOptions { SearchMode = MongoDBSearchMode.FullText });
-
-        Assert.True(provider.OwnsClient);
-        await provider.DisposeAsync();
-        await provider.DisposeAsync();
-    }
-
-    [Fact]
-    public void FullTextOnlyConnectionStringConstructorDisposesOwnedClientWhenLaterValidationFails()
-    {
-        var clientState = new FakeMongoClientState
-        {
-            GetDatabaseException = new InvalidOperationException("boom"),
-        };
-
-        Assert.Throws<InvalidOperationException>(() => new MongoDBRAGProvider(
             "mongodb://localhost:27017",
             "database",
             "chunks",
             new MongoDBRAGProviderOptions { SearchMode = MongoDBSearchMode.FullText },
             logger: null,
-            clientFactory: _ => FakeMongoClientProxy.Create(clientState)));
+            clientFactory: _ => created = new MongoClient(LazyCollection.UnreachableConnectionString("rag-owned")));
 
-        Assert.Equal(1, clientState.DisposeCount);
+        Assert.True(provider.OwnsClient);
+        await provider.DisposeAsync();
+        await provider.DisposeAsync();
+
+        Assert.NotNull(created);
+        Assert.Throws<ObjectDisposedException>(() => created!.GetDatabase("database"));
+    }
+
+    [Fact]
+    public void FullTextOnlyConnectionStringConstructorDisposesOwnedClientWhenLaterValidationFails()
+    {
+        MongoClient? created = null;
+
+        Assert.ThrowsAny<ArgumentException>(() => new MongoDBRAGProvider(
+            "mongodb://localhost:27017",
+            "a.b",
+            "chunks",
+            new MongoDBRAGProviderOptions { SearchMode = MongoDBSearchMode.FullText },
+            logger: null,
+            clientFactory: _ => created = new MongoClient(LazyCollection.UnreachableConnectionString("rag-later"))));
+
+        Assert.NotNull(created);
+        using MongoClient client = created!;
+        Assert.Throws<ObjectDisposedException>(() => client.GetDatabase("database"));
     }
 
     [Fact]
@@ -305,7 +333,7 @@ public sealed class MongoDBRAGProviderLifecycleTests
             clientFactory: _ =>
             {
                 clientFactoryInvoked = true;
-                return FakeMongoClientProxy.Create(new FakeMongoClientState());
+                return new MongoClient(LazyCollection.UnreachableConnectionString("rag"));
             }));
 
         Assert.False(clientFactoryInvoked);
@@ -327,7 +355,7 @@ public sealed class MongoDBRAGProviderLifecycleTests
             clientFactory: _ =>
             {
                 clientFactoryInvoked = true;
-                return FakeMongoClientProxy.Create(new FakeMongoClientState());
+                return new MongoClient(LazyCollection.UnreachableConnectionString("rag"));
             }));
 
         Assert.False(clientFactoryInvoked);
@@ -353,7 +381,7 @@ public sealed class MongoDBRAGProviderLifecycleTests
             clientFactory: _ =>
             {
                 clientFactoryInvoked = true;
-                return FakeMongoClientProxy.Create(new FakeMongoClientState());
+                return new MongoClient(LazyCollection.UnreachableConnectionString("rag"));
             }));
 
         Assert.False(clientFactoryInvoked);
@@ -370,7 +398,9 @@ public sealed class MongoDBRAGProviderLifecycleTests
             {
                 SearchMode = MongoDBSearchMode.FullText,
                 MetadataFieldNames = new SingleUseFieldNames(["field"], toleratedEnumerations: 2),
-            });
+            },
+            logger: null,
+            clientFactory: _ => new MongoClient(LazyCollection.UnreachableConnectionString("rag-once")));
 
         Assert.True(provider.OwnsClient);
         await provider.DisposeAsync();

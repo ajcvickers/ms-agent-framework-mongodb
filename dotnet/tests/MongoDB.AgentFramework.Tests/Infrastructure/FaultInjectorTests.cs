@@ -293,6 +293,30 @@ public sealed class FaultInjectorTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ReplaceResultWithAnObserverSeesTheCallArgumentsAndReplacesTheResult()
+    {
+        IMongoCollection<BsonDocument> real = _db.Collection();
+        await real.InsertOneAsync(new BsonDocument("_id", 1));
+        using var cancellation = new CancellationTokenSource();
+        CancellationToken? seen = null;
+        var injector = FaultInjector.Over(real).ReplaceResult<DeleteResult>(
+            "DeleteOneAsync",
+            1,
+            args =>
+            {
+                seen = args.OfType<CancellationToken>().LastOrDefault();
+                return Task.CompletedTask;
+            },
+            _ => DeleteResult.Unacknowledged.Instance);
+
+        DeleteResult result = await injector.Collection.DeleteOneAsync(new BsonDocument("_id", 1), cancellation.Token);
+
+        Assert.Equal(cancellation.Token, seen);
+        Assert.False(result.IsAcknowledged);
+        Assert.Equal(1, injector.CallCount("DeleteOneAsync"));
+    }
+
+    [Fact]
     public async Task ReplaceResultOnACallWithoutAResultFailsTheTest()
     {
         var injector = FaultInjector.Over(_db.Collection())
@@ -581,6 +605,71 @@ public sealed class FaultInjectorSearchIndexTests : IAsyncLifetime
         cts.Cancel();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => call);
+    }
+
+    [Fact]
+    public async Task DatabaseCommandsAreCountedAndForwarded()
+    {
+        FaultInjector injector = FaultInjector.Over(Collection);
+
+        BsonDocument info = await injector.Collection.Database
+            .RunCommandAsync<BsonDocument>(new BsonDocument("buildInfo", 1));
+
+        Assert.True(info.Contains("version"));
+        Assert.Equal(1, injector.CallCount("Database.RunCommandAsync"));
+        Assert.Equal(0, injector.CallCount("InsertManyAsync"));
+    }
+
+    [Fact]
+    public async Task ReplaceResultOnADatabaseCommandSubstitutesTheVersionButTheServerStillRan()
+    {
+        FaultInjector injector = FaultInjector.Over(Collection)
+            // Simulates a server too old for the Hybrid floor: Atlas Local cannot report an old version.
+            .ReplaceResult<BsonDocument>("Database.RunCommandAsync", 1, _ => new BsonDocument("version", "7.0.0"));
+
+        BsonDocument first = await injector.Collection.Database
+            .RunCommandAsync<BsonDocument>(new BsonDocument("buildInfo", 1));
+        BsonDocument second = await injector.Collection.Database
+            .RunCommandAsync<BsonDocument>(new BsonDocument("buildInfo", 1));
+
+        Assert.Equal("7.0.0", first["version"].AsString);
+        Assert.NotEqual("7.0.0", second["version"].AsString);
+        Assert.Equal(2, injector.CallCount("Database.RunCommandAsync"));
+    }
+
+    [Fact]
+    public async Task FailBeforeOnADatabaseCommandThrowsTheInjectedException()
+    {
+        FaultInjector injector = FaultInjector.Over(Collection)
+            .FailBefore("Database.RunCommandAsync", 1, new InvalidOperationException("boom"));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => injector.Collection.Database
+            .RunCommandAsync<BsonDocument>(new BsonDocument("buildInfo", 1)));
+    }
+
+    [Fact]
+    public async Task HangOnADatabaseCommandEndsWithTheCallersToken()
+    {
+        FaultInjector injector = FaultInjector.Over(Collection).Hang("Database.RunCommandAsync", 1);
+        using var cts = new CancellationTokenSource();
+
+        Task<BsonDocument> call = injector.Collection.Database.RunCommandAsync<BsonDocument>(
+            new BsonDocument("buildInfo", 1), cancellationToken: cts.Token);
+        await HangGuard.WaitAsync(injector.Reached("Database.RunCommandAsync", 1), "the call to start");
+        cts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => call);
+    }
+
+    [Fact]
+    public async Task DatabaseRulesDoNotTouchCollectionOrSearchIndexCalls()
+    {
+        await Collection.InsertOneAsync(new BsonDocument("_id", 1));
+        FaultInjector injector = FaultInjector.Over(Collection)
+            .FailBefore("Database.RunCommandAsync", 1, new InvalidOperationException("boom"));
+
+        Assert.Equal(1, await injector.Collection.CountDocumentsAsync(FilterDefinition<BsonDocument>.Empty));
+        Assert.Empty(await (await injector.Collection.SearchIndexes.ListAsync()).ToListAsync());
     }
 }
 
