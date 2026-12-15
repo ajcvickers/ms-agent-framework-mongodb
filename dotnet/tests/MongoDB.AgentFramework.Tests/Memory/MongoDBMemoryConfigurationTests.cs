@@ -18,6 +18,17 @@ public sealed class MongoDBMemoryConfigurationTests
     }
 
     [Fact]
+    public void DiagnoseEmptySearchDefaultsToOffAndValidatesWhenOn()
+    {
+        Assert.False(new MongoDBMemoryProviderOptions().DiagnoseEmptySearch);
+
+        var options = new MongoDBMemoryProviderOptions { DiagnoseEmptySearch = true };
+        options.Validate();
+
+        Assert.True(options.DiagnoseEmptySearch);
+    }
+
+    [Fact]
     public void ScopeRequiresDurableIdentity()
     {
         Assert.Throws<MongoDBConfigurationException>(
