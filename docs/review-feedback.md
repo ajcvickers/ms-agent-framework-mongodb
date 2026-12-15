@@ -552,6 +552,9 @@ misconfigured index name or a forgotten `EnsureVectorSearchIndexAsync` looks lik
 warn if it is missing, not yet queryable or failed; the warning does not name the index, warns again only when the problem changes or a search finds results in between, and a failed inspection is a debug log
 that never changes the result. Default off, so no extra call. Memory only (RAG has the same blind spot: open, to be done in the RAG R-050 slice).
 
+**RAG resolved 2026-12-15 (L-074):** `MongoDBRAGProviderOptions.DiagnoseEmptySearch`, the same option for the RAG modes (the index or indexes the mode queries, separate state per index kind, the Hybrid pre-check
+already throws for a missing or not-ready index so the diagnosis covers a regression inside its cache window).
+
 ## Index management
 
 ### R-017: Memory provider has an index-creation method

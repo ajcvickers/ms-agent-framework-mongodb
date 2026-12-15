@@ -447,6 +447,8 @@ MongoDB.AgentFramework.MongoDBRAGProvider.ValidateSearchIndexAsync(bool requireR
 MongoDB.AgentFramework.MongoDBRAGProviderOptions
 MongoDB.AgentFramework.MongoDBRAGProviderOptions.ChunkTextFieldName.get -> string!
 MongoDB.AgentFramework.MongoDBRAGProviderOptions.ChunkTextFieldName.set -> void
+MongoDB.AgentFramework.MongoDBRAGProviderOptions.DiagnoseEmptySearch.get -> bool
+MongoDB.AgentFramework.MongoDBRAGProviderOptions.DiagnoseEmptySearch.set -> void
 MongoDB.AgentFramework.MongoDBRAGProviderOptions.EnableReranking.get -> bool
 MongoDB.AgentFramework.MongoDBRAGProviderOptions.EnableReranking.set -> void
 MongoDB.AgentFramework.MongoDBRAGProviderOptions.IdFieldName.get -> string!
