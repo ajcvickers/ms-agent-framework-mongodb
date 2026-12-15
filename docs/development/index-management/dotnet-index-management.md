@@ -250,7 +250,7 @@ Per docs/spec/features/index-management.md's required-privileges table:
 
 | Role/workload | Required operation categories | Facade usage |
 | --- | --- | --- |
-| Memory runtime (`MongoDBMemoryProvider`) | Read/aggregate/insert on the memory collection, plus Search query permissions | Never constructs `MongoDBMemoryIndexManager` for mutation; `ValidateVectorSearchIndexAsync` only. |
+| Memory runtime (`MongoDBMemoryProvider`) | Read/aggregate/insert on the memory collection, plus Search query permissions (and `listSearchIndexes`, only for the optional `DiagnoseEmptySearch`) | Never constructs `MongoDBMemoryIndexManager` for mutation; `ValidateVectorSearchIndexAsync` only. |
 | RAG runtime (`MongoDBRAGProvider`) | Read/aggregate on the knowledge collection, plus Search query permissions | Never constructs `MongoDBRAGIndexManager` for mutation; `ValidateSearchIndexAsync`/`ValidateHybridSearchCapabilityAsync` only. |
 | Index provisioner (deployment tooling) | List/create/update/drop Search indexes on approved collections | Constructs `MongoDBMemoryIndexManager`/`MongoDBRAGIndexManager` explicitly, typically under a distinct, more privileged connection string than the runtime provider uses. `Ensure*`/`Update*`/`Drop*`. |
 | Integration tests | Create/drop test-prefixed collections and indexes in an isolated database | Uses a uniquely named database per test and drops it afterwards; runs on Atlas Local (`MONGODB_URI` points it at an existing deployment instead). |
