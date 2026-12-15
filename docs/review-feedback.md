@@ -88,6 +88,8 @@ Optional: a line or two, only if the title isn't enough.
 | [R-059](#r-059-session-store-follow-up-reads-let-raw-driver-exceptions-escape) | Session store follow-up reads let raw driver exceptions escape | minor |
 | [R-060](#r-060-history-index-methods-let-a-raw-driver-timeoutexception-escape) | History index methods let a raw driver TimeoutException escape | minor |
 | [R-061](#r-061-session-store-follow-up-reads-ignore-the-primary-read-preference) | Session store follow-up reads ignore the primary read preference | minor |
+| [R-062](#r-062-search-index-create-misses-atlas-locals-duplicate-index-names-error) | Search index create misses Atlas Local's "duplicate index names" error | minor |
+| [R-063](#r-063-the-memory-index-update-path-is-only-tested-against-atlas-locals-rejection) | The Memory index update path is only tested against Atlas Local's rejection | minor |
 
 ## Cross-cutting
 
@@ -478,6 +480,30 @@ read preference, so on a replica set a read could reach a secondary that did not
 
 **Resolved 2026-12-14 (L-060):** `FindExistingForPersistAsync` reads from the primary; `GetAsync` and `ListAsync` keep the configured preference. Tested on the wire.
 
+### R-062: Search index create misses Atlas Local's "duplicate index names" error
+
+**Severity:** minor
+
+Found when the Memory index manager tests moved to Atlas Local. When several `Ensure` calls create the same index at once, the loser's
+`createSearchIndexes` fails with `duplicate index names for the same collection: <id>`: not code 68 and no "already exists" in the text. The shared
+`MongoDBSearchIndexes.IsAlreadyExists` did not recognise it, so `Ensure` threw `MongoDBPersistenceException` instead of being idempotent. The old double
+rejected losers with code 68, which hid it. The RAG index manager uses the same helper.
+
+**Resolved 2026-12-15:** `IsAlreadyExists` also matches "duplicate index names". The idempotent `Ensure` re-inspects the index after an already-exists
+failure, so on that path a wrong match cannot hide a missing index (the provider's own `EnsureVectorSearchIndexAsync(waitUntilReady: false)` re-inspects but does not fail if the index is still missing). Pinned by a unit case and by the concurrent-`Ensure` test on Atlas Local.
+
+### R-063: The Memory index update path is only tested against Atlas Local's rejection
+
+**Severity:** minor
+
+Atlas Local rejects `updateSearchIndex` for vector search indexes (`"mappings" is required`), so a successful update can't be produced there. The two Memory
+update tests assert the manager's request and the server's rejection, and `EnsureThrowsMismatchWhenTheIndexStillDoesNotMatchAfterUpdating` is not migrated, so
+`Ensure`'s re-inspection after a successful update is untested. The two update tests would fail on a real Atlas deployment, so the weekly real-Atlas job's
+`integration-index-management` run is expected to fail on them.
+
+**Open:** add real-Atlas-only coverage (a successful update and the re-inspection after it) that runs when `MONGODB_URI` is set and is skipped on Atlas Local with
+this ID, and make the two update tests accept a successful update on a real deployment.
+
 ## Index management
 
 ### R-017: Memory provider has an index-creation method
@@ -528,8 +554,10 @@ timing. Needs a design pass first; tracked with the test-double fidelity slice.
 `FaultInjector` (a forwarding proxy over a real collection that can fail, hang or hook the nth call) is the one allowed wrapper.
 
 **History done 2026-12-11 (L-059):** the History tests run on Atlas Local and `HistoryTestDoubles` and the older fault helpers are deleted;
-`LostCommitReply` is the one approved sibling wrapper. L-062 records what the Docker-free loop lost and won back. Memory and RAG remain, each its own
-slice. Open until then.
+`LostCommitReply` is the one approved sibling wrapper. L-062 records what the Docker-free loop lost and won back.
+
+**Memory done 2026-12-14:** the Memory tests run on Atlas Local or, when they make no server call, in the Docker-free loop; the Memory doubles are deleted.
+`FaultInjector` now also wraps `collection.SearchIndexes`. It found R-062; R-063 is the one gap it could not close. RAG remains, its own slice. Open until then.
 
 ### R-057: Standalone-server capability tests can't run against an external deployment
 

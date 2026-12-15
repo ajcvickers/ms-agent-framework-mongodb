@@ -133,13 +133,19 @@ separately authorized principal.
 
 ## Verification
 
-Offline public-seam tests are under
-`dotnet/tests/MongoDB.AgentFramework.Tests/Memory/`. They use small boundary
-fakes for the official MongoDB and embedding interfaces. The contract test
-loads `tests/fixtures/memory/scope-filters.json`. The credentialed test uses a
-uniquely prefixed collection and skips unless `MONGODB_URI` and
-`MONGODB_DATABASE` are set. The runnable sample is
+Public-seam tests are under
+`dotnet/tests/MongoDB.AgentFramework.Tests/Memory/` (updated 2026-12-14). The
+behavior tests run against Atlas Local (a pinned container started once per test
+process, or the deployment `MONGODB_URI` names), with no server double and no
+skip; the Docker-free tests cover option and input validation, constructors and
+lifecycle. The index-manager tests run on Atlas Local too. Faults a real server
+can't be made to produce on demand (a lost reply, a hung call, a privilege
+error, an index stuck BUILDING or FAILED) are injected with `FaultInjector`,
+which forwards every call to a real collection. Embeddings use a small
+recording generator. The contract test loads
+`tests/fixtures/memory/scope-filters.json`. The runnable sample is
 `dotnet/samples/MemoryQuickstart`.
 
-Validated commands are recorded in the implementing change. Real MongoDB
-Vector Search behavior is not claimed when the credential-gated test skips.
+Validated commands are recorded in the implementing change. Vector Search
+behavior is validated on Atlas Local; a real Atlas deployment has not been
+validated for Memory.

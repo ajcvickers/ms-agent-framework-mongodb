@@ -331,7 +331,10 @@ internal static class MongoDBSearchIndexes
         exception is MongoCommandException command &&
         (command.Code == 68 ||
          (command.CodeName is { } codeName && codeName.Contains("AlreadyExists", StringComparison.OrdinalIgnoreCase)) ||
-         (command.ErrorMessage is { } message && message.Contains("already exists", StringComparison.OrdinalIgnoreCase)));
+         (command.ErrorMessage is { } message &&
+          (message.Contains("already exists", StringComparison.OrdinalIgnoreCase) ||
+           // The loser of two overlapping creates of the same index on Atlas Local says this instead.
+           message.Contains("duplicate index names", StringComparison.OrdinalIgnoreCase))));
 
     /// <summary>
     /// Detects a server command failure indicating the index does not exist, used to make index dropping

@@ -1,5 +1,6 @@
 using MongoDB.Bson;
 using MongoDB.Driver;
+using MongoDB.Driver.Search;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 
@@ -120,15 +121,24 @@ public sealed class FaultInjector
     public FaultInjector ReplaceResult<T>(string method, int nth, Func<T, T> replace) =>
         Add(new Rule(method, nth, Phase.Replace, null, null, result => replace((T)result!)));
 
+    /// <summary>
+    /// Like <see cref="ReplaceResult{T}"/>, for call <paramref name="fromNth"/> and every later call to
+    /// <paramref name="method"/>.
+    /// </summary>
+    public FaultInjector ReplaceResultFromCall<T>(string method, int fromNth, Func<T, T> replace) =>
+        Add(new Rule(method, fromNth, Phase.Replace, null, null, result => replace((T)result!), FromNth: true));
+
     // One rule per call: a second rule for the same call would never run, so registering one is a test bug.
     private FaultInjector Add(Rule rule)
     {
         lock (_gate)
         {
-            if (_rules.Exists(existing => existing.Method == rule.Method && existing.Nth == rule.Nth))
+            if (_rules.Exists(existing => existing.Method == rule.Method && Overlaps(existing, rule)))
             {
                 throw new InvalidOperationException(
-                    $"Call {rule.Nth} to {rule.Method} already has a rule; only one rule per call can run.");
+                    rule.FromNth
+                        ? $"The rule from call {rule.Nth} onward to {rule.Method} overlaps an existing rule; only one rule per call can run."
+                        : $"Call {rule.Nth} to {rule.Method} already has a rule; only one rule per call can run.");
             }
 
             _rules.Add(rule);
@@ -136,6 +146,16 @@ public sealed class FaultInjector
 
         return this;
     }
+
+    // An exact rule covers one call; a FromNth rule covers its call and every later one.
+    private static bool Overlaps(Rule existing, Rule added) =>
+        (existing.FromNth, added.FromNth) switch
+        {
+            (false, false) => existing.Nth == added.Nth,
+            (true, false) => added.Nth >= existing.Nth,
+            (false, true) => existing.Nth >= added.Nth,
+            _ => true,
+        };
 
     private IMongoCollection<BsonDocument> Wrap(IMongoCollection<BsonDocument> inner)
     {
@@ -157,7 +177,8 @@ public sealed class FaultInjector
             _counts.TryGetValue(method, out int previous);
             int count = previous + 1;
             _counts[method] = count;
-            rule = _rules.Find(candidate => candidate.Method == method && candidate.Nth == count);
+            rule = _rules.Find(candidate => candidate.Method == method &&
+                (candidate.FromNth ? count >= candidate.Nth : candidate.Nth == count));
             if (_reached.TryGetValue((method, count), out reached))
             {
                 _reached.Remove((method, count));
@@ -166,6 +187,16 @@ public sealed class FaultInjector
 
         reached?.TrySetResult(true);
         return rule;
+    }
+
+    internal IMongoSearchIndexManager WrapSearchIndexes(IMongoSearchIndexManager inner)
+    {
+        IMongoSearchIndexManager proxy =
+            DispatchProxy.Create<IMongoSearchIndexManager, FaultInjectingSearchIndexManagerProxy>();
+        var self = (FaultInjectingSearchIndexManagerProxy)(object)proxy;
+        self.Inner = inner;
+        self.Injector = this;
+        return proxy;
     }
 
     internal IMongoCollection<BsonDocument> Rewrap(IMongoCollection<BsonDocument> inner) => Wrap(inner);
@@ -178,7 +209,8 @@ public sealed class FaultInjector
         Phase Phase,
         Exception? Exception,
         Func<object?[], Task>? Hook,
-        Func<object?, object?>? Replace);
+        Func<object?, object?>? Replace,
+        bool FromNth = false);
 }
 
 public class FaultInjectingCollectionProxy : DispatchProxy
@@ -196,31 +228,41 @@ public class FaultInjectingCollectionProxy : DispatchProxy
         if (method.Name.StartsWith("With", StringComparison.Ordinal) &&
             method.ReturnType == typeof(IMongoCollection<BsonDocument>))
         {
-            return Injector.Rewrap((IMongoCollection<BsonDocument>)Forward(method, args)!);
+            return Injector.Rewrap((IMongoCollection<BsonDocument>)Forward(Inner, method, args)!);
         }
 
+        if (method.Name == "get_SearchIndexes")
+        {
+            return Injector.WrapSearchIndexes((IMongoSearchIndexManager)Forward(Inner, method, args)!);
+        }
+
+        return Run(Inner, Injector, string.Empty, method, args);
+    }
+
+    internal static object? Run(object inner, FaultInjector injector, string methodPrefix, MethodInfo method, object?[]? args)
+    {
         Type returnType = method.ReturnType;
         if (returnType == typeof(Task))
         {
-            return RunAsync(method, args!);
+            return RunAsync(inner, injector, methodPrefix, method, args!);
         }
 
         if (returnType.IsGenericType && returnType.GetGenericTypeDefinition() == typeof(Task<>))
         {
             return typeof(FaultInjectingCollectionProxy)
-                .GetMethod(nameof(RunAsyncOf), BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetMethod(nameof(RunAsyncOf), BindingFlags.Static | BindingFlags.NonPublic)!
                 .MakeGenericMethod(returnType.GenericTypeArguments[0])
-                .Invoke(this, [method, args]);
+                .Invoke(null, [inner, injector, methodPrefix, method, args]);
         }
 
-        return Forward(method, args);
+        return Forward(inner, method, args);
     }
 
-    private async Task RunAsync(MethodInfo method, object?[] args)
+    private static async Task RunAsync(object inner, FaultInjector injector, string methodPrefix, MethodInfo method, object?[] args)
     {
-        FaultInjector.Rule? rule = Injector.Record(method.Name);
+        FaultInjector.Rule? rule = injector.Record(methodPrefix + method.Name);
         await BeforeAsync(rule, args).ConfigureAwait(false);
-        await ((Task)Forward(method, args)!).ConfigureAwait(false);
+        await ((Task)Forward(inner, method, args)!).ConfigureAwait(false);
         if (rule?.Phase == FaultInjector.Phase.Replace)
         {
             throw new InvalidOperationException(
@@ -230,11 +272,11 @@ public class FaultInjectingCollectionProxy : DispatchProxy
         await AfterAsync(rule, args).ConfigureAwait(false);
     }
 
-    private async Task<T> RunAsyncOf<T>(MethodInfo method, object?[] args)
+    private static async Task<T> RunAsyncOf<T>(object inner, FaultInjector injector, string methodPrefix, MethodInfo method, object?[] args)
     {
-        FaultInjector.Rule? rule = Injector.Record(method.Name);
+        FaultInjector.Rule? rule = injector.Record(methodPrefix + method.Name);
         await BeforeAsync(rule, args).ConfigureAwait(false);
-        T result = await ((Task<T>)Forward(method, args)!).ConfigureAwait(false);
+        T result = await ((Task<T>)Forward(inner, method, args)!).ConfigureAwait(false);
         await AfterAsync(rule, args).ConfigureAwait(false);
         return rule?.Phase == FaultInjector.Phase.Replace ? (T)rule.Replace!(result)! : result;
     }
@@ -274,11 +316,11 @@ public class FaultInjectingCollectionProxy : DispatchProxy
         }
     }
 
-    private object? Forward(MethodInfo method, object?[]? args)
+    private static object? Forward(object inner, MethodInfo method, object?[]? args)
     {
         try
         {
-            return method.Invoke(Inner, args);
+            return method.Invoke(inner, args);
         }
         catch (TargetInvocationException exception)
         {
@@ -286,4 +328,14 @@ public class FaultInjectingCollectionProxy : DispatchProxy
             throw;
         }
     }
+}
+
+public class FaultInjectingSearchIndexManagerProxy : DispatchProxy
+{
+    public IMongoSearchIndexManager Inner { get; set; } = null!;
+
+    internal FaultInjector Injector { get; set; } = null!;
+
+    protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
+        FaultInjectingCollectionProxy.Run(Inner, Injector, "SearchIndexes.", targetMethod!, args);
 }

@@ -1,7 +1,6 @@
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
-using MongoDB.Driver;
-using System.Reflection;
+using MongoDB.AgentFramework.Tests.Infrastructure;
 
 namespace MongoDB.AgentFramework.Tests.Memory;
 
@@ -42,15 +41,16 @@ public sealed class MongoDBMemoryConfigurationTests
     [Fact]
     public void ConstructorUsesPublicContextContractWithoutContactingMongoDB()
     {
-        var collection = DispatchProxy.Create<IMongoCollection<MongoDB.Bson.BsonDocument>, ThrowingProxy>();
+        var injector = FaultInjector.Over(LazyCollection.Create());
         var provider = new MongoDBMemoryProvider(
-            collection,
+            injector.Collection,
             new FakeEmbeddingGenerator(),
             3,
             _ => new MongoDBMemoryProvider.State(
                 new MongoDBMemoryScope(userId: "user-a")));
 
         Assert.IsAssignableFrom<AIContextProvider>(provider);
+        Assert.Empty(injector.Calls);
     }
 
     private sealed class FakeEmbeddingGenerator :
@@ -67,14 +67,5 @@ public sealed class MongoDBMemoryConfigurationTests
         public void Dispose()
         {
         }
-    }
-
-    public class ThrowingProxy : DispatchProxy
-    {
-        protected override object? Invoke(
-            System.Reflection.MethodInfo? targetMethod,
-            object?[]? args) =>
-            throw new InvalidOperationException(
-                $"Construction contacted MongoDB through {targetMethod?.Name}.");
     }
 }
