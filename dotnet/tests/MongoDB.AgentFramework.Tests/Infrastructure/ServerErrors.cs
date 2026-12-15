@@ -20,4 +20,12 @@ internal static class ServerErrors
             "insert",
             new BsonDocument(),
             new BsonDocument { { "ok", 0 }, { "code", code }, { "errmsg", message } });
+
+    /// <summary>Like <see cref="CommandFailed(int, string)"/>, with the <c>codeName</c> in the result document too.</summary>
+    public static MongoCommandException CommandFailed(int code, string codeName, string message) =>
+        new(
+            new ConnectionId(new ServerId(new ClusterId(), new DnsEndPoint("localhost", 27017))),
+            "command failed",
+            new BsonDocument(),
+            new BsonDocument { { "ok", 0 }, { "code", code }, { "codeName", codeName }, { "errmsg", message } });
 }
