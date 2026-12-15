@@ -1280,3 +1280,23 @@ with `FakeTimeProvider`. Choices, made with the user:
 - **Change:** `IsAlreadyExists` also matches `duplicate index names`; a unit case pins the message shape and the concurrent test now passes. The idempotent `Ensure` re-inspects after an
   already-exists failure, and `Create*` still reports `MongoDBIndexAlreadyExistsException`, so the wider match hides nothing there. The user decided to fix it.
 - **Verified:** concurrent test 10 of 10; full suite on `net8.0`, `net10.0`, `net11.0`.
+
+### L-067 · 2026-12-15 · decision · A search against a missing vector index stays empty; an opt-in diagnosis is added (R-064)
+
+- **Finding:** on Atlas Local `$vectorSearch` against a missing or still-building index returns nothing, with no error. That is the server's behavior, and ADR 0006 keeps the runtime
+  providers from provisioning, so the provider can't make it an error without an extra call.
+- **Decision (user, from three options):** an opt-in `MongoDBMemoryProviderOptions.DiagnoseEmptySearch` (default off). When a search returns nothing, the provider lists the index once
+  (read-only, allowed by ADR 0006) and logs a warning if it is missing, not yet queryable or failed. Log only: no new telemetry tag (that would change the allowlist, ADR 0017); the
+  warning does not name the index; once per provider instance per distinct problem; an inspection that fails never changes the result. Memory only; RAG has the same blind spot and
+  gets the same option in its R-050 slice. Not chosen: documenting only, or validating once per provider instance on the first search (it would add a startup call and fail searches
+  that race an index build).
+
+### L-068 · 2026-12-15 · change · `DiagnoseEmptySearch` for the Memory provider (R-064)
+
+- **Change:** the option, the diagnosis in the search path inside the retrieval deadline and on the same token, the `PublicAPI.Unshipped.txt` entry, a `CHANGELOG.md` line and a
+  paragraph in the Memory development page. It does not check an index's type or definition (`ValidateVectorSearchIndexAsync` does).
+- **Tests:** on Atlas Local and with injected faults: missing, not queryable, failed and stale-but-queryable indexes, one warning per distinct problem and a warning again after a healthy
+  search or a different problem, hits make no list call, the default makes none either, a privilege error or timeout during the inspection is swallowed at debug level, and
+  cancellation or the deadline during it wins. Eight mutants each fail an intended test.
+- **Reviewed:** one independent review and one scoped re-review; the findings (cancellation in the swallow path, the reset on hits, a wording that overstated "not yet queryable") were fixed.
+- **Verified:** full suite on `net8.0`, `net10.0`, `net11.0` and `IngestionSamples.Tests`, the Docker-free loop with Docker unreachable, `net472` compile, Release build of the library.

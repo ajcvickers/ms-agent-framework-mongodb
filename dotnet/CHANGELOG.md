@@ -20,6 +20,8 @@ establish a public API compatibility baseline in the SemVer sense -- see
 
 - `MongoDBMemoryProvider` (`AIContextProvider`) and `MongoDBMemoryIndexManager`
   for scoped semantic conversation recall over MongoDB Vector Search.
+  `MongoDBMemoryProviderOptions.DiagnoseEmptySearch` (default off) logs a warning when a search that returns nothing
+  finds the Vector Search index missing, not yet queryable or failed; it adds one `listSearchIndexes` call to such searches.
 - `MongoDBChatHistoryProvider` (`ChatHistoryProvider`) for lossless, ordered
   exact chat-history replay. Saving and clearing use transactions, so it needs a
   replica set or sharded cluster: **a plain standalone `mongod` fails every save and
