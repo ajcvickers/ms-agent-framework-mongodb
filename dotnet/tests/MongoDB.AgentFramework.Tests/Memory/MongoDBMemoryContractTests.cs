@@ -1,9 +1,13 @@
 using System.Text.Json;
+using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.Bson;
+using MongoDB.Driver;
 
 namespace MongoDB.AgentFramework.Tests.Memory;
 
-public sealed class MongoDBMemoryContractTests
+[Trait("Category", "Integration")]
+[Trait("Category", "integration-memory")]
+public sealed class MongoDBMemoryContractTests : MemoryRealServerTestBase
 {
     [Fact]
     public async Task LanguageNeutralScopeFiltersAreInsideVectorSearch()
@@ -16,6 +20,17 @@ public sealed class MongoDBMemoryContractTests
         using JsonDocument fixture = JsonDocument.Parse(
             await File.ReadAllTextAsync(fixturePath));
 
+        // One real, queryable index; every case then searches through a recording client, and the filter the server
+        // received inside $vectorSearch is compared with the language-neutral expectation.
+        await PrepareAsync();
+        var recorder = new CommandRecorder { DatabaseName = Db.Name };
+        using MongoClient client = RecordingClients.Create(MongoTestEnvironment.Uri, recorder);
+        IMongoCollection<BsonDocument> collection =
+            client.GetDatabase(Db.Name).GetCollection<BsonDocument>(CollectionName);
+        MongoDBMemoryProvider provider = CreateProvider(collection);
+        await EnsureQueryableIndexAsync(provider);
+
+        int checkedCases = 0;
         foreach (JsonElement item in fixture.RootElement.GetProperty("cases").EnumerateArray())
         {
             JsonElement providerScope = item.GetProperty("provider_scope");
@@ -27,21 +42,20 @@ public sealed class MongoDBMemoryContractTests
                 Property(providerScope, "agent_id"),
                 Property(providerScope, "user_id"),
                 sessionId);
-            var state = new MemoryCollectionState();
-            var provider = new MongoDBMemoryProvider(
-                MemoryCollectionProxy.Create(state),
-                new RecordingEmbeddingGenerator(),
-                3,
-                _ => new MongoDBMemoryProvider.State(scope));
+            recorder.Clear();
 
             await provider.SearchAsync("contract query", scope);
 
-            BsonDocument actual =
-                state.AggregateStages[0]["$vectorSearch"]["filter"].AsBsonDocument;
+            BsonDocument aggregate = Assert.Single(
+                recorder.Documents, document => document.GetElement(0).Name == "aggregate");
+            BsonDocument actual = aggregate["pipeline"][0]["$vectorSearch"]["filter"].AsBsonDocument;
             BsonDocument expected = BsonDocument.Parse(
                 item.GetProperty("expected_filter").GetRawText());
             Assert.Equal(expected, actual);
+            checkedCases++;
         }
+
+        Assert.True(checkedCases > 0);
     }
 
     private static string? Property(JsonElement element, string name) =>

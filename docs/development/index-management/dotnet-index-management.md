@@ -253,7 +253,7 @@ Per docs/spec/features/index-management.md's required-privileges table:
 | Memory runtime (`MongoDBMemoryProvider`) | Read/aggregate/insert on the memory collection, plus Search query permissions | Never constructs `MongoDBMemoryIndexManager` for mutation; `ValidateVectorSearchIndexAsync` only. |
 | RAG runtime (`MongoDBRAGProvider`) | Read/aggregate on the knowledge collection, plus Search query permissions | Never constructs `MongoDBRAGIndexManager` for mutation; `ValidateSearchIndexAsync`/`ValidateHybridSearchCapabilityAsync` only. |
 | Index provisioner (deployment tooling) | List/create/update/drop Search indexes on approved collections | Constructs `MongoDBMemoryIndexManager`/`MongoDBRAGIndexManager` explicitly, typically under a distinct, more privileged connection string than the runtime provider uses. `Ensure*`/`Update*`/`Drop*`. |
-| Integration tests | Create/drop test-prefixed collections and indexes in an isolated database | Uses a uniquely prefixed collection name and cleans up in a `finally` block; skips cleanly without `MONGODB_URI`/`MONGODB_DATABASE`. |
+| Integration tests | Create/drop test-prefixed collections and indexes in an isolated database | Uses a uniquely named database per test and drops it afterwards; runs on Atlas Local (`MONGODB_URI` points it at an existing deployment instead). |
 
 Runtime identities should **not** receive index-management privileges
 (`createSearchIndexes`/`dropSearchIndexes`/`updateSearchIndexes`); only a
@@ -264,11 +264,25 @@ remains deferred.
 
 ## Verification
 
-Offline public-seam tests are under
-`dotnet/tests/MongoDB.AgentFramework.Tests/Memory/MongoDBMemoryIndexManagerTests.cs`
-and `dotnet/tests/MongoDB.AgentFramework.Tests/RAG/MongoDBRAGIndexManagerTests.cs`,
-using the same small boundary fakes as the existing Memory/RAG tests
-(`MemoryTestDoubles.cs`/`RAGTestDoubles.cs`, extended with `CreateOneAsync`/
+Public-seam tests are under
+`dotnet/tests/MongoDB.AgentFramework.Tests/Memory/` and
+`dotnet/tests/MongoDB.AgentFramework.Tests/RAG/MongoDBRAGIndexManagerTests.cs`.
+The Memory index-manager tests (updated 2026-12-14) run against Atlas Local with
+no server double: `MongoDBMemoryIndexManagerRealServerTests.cs` and
+`MongoDBMemoryIndexAndReadinessRealServerTests.cs` use the real server, and
+`MongoDBMemoryIndexManagerFaultTests.cs` wraps `collection.SearchIndexes` in a
+`FaultInjector` for what the server can't be made to produce (a rival creator, a
+FAILED or BUILDING index, privilege errors, a hung poll); only an index listing
+is ever replaced. `MongoDBMemoryIndexManagerTests.cs` keeps the Docker-free
+constructor and ownership tests. Atlas Local rejects `updateSearchIndex` for a
+vector index, so the Memory update tests assert the manager's request and the
+server's rejection, and the re-validation that follows a *successful* update is
+not covered for Memory. Concurrent `Ensure` has a test
+(`ConcurrentEnsureCallsAllSucceedWithExactlyOneWinningCreate`): on Atlas Local
+the loser of overlapping creates of the same index gets "duplicate index names
+for the same collection", which the helper now recognises as already-exists
+(updated 2026-12-15). The RAG tests still use small
+boundary fakes (`RAGTestDoubles.cs`, extended with `CreateOneAsync`/
 `DropOneAsync`/`UpdateAsync` proxy support, `ListCallCount`/
 `SearchIndexListCallCount` attempt counters, and exception injection). They
 cover every operation's missing/present/mismatch/compatible-difference/
@@ -294,21 +308,21 @@ and `RAG/MongoDBRAGIndexManagerLifecycleTests.cs` cover the connection-string
 constructor's validate-before-connect ordering and owned-client disposal on
 a later validation failure, mirroring the existing provider lifecycle tests.
 
-The credential-gated integration tests
+The provisioner-then-runtime integration tests
 (`Memory/MongoDBMemoryIndexManagerIntegrationTests.cs`,
 `RAG/MongoDBRAGIndexManagerIntegrationTests.cs`) exercise the full
 provisioner-then-runtime sequence (`EnsureIndexAsync`/`EnsureHybridAsync` with
 `waitUntilReady: true`, then `ValidateIndexAsync`/`ValidateHybridAsync`,
-`ListIndexesAsync`, idempotent re-`Ensure`, and `Drop*`) against a real
-deployment, using a uniquely prefixed collection name and `finally`-block
-cleanup. They skip cleanly (not a failure) unless `MONGODB_URI` and
-`MONGODB_DATABASE` are set; this was not validated against a real MongoDB
-deployment in this change and remains deferred.
+`ListIndexesAsync`, idempotent re-`Ensure`, and `Drop*`) with a uniquely named
+database per test and cleanup afterwards. They do not skip: they run against
+the per-process Atlas Local container, or the deployment `MONGODB_URI` names
+when it is set. They have not been validated against a real MongoDB Atlas
+deployment in this change; that remains deferred.
 
 The runnable sample is `dotnet/samples/IndexManagementQuickstart`,
 demonstrating separate provisioner (`Ensure*`/`Drop*`) and runtime
 (`Validate*` only) facade instances side by side.
 
-Validated commands are recorded in the implementing change. Real MongoDB
-Search/Vector Search index behavior is not claimed when the credential-gated
-tests or sample skip.
+Validated commands are recorded in the implementing change. Real MongoDB Atlas
+Search/Vector Search index behavior is not claimed: the tests run on Atlas
+Local, and the sample needs `MONGODB_URI`.

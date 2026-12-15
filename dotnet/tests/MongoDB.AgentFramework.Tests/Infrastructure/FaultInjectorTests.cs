@@ -1,4 +1,5 @@
 using MongoDB.Bson;
+using MongoDB.AgentFramework.Tests.Memory;
 using MongoDB.Driver;
 
 namespace MongoDB.AgentFramework.Tests.Infrastructure;
@@ -374,5 +375,266 @@ public sealed class FaultInjectorTests : IAsyncLifetime
         });
 
         Assert.Equal(1, await real.CountDocumentsAsync(new BsonDocument()));
+    }
+}
+
+[Trait("Category", "Integration")]
+[Trait("Category", "integration-index-management")]
+public sealed class FaultInjectorSearchIndexTests : IAsyncLifetime
+{
+    private RealDatabase _db = null!;
+
+    private IMongoCollection<BsonDocument> Collection => _db.Collection();
+
+    public async ValueTask InitializeAsync() =>
+        _db = await RealDatabase.CreateAsync(nameof(FaultInjectorSearchIndexTests));
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_db is not null)
+        {
+            await _db.DisposeAsync();
+        }
+    }
+
+    private static CreateSearchIndexModel VectorModel(string name, int numDimensions = 3) =>
+        new(name, SearchIndexType.VectorSearch, new BsonDocument
+        {
+            {
+                "fields",
+                new BsonArray
+                {
+                    new BsonDocument
+                    {
+                        { "type", "vector" }, { "path", "embedding" }, { "numDimensions", numDimensions }, { "similarity", "cosine" },
+                    },
+                }
+            },
+        });
+
+    [Fact]
+    public async Task SearchIndexCallsAreCountedAndForwarded()
+    {
+        FaultInjector injector = FaultInjector.Over(Collection);
+        await injector.Collection.InsertOneAsync(new BsonDocument("_id", 1)); // the collection must exist
+        await injector.Collection.SearchIndexes.CreateOneAsync(VectorModel("idx"));
+        IReadOnlyList<BsonDocument> listed =
+            await (await injector.Collection.SearchIndexes.ListAsync()).ToListAsync();
+
+        Assert.Contains(listed, index => index["name"] == "idx");
+        Assert.Equal(1, injector.CallCount("SearchIndexes.CreateOneAsync"));
+        Assert.Equal(1, injector.CallCount("SearchIndexes.ListAsync"));
+        Assert.Equal(0, injector.CallCount("InsertManyAsync"));
+    }
+
+    [Fact]
+    public async Task FailBeforeOnASearchIndexCallNeverReachesTheServer()
+    {
+        FaultInjector injector = FaultInjector.Over(Collection)
+            .FailBefore("SearchIndexes.CreateOneAsync", 1, new InvalidOperationException("boom"));
+        await Collection.InsertOneAsync(new BsonDocument("_id", 1));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => injector.Collection.SearchIndexes.CreateOneAsync(VectorModel("idx")));
+
+        Assert.Empty(await (await Collection.SearchIndexes.ListAsync()).ToListAsync());
+    }
+
+    [Fact]
+    public async Task OnCallOnASearchIndexCallSeesTheArgumentsAndCanCreateARivalForReal()
+    {
+        await Collection.InsertOneAsync(new BsonDocument("_id", 1));
+        CreateSearchIndexModel? seen = null;
+        FaultInjector injector = FaultInjector.Over(Collection)
+            .OnCall("SearchIndexes.CreateOneAsync", 1, async args =>
+            {
+                seen = args.OfType<CreateSearchIndexModel>().Single();
+                await Collection.SearchIndexes.CreateOneAsync(VectorModel("idx"));
+            });
+
+        MongoCommandException exception = await Assert.ThrowsAsync<MongoCommandException>(
+            () => injector.Collection.SearchIndexes.CreateOneAsync(VectorModel("idx", numDimensions: 4)));
+
+        // The hook saw the model about to be forwarded, not the rival it created itself.
+        Assert.Equal("idx", seen!.Name);
+        Assert.Equal(4, seen.Definition["fields"][0]["numDimensions"].AsInt32);
+        Assert.Equal(68, exception.Code); // the real server's IndexAlreadyExists
+    }
+
+    [Fact]
+    public async Task MembersThatReturnNoTaskAreForwardedWithoutBeingRecorded()
+    {
+        await Collection.InsertOneAsync(new BsonDocument("_id", 1));
+        await Collection.SearchIndexes.CreateOneAsync(VectorModel("idx"));
+        // A rule on a synchronous member would never fire, because the injector only sees calls that return a Task.
+        FaultInjector injector = FaultInjector.Over(Collection)
+            .FailBefore("SearchIndexes.List", 1, new InvalidOperationException("must not run"));
+
+        List<BsonDocument> listed = injector.Collection.SearchIndexes.List().ToList();
+
+        Assert.Contains(listed, index => index["name"] == "idx");
+        Assert.Equal(0, injector.CallCount("SearchIndexes.List"));
+        Assert.Empty(injector.Calls);
+    }
+
+    [Fact]
+    public async Task ReplaceResultFromCallSubstitutesEveryCallFromTheNthOn()
+    {
+        await Collection.InsertOneAsync(new BsonDocument("_id", 1));
+        await Collection.SearchIndexes.CreateOneAsync(VectorModel("idx"));
+        FaultInjector injector = FaultInjector.Over(Collection).ReplaceResultFromCall<IAsyncCursor<BsonDocument>>(
+            "SearchIndexes.ListAsync",
+            2,
+            _ => new ListCursor<BsonDocument>([new BsonDocument("name", "fake")]));
+
+        var first = await (await injector.Collection.SearchIndexes.ListAsync()).ToListAsync();
+        var second = await (await injector.Collection.SearchIndexes.ListAsync()).ToListAsync();
+        var third = await (await injector.Collection.SearchIndexes.ListAsync()).ToListAsync();
+
+        Assert.Equal("idx", first.Single()["name"]);
+        Assert.Equal("fake", second.Single()["name"]);
+        Assert.Equal("fake", third.Single()["name"]);
+    }
+
+    [Fact]
+    public async Task FailAfterOnASearchIndexCallLeavesTheIndexCreatedOnTheServer()
+    {
+        await Collection.InsertOneAsync(new BsonDocument("_id", 1));
+        FaultInjector injector = FaultInjector.Over(Collection)
+            .FailAfter("SearchIndexes.CreateOneAsync", 1, new InvalidOperationException("lost reply"));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => injector.Collection.SearchIndexes.CreateOneAsync(VectorModel("idx")));
+
+        // The server did create the index; only the caller never saw the reply.
+        Assert.Equal(1, injector.CallCount("SearchIndexes.CreateOneAsync"));
+        Assert.Contains(await (await Collection.SearchIndexes.ListAsync()).ToListAsync(), index => index["name"] == "idx");
+    }
+
+    [Fact]
+    public async Task OnCallCompletedOnASearchIndexCallRunsAfterTheServerCreatedTheIndex()
+    {
+        await Collection.InsertOneAsync(new BsonDocument("_id", 1));
+        bool? listedInsideHook = null;
+        object?[]? seen = null;
+        FaultInjector injector = FaultInjector.Over(Collection)
+            .OnCallCompleted("SearchIndexes.CreateOneAsync", 1, async args =>
+            {
+                seen = args;
+                listedInsideHook = (await (await Collection.SearchIndexes.ListAsync()).ToListAsync())
+                    .Any(index => index["name"] == "idx");
+            });
+
+        string name = await injector.Collection.SearchIndexes.CreateOneAsync(VectorModel("idx"));
+
+        Assert.Equal("idx", name);
+        Assert.True(listedInsideHook);
+        Assert.Contains(seen!, argument => argument is CreateSearchIndexModel { Name: "idx" });
+    }
+
+    [Fact]
+    public async Task ReplaceResultOnASearchIndexCallSubstitutesOnlyTheExactCall()
+    {
+        await Collection.InsertOneAsync(new BsonDocument("_id", 1));
+        await Collection.SearchIndexes.CreateOneAsync(VectorModel("idx"));
+        FaultInjector injector = FaultInjector.Over(Collection).ReplaceResult<IAsyncCursor<BsonDocument>>(
+            "SearchIndexes.ListAsync",
+            2,
+            _ => new ListCursor<BsonDocument>([new BsonDocument("name", "fake")]));
+
+        var first = await (await injector.Collection.SearchIndexes.ListAsync()).ToListAsync();
+        var second = await (await injector.Collection.SearchIndexes.ListAsync()).ToListAsync();
+        var third = await (await injector.Collection.SearchIndexes.ListAsync()).ToListAsync();
+
+        Assert.Equal("idx", first.Single()["name"]);
+        Assert.Equal("fake", second.Single()["name"]);
+        Assert.Equal("idx", third.Single()["name"]);
+    }
+
+    [Fact]
+    public async Task ARewrappedCollectionSharesCountsAndRulesWithTheInjector()
+    {
+        await Collection.InsertOneAsync(new BsonDocument("_id", 1));
+        await Collection.SearchIndexes.CreateOneAsync(VectorModel("idx"));
+        FaultInjector injector = FaultInjector.Over(Collection)
+            .FailBefore("SearchIndexes.ListAsync", 2, new InvalidOperationException("second listing"));
+        IMongoCollection<BsonDocument> rewrapped = injector.Collection.WithReadPreference(ReadPreference.Primary);
+
+        var first = await (await injector.Collection.SearchIndexes.ListAsync()).ToListAsync();
+        // The second call goes through the rewrapped collection, and still counts as the injector's second call.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => rewrapped.SearchIndexes.ListAsync());
+
+        Assert.Contains(first, index => index["name"] == "idx");
+        Assert.Equal(2, injector.CallCount("SearchIndexes.ListAsync"));
+    }
+
+    [Fact]
+    public async Task HangOnASearchIndexCallEndsWithTheCallersToken()
+    {
+        await Collection.InsertOneAsync(new BsonDocument("_id", 1));
+        FaultInjector injector = FaultInjector.Over(Collection).Hang("SearchIndexes.ListAsync", 1);
+        using var cts = new CancellationTokenSource();
+
+        Task<IAsyncCursor<BsonDocument>> call = injector.Collection.SearchIndexes.ListAsync(cancellationToken: cts.Token);
+        await HangGuard.WaitAsync(injector.Reached("SearchIndexes.ListAsync", 1), "the call to start");
+        cts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => call);
+    }
+}
+
+/// <summary>
+/// The injector's rule bookkeeping. Rules are registered, never run, so no server is involved.
+/// </summary>
+public sealed class FaultInjectorRuleTests
+{
+    private const string Method = "SearchIndexes.ListAsync";
+
+    private static FaultInjector NewInjector() => FaultInjector.Over(LazyCollection.Create());
+
+    private static Exception Failure => new InvalidOperationException("injected");
+
+    [Fact]
+    public void AFromCallRuleIsRejectedWhenAnExactRuleAlreadyCoversALaterCall()
+    {
+        FaultInjector injector = NewInjector().FailBefore(Method, 3, Failure);
+
+        InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() =>
+            injector.ReplaceResultFromCall<IAsyncCursor<BsonDocument>>(Method, 2, cursor => cursor));
+
+        Assert.Contains("from call 2 onward", exception.Message, StringComparison.Ordinal);
+        Assert.Contains(Method, exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnExactRuleIsRejectedWhenAFromCallRuleAlreadyCoversThatCall()
+    {
+        FaultInjector injector = NewInjector()
+            .ReplaceResultFromCall<IAsyncCursor<BsonDocument>>(Method, 2, cursor => cursor);
+
+        InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() =>
+            injector.FailBefore(Method, 5, Failure));
+
+        Assert.Contains("Call 5 to " + Method, exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TwoFromCallRulesAlwaysOverlap()
+    {
+        FaultInjector injector = NewInjector()
+            .ReplaceResultFromCall<IAsyncCursor<BsonDocument>>(Method, 4, cursor => cursor);
+
+        Assert.Throws<InvalidOperationException>(() =>
+            injector.ReplaceResultFromCall<IAsyncCursor<BsonDocument>>(Method, 1, cursor => cursor));
+    }
+
+    [Fact]
+    public void AnExactRuleBeforeAFromCallRuleIsAllowed()
+    {
+        FaultInjector injector = NewInjector()
+            .ReplaceResultFromCall<IAsyncCursor<BsonDocument>>(Method, 3, cursor => cursor);
+
+        // Calls 1 and 2 sit before the open-ended rule, so they do not overlap it; another method never does.
+        injector.FailBefore(Method, 2, Failure).FailBefore(Method, 1, Failure).Hang("SearchIndexes.DropOneAsync", 5);
     }
 }
