@@ -1363,3 +1363,15 @@ with `FakeTimeProvider`. Choices, made with the user:
   were false (fixed); every new pin was mutation-checked. Follow-ups: R-065 to R-070.
 - **Verified:** full suite on `net8.0`, `net10.0`, `net11.0` and `IngestionSamples.Tests` on `latest` (9.0.9) and, for the changed classes, on 8.3.2; `net472` compile; the Docker-free loop with Docker really blocked. **Not
   verified:** `net472` at runtime, Windows CI, the weekly real-Atlas job (the R-063 success branch and the 30 s index bounds have never run on real Atlas), `$rerank` on a real deployment.
+
+### L-074 · 2026-12-15 · change · `DiagnoseEmptySearch` for the RAG provider (R-064, L-067, L-068)
+
+- **Change:** `MongoDBRAGProviderOptions.DiagnoseEmptySearch` (default off, so no extra call), mirroring Memory's (L-068): when a search returns nothing the provider lists the index or indexes its mode queries (the vector
+  index for `VectorAnn` and `VectorEnn`, the search index for `FullText`, both for `HybridRrf`, vector first) once, inside the retrieval deadline, and warns if one is missing, not yet queryable or failed. Each index kind keeps its
+  own last problem, so a warning repeats only when that kind's problem changes or returns after a healthy search; the warning names the kind ("vector search index", "search index"), never the index; an inspection that fails
+  is a debug log with the exception type and server code and never changes the result; cancellation and the deadline win. For HybridRrf the capability pre-check already throws for a missing or not-ready index, so the
+  diagnosis covers an index that regresses inside that check's 30 s cache window. `PublicAPI.Unshipped.txt`, `CHANGELOG.md` and the RAG development pages are updated.
+- **Tests:** every Memory test ported plus per-mode, per-kind and Hybrid-ordering cases; the review fix wave added `VectorAnn`, a failed inspection leaving the remembered problem alone, a failed vector inspection not
+  skipping the search-index inspection, and the options default and `Copy()`. Each pin fails under its mutation. On Atlas Local 8.3.2 a search against a PENDING index fails instead of returning nothing, so the "not yet
+  queryable" warning is exercised there through a replaced listing.
+- **Reviewed:** a task review, a scoped re-review, and the whole-slice reviews (L-073); the findings (the HybridRrf docs claim, the unpinned branches) were fixed.

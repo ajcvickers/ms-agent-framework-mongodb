@@ -22,6 +22,9 @@ establish a public API compatibility baseline in the SemVer sense -- see
   for scoped semantic conversation recall over MongoDB Vector Search.
   `MongoDBMemoryProviderOptions.DiagnoseEmptySearch` (default off) logs a warning when a search that returns nothing
   finds the Vector Search index missing, not yet queryable or failed; it adds one `listSearchIndexes` call to such searches.
+- `MongoDBRAGProviderOptions.DiagnoseEmptySearch` (default off) does the same for RAG: a search that returns nothing
+  inspects the index or indexes its mode queries (vector, search, or both for hybrid) and logs a warning for one that is
+  missing, not yet queryable or failed; it adds one `listSearchIndexes` call per inspected index to such searches.
 - `MongoDBChatHistoryProvider` (`ChatHistoryProvider`) for lossless, ordered
   exact chat-history replay. Saving and clearing use transactions, so it needs a
   replica set or sharded cluster: **a plain standalone `mongod` fails every save and

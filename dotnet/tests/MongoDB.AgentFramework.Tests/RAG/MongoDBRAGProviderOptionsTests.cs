@@ -15,6 +15,18 @@ public sealed class MongoDBRAGProviderOptionsTests
     }
 
     [Fact]
+    public void DiagnoseEmptySearchDefaultsToOffAndTheCopyCarriesIt()
+    {
+        Assert.False(new MongoDBRAGProviderOptions { SearchMode = MongoDBSearchMode.VectorAnn }.DiagnoseEmptySearch);
+
+        var options = new MongoDBRAGProviderOptions { SearchMode = MongoDBSearchMode.VectorAnn, DiagnoseEmptySearch = true };
+        options.Validate();
+
+        Assert.True(options.DiagnoseEmptySearch);
+        Assert.True(options.Copy().DiagnoseEmptySearch);
+    }
+
+    [Fact]
     public void VectorEnnForbidsExplicitNumCandidates()
     {
         var options = new MongoDBRAGProviderOptions
