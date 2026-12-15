@@ -91,6 +91,12 @@ Optional: a line or two, only if the title isn't enough.
 | [R-062](#r-062-search-index-create-misses-atlas-locals-duplicate-index-names-error) | Search index create misses Atlas Local's "duplicate index names" error | minor |
 | [R-063](#r-063-the-memory-index-update-path-is-only-tested-against-atlas-locals-rejection) | The Memory index update path is only tested against Atlas Local's rejection | minor |
 | [R-064](#r-064-search-against-a-missing-vector-index-returns-nothing-without-a-diagnostic) | Search against a missing vector index returns nothing without a diagnostic | minor |
+| [R-065](#r-065-ci-runs-the-integration-tests-on-one-mongodb-version-only) | CI runs the integration tests on one MongoDB version only | minor |
+| [R-066](#r-066-a-hybridrrf-rerank-rejection-is-reported-as-a-rankfusion-rejection) | A HybridRrf `$rerank` rejection is reported as a `$rankFusion` rejection | minor |
+| [R-067](#r-067-a-stale-but-queryable-index-is-not-ready-for-the-hybrid-check-and-healthy-for-the-diagnosis) | A STALE but queryable index is not ready for the Hybrid check and healthy for the diagnosis | question |
+| [R-068](#r-068-rag-citation-urls-have-no-scheme-allow-list) | RAG citation URLs have no scheme allow-list | minor |
+| [R-069](#r-069-the-rag-security-wiring-has-no-docker-free-test) | The RAG security wiring has no Docker-free test | minor |
+| [R-070](#r-070-real-server-test-robustness-follow-ups) | Real-server test robustness follow-ups | minor |
 
 ## Cross-cutting
 
@@ -322,6 +328,32 @@ requires.
 
 Only the construction-time `MandatoryFilter` exists, so multi-tenant apps need a provider per tenant or user.
 
+### R-066: A HybridRrf `$rerank` rejection is reported as a `$rankFusion` rejection
+
+**Severity:** minor
+
+In `MongoDBRAGProvider.SearchCoreAsync` the HybridRrf `$rankFusion` catch comes before the reranking catch, and `IsUnsupportedRankFusionError` accepts any code 40324 or 115. A server that rejects `$rerank`
+(every Atlas Local image, and Atlas without Native Reranking) therefore yields a `MongoDBCapabilityException` that blames `$rankFusion` and points at `ValidateHybridSearchCapabilityAsync`, not the reranking
+requirements (Atlas, MongoDB 9.0+, Native Reranking in Project Settings, `ValidateRerankCapabilityAsync`). The type is right and the diagnosis wrong. `dotnet-rag-native-reranking.md` says a recognized `$rerank`
+rejection always gets the reranking message, which is false for HybridRrf. No test pins the mapping: the double-based rejection tests are vector-only, and the two real-server Hybrid rerank tests pass even if
+`IsUnsupportedRerankError` always returns false. Possible fix: in HybridRrf mode with reranking on, check the rerank catch first when the message names `rerank`, and add a Hybrid case to the rejection tests.
+
+### R-067: A STALE but queryable index is not ready for the Hybrid check and healthy for the diagnosis
+
+**Severity:** question
+
+`MongoDBSearchIndexes.Classify` treats a STALE index as building, so `ValidateHybridSearchCapabilityAsync(requireReady: true)` (run before every Hybrid search) throws `MongoDBIndexNotReadyException` for it,
+while `DiagnoseEmptySearch` (Memory and RAG) judges the same index by its `queryable` flag and calls it healthy. A STALE index still answers queries. Decide which is right (a stale but queryable index
+probably should not block Hybrid searches) and make the two agree; untested either way.
+
+### R-068: RAG citation URLs have no scheme allow-list
+
+**Severity:** minor
+
+`MongoDBRAGContextProvider.TryCreateAbsoluteUri` accepts anything `Uri.TryCreate(value, UriKind.Absolute)` accepts, so a stored source URL such as `javascript:...`, `data:...` or `file:///...` becomes the
+citation `Url`, and on Unix a rooted path like `/docs/a` parses as `file:///docs/a`. The URL comes from the chunk's source field (ingested data), and a consumer that renders it as a link could be handed an
+unsafe scheme. Decide whether to allow only `http` and `https` (and what to do with the rest: drop the URL, keep the title). Untested for invalid values other than "not a url".
+
 ## Session and checkpoint persistence
 
 ### R-018: Session GetAsync returns expired sessions
@@ -505,6 +537,10 @@ update tests assert the manager's request and the server's rejection, and `Ensur
 **Open:** add real-Atlas-only coverage (a successful update and the re-inspection after it) that runs when `MONGODB_URI` is set and is skipped on Atlas Local with
 this ID, and make the two update tests accept a successful update on a real deployment.
 
+**Update 2026-12-15 (L-070, L-072):** Atlas Local 9.x accepts a vector `updateSearchIndex`, and the tests default to `latest` (9.x), so the Memory and RAG update tests now pin the success path (the request, the
+replaced definition, the re-inspection) there and keep the rejection assertions on 8.3.2 (chosen by the server version). The success branch has never run on real Atlas (`MONGODB_URI`, where updates are assumed to
+be accepted), and an older Atlas Local reached through `MONGODB_URI` would take it and fail.
+
 ### R-064: Search against a missing vector index returns nothing without a diagnostic
 
 **Severity:** minor
@@ -571,6 +607,10 @@ timing. Needs a design pass first; tracked with the test-double fidelity slice.
 **Memory done 2026-12-14:** the Memory tests run on Atlas Local or, when they make no server call, in the Docker-free loop; the Memory doubles are deleted.
 `FaultInjector` now also wraps `collection.SearchIndexes`. It found R-062; R-063 is the one gap it could not close. RAG remains, its own slice. Open until then.
 
+**RAG done 2026-12-15 (L-073):** the RAG tests run on Atlas Local or, when they make no server call, in the Docker-free loop; the RAG doubles are deleted except `RAG/RerankDoubles.cs`, a canned-aggregate double for
+`$rerank` (rejected by every Atlas Local image) that also serves the score-mapping tests that need a pipeline-produced score. `FaultInjector` also wraps `collection.Database`. Resolved for all four stores; the
+follow-ups are R-065 and R-066 to R-070.
+
 ### R-057: Standalone-server capability tests can't run against an external deployment
 
 **Severity:** minor
@@ -578,6 +618,38 @@ timing. Needs a design pass first; tracked with the test-double fidelity slice.
 The test that proves a store refuses a server without transactions needs a standalone `mongod`, which the test run
 starts in its own container. With `MONGODB_URI` set (an existing deployment, as in the weekly real-Atlas job) no
 standalone server is available, so that test is skipped with this ID. Two History tests (the no-transactions cases) are skipped the same way.
+
+### R-065: CI runs the integration tests on one MongoDB version only
+
+**Severity:** minor
+
+The tests default to the `latest` Atlas Local image (L-072), so every CI integration run (the GitHub build, the weekly compatibility run, Evergreen) uses whatever `latest` is that day (9.0.9 on
+2026-12-15). Two consequences: a green CI can turn red when `latest` moves (it did for 9 tests moving from 8.3.2 to 9.0.9, L-070), and the older versions run nowhere in CI, so the 8.x branches of the
+version-aware tests (`TestServerVersion`) are never exercised there. `ATLAS_LOCAL_IMAGE` exists so a run can pin another image, but no job sets it yet. Decided (L-069): CI also runs the older supported
+versions and `preview`. Open: the matrix (at least the oldest supported, 8.0 being the floor for `$rankFusion`, the current 8.x and 9.x lines, and `preview`, which today is the same build as `latest`);
+whether the PR leg uses a dated tag or digest with `latest` on a schedule; recording which build ran in the CI log (the fixture prints the image and server version once per process). A smoke test of
+native reranking against a real Atlas deployment with Native Reranking enabled (`MONGODB_URI`; skipped otherwise) belongs here too: no local image runs `$rerank` (L-070), so nothing else shows the
+feature works. The real-Atlas success branch of the R-063 tests (vector update accepted) has never run on real Atlas either.
+
+### R-069: The RAG security wiring has no Docker-free test
+
+**Severity:** minor
+
+The RAG tests now run on Atlas Local, and the Windows `net472` CI job runs only `Category!=Integration`. Mutations that drop the mandatory tenant filter from the Hybrid text branch or from the non-rerank vector
+stage survive the Docker-free loop and are caught only by the Docker suites. Several other branches lost their only Docker-free test (fast-loop line coverage of the RAG provider about 89% to 58%, the index
+manager about 89% to 25%, the context provider 100% to 37%; accepted, L-073). One option is to extend the rerank double to record pipelines without reranking and assert filter placement per mode (a wider use
+of the double, which needs approval); the other is to accept the gap and rely on the Docker suites.
+
+### R-070: Real-server test robustness follow-ups
+
+**Severity:** minor
+
+Collected from the RAG slice's reviews, none blocking: about 110 real-server tests have no `Timeout` and several set one equal to the inner guard, so a broken handshake reports xUnit's bare timeout instead of the
+guard's message; `RAGRealServerTestBase.IndexReadyTimeout` (2 min) is longer than the test timeouts that call `ProvisionAsync`; the polling helpers (`SearchUntilCountAsync`, `WaitForIndexAsync` and friends) take
+no `CancellationToken` and use `DateTime.UtcNow`; the Memory test `ConcurrentEnsureCallsAllSucceedWithExactlyOneWinningCreate` has the non-overlap weakness the RAG twin had (it passes under load even when
+the "duplicate index names" recognition is removed); the Hybrid tenant-isolation pins settle on the vector branch alone, so only the wire assertions pin the text-branch filter; the 30 s index bounds fit Atlas
+Local and are unverified on real Atlas; the fixture does not log the image digest, so a rebuilt `latest` of the same version cannot be told from the log; the Docker-block profile in `dotnet/AGENTS.md` covers
+only the default sockets and is macOS only.
 
 ## Build, CI and release
 

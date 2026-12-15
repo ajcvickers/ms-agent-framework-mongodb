@@ -122,6 +122,14 @@ public sealed class FaultInjector
         Add(new Rule(method, nth, Phase.Replace, null, null, result => replace((T)result!)));
 
     /// <summary>
+    /// Like <see cref="ReplaceResult{T}(string, int, Func{T, T})"/>, and also runs <paramref name="onCall"/> with the
+    /// arguments of the call before it is forwarded (a call has one rule, so this is how a test both observes a call's
+    /// token or arguments and replaces its result).
+    /// </summary>
+    public FaultInjector ReplaceResult<T>(string method, int nth, Func<object?[], Task> onCall, Func<T, T> replace) =>
+        Add(new Rule(method, nth, Phase.Replace, null, onCall, result => replace((T)result!)));
+
+    /// <summary>
     /// Like <see cref="ReplaceResult{T}"/>, for call <paramref name="fromNth"/> and every later call to
     /// <paramref name="method"/>.
     /// </summary>
@@ -199,6 +207,15 @@ public sealed class FaultInjector
         return proxy;
     }
 
+    internal IMongoDatabase WrapDatabase(IMongoDatabase inner)
+    {
+        IMongoDatabase proxy = DispatchProxy.Create<IMongoDatabase, FaultInjectingDatabaseProxy>();
+        var self = (FaultInjectingDatabaseProxy)(object)proxy;
+        self.Inner = inner;
+        self.Injector = this;
+        return proxy;
+    }
+
     internal IMongoCollection<BsonDocument> Rewrap(IMongoCollection<BsonDocument> inner) => Wrap(inner);
 
     internal enum Phase { Before, After, Hang, Hook, Completed, Replace }
@@ -234,6 +251,11 @@ public class FaultInjectingCollectionProxy : DispatchProxy
         if (method.Name == "get_SearchIndexes")
         {
             return Injector.WrapSearchIndexes((IMongoSearchIndexManager)Forward(Inner, method, args)!);
+        }
+
+        if (method.Name == "get_Database")
+        {
+            return Injector.WrapDatabase((IMongoDatabase)Forward(Inner, method, args)!);
         }
 
         return Run(Inner, Injector, string.Empty, method, args);
@@ -301,6 +323,9 @@ public class FaultInjectingCollectionProxy : DispatchProxy
             case FaultInjector.Phase.Hook:
                 await rule.Hook!(args).ConfigureAwait(false);
                 break;
+            case FaultInjector.Phase.Replace when rule.Hook is not null:
+                await rule.Hook(args).ConfigureAwait(false);
+                break;
         }
     }
 
@@ -338,4 +363,14 @@ public class FaultInjectingSearchIndexManagerProxy : DispatchProxy
 
     protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
         FaultInjectingCollectionProxy.Run(Inner, Injector, "SearchIndexes.", targetMethod!, args);
+}
+
+public class FaultInjectingDatabaseProxy : DispatchProxy
+{
+    public IMongoDatabase Inner { get; set; } = null!;
+
+    internal FaultInjector Injector { get; set; } = null!;
+
+    protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
+        FaultInjectingCollectionProxy.Run(Inner, Injector, "Database.", targetMethod!, args);
 }

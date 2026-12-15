@@ -1,0 +1,193 @@
+using MongoDB.AgentFramework.Tests.Infrastructure;
+using MongoDB.Bson;
+using MongoDB.Driver;
+using static MongoDB.AgentFramework.Tests.RAG.RAGChunkDocuments;
+
+namespace MongoDB.AgentFramework.Tests.RAG;
+
+/// <summary>
+/// Hybrid (<c>$rankFusion</c> over a vector and a text input) retrieval through <see cref="MongoDBRAGProvider"/> against
+/// real Atlas Local Vector Search and Search indexes. Pipeline shape is read from the <c>aggregate</c> command on the wire.
+/// </summary>
+/// <remarks>
+/// Differences from the hand-written double these tests used before: the fused score is the real reciprocal-rank-fusion
+/// score (a small positive number, not a canned 0.031); <c>RawDocument</c> is the whole stored document including its
+/// embedding, minus the score aliases; the server's real <c>scoreDetails</c> document replaces the canned one; and the
+/// first searches after the indexes are queryable can be empty, so results are read with
+/// <see cref="RAGSearchHelpers.SearchUntilCountAsync"/>.
+/// </remarks>
+[Trait("Category", "Integration")]
+[Trait("Category", "integration-rag-hybrid")]
+public sealed class MongoDBRAGHybridSearchTests : RAGRealServerTestBase
+{
+    private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(30);
+
+    private static MongoDBRAGProviderOptions Options(bool tenantFilter = true) =>
+        new()
+        {
+            SearchMode = MongoDBSearchMode.HybridRrf,
+            MandatoryFilter = tenantFilter ? MongoDBRAGFilter.Equal("tenant_id", "tenant-a") : null,
+        };
+
+    /// <summary>
+    /// Seeds <paramref name="chunks"/>, provisions both default indexes, and searches (polled to one settled result per
+    /// chunk) through a provider over a recording client; returns what the wire saw.
+    /// </summary>
+    private async Task<(IReadOnlyList<MongoDBRAGResult> Results, IReadOnlyList<BsonDocument> Stages)> SearchRecordedAsync(
+        MongoDBRAGProviderOptions options,
+        params BsonDocument[] chunks)
+    {
+        await SeedAsync(chunks);
+        await ProvisionAsync(vector: true, search: true);
+        var recorder = new CommandRecorder();
+        IMongoCollection<BsonDocument> recorded = await RecordedCollectionAsync(recorder);
+        await using MongoDBRAGProvider provider = CreateProvider(options, collection: recorded);
+
+        IReadOnlyList<MongoDBRAGResult> results =
+            await RAGSearchHelpers.SearchUntilCountAsync(provider, "blue widgets", chunks.Length, Deadline);
+
+        return (results, RAGSearchHelpers.AggregateStages(recorder));
+    }
+
+    [Fact(Timeout = 90_000)]
+    public async Task HybridSearchLeadsWithRankFusionAndPlacesIndependentFiltersInBothInputs()
+    {
+        (IReadOnlyList<MongoDBRAGResult> results, IReadOnlyList<BsonDocument> stages) =
+            await SearchRecordedAsync(Options(), Chunk("chunk-1"));
+
+        BsonDocument rankFusion = stages[0]["$rankFusion"].AsBsonDocument;
+        BsonDocument pipelines = rankFusion["input"]["pipelines"].AsBsonDocument;
+        BsonDocument vectorSearch = pipelines["vector"].AsBsonArray[0].AsBsonDocument["$vectorSearch"].AsBsonDocument;
+        BsonDocument search = pipelines["text"].AsBsonArray[0].AsBsonDocument["$search"].AsBsonDocument;
+        Assert.Equal(
+            BsonDocument.Parse("""{"tenant_id":{"$eq":"tenant-a"}}"""),
+            vectorSearch["filter"].AsBsonDocument);
+        Assert.Equal(
+            BsonDocument.Parse("""{"equals":{"path":"tenant_id","value":"tenant-a"}}"""),
+            search["compound"]["filter"].AsBsonArray[0].AsBsonDocument);
+        // The server accepted the stage and both filters.
+        Assert.Equal("chunk-1", Assert.Single(results).Id);
+    }
+
+    [Fact(Timeout = 90_000)]
+    public async Task HybridSearchUsesConfiguredWeightsAndCandidateLimits()
+    {
+        var options = new MongoDBRAGProviderOptions
+        {
+            SearchMode = MongoDBSearchMode.HybridRrf,
+            VectorWeight = 2.0,
+            TextWeight = 0.5,
+            VectorCandidateLimit = 25,
+            TextCandidateLimit = 30,
+            TopK = 7,
+        };
+
+        (_, IReadOnlyList<BsonDocument> stages) = await SearchRecordedAsync(options, Chunk("chunk-1"));
+
+        BsonDocument rankFusion = stages[0]["$rankFusion"].AsBsonDocument;
+        BsonDocument weights = rankFusion["combination"]["weights"].AsBsonDocument;
+        Assert.Equal(2.0, weights["vector"].ToDouble());
+        Assert.Equal(0.5, weights["text"].ToDouble());
+        BsonDocument pipelines = rankFusion["input"]["pipelines"].AsBsonDocument;
+        Assert.Equal(25, pipelines["vector"].AsBsonArray[0]["$vectorSearch"]["limit"].AsInt32);
+        Assert.Equal(30, pipelines["text"].AsBsonArray[1]["$limit"].AsInt32);
+        Assert.Equal(new BsonDocument("$limit", 7), stages[1]);
+    }
+
+    [Fact(Timeout = 90_000)]
+    public async Task HybridSearchUsesAnExplicitNumCandidatesForTheVectorInput()
+    {
+        // The other Hybrid tests run on the TopK-derived default; this one sets it, with a limit that it must cover.
+        var options = new MongoDBRAGProviderOptions
+        {
+            SearchMode = MongoDBSearchMode.HybridRrf,
+            VectorCandidateLimit = 25,
+            NumCandidates = 400,
+        };
+
+        (_, IReadOnlyList<BsonDocument> stages) = await SearchRecordedAsync(options, Chunk("chunk-1"));
+
+        BsonDocument vectorSearch = stages[0]["$rankFusion"]["input"]["pipelines"]["vector"].AsBsonArray[0]["$vectorSearch"].AsBsonDocument;
+        Assert.Equal(400, vectorSearch["numCandidates"].AsInt32);
+        Assert.Equal(25, vectorSearch["limit"].AsInt32);
+    }
+
+    [Fact(Timeout = 90_000)]
+    public async Task HybridSearchDoesNotIncludeANarrowingProjectStage()
+    {
+        (_, IReadOnlyList<BsonDocument> stages) = await SearchRecordedAsync(Options(), Chunk("chunk-1"));
+
+        Assert.Equal(3, stages.Count);
+        Assert.DoesNotContain(stages, stage => stage.Contains("$project"));
+    }
+
+    [Fact(Timeout = 90_000)]
+    public async Task HybridSearchCapturesTheFusedScoreAndPreservesTheRawDocument()
+    {
+        BsonDocument stored = Chunk("chunk-1", "Example chunk with blue widgets.", QueryEmbedding, "tenant-a");
+        stored["category"] = "docs";
+        MongoDBRAGProviderOptions options = Options();
+        options.MetadataFieldNames = ["category"];
+
+        (IReadOnlyList<MongoDBRAGResult> results, _) = await SearchRecordedAsync(options, stored);
+
+        MongoDBRAGResult result = Assert.Single(results);
+        // A real fused score: positive and finite (a reciprocal-rank-fusion sum, so well below 1 for one document).
+        Assert.True(double.IsFinite(result.Score) && result.Score > 0, $"Unexpected score {result.Score}.");
+        Assert.Equal("docs", result.RawDocument["category"].AsString);
+        Assert.False(result.RawDocument.Contains("_ragScore"));
+        Assert.Equal(stored, result.RawDocument);
+        Assert.Null(result.ScoreDetails);
+    }
+
+    [Fact(Timeout = 90_000)]
+    public async Task HybridSearchIncludesScoreDetailsOnlyWhenRequested()
+    {
+        MongoDBRAGProviderOptions options = Options();
+        options.IncludeScoreDetails = true;
+
+        (IReadOnlyList<MongoDBRAGResult> results, IReadOnlyList<BsonDocument> stages) =
+            await SearchRecordedAsync(options, Chunk("chunk-1"));
+
+        MongoDBRAGResult result = Assert.Single(results);
+        Assert.NotNull(result.ScoreDetails);
+        Assert.NotEmpty(result.ScoreDetails!);
+        Assert.False(result.RawDocument.Contains("_ragScoreDetails"));
+        Assert.True(stages[0]["$rankFusion"]["scoreDetails"].AsBoolean);
+    }
+
+    // ---- Review Focus 2: the mandatory tenant filter, on real indexes.
+
+    [Fact(Timeout = 90_000)]
+    public async Task ATenantWithNoDocumentsGetsNothingWhileAnotherTenantsDocumentExists()
+    {
+        await SeedAsync(Chunk("a-1", "tenant-a"));
+        await ProvisionAsync(vector: true, search: true);
+        await using MongoDBRAGProvider tenantA = CreateProvider(Options());
+        MongoDBRAGProviderOptions otherOptions = Options();
+        otherOptions.MandatoryFilter = MongoDBRAGFilter.Equal("tenant_id", "tenant-b");
+        await using MongoDBRAGProvider tenantB = CreateProvider(otherOptions);
+
+        // The control: tenant-a finds its document, so both indexes are queryable and the empty answer below is the filter's.
+        await RAGSearchHelpers.EmptyProofAsync(
+            tenantB, "blue widgets", "blue widgets", controlExpected: 1, Deadline, controlProvider: tenantA);
+    }
+
+    [Fact(Timeout = 90_000)]
+    public async Task NeverReturnsTheOtherTenantsChunk()
+    {
+        await SeedAsync(Chunk("b-1", "tenant-b"), Chunk("a-1", "tenant-a"));
+        await ProvisionAsync(vector: true, search: true);
+        await using MongoDBRAGProvider unfiltered = CreateProvider(Options(tenantFilter: false));
+        await using MongoDBRAGProvider tenantA = CreateProvider(Options());
+
+        // Without the filter both chunks match in both inputs: the filter alone excludes tenant-b's.
+        IReadOnlyList<MongoDBRAGResult> all =
+            await RAGSearchHelpers.SearchUntilCountAsync(unfiltered, "blue widgets", 2, Deadline);
+        Assert.Equal(["a-1", "b-1"], all.Select(result => result.Id).Order());
+
+        IReadOnlyList<MongoDBRAGResult> results = await tenantA.SearchAsync("blue widgets");
+
+        Assert.Equal("a-1", Assert.Single(results).Id);
+    }
+}

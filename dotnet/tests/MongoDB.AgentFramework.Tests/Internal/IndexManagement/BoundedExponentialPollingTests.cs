@@ -164,6 +164,65 @@ public sealed class BoundedExponentialPollingTests
     }
 
     [Fact]
+    public async Task RunAsync_reports_the_timeout_with_the_transient_failure_when_the_attempt_itself_used_the_whole_budget()
+    {
+        // The attempt fails transiently, but only after the clock has already passed the deadline: there is no budget
+        // left for a delay, so the transient failure is the timeout's inner exception (no further attempt).
+        var clock = new FakeTimeProvider();
+        var failure = new MarkerException("failed after the deadline");
+        int attempts = 0;
+
+        InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => BoundedExponentialPolling.RunAsync<int>(
+                _ =>
+                {
+                    attempts++;
+                    clock.Advance(TimeSpan.FromSeconds(60));
+                    throw failure;
+                },
+                static exception => exception is MarkerException,
+                exception => new InvalidOperationException("bounded timeout", exception),
+                TimeSpan.FromSeconds(30),
+                TimeSpan.FromSeconds(1),
+                TimeSpan.FromSeconds(5),
+                clock,
+                CancellationToken.None));
+
+        Assert.Same(failure, exception.InnerException);
+        Assert.Equal(1, attempts);
+    }
+
+    [Fact]
+    public async Task RunAsync_reports_a_timeout_not_a_cancellation_when_the_attempt_self_cancels_at_the_deadline()
+    {
+        // The attempt observes its deadline token, which fires because the clock passed the deadline during the attempt:
+        // that is the bounded timeout (a TimeoutException context), never retried and never surfaced as a cancellation.
+        var clock = new FakeTimeProvider();
+        int attempts = 0;
+
+        InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => BoundedExponentialPolling.RunAsync<int>(
+                token =>
+                {
+                    attempts++;
+                    clock.Advance(TimeSpan.FromSeconds(60));
+                    token.ThrowIfCancellationRequested();
+                    return Task.FromResult(0);
+                },
+                static _ => true,
+                exception => new InvalidOperationException("bounded timeout", exception),
+                TimeSpan.FromSeconds(30),
+                TimeSpan.FromSeconds(1),
+                TimeSpan.FromSeconds(5),
+                clock,
+                CancellationToken.None));
+
+        TimeoutException inner = Assert.IsType<TimeoutException>(exception.InnerException);
+        Assert.Contains("still in progress", inner.Message);
+        Assert.Equal(1, attempts);
+    }
+
+    [Fact]
     public async Task RunAsync_propagates_caller_cancellation_immediately_distinct_from_a_timeout()
     {
         using var cancellation = new CancellationTokenSource();

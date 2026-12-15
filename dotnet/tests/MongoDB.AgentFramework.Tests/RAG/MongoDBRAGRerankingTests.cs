@@ -1,4 +1,7 @@
+using Microsoft.Extensions.Time.Testing;
+using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.Bson;
+using MongoDB.Driver;
 
 namespace MongoDB.AgentFramework.Tests.RAG;
 
@@ -9,6 +12,12 @@ namespace MongoDB.AgentFramework.Tests.RAG;
 /// <see cref="MongoDBCapabilityException"/> mapping of recognized server rejections (self-managed/Atlas Local
 /// deployments, or Atlas with Native Reranking disabled in Project Settings).
 /// </summary>
+/// <remarks>
+/// Atlas Local rejects <c>$rerank</c> (code 40324), so the server can never return reranked output; <c>latest</c> reports
+/// version 9.x but 8.3.2 does not. Tests that need canned reranked documents, a canned rejection or a pinned <c>buildInfo</c> run on
+/// <see cref="RerankServerState"/> (the one RAG server double, no Docker); the Hybrid pipeline-shape tests and the
+/// tests the real server can answer are in <see cref="MongoDBRAGRerankingRealServerTests"/>.
+/// </remarks>
 public sealed class MongoDBRAGRerankingTests
 {
     private static BsonDocument RerankedChunk(string id, string text, double rerankScore, double retrievalScore) =>
@@ -31,7 +40,7 @@ public sealed class MongoDBRAGRerankingTests
     [Fact]
     public async Task RerankingSurfacesTheRerankScoreAndPreservesTheRetrievalScoreInDetails()
     {
-        var state = new RAGCollectionState
+        var state = new RerankServerState
         {
             BuildInfoResult = new BsonDocument("version", "9.0.0"),
             // The reranker reorders: chunk-2's retrieval score was lower, but its rerank score wins.
@@ -70,17 +79,11 @@ public sealed class MongoDBRAGRerankingTests
     [Theory]
     [InlineData(MongoDBSearchMode.VectorAnn)]
     [InlineData(MongoDBSearchMode.FullText)]
-    [InlineData(MongoDBSearchMode.HybridRrf)]
     public async Task EverySupportedModeAppendsRerankAfterRetrievalAndNarrowsToTopK(MongoDBSearchMode mode)
     {
-        var state = new RAGCollectionState
+        var state = new RerankServerState
         {
             BuildInfoResult = new BsonDocument("version", "9.0.0"),
-            SearchIndexes =
-            [
-                RAGIndexFixtures.ValidVectorIndex(),
-                RAGIndexFixtures.ValidSearchIndex(),
-            ],
             Results = [RerankedChunk("chunk-1", "chunk", rerankScore: 0.9, retrievalScore: 0.7)],
         };
         var options = new MongoDBRAGProviderOptions
@@ -95,32 +98,13 @@ public sealed class MongoDBRAGRerankingTests
 
         await provider.SearchAsync("blue widgets");
 
-        List<BsonDocument> stages = state.AggregateStages;
-        int rerankIndex = stages.FindIndex(stage => stage.Contains("$rerank"));
-        Assert.True(rerankIndex > 0, $"{mode} must place $rerank after the retrieval stage.");
-
-        BsonDocument rerank = stages[rerankIndex]["$rerank"].AsBsonDocument;
-        Assert.Equal("blue widgets", rerank["query"]["text"].AsString);
-        Assert.Equal("text", rerank["path"].AsString);
-        Assert.Equal(40, rerank["numDocsToRerank"].AsInt32);
-        Assert.Equal("rerank-3", rerank["model"].AsString);
-
-        Assert.Equal(new BsonDocument("$limit", 5), stages[rerankIndex + 1]);
-
-        // The retrieval stage itself over-fetches to the rerank candidate count.
-        int retrievalLimit = mode switch
-        {
-            MongoDBSearchMode.VectorAnn => stages[0]["$vectorSearch"]["limit"].AsInt32,
-            MongoDBSearchMode.FullText => stages[1]["$limit"].AsInt32,
-            _ => stages[1]["$limit"].AsInt32,
-        };
-        Assert.Equal(40, retrievalLimit);
+        AssertRerankAfterRetrieval(state.AggregateStages, mode, expectedLimit: 5, expectedCandidates: 40, "rerank-3");
     }
 
     [Fact]
     public async Task RerankCandidateCountDefaultsToTopKWhileRetrievalInputsStillOverFetch()
     {
-        var state = new RAGCollectionState { BuildInfoResult = new BsonDocument("version", "9.0.0") };
+        var state = new RerankServerState { BuildInfoResult = new BsonDocument("version", "9.0.0") };
         var options = new MongoDBRAGProviderOptions
         {
             SearchMode = MongoDBSearchMode.VectorAnn,
@@ -144,7 +128,7 @@ public sealed class MongoDBRAGRerankingTests
     [Fact]
     public async Task RerankingWidensAnnCandidatesToCoverTheRerankCandidateCount()
     {
-        var state = new RAGCollectionState { BuildInfoResult = new BsonDocument("version", "9.0.0") };
+        var state = new RerankServerState { BuildInfoResult = new BsonDocument("version", "9.0.0") };
         var options = new MongoDBRAGProviderOptions
         {
             SearchMode = MongoDBSearchMode.VectorAnn,
@@ -167,7 +151,7 @@ public sealed class MongoDBRAGRerankingTests
     [Fact]
     public async Task RerankingKeepsTheMandatoryFilterInsideTheRetrievalStage()
     {
-        var state = new RAGCollectionState { BuildInfoResult = new BsonDocument("version", "9.0.0") };
+        var state = new RerankServerState { BuildInfoResult = new BsonDocument("version", "9.0.0") };
         var options = new MongoDBRAGProviderOptions
         {
             SearchMode = MongoDBSearchMode.VectorAnn,
@@ -186,95 +170,52 @@ public sealed class MongoDBRAGRerankingTests
     }
 
     [Fact]
-    public async Task HybridRerankingPreservesTheFusedScoreAndRawScoreDetailsBeforeRerank()
-    {
-        var state = new RAGCollectionState
-        {
-            BuildInfoResult = new BsonDocument("version", "9.0.0"),
-            SearchIndexes =
-            [
-                RAGIndexFixtures.ValidVectorIndex(),
-                RAGIndexFixtures.ValidSearchIndex(),
-            ],
-        };
-        var options = new MongoDBRAGProviderOptions
-        {
-            SearchMode = MongoDBSearchMode.HybridRrf,
-            EnableReranking = true,
-            RerankCandidateCount = 40,
-            IncludeScoreDetails = true,
-        };
-        MongoDBRAGProvider provider = CreateProvider(state, options);
-
-        await provider.SearchAsync("blue widgets");
-
-        List<BsonDocument> stages = state.AggregateStages;
-        int rerankIndex = stages.FindIndex(stage => stage.Contains("$rerank"));
-        // The preservation $set comes strictly before $rerank and carries both the fused score and the raw
-        // $rankFusion scoreDetails, which the rerank stage's metadata would otherwise replace.
-        BsonDocument preserve = stages[rerankIndex - 1]["$set"].AsBsonDocument;
-        Assert.Equal(
-            new BsonDocument("$meta", "score"),
-            preserve["_ragRetrievalScore"].AsBsonDocument);
-        Assert.Equal(
-            new BsonDocument("$meta", "scoreDetails"),
-            preserve["_ragScoreDetails"].AsBsonDocument);
-    }
-
-    [Fact]
-    public async Task ValidateRerankCapabilityFailsClearlyBelowMongoDB9()
-    {
-        var state = new RAGCollectionState { BuildInfoResult = new BsonDocument("version", "8.0.4") };
-        var options = new MongoDBRAGProviderOptions
-        {
-            SearchMode = MongoDBSearchMode.VectorAnn,
-            EnableReranking = true,
-        };
-        MongoDBRAGProvider provider = CreateProvider(state, options);
-
-        MongoDBCapabilityException exception = await Assert.ThrowsAsync<MongoDBCapabilityException>(
-            () => provider.SearchAsync("blue widgets"));
-
-        Assert.Contains("9.0+", exception.Message);
-        Assert.Contains("8.0.4", exception.Message);
-        // No retrieval stage ever reached the server: the version gate failed first.
-        Assert.Empty(state.AggregateStages);
-    }
-
-    [Fact]
     public async Task ValidateRerankCapabilityResultIsCachedForABoundedInterval()
     {
-        var state = new RAGCollectionState { BuildInfoResult = new BsonDocument("version", "9.0.0") };
+        var state = new RerankServerState { BuildInfoResult = new BsonDocument("version", "9.0.0") };
         var options = new MongoDBRAGProviderOptions
         {
             SearchMode = MongoDBSearchMode.VectorAnn,
             EnableReranking = true,
         };
+        var clock = new FakeTimeProvider();
         MongoDBRAGProvider provider = CreateProvider(state, options);
+        provider.TimeProvider = clock;
 
         await provider.SearchAsync("first");
+        // The clock only moves between sequential calls; the double answers at once.
+        clock.Advance(TimeSpan.FromSeconds(10));
         await provider.SearchAsync("second");
 
         Assert.Equal(1, state.RunCommandCallCount);
 
-        await provider.ValidateRerankCapabilityAsync(refresh: true);
+        // Past the 30 s bound the result is stale and the next search checks again.
+        clock.Advance(TimeSpan.FromSeconds(21));
+        await provider.SearchAsync("third");
 
         Assert.Equal(2, state.RunCommandCallCount);
+
+        await provider.ValidateRerankCapabilityAsync(refresh: true);
+
+        Assert.Equal(3, state.RunCommandCallCount);
     }
 
     [Fact]
     public async Task ValidateRerankCapabilityRequiresRerankingToBeEnabled()
     {
-        var state = new RAGCollectionState();
-        MongoDBRAGProvider provider = CreateProvider(
-            state,
+        // The check fails before any server call, so a collection with no server behind it proves it: a call would
+        // wait out the server selection timeout and fail differently.
+        var provider = new MongoDBRAGProvider(
+            LazyCollection.Create(),
+            new RecordingEmbeddingGenerator(),
+            3,
             new MongoDBRAGProviderOptions { SearchMode = MongoDBSearchMode.VectorAnn });
 
         MongoDBCapabilityException exception = await Assert.ThrowsAsync<MongoDBCapabilityException>(
             () => provider.ValidateRerankCapabilityAsync());
 
         Assert.Contains(nameof(MongoDBRAGProviderOptions.EnableReranking), exception.Message);
-        Assert.Equal(0, state.RunCommandCallCount);
+        Assert.Null(exception.InnerException);
     }
 
     [Fact]
@@ -283,11 +224,12 @@ public sealed class MongoDBRAGRerankingTests
         // Self-managed / Atlas Local deployments, or Atlas with Native Reranking disabled in Project Settings,
         // reject $rerank with "Unrecognized pipeline stage name" regardless of the reported server version; the
         // version gate cannot see that, so the server rejection must still map to a capability error.
-        var state = new RAGCollectionState
+        MongoCommandException failure = ServerErrors.CommandFailed(
+            40324, "Unrecognized pipeline stage name: '$rerank'");
+        var state = new RerankServerState
         {
             BuildInfoResult = new BsonDocument("version", "9.0.0"),
-            AggregateException = RAGIndexFixtures.CommandException(
-                40324, "Unrecognized pipeline stage name: '$rerank'"),
+            AggregateException = failure,
         };
         var options = new MongoDBRAGProviderOptions
         {
@@ -301,15 +243,39 @@ public sealed class MongoDBRAGRerankingTests
 
         Assert.Contains("$rerank", exception.Message);
         Assert.Contains("Atlas", exception.Message);
+        Assert.Same(failure, exception.InnerException);
+    }
+
+    [Theory]
+    [InlineData(115, "command not supported")]
+    [InlineData(2, "Unknown stage: $RERANK is not enabled")]
+    public async Task EveryOtherRecognizedRerankRejectionShapeIsACapabilityError(int code, string message)
+    {
+        // The code-only shape (115) and the message-only shape (an unrelated code whose text names rerank, in any case).
+        MongoCommandException failure = ServerErrors.CommandFailed(code, message);
+        var state = new RerankServerState
+        {
+            BuildInfoResult = new BsonDocument("version", "9.0.0"),
+            AggregateException = failure,
+        };
+        MongoDBRAGProvider provider = CreateProvider(
+            state,
+            new MongoDBRAGProviderOptions { SearchMode = MongoDBSearchMode.VectorAnn, EnableReranking = true });
+
+        MongoDBCapabilityException exception = await Assert.ThrowsAsync<MongoDBCapabilityException>(
+            () => provider.SearchAsync("blue widgets"));
+
+        Assert.Same(failure, exception.InnerException);
     }
 
     [Fact]
     public async Task AnUnrelatedCommandFailureRemainsAGenericRetrievalFailure()
     {
-        var state = new RAGCollectionState
+        MongoCommandException failure = ServerErrors.CommandFailed(166, "some other command failure");
+        var state = new RerankServerState
         {
             BuildInfoResult = new BsonDocument("version", "9.0.0"),
-            AggregateException = RAGIndexFixtures.CommandException(166, "some other command failure"),
+            AggregateException = failure,
         };
         var options = new MongoDBRAGProviderOptions
         {
@@ -318,38 +284,51 @@ public sealed class MongoDBRAGRerankingTests
         };
         MongoDBRAGProvider provider = CreateProvider(state, options);
 
-        await Assert.ThrowsAsync<MongoDBRetrievalException>(() => provider.SearchAsync("blue widgets"));
+        MongoDBRetrievalException exception = await Assert.ThrowsAsync<MongoDBRetrievalException>(
+            () => provider.SearchAsync("blue widgets"));
+
+        Assert.Same(failure, exception.InnerException);
     }
 
-    [Fact]
-    public async Task WithoutRerankingResultsCarryNoRerankScoreOrDetails()
+    /// <summary>
+    /// Asserts the rerank stage follows the retrieval stage, carries the query, text path, candidate count and model,
+    /// is followed by <c>$limit</c> of <paramref name="expectedLimit"/>, and that retrieval over-fetches to the
+    /// candidate count. Shared with the real-server Hybrid test, which reads the same stages off the wire.
+    /// </summary>
+    internal static void AssertRerankAfterRetrieval(
+        IReadOnlyList<BsonDocument> stages,
+        MongoDBSearchMode mode,
+        int expectedLimit,
+        int expectedCandidates,
+        string expectedModel)
     {
-        var state = new RAGCollectionState
+        int rerankIndex = stages.ToList().FindIndex(stage => stage.Contains("$rerank"));
+        Assert.True(rerankIndex > 0, $"{mode} must place $rerank after the retrieval stage.");
+
+        BsonDocument rerank = stages[rerankIndex]["$rerank"].AsBsonDocument;
+        Assert.Equal("blue widgets", rerank["query"]["text"].AsString);
+        Assert.Equal("text", rerank["path"].AsString);
+        Assert.Equal(expectedCandidates, rerank["numDocsToRerank"].AsInt32);
+        Assert.Equal(expectedModel, rerank["model"].AsString);
+
+        Assert.Equal(new BsonDocument("$limit", expectedLimit), stages[rerankIndex + 1]);
+
+        // The retrieval stage itself over-fetches to the rerank candidate count.
+        int retrievalLimit = mode switch
         {
-            Results =
-            [
-                new BsonDocument { { "_id", "chunk-1" }, { "text", "chunk" }, { "_ragScore", 0.9 } },
-            ],
+            MongoDBSearchMode.VectorAnn => stages[0]["$vectorSearch"]["limit"].AsInt32,
+            _ => stages[1]["$limit"].AsInt32,
         };
-        MongoDBRAGProvider provider = CreateProvider(
-            state,
-            new MongoDBRAGProviderOptions { SearchMode = MongoDBSearchMode.VectorAnn });
-
-        MongoDBRAGResult result = Assert.Single(await provider.SearchAsync("blue widgets"));
-
-        Assert.Null(result.RerankScore);
-        Assert.Null(result.ScoreDetails);
-        // The non-rerank pipeline still skips the buildInfo gate entirely.
-        Assert.Equal(0, state.RunCommandCallCount);
+        Assert.Equal(expectedCandidates, retrievalLimit);
     }
 
     private static MongoDBRAGProvider CreateProvider(
-        RAGCollectionState state,
+        RerankServerState state,
         MongoDBRAGProviderOptions options) =>
         options.SearchMode == MongoDBSearchMode.FullText
-            ? new MongoDBRAGProvider(RAGCollectionProxy.Create(state), options)
+            ? new MongoDBRAGProvider(RerankCollectionProxy.Create(state), options)
             : new MongoDBRAGProvider(
-                RAGCollectionProxy.Create(state),
+                RerankCollectionProxy.Create(state),
                 new RecordingEmbeddingGenerator(),
                 3,
                 options);

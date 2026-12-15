@@ -324,34 +324,4 @@ public sealed class RAGSecurityTests
             }
         });
     }
-
-    [Fact]
-    public async Task SearchAsync_never_issues_more_than_one_aggregate_call_per_retrieval_regardless_of_mode()
-    {
-        // A caller cannot amplify the number of round trips a single SearchAsync call makes to MongoDB: each
-        // mode (including Hybrid, which combines two logical retrieval branches) must still issue exactly one
-        // aggregate command, never one per branch.
-        foreach (MongoDBSearchMode mode in new[]
-        {
-            MongoDBSearchMode.VectorAnn, MongoDBSearchMode.VectorEnn, MongoDBSearchMode.HybridRrf,
-        })
-        {
-            var state = new RAGCollectionState
-            {
-                Results = [],
-                SearchIndexes = [RAGIndexFixtures.ValidVectorIndex(), RAGIndexFixtures.ValidSearchIndex()],
-            };
-            var options = new MongoDBRAGProviderOptions { SearchMode = mode };
-            var provider = new MongoDBRAGProvider(
-                RAGCollectionProxy.Create(state),
-                new RecordingEmbeddingGenerator(),
-                3,
-                options);
-
-            await provider.SearchAsync("query");
-
-            int aggregateCallCount = state.AggregateStages.Count(s => s.Contains("$vectorSearch") || s.Contains("$search") || s.Contains("$rankFusion"));
-            Assert.Equal(1, aggregateCallCount);
-        }
-    }
 }

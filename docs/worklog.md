@@ -1300,3 +1300,66 @@ with `FakeTimeProvider`. Choices, made with the user:
   cancellation or the deadline during it wins. Eight mutants each fail an intended test.
 - **Reviewed:** one independent review and one scoped re-review; the findings (cancellation in the swallow path, the reset on hits, a wording that overstated "not yet queryable") were fixed.
 - **Verified:** full suite on `net8.0`, `net10.0`, `net11.0` and `IngestionSamples.Tests`, the Docker-free loop with Docker unreachable, `net472` compile, Release build of the library.
+
+### L-069 · 2026-12-15 · decision · Use `latest` day to day; CI tests the earlier MongoDB versions and `preview` (R-065)
+
+- **Decision (user):** local runs use the `latest` Atlas Local image, and CI also runs the earlier versions we support and `preview`. L-015's date-stamped pin (MongoDB 8.3.2) was only what
+  `latest` resolved to on 2026-12-02, kept for reproducibility; no requirement picked 8.3 (`$rankFusion` needs 8 or later). `latest` is now 9.0.9, and undated tags are rebuilt in place, so a CI
+  matrix needs dated tags or a digest.
+- **Not done yet:** how the image is chosen and the CI matrix are tracked as R-065. The test image constant is unchanged until a trial of the 9.0 image has been read.
+
+### L-070 · 2026-12-15 · decision · Trial of Atlas Local 9.0.9 (R-065); the pin stays for now
+
+- **Trial (throwaway copy, repo untouched):** the suite ran against `9.0.9-20261214T150340Z` (`latest`; mongot 1.80.0). No provider change was needed, and a handful of tests failed because
+  each asserts an 8.3.2 behavior that changed.
+- **`$rerank` is still rejected** (code 40324 "Unrecognized pipeline stage name"), in every form tried (the provider's pipeline, other models, after `$search`, after `$rankFusion`). Atlas Local 9.x does
+  not help the rerank tests: they stay as they are, and the doc statement that `$rerank` is unavailable on Atlas Local still holds.
+- **Changed on 9.0.9:** a vector index `updateSearchIndex` succeeds (R-063's real coverage can come from the 9.x leg of R-065); a search against a PENDING index returns nothing instead of failing;
+  a dropped index keeps answering for about a second; the `dynamic: { typeSet }` object form is a FAILED index; an updated search index is BUILDING but queryable for a few seconds; the server
+  version is 9, so the below-9 rerank gate test fails. **Held:** duplicate create, malformed-mapping rejection, `$rankFusion`, time to queryable.
+- **Decision:** the test image constant is not changed in the RAG slice. Moving it, and making the version-dependent tests aware of the server version, is R-065.
+- **`preview`:** on 2026-12-15 it is the same build as `latest` (mongod 9.0.9, mongot 1.80.0, same source revision; the binaries are byte-identical and only an `image-type` file differs), and the suite gives the same
+  result. It is the only prerelease tag on Docker Hub, so a CI leg for it adds nothing until `preview` moves ahead of `latest`.
+
+### L-071 · 2026-12-15 · decision · Rerank tests: replacement-free on the real server, the rerank double may serve the canned-score tests, a real-Atlas smoke test is tracked (R-065)
+
+- **What the rerank tests are worth:** they pin our pipeline wiring, the version gate, the mapping of a server rejection and the mapping of results. Every Atlas Local image (8.3.2, 9.0.9, `preview`) rejects `$rerank`
+  (L-070), so none of them shows the feature works; only a real Atlas deployment with Native Reranking can.
+- **Decisions (user, "go with your choices"):** (1) the real-server rerank tests that replaced `buildInfo` with 9.0.0 run without the replacement on a 9.x server (the real version passes the gate and the real 40324 rejection
+  is reached); on older servers they branch or skip with a note citing R-065; that removes the `ReplaceResult` use outside the allowed list. (2) `RAG/RerankDoubles.cs` may also serve the tests that need a score the pipeline
+  produces and the server cannot return (the score-mapping tests), not only the rerank tests: approved. (3) A smoke test against a real Atlas deployment with Native Reranking, skipped unless `MONGODB_URI` points
+  at one, is tracked in R-065. (4) Not done: Docker-free coverage of tenant-filter placement through an extended double. (5) The below-9 gate test replaces `buildInfo` with an 8.x version (an allowed use), because `latest`
+  reports 9.x.
+
+### L-072 · 2026-12-15 · change · The tests run on the `latest` Atlas Local image and pull a newer one when it exists (L-069, L-070, L-071, R-065)
+
+- **Change:** `MongoTestEnvironment` defaults to `mongodb/mongodb-atlas-local:latest`; `ATLAS_LOCAL_IMAGE` (a full image reference) selects another. An undated tag is pulled on each container start (a registry check; layers
+  download only when the digest changed), a dated tag or digest only when missing. If the check fails (offline, rate limit) before the container exists and a local image is present, the run continues with it and says so;
+  otherwise it fails with the "MongoDB is not available" message and the image name. The fixture prints the image and the server version once per process. This supersedes L-015's date-stamped pin and L-070's
+  "the pin stays for now".
+- **Tests:** a `TestServerVersion` helper reads the version from `buildInfo` once per process, and the tests that assert version-specific Atlas Local behavior choose their expectation from it (vector `updateSearchIndex`
+  rejected on 8.3.2 and accepted on 9.0.9, so R-063's success path is now pinned on 9.x; a search on a PENDING index; a dropped index that keeps answering for about a second; the `dynamic.typeSet` form; BUILDING but
+  queryable after an update). The below-9 rerank gate test replaces `buildInfo` with an 8.x version (an allowed use). The real-server rerank tests no longer replace `buildInfo` with 9.0.0 (L-071): on a 9.x server they reach
+  the real `$rerank` rejection (code 40324), on 8.x they assert the version gate. Memory's post-update re-inspection is pinned too.
+- **Verified:** the suite passes on `latest` (9.0.9) on `net8.0`, `net10.0` and `net11.0` and on the previous 8.3.2 build, `net472` compiles with no warnings, and the Docker-free loop passes with Docker really blocked
+  (a macOS `sandbox-exec` profile, in `dotnet/AGENTS.md`). The earlier "Docker unreachable" runs used `DOCKER_HOST` pointed at a missing socket, which Testcontainers ignores by falling back to the default socket, so
+  they proved less than they said; the unit-only loop starts no container (no Docker events) and passes under the real block.
+- **Not done:** the CI version matrix and a dated-tag guard for pull requests (R-065); longer waits for a real Atlas rebuild (the 30 s bounds fit Atlas Local, unverified on Atlas); a digest in the log line.
+
+### L-073 · 2026-12-15 · change · RAG tests run on Atlas Local; the RAG test doubles are removed except the `$rerank` one (R-050, R-063, R-065)
+
+- **Change:** the RAG provider, index manager, search-index and Hybrid validation, context provider, security, contract and telemetry tests run on Atlas Local (`RAGRealServerTestBase`, `RAGSearchHelpers`, documents seeded
+  before the index is created), or in the Docker-free loop when they make no server call (lifecycle, offline and option tests over `LazyCollection`). `FaultInjector` also wraps `collection.Database` (for `buildInfo`).
+  `RAGTestDoubles.cs` is now `RAGTestSupport.cs` (the embedding stand-in and cursor helpers). `EndToEnd/InMemoryHistoryInteropTests.cs`, the last user of the old collection double, moved to the real server. The two
+  existing integration files, which also support operator-provisioned deployments, are untouched.
+- **Decisions (user):** the one remaining double, `RAG/RerankDoubles.cs`, is a canned-aggregate proxy for `$rerank` (rejected by every Atlas Local image, L-070) and also serves the score-mapping tests that need a score the
+  pipeline produces and the server cannot return (L-071); the Docker-free coverage lost to the migration is reported and not restored (fast loop, rounded: provider about 89% to 58% of lines, index manager about 89% to 25%,
+  context provider 100% to 37%; the full loop rose to about 98% to 100%), tracked as R-069; `ReplaceResult` may also substitute an old or unparsable server version (`Database.RunCommandAsync`) and an index definition the
+  server refuses to hold (a malformed shape rejected at create), each use commented.
+- **Rulings:** the vector "still stale after an update" case became an Atlas-Local-only rejection test while Atlas Local 8.3.2 was the image, and is covered on 9.x since (L-072); the real-server Hybrid rerank tests do not
+  guard the rerank mapping (R-066).
+- **Reviews:** per-task spec and quality reviews, five independent whole-slice reviews (fidelity, concurrency and infrastructure, docs/CI/API, missing coverage, unexpected behavior changes) and scoped re-reviews of each fix
+  round. They found the embedding-phase cancellation and deadline paths unpinned (tests added), exact scores unpinned (exact-score tests added), the concurrency tests not forcing overlap (barrier added) and docs claims that
+  were false (fixed); every new pin was mutation-checked. Follow-ups: R-065 to R-070.
+- **Verified:** full suite on `net8.0`, `net10.0`, `net11.0` and `IngestionSamples.Tests` on `latest` (9.0.9) and, for the changed classes, on 8.3.2; `net472` compile; the Docker-free loop with Docker really blocked. **Not
+  verified:** `net472` at runtime, Windows CI, the weekly real-Atlas job (the R-063 success branch and the 30 s index bounds have never run on real Atlas), `$rerank` on a real deployment.
