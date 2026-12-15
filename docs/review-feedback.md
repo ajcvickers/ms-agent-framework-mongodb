@@ -97,6 +97,7 @@ Optional: a line or two, only if the title isn't enough.
 | [R-068](#r-068-rag-citation-urls-have-no-scheme-allow-list) | RAG citation URLs have no scheme allow-list | minor |
 | [R-069](#r-069-the-rag-security-wiring-has-no-docker-free-test) | The RAG security wiring has no Docker-free test | minor |
 | [R-070](#r-070-real-server-test-robustness-follow-ups) | Real-server test robustness follow-ups | minor |
+| [R-071](#r-071-a-history-batched-clear-test-timed-out-on-the-github-runner) | A History batched-clear test timed out on the GitHub runner | question |
 
 ## Cross-cutting
 
@@ -653,6 +654,14 @@ no `CancellationToken` and use `DateTime.UtcNow`; the Memory test `ConcurrentEns
 the "duplicate index names" recognition is removed); the Hybrid tenant-isolation pins settle on the vector branch alone, so only the wire assertions pin the text-branch filter; the 30 s index bounds fit Atlas
 Local and are unverified on real Atlas; the fixture does not log the image digest, so a rebuilt `latest` of the same version cannot be told from the log; the Docker-block profile in `dotnet/AGENTS.md` covers
 only the default sockets and is macOS only.
+
+### R-071: A History batched-clear test timed out on the GitHub runner
+
+**Severity:** question
+
+`MongoDBChatHistoryBatchedClearUnitTests.AClearThatFailsBetweenBatchesIsRetriedToCompletion` hit its 60 s timeout in the "Run integration tests" step of the Build job on PR #78, and that PR's Evergreen patch also
+failed (log not read). The test passed in every local full run, so it is probably load-dependent (a large batched clear on a shared runner that starts several Atlas Local containers), but it is unexplained. Read the
+Evergreen log, see whether it recurs on the next PR, and then give the test a timeout derived from its work or make its data smaller.
 
 ## Build, CI and release
 
