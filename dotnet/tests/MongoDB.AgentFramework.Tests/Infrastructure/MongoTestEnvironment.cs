@@ -6,8 +6,9 @@ public static class MongoTestEnvironment
 
     // Day-to-day the tests run on `latest`, and the fixture checks for a newer image and pulls it when there is one.
     // Any run, local or CI, can pin another version by setting ATLAS_LOCAL_IMAGE to a full image reference (empty or
-    // whitespace means the default), so another version needs no code change. Nothing sets it in CI yet: CI runs `latest`
-    // everywhere, and a version matrix is tracked as R-065. Undated tags (`latest`, `preview`, `8.3.2`) are rebuilt in
+    // whitespace means the default), so another version needs no code change. CI sets it from dotnet/atlas-local-image.txt
+    // (a dated pin) for PR/push builds and Evergreen, and the weekly dotnet-atlas-local-matrix.yml workflow runs other
+    // versions (R-065). Undated tags (`latest`, `preview`, `8.3.2`) are rebuilt in
     // place, so the tag alone doesn't say which build ran: check with
     // `docker run --rm --entrypoint mongod <image> --version`. A dated tag is immutable.
     // Hybrid search ($rankFusion) needs MongoDB 8 or later.

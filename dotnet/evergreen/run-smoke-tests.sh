@@ -22,6 +22,9 @@ if [ ! -f "./artifacts/nuget/${PACKAGE_ID}.${PACKAGE_VERSION}.nupkg" ]; then
   exit 1
 fi
 
+# Pin the Atlas Local image the tests use. Before the backup and trap below, so a bad pin fails with nothing to restore.
+source ./evergreen/atlas-local-image.sh
+
 # Restore from copies rather than `git checkout`, so uncommitted local edits aren't lost.
 backup_dir=$(mktemp -d)
 cp "$TESTS_PROJECT" "$backup_dir/tests.csproj"

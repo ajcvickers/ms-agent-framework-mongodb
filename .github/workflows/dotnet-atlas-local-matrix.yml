@@ -1,0 +1,82 @@
+name: .NET Atlas Local version matrix
+
+# Weekly run of the .NET integration tests against several Atlas Local images (R-065). The pull-request and release
+# builds pin one dated image (dotnet/atlas-local-image.txt) so they are deterministic; this workflow is where moving
+# tags are exercised: latest, 8.3.x and preview, and the net10.0 and net8.0 test frameworks (the build workflow runs the
+# integration tests on net11.0 only). A red latest or preview leg means a new server build changed
+# behaviour: look at the pin file and decide whether to move it or fix the code. Credential-free (no secrets,
+# MONGODB_URI stays unset) and never run on pull_request.
+
+on:
+  schedule:
+    - cron: "41 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+
+defaults:
+  run:
+    working-directory: dotnet
+
+jobs:
+  integration:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: latest
+            image: mongodb/mongodb-atlas-local:latest
+          - name: "8.3"
+            image: mongodb/mongodb-atlas-local:8.3.2-20260608T114107Z
+          - name: preview
+            image: mongodb/mongodb-atlas-local:preview
+          # The build workflow runs the integration tests on net11.0 only (three frameworks at once starve a CI host);
+          # these legs run them on the other test frameworks, one job each, on the current image.
+          - name: net10.0
+            image: mongodb/mongodb-atlas-local:latest
+            framework: net10.0
+          - name: net8.0
+            image: mongodb/mongodb-atlas-local:latest
+            framework: net8.0
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: dotnet/global.json
+          dotnet-version: |
+            8.0.x
+            10.0.x
+
+      - name: Restore
+        run: dotnet restore ./MongoDB.AgentFramework.slnx
+
+      - name: Build
+        run: dotnet build ./MongoDB.AgentFramework.slnx --configuration Release --no-restore
+
+      - name: Show the image under test
+        run: |
+          docker pull "$ATLAS_LOCAL_IMAGE"
+          docker inspect --format '{{index .RepoDigests 0}}' "$ATLAS_LOCAL_IMAGE" || true
+          docker run --rm --entrypoint mongod "$ATLAS_LOCAL_IMAGE" --version | head -n 3
+        env:
+          ATLAS_LOCAL_IMAGE: ${{ matrix.image }}
+
+      # AF_TEST_PREWARM_ATLAS starts Atlas Local (and warms its search service) before any test runs, so the container
+      # start is not counted against the first tests' 30 s and 60 s timeouts.
+      - name: Run integration tests
+        run: dotnet test ./MongoDB.AgentFramework.slnx --configuration Release --no-build --framework ${{ matrix.framework || 'net11.0' }} --filter "Category=Integration" --logger "console;verbosity=normal" --blame-hang-timeout 10m --blame-hang-dump-type none
+        env:
+          ATLAS_LOCAL_IMAGE: ${{ matrix.image }}
+          AF_TEST_PREWARM_ATLAS: "1"
