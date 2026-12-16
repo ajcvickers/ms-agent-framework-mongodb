@@ -77,7 +77,18 @@ version, set `ATLAS_LOCAL_IMAGE` to a full image reference, for example
 `ATLAS_LOCAL_IMAGE=mongodb/mongodb-atlas-local:8.3.2-20260608T114107Z` (empty means `latest`); a dated tag is never
 re-pulled once present. Undated tags (`latest`, `preview`, `8.3.2`) are rebuilt in place, so the tag doesn't say which build
 ran: `docker run --rm --entrypoint mongod <image> --version` does. The suite passes on `latest` (9.0.9, mongot 1.80.0 when
-this was written) and on 8.3.2 (mongot 1.69.0); the override lets any run, local or CI, pin another version, but CI does not yet: it runs `latest` everywhere, and the version matrix is tracked as R-065.
+this was written) and on 8.3.2 (mongot 1.69.0); the override lets any run, local or CI, pin another version.
+
+CI is deterministic: `atlas-local-image.txt` pins a dated tag. PR/push builds (`dotnet-build.yml`), the weekly compatibility workflow and Evergreen (`run-tests.sh`, `run-smoke-tests.sh`, through `evergreen/atlas-local-image.sh`) run integration tests on it unless `ATLAS_LOCAL_IMAGE` is set; the helper fails on an undated tag. Local runs and the code default stay on `latest`. `.github/workflows/dotnet-atlas-local-matrix.yml` runs the integration tests weekly (and on dispatch) on `latest`, 8.3.2 and `preview`.
+
+To bump the pin:
+
+1. Find the dated tag `latest` points to: `docker pull mongodb/mongodb-atlas-local:latest`, then compare its digest with the dated tags on Docker Hub, or try candidate tags with `docker manifest inspect`.
+2. Run the full loop on it: `ATLAS_LOCAL_IMAGE=<that tag> dotnet test MongoDB.AgentFramework.slnx` (a plain run uses `latest`).
+3. Edit `dotnet/atlas-local-image.txt`.
+4. Refresh "The suite passes on `latest` (...)" above if the versions moved, and log the bump in `docs/worklog.md`.
+
+Open in R-065: an 8.0 leg (unverified), a real-Atlas native-rerank smoke test, the R-063 success branch on real Atlas, and the first real runs of the matrix workflow and the Evergreen change.
 
 Atlas Local notes (behaviour that bit the Memory slice; not rules): an identical duplicate `createSearchIndex` is a
 no-op (a real "already exists" needs a differing definition); the loser of two overlapping creates of the SAME index
@@ -139,9 +150,10 @@ root, with `MONGODB_URI` unset:
 ```bash
 bash dotnet/evergreen/generate-version.sh                  # e.g. 0.1.0-preview.1-ci.<sha> until a dotnet-v* tag exists
 TEST_SUITE=unit bash dotnet/evergreen/run-tests.sh         # unit tests, every test TFM, ~15 s
-TEST_SUITE=integration bash dotnet/evergreen/run-tests.sh  # plus integration tests (Docker), ~35 s
+TEST_SUITE=integration bash dotnet/evergreen/run-tests.sh  # plus integration tests (Docker), a few minutes
 PACKAGE_VERSION=$(bash dotnet/evergreen/generate-version.sh) bash dotnet/evergreen/pack-packages.sh
 PACKAGE_VERSION=<same version> bash dotnet/evergreen/run-smoke-tests.sh  # integration tests against the package
+bash dotnet/evergreen/atlas-local-image.tests.sh             # shell test of the image-pin helper (no Docker; local only, no workflow runs it)
 ```
 
 JUnit results go to `dotnet/artifacts/test-results/`, packages to `dotnet/artifacts/nuget/`. The smoke script

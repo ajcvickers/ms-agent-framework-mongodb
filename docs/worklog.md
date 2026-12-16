@@ -1375,3 +1375,14 @@ with `FakeTimeProvider`. Choices, made with the user:
   skipping the search-index inspection, and the options default and `Copy()`. Each pin fails under its mutation. On Atlas Local 8.3.2 a search against a PENDING index fails instead of returning nothing, so the "not yet
   queryable" warning is exercised there through a replaced listing.
 - **Reviewed:** a task review, a scoped re-review, and the whole-slice reviews (L-073); the findings (the HybridRrf docs claim, the unpinned branches) were fixed.
+
+### L-075 · 2026-12-15 · change · CI runs a pinned Atlas Local image; a scheduled workflow covers `latest`, 8.3.x and `preview` (R-065 stage 1, L-069, L-072)
+
+- **Change:** `dotnet/atlas-local-image.txt` holds one dated image reference. `evergreen/atlas-local-image.sh` (sourced) exports it as `ATLAS_LOCAL_IMAGE` unless a value is already set, and rejects an undated tag or a malformed line;
+  `run-tests.sh` (integration suite) and `run-smoke-tests.sh` source it, and the GitHub build and Agent Framework compatibility workflows export it before the tests. `dotnet-atlas-local-matrix.yml` runs the integration
+  tests weekly and on dispatch against `latest`, `8.3.2-20260608T114107Z` and `preview` (`net11.0` only) and logs the image digest and `mongod --version`. Local runs and the code default stay on `latest` (L-069).
+- **Why:** CI used whatever `latest` was that day, so it could turn red with no change of ours (L-070), and the 8.x branches of the version-aware tests ran nowhere. A red scheduled leg now says the moving image changed; the
+  pin moves only on purpose.
+- **Tests:** a shell test for the helper (`evergreen/atlas-local-image.tests.sh`, mutation-checked); the integration suite ran locally on the pinned image, on `preview` and on 8.3.2; the smoke script ran with the pin.
+- **Not verified:** the Evergreen YAML path, any GitHub Actions run (the matrix workflow's first run, runner Docker behavior and timing), the `latest` leg locally. `preview` reports the same server version as `latest` today, so
+  that leg adds build coverage, not version coverage. **Open in R-065:** an 8.0 leg (unverified there), the real-Atlas native-rerank smoke test, the R-063 success branch on real Atlas.

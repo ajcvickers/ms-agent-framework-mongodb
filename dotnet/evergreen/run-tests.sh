@@ -38,6 +38,9 @@ run_tests ./MongoDB.AgentFramework.slnx -c "${BUILD_CONFIGURATION}" --no-build -
   --results-directory "${results_dir}/unit" "${logger_args[@]}"
 
 if [ "$TEST_SUITE" = "integration" ]; then
+  # Pins ATLAS_LOCAL_IMAGE (an explicit value wins, else dotnet/atlas-local-image.txt); fails the run if the pin is bad.
+  # The unit suite needs no MongoDB, so it never reads the file.
+  source ./evergreen/atlas-local-image.sh
   # One target framework: every framework starts its own Atlas Local container and test process, and three of each at once
   # starve the host (whole groups of unrelated tests time out together). The unit tests above run on every framework.
   echo "Running integration tests (net11.0)"
