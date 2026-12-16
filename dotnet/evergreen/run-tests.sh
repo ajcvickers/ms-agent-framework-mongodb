@@ -38,6 +38,9 @@ run_tests ./MongoDB.AgentFramework.slnx -c "${BUILD_CONFIGURATION}" --no-build -
   --results-directory "${results_dir}/unit" "${logger_args[@]}"
 
 if [ "$TEST_SUITE" = "integration" ]; then
+  # Pins ATLAS_LOCAL_IMAGE (an explicit value wins, else dotnet/atlas-local-image.txt); fails the run if the pin is bad.
+  # The unit suite needs no MongoDB, so it never reads the file.
+  source ./evergreen/atlas-local-image.sh
   echo "Running integration tests"
   # Evergreen hosts are ephemeral, so the Testcontainers resource reaper (an extra image pull) isn't needed.
   TESTCONTAINERS_RYUK_DISABLED=true \

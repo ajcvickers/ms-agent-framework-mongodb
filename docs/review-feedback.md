@@ -635,6 +635,9 @@ whether the PR leg uses a dated tag or digest with `latest` on a schedule; recor
 native reranking against a real Atlas deployment with Native Reranking enabled (`MONGODB_URI`; skipped otherwise) belongs here too: no local image runs `$rerank` (L-070), so nothing else shows the
 feature works. The real-Atlas success branch of the R-063 tests (vector update accepted) has never run on real Atlas either.
 
+**Stage 1 done 2026-12-15 (L-075):** PR, push and Evergreen runs pin a dated image (`dotnet/atlas-local-image.txt`); `dotnet-atlas-local-matrix.yml` runs `latest`, 8.3.2 and `preview` weekly. **Still open:** an 8.0 leg (the suite is
+unverified on 8.0), the real-Atlas native-rerank smoke test, the R-063 success branch on real Atlas, and the first real run of the matrix workflow and of the Evergreen change.
+
 ### R-069: The RAG security wiring has no Docker-free test
 
 **Severity:** minor
