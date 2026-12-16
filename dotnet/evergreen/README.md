@@ -40,12 +40,14 @@ TEST_SUITE=unit bash dotnet/evergreen/run-tests.sh          # unit tests only
 TEST_SUITE=integration bash dotnet/evergreen/run-tests.sh   # plus integration tests (needs Docker)
 PACKAGE_VERSION=$(bash dotnet/evergreen/generate-version.sh) bash dotnet/evergreen/pack-packages.sh   # also runs verify-sourcelink.sh
 PACKAGE_VERSION=... bash dotnet/evergreen/run-smoke-tests.sh   # needs the packed package in dotnet/artifacts/nuget
+bash dotnet/evergreen/atlas-local-image.tests.sh   # shell test of the image-pin helper (local only; no workflow runs it)
 ```
 
 Test results (JUnit XML) go to `dotnet/artifacts/test-results`, packages to `dotnet/artifacts/nuget`. The smoke script
 edits the test project and `Directory.Packages.props` and writes a `nuget.config`, and puts them back on exit. Leave
-`MONGODB_URI` unset so the integration tests start their own Atlas Local container (`mongodb/mongodb-atlas-local:latest`, checked
-for a newer image on each start; set `ATLAS_LOCAL_IMAGE` to a full image reference to run another version). Signing, push and the SSDLC
+`MONGODB_URI` unset so the integration tests start their own Atlas Local container (the dated tag in `dotnet/atlas-local-image.txt`, read by
+`atlas-local-image.sh`; set `ATLAS_LOCAL_IMAGE` to a full image reference to run another version, and a plain `dotnet test` outside these
+scripts uses `latest`). The GitHub workflow `dotnet-atlas-local-matrix.yml` runs the integration tests weekly on other Atlas Local versions. Signing, push and the SSDLC
 reports need Evergreen credentials and can't run locally.
 
 `verify-sourcelink.sh` fails the pack if a Release build has no SourceLink file for a target framework (the packed PDBs would
