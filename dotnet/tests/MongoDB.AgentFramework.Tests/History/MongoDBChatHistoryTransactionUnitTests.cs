@@ -298,6 +298,7 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
     }
 
     [Fact]
+    [FreshDatabase("It adds a unique index of its own, which would make every later save in the class conflict.")]
     public async Task ADuplicateOnAnotherIndexIsAConflictWithoutARepairOrRetry()
     {
         await PrepareAsync();

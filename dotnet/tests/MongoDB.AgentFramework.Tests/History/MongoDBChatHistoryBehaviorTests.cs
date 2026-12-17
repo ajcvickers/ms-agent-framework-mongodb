@@ -587,6 +587,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
     }
 
     [Fact]
+    [FreshDatabase("It asserts the collection has no indexes before it provisions them.")]
     public async Task RegularIndexesAreProvisionedOnlyExplicitly()
     {
         await using MongoDBChatHistoryProvider provider = CreateProvider(
@@ -609,6 +610,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
     }
 
     [Fact]
+    [FreshDatabase("It replaces the provider's indexes with wrong definitions.")]
     public async Task IndexValidationRejectsUniqueAndPartialFilterMismatches()
     {
         await using MongoDBChatHistoryProvider provider = CreateProvider();
@@ -636,6 +638,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
     }
 
     [Fact]
+    [FreshDatabase("It replaces the TTL index with wrong definitions.")]
     public async Task IndexValidationRejectsCompleteTtlDefinitionMismatches()
     {
         await using MongoDBChatHistoryProvider provider = CreateProvider(
@@ -676,6 +679,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
     // into an empty list); "sequence-dropped": one index was removed; "ttl-not-created": the indexes were created
     // without Retention and the provider now sets it.
     [Theory]
+    [FreshDatabase("It needs the collection or an index absent, and drops one.")]
     [InlineData("no-collection", "history_scoped_message_unique")]
     [InlineData("sequence-dropped", "history_scoped_sequence")]
     [InlineData("ttl-not-created", "history_expiration_ttl")]
@@ -712,6 +716,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
     // collection should be. FaultInjector can't produce this: the index manager is not a Task-returning collection
     // method, so the proxy forwards it unwrapped.
     [Theory]
+    [FreshDatabase("It makes the collection a view or adds a conflicting index under a provider index name.")]
     [InlineData("same-name-other-keys")]
     [InlineData("view")]
     public async Task IndexProvisioningFailureIsAPersistenceException(string conflict)
@@ -749,6 +754,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
     // A server failure while listing the indexes (the collection is a view) is a MongoDBRetrievalException with the
     // server's error inside, not a raw driver exception and not "missing".
     [Fact]
+    [FreshDatabase("It replaces the collection with a view.")]
     public async Task IndexValidationFailureIsARetrievalException()
     {
         await CreateViewAsync();

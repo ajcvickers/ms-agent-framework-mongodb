@@ -5,8 +5,12 @@ using MongoDB.Driver;
 namespace MongoDB.AgentFramework.Tests.History;
 
 /// <summary>
-/// One uniquely named real database per test (xUnit builds a new instance per test). Concrete classes carry the
-/// <c>Integration</c> and <c>integration-history</c> traits themselves.
+/// A real database shared by the tests of a class (reset between tests; see <see cref="RealDatabase.ForTestAsync"/>), or
+/// the test's own database when it is marked <see cref="FreshDatabaseAttribute"/>. In the shared mode the collection and
+/// the provider's three indexes (scoped message, scoped sequence and the TTL index) are created once up front, so the class's baseline structure does not depend on which
+/// test runs first; a test that needs the collection or its indexes absent, or changes the structure, must be marked
+/// <see cref="FreshDatabaseAttribute"/>. Concrete classes carry the <c>Integration</c> and <c>integration-history</c>
+/// traits themselves.
 /// </summary>
 public abstract class HistoryRealServerTestBase : IAsyncLifetime
 {
@@ -19,7 +23,52 @@ public abstract class HistoryRealServerTestBase : IAsyncLifetime
 
     protected IMongoCollection<BsonDocument> Collection => Db.Collection(CollectionName);
 
-    public async ValueTask InitializeAsync() => Db = await RealDatabase.CreateAsync(GetType().Name);
+    public async ValueTask InitializeAsync() => Db = await OpenSharedAsync(GetType());
+
+    /// <summary>
+    /// The History classes' first step of <c>InitializeAsync</c>: <see cref="RealDatabase.ForSharedTestAsync"/> with the
+    /// <c>chat_history</c> collection and, when the database is shared, the provider's indexes (the two scoped unique
+    /// indexes and the TTL index, which exists only when a Retention is set), so the baseline structure does not depend on
+    /// which test of the class runs first. Idempotent. It is the last state-leaving step, and a failure releases the view
+    /// (xUnit skips <c>DisposeAsync</c> when <c>InitializeAsync</c> throws). A fresh database is left as the test expects it.
+    /// </summary>
+    internal static async Task<RealDatabase> OpenSharedAsync(Type testClass)
+    {
+        RealDatabase db = await RealDatabase.ForSharedTestAsync(testClass, CollectionName);
+        if (!db.IsShared)
+        {
+            return db;
+        }
+
+        try
+        {
+            await using var setup = new MongoDBChatHistoryProvider(
+                db.Collection(CollectionName),
+                new MongoDBChatHistoryProviderOptions
+                {
+                    ApplicationId = "app",
+                    AgentId = "agent",
+                    SessionId = "session",
+                    Retention = TimeSpan.FromDays(1),
+                });
+            await setup.EnsureIndexesAsync();
+        }
+        catch
+        {
+            try
+            {
+                await db.DisposeAsync();
+            }
+            catch
+            {
+                // Never mask the failure being reported.
+            }
+
+            throw;
+        }
+
+        return db;
+    }
 
     // Null when InitializeAsync failed (no Docker, say); a NullReferenceException here would hide that failure.
     public async ValueTask DisposeAsync()

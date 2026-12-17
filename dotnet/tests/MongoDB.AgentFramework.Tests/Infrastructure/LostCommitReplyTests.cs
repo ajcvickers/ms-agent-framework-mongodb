@@ -10,7 +10,7 @@ public sealed class LostCommitReplyTests : IAsyncLifetime
     private RealDatabase _db = null!;
 
     public async ValueTask InitializeAsync() =>
-        _db = await RealDatabase.CreateAsync(nameof(LostCommitReplyTests));
+        _db = await RealDatabase.ForSharedTestAsync(GetType(), "records");
 
     public async ValueTask DisposeAsync()
     {
@@ -24,7 +24,6 @@ public sealed class LostCommitReplyTests : IAsyncLifetime
     public async Task ATransactionCommitsOnTheServerButTheCallerSeesAConnectionFailure()
     {
         IMongoCollection<BsonDocument> real = _db.Collection();
-        await _db.Database.CreateCollectionAsync("records");
         IMongoCollection<BsonDocument> wrapped = LostCommitReply.Wrap(FaultInjector.Over(real).Collection);
         using IClientSessionHandle session = await wrapped.Database.Client.StartSessionAsync();
 
@@ -43,7 +42,6 @@ public sealed class LostCommitReplyTests : IAsyncLifetime
     public async Task ACollectionDerivedThroughWithWriteConcernStillLosesTheCommitReply()
     {
         IMongoCollection<BsonDocument> real = _db.Collection();
-        await _db.Database.CreateCollectionAsync("records");
         IMongoCollection<BsonDocument> derived = LostCommitReply
             .Wrap(FaultInjector.Over(real).Collection)
             .WithWriteConcern(WriteConcern.WMajority);
