@@ -12,25 +12,21 @@ namespace MongoDB.AgentFramework.Tests.History;
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("Category", "integration-history")]
+[FreshDatabase("A save cancelled while its insert is on the wire may leave a transaction open, which would block the next test's reset.")]
 public sealed class MongoDBChatHistoryInFlightCancelTests : IAsyncLifetime
 {
-    private MongoClient _client = null!;
-    private readonly List<string> _databases = [];
+    private RealDatabase _db = null!;
 
-    public async ValueTask InitializeAsync()
-    {
-        await AtlasLocalFixture.EnsureStartedAsync();
-        _client = new MongoClient(MongoTestEnvironment.Uri);
-    }
+    public async ValueTask InitializeAsync() =>
+        _db = await HistoryRealServerTestBase.OpenSharedAsync(GetType());
 
+    // Null when InitializeAsync failed (no Docker, say); a NullReferenceException here would hide that failure.
     public async ValueTask DisposeAsync()
     {
-        foreach (string database in _databases)
+        if (_db is not null)
         {
-            await _client.DropDatabaseAsync(database);
+            await _db.DisposeAsync();
         }
-
-        _client?.Dispose();
     }
 
     [Theory]
@@ -39,8 +35,7 @@ public sealed class MongoDBChatHistoryInFlightCancelTests : IAsyncLifetime
     [InlineData(60)]
     public async Task ASaveCancelledDuringItsInsertIsACancellationAndDoesNotBlockAnotherApplicationInstance(int delayMs)
     {
-        string database = MongoTestEnvironment.CreateDatabaseName(nameof(MongoDBChatHistoryInFlightCancelTests));
-        _databases.Add(database);
+        string database = _db.Name;
         using MongoClient interruptedApplication = PrivateClient("interrupted");
         IMongoCollection<BsonDocument> real =
             interruptedApplication.GetDatabase(database).GetCollection<BsonDocument>("chat_history");
