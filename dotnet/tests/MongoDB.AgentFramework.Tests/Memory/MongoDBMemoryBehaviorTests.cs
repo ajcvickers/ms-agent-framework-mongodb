@@ -136,6 +136,7 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
 
     // ---- Search ----
 
+    [FreshDatabase("It creates and waits for a vector search index.")]
     [Theory]
     [InlineData(false, "numCandidates")]
     [InlineData(true, "exact")]
@@ -184,6 +185,7 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
         Assert.Empty(await ListRealIndexesAsync());
     }
 
+    [FreshDatabase("It creates and waits for a vector search index.")]
     [Fact]
     public async Task StoreAndSearchWithAnExistingIndexReturnResultsAndNeverCreateAnIndex()
     {
@@ -204,6 +206,7 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
         Assert.Equal(0, injector.CallCount(UpdateIndex));
     }
 
+    [FreshDatabase("It creates and waits for a vector search index.")]
     [Fact]
     public async Task SearchOnAnEmptyCollectionAndForANonMatchingScopeReturnsNothing()
     {
@@ -221,6 +224,7 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
         await AssertSearchEmptyAsync(provider, "blue", scopeB, controlScope: scopeA, controlQuery: "blue");
     }
 
+    [FreshDatabase("It creates and waits for a vector search index.")]
     [Fact]
     public async Task TwoScopesInOneCollectionNeverCrossViaSearchListOrDelete()
     {
@@ -434,6 +438,7 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
 
     // ---- Framework lifecycle ----
 
+    [FreshDatabase("It creates and waits for a vector search index.")]
     [Fact]
     public async Task InvokingAndInvokedUseFrameworkPublicLifecycle()
     {
