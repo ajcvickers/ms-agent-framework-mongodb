@@ -10,25 +10,21 @@ namespace MongoDB.AgentFramework.Tests.Memory;
 /// play in production, demonstrating the least-privilege separation docs/spec/features/index-management.md and
 /// ADR 0006 describe. Runs against the per-process Atlas-local container, or <c>MONGODB_URI</c> when set.
 /// </summary>
+[FreshDatabase("It creates a collection and a vector search index, waits for the index and drops it.")]
 public sealed class MongoDBMemoryIndexManagerIntegrationTests : IAsyncLifetime
 {
-    private MongoClient _client = null!;
-    private string? _databaseName;
+    private RealDatabase _db = null!;
 
-    public async ValueTask InitializeAsync()
-    {
-        await AtlasLocalFixture.EnsureStartedAsync();
-        _client = new MongoClient(MongoTestEnvironment.Uri);
-    }
+    // Marked [FreshDatabase], so this is the test's own database (dropped, client disposed, in DisposeAsync).
+    public async ValueTask InitializeAsync() => _db = await RealDatabase.ForSharedTestAsync(GetType());
 
+    // Null when InitializeAsync failed (no Docker, say); a NullReferenceException here would hide that failure.
     public async ValueTask DisposeAsync()
     {
-        if (_databaseName is not null)
+        if (_db is not null)
         {
-            await _client.DropDatabaseAsync(_databaseName);
+            await _db.DisposeAsync();
         }
-
-        _client?.Dispose();
     }
 
     [Fact]
@@ -36,7 +32,6 @@ public sealed class MongoDBMemoryIndexManagerIntegrationTests : IAsyncLifetime
     [Trait("Category", "Integration")]
     public async Task ProvisionerRoleCreatesAndRuntimeRoleValidatesWithoutMutating()
     {
-        _databaseName = MongoTestEnvironment.CreateDatabaseName(nameof(ProvisionerRoleCreatesAndRuntimeRoleValidatesWithoutMutating));
         const string collectionName = "memories";
         var definition = new MongoDBVectorSearchIndexDefinition(
             indexName: "agent_framework_memory",
@@ -46,15 +41,15 @@ public sealed class MongoDBMemoryIndexManagerIntegrationTests : IAsyncLifetime
 
         // The "provisioner" facade: a distinct instance, standing in for tooling that runs under a more
         // privileged, deployment-time identity than the runtime provider connects with.
-        await using var provisioner = new MongoDBMemoryIndexManager(_client, _databaseName, collectionName, definition);
+        await using var provisioner = new MongoDBMemoryIndexManager(_db.Client, _db.Name, collectionName, definition);
 
         // The "runtime" facade: read-only validation only, standing in for what a running MongoDBMemoryProvider
         // would do on every query path -- it must never create, update, or drop the index.
-        await using var runtime = new MongoDBMemoryIndexManager(_client, _databaseName, collectionName, definition);
+        await using var runtime = new MongoDBMemoryIndexManager(_db.Client, _db.Name, collectionName, definition);
 
         try
         {
-            await _client.GetDatabase(_databaseName).CreateCollectionAsync(collectionName);
+            await _db.Database.CreateCollectionAsync(collectionName);
             Assert.Null(await provisioner.GetIndexAsync());
 
             MongoDBIndexInfo created = await provisioner.EnsureIndexAsync(

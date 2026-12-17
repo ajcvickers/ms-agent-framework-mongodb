@@ -7,8 +7,13 @@ using MongoDB.Driver;
 namespace MongoDB.AgentFramework.Tests.Memory;
 
 /// <summary>
-/// One uniquely named real database per test (xUnit builds a new instance per test). Concrete classes carry the
-/// <c>Integration</c> trait and their category themselves: <c>integration-memory</c> (provider tests) or
+/// A real database shared by the tests of a class (reset between tests; see <see cref="RealDatabase.ForTestAsync"/>), or
+/// the test's own database when it is marked <see cref="FreshDatabaseAttribute"/>. In the shared mode the <c>memories</c>
+/// collection is created once up front, so the class's baseline structure does not depend on which test runs first
+/// (<see cref="PrepareAsync"/> stays valid there: it inserts and deletes a seed document). A test that creates, lists
+/// and asserts, updates, waits for or drops a (vector) search index, or that needs the collection absent, must be marked
+/// <see cref="FreshDatabaseAttribute"/>: the search helpers below create indexes, which are structural. Concrete classes
+/// carry the <c>Integration</c> trait and their category themselves: <c>integration-memory</c> (provider tests) or
 /// <c>integration-index-management</c> (index-manager tests).
 /// </summary>
 public abstract class MemoryRealServerTestBase : IAsyncLifetime
@@ -30,7 +35,9 @@ public abstract class MemoryRealServerTestBase : IAsyncLifetime
 
     protected IMongoCollection<BsonDocument> Collection => Db.Collection(CollectionName);
 
-    public async ValueTask InitializeAsync() => Db = await RealDatabase.CreateAsync(GetType().Name);
+    // The only (and so the last) state-leaving step: ForSharedTestAsync honours [FreshDatabase], ensures the collection
+    // when shared, and releases the view itself if that fails.
+    public async ValueTask InitializeAsync() => Db = await RealDatabase.ForSharedTestAsync(GetType(), CollectionName);
 
     // Null when InitializeAsync failed (no Docker, say); a NullReferenceException here would hide that failure.
     public async ValueTask DisposeAsync()
@@ -97,7 +104,10 @@ public abstract class MemoryRealServerTestBase : IAsyncLifetime
         }
     }
 
-    /// <summary>Atlas Local cannot create a search index on a missing collection: insert and delete a seed document.</summary>
+    /// <summary>
+    /// Atlas Local cannot create a search index on a missing collection: insert and delete a seed document. In the shared
+    /// mode the collection already exists and this is a harmless insert and delete; the shared baseline never has an index.
+    /// </summary>
     protected async Task PrepareAsync()
     {
         await Collection.InsertOneAsync(new BsonDocument("seed", 1));

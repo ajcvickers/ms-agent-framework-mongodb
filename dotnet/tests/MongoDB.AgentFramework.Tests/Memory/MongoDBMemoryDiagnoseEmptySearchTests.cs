@@ -15,6 +15,7 @@ namespace MongoDB.AgentFramework.Tests.Memory;
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("Category", "integration-memory")]
+[FreshDatabase("Its tests search against, create, drop and inspect a vector search index.")]
 public sealed class MongoDBMemoryDiagnoseEmptySearchTests : MemoryRealServerTestBase
 {
     private const string List = "SearchIndexes.ListAsync";

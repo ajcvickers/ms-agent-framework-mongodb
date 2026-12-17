@@ -11,6 +11,7 @@ namespace MongoDB.AgentFramework.Tests.Memory;
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("Category", "integration-index-management")]
+[FreshDatabase("Its tests create, list, update and drop a vector search index.")]
 public sealed class MongoDBMemoryIndexManagerRealServerTests : MemoryRealServerTestBase
 {
     private MongoDBMemoryIndexManager CreateManager(IMongoCollection<BsonDocument>? collection = null) =>

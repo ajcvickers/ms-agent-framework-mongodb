@@ -380,6 +380,7 @@ public sealed class FaultInjectorTests : IAsyncLifetime
 
 [Trait("Category", "Integration")]
 [Trait("Category", "integration-index-management")]
+[FreshDatabase("Every test creates, updates or drops search indexes, which belong to a collection of the test's own.")]
 public sealed class FaultInjectorSearchIndexTests : IAsyncLifetime
 {
     private RealDatabase _db = null!;
@@ -387,7 +388,7 @@ public sealed class FaultInjectorSearchIndexTests : IAsyncLifetime
     private IMongoCollection<BsonDocument> Collection => _db.Collection();
 
     public async ValueTask InitializeAsync() =>
-        _db = await RealDatabase.CreateAsync(nameof(FaultInjectorSearchIndexTests));
+        _db = await RealDatabase.ForTestAsync(GetType());
 
     public async ValueTask DisposeAsync()
     {

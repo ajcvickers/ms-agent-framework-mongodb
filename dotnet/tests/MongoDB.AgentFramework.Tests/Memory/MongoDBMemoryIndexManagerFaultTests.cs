@@ -15,6 +15,7 @@ namespace MongoDB.AgentFramework.Tests.Memory;
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("Category", "integration-index-management")]
+[FreshDatabase("Its tests create, update, drop and wait for a vector search index, some through failing calls.")]
 public sealed class MongoDBMemoryIndexManagerFaultTests : MemoryRealServerTestBase
 {
     private const string List = "SearchIndexes.ListAsync";
