@@ -21,8 +21,8 @@ public sealed class MongoDBChatHistoryBatchedClearUnitTests : HistoryRealServerT
         var recorder = new CommandRecorder { DatabaseName = Db.Name };
         using MongoClient recording = RecordingClients.Create(MongoTestEnvironment.Uri, recorder);
         // Identity replacements: each records the real result of one delete (two batches, then the transaction's
-        // message and reservation deletes).
-        long[] deleted = new long[4];
+        // message delete).
+        long[] deleted = new long[3];
         var injector = FaultInjector.Over(RecordingCollection(recording));
         for (int nth = 1; nth <= deleted.Length; nth++)
         {
@@ -41,20 +41,21 @@ public sealed class MongoDBChatHistoryBatchedClearUnitTests : HistoryRealServerT
         Assert.Equal(TwoBatchesAndFive, cleared);
         Assert.Empty(await AllDocumentsAsync());
         // Batch read, the support check, a batch, the next batch read and batch, the read that finds less than a batch,
-        // then the transaction: counter, messages, reservations.
+        // then the transaction: counter, messages. Nothing for legacy reservations.
         Assert.Equal(
             [
                 "FindAsync", "FindAsync", "DeleteManyAsync", "FindAsync", "DeleteManyAsync", "FindAsync",
-                "DeleteOneAsync", "DeleteManyAsync", "DeleteManyAsync",
+                "DeleteOneAsync", "DeleteManyAsync",
             ],
             injector.Calls);
+        Assert.False(SentReservationQuery(recorder));
         // One read-only transaction proves transactions are supported before anything is deleted; one removes the rest.
         Assert.Equal(2, Transactions(recorder));
         Assert.Equal(2, Count(recorder, "commitTransaction"));
         Assert.Equal(0, Count(recorder, "abortTransaction"));
         Assert.Equal(2, NonTransactionalDeletes(recorder));
         Assert.Equal(
-            [MongoDBChatHistoryProvider.ClearBatchSize, MongoDBChatHistoryProvider.ClearBatchSize, 5L, 0L],
+            [MongoDBChatHistoryProvider.ClearBatchSize, MongoDBChatHistoryProvider.ClearBatchSize, 5L],
             deleted);
     }
 
@@ -72,11 +73,13 @@ public sealed class MongoDBChatHistoryBatchedClearUnitTests : HistoryRealServerT
 
         Assert.Equal(1, cleared);
         Assert.Empty(await AllDocumentsAsync());
-        // No support check and no batch: the read finds less than a batch, then the one transaction.
-        Assert.Equal(["FindAsync", "DeleteOneAsync", "DeleteManyAsync", "DeleteManyAsync"], injector.Calls);
+        // No support check and no batch: the read finds less than a batch, then the one transaction (counter, messages;
+        // nothing for legacy reservations).
+        Assert.Equal(["FindAsync", "DeleteOneAsync", "DeleteManyAsync"], injector.Calls);
         Assert.Equal(1, Transactions(recorder));
         Assert.Equal(0, NonTransactionalDeletes(recorder));
-        Assert.Equal(3, Count(recorder, "delete"));
+        Assert.Equal(2, Count(recorder, "delete"));
+        Assert.False(SentReservationQuery(recorder));
     }
 
     [Fact(Timeout = 60_000)]
@@ -234,10 +237,11 @@ public sealed class MongoDBChatHistoryBatchedClearIntegrationTests : HistoryReal
 
         Assert.Equal(TwoBatchesAndFive, cleared);
         Assert.Empty(await AllDocumentsAsync());
-        // A support check (read-only transaction), two batch deletes, then the final transaction's counter, message and
-        // reservation deletes.
-        Assert.Equal(5, Count(recorder, "delete"));
+        // A support check (read-only transaction), two batch deletes, then the final transaction's counter and message
+        // deletes; nothing for legacy reservations.
+        Assert.Equal(4, Count(recorder, "delete"));
         Assert.Equal(2, Count(recorder, "commitTransaction"));
+        Assert.False(SentReservationQuery(recorder));
 
         await provider.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "again") { MessageId = "again" }]);
         BsonDocument stored = Assert.Single(await MessageDocumentsAsync());

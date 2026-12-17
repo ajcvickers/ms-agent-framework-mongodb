@@ -145,11 +145,16 @@ public sealed class MongoDBChatHistoryBatchedClearBranchTests : HistoryRealServe
         Assert.Equal(1L, stored["sequence"].AsInt64);
     }
 
+    // Builds before L-038 wrote reservation documents; the package is unreleased, so a clear no longer looks for them
+    // (no History index covers them, so that delete scanned the whole collection). It still removes the session's
+    // messages and counter, and leaves any reservation document, the session's own and another session's, in place.
     [Fact(Timeout = 60_000)]
-    public async Task ClearRemovesOnlyTheSessionsOwnLegacyReservationDocuments()
+    public async Task ClearLeavesLegacyReservationDocumentsAndSendsNoQueryForThem()
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        var recorder = new CommandRecorder { DatabaseName = Db.Name };
+        using MongoClient recording = RecordingClients.Create(MongoTestEnvironment.Uri, recorder);
+        await using MongoDBChatHistoryProvider provider = CreateProvider(RecordingCollection(recording));
         await provider.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "x") { MessageId = "x" }]);
         BsonDocument template = Assert.Single(await MessageDocumentsAsync());
         BsonDocument own = template.DeepClone().AsBsonDocument;
@@ -160,10 +165,14 @@ public sealed class MongoDBChatHistoryBatchedClearBranchTests : HistoryRealServe
         other["_kind"] = "reservation";
         other["session_id"] = "another-session";
         await Collection.InsertManyAsync([own, other]);
+        recorder.Clear();
 
-        await provider.ClearMessagesAsync("session");
+        Assert.Equal(1, await provider.ClearMessagesAsync("session"));
 
-        Assert.Equal("other-reservation", Assert.Single(await AllDocumentsAsync())["_id"].AsString);
+        Assert.Equal(
+            ["other-reservation", "own-reservation"],
+            (await AllDocumentsAsync()).Select(static d => d["_id"].AsString).OrderBy(static id => id, StringComparer.Ordinal));
+        Assert.False(SentReservationQuery(recorder));
     }
 
     // Saves one message through the provider, then copies it to sequences 2..total and raises the counter to match.

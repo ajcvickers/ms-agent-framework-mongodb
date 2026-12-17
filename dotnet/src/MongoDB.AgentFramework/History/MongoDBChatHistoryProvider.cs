@@ -560,12 +560,6 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
                                     ScopeFilter(scope) &
                                         Builders<BsonDocument>.Filter.Eq("_kind", "message"),
                                     cancellationToken: transactionToken).ConfigureAwait(false);
-                                // Reservation documents were written by earlier builds; remove any that remain.
-                                await _collection.DeleteManyAsync(
-                                    transaction,
-                                    ScopeFilter(scope) &
-                                        Builders<BsonDocument>.Filter.Eq("_kind", "reservation"),
-                                    cancellationToken: transactionToken).ConfigureAwait(false);
                                 if (!result.IsAcknowledged)
                                 {
                                     throw new MongoDBPersistenceException(
@@ -628,9 +622,9 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
 
     /// <summary>
     /// Deletes the session's messages, oldest first, in bounded batches while at least one full batch remains, so the
-    /// transaction that follows (counter, remainder, legacy reservations) stays small. A save that commits meanwhile is
-    /// removed by that transaction. Every batch is idempotent, so an interrupted clear is finished by running it again,
-    /// and oldest first means an interrupted clear leaves a contiguous suffix, not a history with holes.
+    /// transaction that follows (counter, remainder) stays small. A save that commits meanwhile is removed by that
+    /// transaction. Every batch is idempotent, so an interrupted clear is finished by running it again, and oldest first
+    /// means an interrupted clear leaves a contiguous suffix, not a history with holes.
     /// </summary>
     private async Task<long> DeleteMessageBatchesAsync(
         IClientSessionHandle session,
