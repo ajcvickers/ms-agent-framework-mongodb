@@ -36,8 +36,9 @@ public sealed class MongoDBChatHistoryClearAndRepairBranchTests : HistoryRealSer
 
         Assert.Contains("not acknowledged", exception.Message, StringComparison.Ordinal);
         Assert.Null(exception.InnerException);
-        // The batch read, then the transaction's counter, message and reservation deletes.
-        Assert.Equal(["FindAsync", "DeleteOneAsync", "DeleteManyAsync", "DeleteManyAsync"], injector.Calls);
+        // The batch read, then the transaction's counter and message deletes; nothing for legacy reservations.
+        Assert.Equal(["FindAsync", "DeleteOneAsync", "DeleteManyAsync"], injector.Calls);
+        Assert.False(SentReservationQuery(recorder));
         // The failure aborts the transaction, so its deletes are rolled back and nothing is committed.
         Assert.Equal(1, Count(recorder, "abortTransaction"));
         Assert.Equal(0, Count(recorder, "commitTransaction"));
@@ -150,8 +151,8 @@ public sealed class MongoDBChatHistoryCancelAbortTests : HistoryRealServerTestBa
             return Task.CompletedTask;
         };
         var injector = FaultInjector.Over(RecordingCollection(recording));
-        // "after-delete" for a clear fires after the LAST delete (the legacy-reservation one), so only the explicit
-        // check before the commit can notice the cancellation. The "after" cases cancel once the server has completed
+        // "after-delete" for a clear fires after the LAST delete (the message delete), so only the explicit check
+        // before the commit can notice the cancellation. The "after" cases cancel once the server has completed
         // the write inside the transaction.
         string[] expectedCalls;
         switch (operation, when)
@@ -169,8 +170,8 @@ public sealed class MongoDBChatHistoryCancelAbortTests : HistoryRealServerTestBa
                 expectedCalls = ["FindAsync", "DeleteOneAsync", "DeleteManyAsync"];
                 break;
             default:
-                injector.OnCallCompleted("DeleteManyAsync", 2, cancel);
-                expectedCalls = ["FindAsync", "DeleteOneAsync", "DeleteManyAsync", "DeleteManyAsync"];
+                injector.OnCallCompleted("DeleteManyAsync", 1, cancel);
+                expectedCalls = ["FindAsync", "DeleteOneAsync", "DeleteManyAsync"];
                 break;
         }
 
@@ -182,6 +183,7 @@ public sealed class MongoDBChatHistoryCancelAbortTests : HistoryRealServerTestBa
                 : provider.ClearMessagesAsync("session", cancellation.Token));
 
         Assert.Equal(expectedCalls, injector.Calls);
+        Assert.False(SentReservationQuery(recorder));
         // The abort is awaited before the cancellation propagates, so no polling is needed.
         Assert.Contains("abortTransaction", recorder.Commands);
         Assert.DoesNotContain("commitTransaction", recorder.Commands);
@@ -230,8 +232,8 @@ public sealed class MongoDBChatHistoryCancelAbortTests : HistoryRealServerTestBa
         }
         else
         {
-            injector.OnCallCompleted("DeleteManyAsync", 2, abortThenCancel);
-            expectedCalls = ["FindAsync", "DeleteOneAsync", "DeleteManyAsync", "DeleteManyAsync"];
+            injector.OnCallCompleted("DeleteManyAsync", 1, abortThenCancel);
+            expectedCalls = ["FindAsync", "DeleteOneAsync", "DeleteManyAsync"];
         }
 
         await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
@@ -243,6 +245,7 @@ public sealed class MongoDBChatHistoryCancelAbortTests : HistoryRealServerTestBa
                 : provider.ClearMessagesAsync("session", cancellation.Token));
 
         Assert.Equal(expectedCalls, injector.Calls);
+        Assert.False(SentReservationQuery(recorder));
         // Only the hook's abort reached the server; the provider's was rejected before it was sent. Nothing committed.
         Assert.Equal(1, Count(recorder, "abortTransaction"));
         Assert.Equal(0, Count(recorder, "commitTransaction"));
