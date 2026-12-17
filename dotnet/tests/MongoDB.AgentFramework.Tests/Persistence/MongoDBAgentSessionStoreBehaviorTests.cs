@@ -26,7 +26,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     private RealDatabase _db = null!;
 
     public async ValueTask InitializeAsync() =>
-        _db = await RealDatabase.CreateAsync("session_behavior");
+        _db = await RealDatabase.ForSharedTestAsync(GetType(), CollectionName);
 
     // Null when InitializeAsync failed (no Docker, say); a NullReferenceException here would hide that failure.
     public async ValueTask DisposeAsync()
@@ -428,6 +428,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
+    [FreshDatabase("It creates the store's indexes, which the shared database's structure check would report.")]
     public async Task EnsureAndValidateIndexesRoundTripSucceeds()
     {
         var store = CreateStore();
@@ -448,6 +449,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
+    [FreshDatabase("It needs the collection to not exist yet, then creates it.")]
     public async Task ValidateIndexesFailsWhenIndexesAreMissing()
     {
         var store = CreateStore();
@@ -823,6 +825,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     // ---------------------------------------------------------------------------------------------------
 
     [Fact]
+    [FreshDatabase("It creates the store's indexes and replaces one.")]
     public async Task ValidateIndexesRejectsALookupIndexThatIsNotUniqueIsPartialOrHasItsKeysReversed()
     {
         var store = CreateStore();
@@ -856,6 +859,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
+    [FreshDatabase("It creates the store's indexes and replaces one.")]
     public async Task ValidateIndexesRejectsATtlIndexThatExpiresLateOrNotAtAll()
     {
         var store = CreateStore();
@@ -881,6 +885,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
+    [FreshDatabase("It adds an index of its own under the store's index name.")]
     public async Task EnsureIndexesReportsAConflictingExistingIndexAsAPersistenceException()
     {
         // An index already under the store's name with other keys (an older layout, or made by hand): the real server
@@ -897,6 +902,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
+    [FreshDatabase("It replaces the collection's name with a view.")]
     public async Task ValidateIndexesOnAViewReportsTheServersRefusalAsARetrievalException()
     {
         // A view under the store's collection name: the real server refuses to list its indexes.
@@ -1234,6 +1240,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
+    [FreshDatabase("It creates two collections of its own (via_database, via_client), which would change the shared structure.")]
     public async Task DatabaseAndClientConstructorsUseTheNamedCollectionAndLeaveTheClientCallerOwned()
     {
         var options = new MongoDBAgentSessionStoreOptions { ApplicationId = "app", AgentId = "agent" };
@@ -1254,6 +1261,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
+    [FreshDatabase("It creates a TTL index and runs the server-wide fast TTL monitor, which would delete neighbours' documents.")]
     public async Task TtlIndexExpiresSessionsOnARealServer()
     {
         var store = CreateStore();

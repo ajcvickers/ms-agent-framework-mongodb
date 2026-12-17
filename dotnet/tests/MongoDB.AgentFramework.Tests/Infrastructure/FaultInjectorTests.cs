@@ -10,7 +10,7 @@ public sealed class FaultInjectorTests : IAsyncLifetime
     private RealDatabase _db = null!;
 
     public async ValueTask InitializeAsync() =>
-        _db = await RealDatabase.CreateAsync(nameof(FaultInjectorTests));
+        _db = await RealDatabase.ForSharedTestAsync(GetType(), "records");
 
     // Null when InitializeAsync failed (no Docker, say); a NullReferenceException here would hide that failure.
     public async ValueTask DisposeAsync()
