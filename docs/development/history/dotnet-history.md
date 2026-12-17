@@ -57,15 +57,20 @@ cannot be queried; no text flattening or Memory document is used. The bytes are 
 between `System.Text.Json` versions and targets for the same value (`net472` spells `0.1` as `0.10000000000000001`, and
 older versions escape some newer Unicode characters): a fleet that mixes them and re-saves an explicit-`MessageId`
 message across the two sees a duplicate-identity conflict. Escaped text also takes more room than the old BSON strings
-(an emoji is 12 bytes, not 4), so escape-heavy messages reach the 16 MB document limit sooner (R-049).
+(an emoji is 12 bytes, not 4), so escape-heavy messages reach the 16 MiB document limit sooner. A batch holding a message whose
+document would exceed the limit is rejected before anything is sent, with `MongoDBPersistenceException` (R-049, L-081): the size is
+the serialized document (the escaped JSON bytes plus a few hundred bytes of envelope: about 450 with short ids, more with long ones), the message names the size and the limit
+and never the content, nothing is stored and the sequence counter is untouched.
 Unknown envelope or framework versions raise `MongoDBMappingException` with
 migration guidance. Schema version 2 was a breaking authorization-boundary change and
 version 3 changed the payload to exact bytes; version 2 documents are rejected when read, not replayed in place, and
 version 1 documents have no scope discriminator, so a scoped provider never matches them. Stop every older writer before
 upgrading: both versions can write to the same session, after which neither can read it, and the old build reports a
-misleading version message. Rolling back means clearing the sessions the new build wrote.
+misleading version message. Rolling back means clearing the sessions the new build wrote. A clear no longer removes reservation documents left by builds before
+transactional saves, so a rolled-back build that still holds retry state for one could reuse its first sequence.
 Writes are not blocked: a session whose latest window holds a version 2 document fails to load until it is cleared
-(`ClearMessagesAsync` removes the old messages, counter and any reservations left by earlier builds), and older version 2 documents outside the
+(`ClearMessagesAsync` removes the old messages and the counter; reservation documents left by builds before transactional saves are
+ignored by every read and left in place), and older version 2 documents outside the
 window are silently skipped.
 
 ### Client-side versus service-managed history
@@ -108,8 +113,9 @@ sharded cluster or `mongos`; a single-node replica set such as Atlas Local is en
   older ones.
 - **Clear.** While at least one full batch (10,000) of messages remains, they are deleted, oldest first, in batches outside a
   transaction, with majority write concern (a read-only transaction first proves the deployment supports transactions, so a
-  standalone `mongod` fails before anything is deleted); one transaction deletes the counter first, then whatever messages are left, then any stale reservation
-  documents. A single transaction over a very large session fails once it outlives the server's limits (the oldest-pinned
+  standalone `mongod` fails before anything is deleted); one transaction deletes the counter first, then whatever messages are left. Reservation documents written by builds before
+  transactional saves (L-038) are not deleted: no History index covers them, so deleting them scanned the whole collection on every
+  clear (L-083). Every read and index ignores them, and an operator can remove them with `deleteMany({ _kind: "reservation" })`. A single transaction over a very large session fails once it outlives the server's limits (the oldest-pinned
   transaction ID error, or `transactionLifetimeLimitSeconds`; found with 3 million messages, and with 800,000 against a short
   limit), and a failure like that left the session impossible to clear. Inside the final transaction the counter goes first, so
   saves wait for it instead of conflicting. Consequences: a clear is not all or nothing. One that fails or is cancelled between

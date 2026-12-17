@@ -101,6 +101,12 @@ Optional: a line or two, only if the title isn't enough.
 | [R-072](#r-072-a-fake-clock-test-measured-virtual-time-after-the-call-returned-and-flaked-on-evergreen) | A fake-clock test measured virtual time after the call returned and flaked on Evergreen | minor |
 | [R-073](#r-073-the-real-server-tests-create-and-drop-a-database-per-test-and-contend-on-the-shared-container) | The real-server tests create and drop a database per test and contend on the shared container | minor |
 | [R-074](#r-074-ci-integration-tests-fail-when-the-atlas-local-container-starts-inside-the-first-tests-timeouts) | CI integration tests fail when the Atlas Local container starts inside the first tests' timeouts | minor |
+| [R-075](#r-075-memory-has-no-hook-to-skip-or-reshape-what-it-stores) | Memory has no hook to skip or reshape what it stores | minor |
+| [R-076](#r-076-memory-cannot-list-content-or-delete-by-source-message-or-time-window) | Memory cannot list content or delete by source message or time window | minor |
+| [R-077](#r-077-memorys-store-catches-only-mongoexception) | Memory's store catches only MongoException | minor |
+| [R-078](#r-078-the-model-sees-neither-a-rag-sources-name-nor-its-url) | The model sees neither a RAG source's name nor its URL | minor |
+| [R-079](#r-079-atlas-automated-embedding-upstream-58-is-not-adopted-yet) | Atlas automated embedding (upstream #58) is not adopted yet | question |
+| [R-080](#r-080-every-history-clear-scanned-the-collection-for-legacy-reservations) | Every History clear scanned the collection for legacy reservations | minor |
 
 ## Cross-cutting
 
@@ -213,6 +219,8 @@ for any newer version (R-043).
 Recalled `assistant` and `system` messages are injected as-is, with no score threshold and no dedup against the current
 context.
 
+**Notes from the upstream assessment (2026-12-17, #59 B5 and #62 B9, not yet taken):** keep `created_at` in the recall projection and carry the source message id as a property (`_memory_source_message_id`) rather than reusing the original `MessageId`; render provenance (session, time) inside the R-030 recall design, not as a text prefix on the stored text; a recalled `system` or `assistant` message must not be labelled "not an instruction" while keeping its role. Decide with R-030's recall shape.
+
 ### R-031: Memory ids are random
 
 **Severity:** minor
@@ -241,6 +249,8 @@ one provider per agent, keyed by the session.
 `StoreChatHistoryAsync` saves every request message, including RAG and Memory context, so it becomes permanent transcript
 and is replayed on every later turn.
 
+**Resolved (L-032, #50):** the History lifecycle stores only `External` request messages by default (`StoreInputRequestMessageFilter` opts in to more), so injected context is neither stored nor replayed.
+
 ### R-028: Chat History idempotency only works in one process
 
 **Severity:** major
@@ -253,13 +263,15 @@ the transcript.
 **Severity:** major
 Messages go through `BsonDocument.Parse`, which the session store's own comment calls lossy for numbers.
 
+**Resolved (L-035, L-036, #51):** each message is stored as the serializer's exact JSON bytes (schema version 3).
+
 ### R-032: Chat History save has too many round trips
 
 **Severity:** major
 
 About 2N+4 sequential round trips per save. Reservation documents left by a crash have no TTL.
 
-**Resolved 2026-12-04 (L-037, L-038):** save is one transaction; reservations are gone. A clear removes any left by earlier builds.
+**Resolved 2026-12-04 (L-037, L-038):** save is one transaction; reservations are gone. A clear removed any left by earlier builds; superseded 2026-12-17 (L-083): a clear no longer removes them (it scanned the whole collection), and every read and index ignores them.
 
 ### R-047: Chat History crashes when the RAG provider is on the same agent
 
@@ -267,6 +279,8 @@ About 2N+4 sequential round trips per save. Reservation documents left by a cras
 
 `StoreChatHistoryAsync` serializes the RAG message's attached `MongoDBRAGResult` (a `BsonDocument`) with
 System.Text.Json, which throws `InvalidCastException`. Found by the end-to-end tests on `dotnet-fundamentals`.
+
+**Resolved (L-032, #50):** injected RAG context is not stored by History by default. Upstream #59's History-side stripping of unsupported `AdditionalProperties` (ABX-113) was assessed and rejected (it silently loses data and contradicts exact-bytes storage).
 
 ### R-048: Concurrent first writers to a new Chat History session fail
 
@@ -288,6 +302,15 @@ under the limit works. Since L-037 nothing is left behind (the save is one trans
 Since R-029 the stored size is the escaped JSON text, so escape-heavy content hits the limit sooner: emoji and other non-BMP
 characters take 12 bytes instead of 4, and `"`, `\` and control characters 2 instead of 1 (1.5M emoji now fail; they saved before).
 A pre-insert size check that throws a `MongoDB*` exception would fix both.
+
+**Resolved 2026-12-17 (L-081), and widened to the Session and Checkpoint stores:** History, Session (`CreateAsync`, `SetAsync`) and Checkpoint (`SaveCheckpointAsync`)
+measure the exact document that will be stored before any server call and reject one over 16 MiB (16,777,216 bytes; exactly that size is accepted) with `MongoDBPersistenceException`
+(sizes are serialized document bytes; the message names the size and the limit, never the content). Observed on driver 3.14.1 and Atlas Local 9.0.9 (also 8.3.2): History insert and Session create and
+Checkpoint save threw a raw `FormatException`; `Session.SetAsync` never did (the driver sends the update whatever its size) and the server refused it in three bands, all reaching callers as the generic
+`MongoDBPersistenceException`: the resulting document over the limit (code 10334), the update command over 32 MiB + 64 KiB (10334), and above the 48,000,000-byte message limit the server closes the connection and the driver retries once.
+Checkpoint rejects before the converge read and the transaction. Design taken from upstream #62 (ABX-122) and rewritten for our transactional, exact-bytes save. Behaviour changes: an oversized set with a stale `expectedVersion` now returns the size error (was a
+concurrency error); an oversized checkpoint whose id exists with different content now returns the size error (was a conflict). Not done: a public `MaxDocumentBytes` option (internal constant), a pre-check before the model call, a distinct exception type.
+One edge: an overflowing `Retention` on an idempotent re-save of an already stored batch now throws in the pre-check (needs `Retention` over about 7,970 years; unreachable in practice).
 
 ### R-052: Stored payloads are not human-readable
 
@@ -318,6 +341,8 @@ Found by an external review (L-060). `MongoDBChatHistoryProvider.EnsureIndexesAs
 
 `MongoDBRAGContextProvider.cs:141` emits `ChatRole.Tool` messages with no preceding tool call. OpenAI-style APIs reject these
 or client adapters drop them, so the context never reaches the model. MAF's `TextSearchProvider` uses one `User` message.
+
+**Resolved (L-032, #50):** one `User` message with a text part and a citation per chunk. Upstream #59's version (ABX-125) was assessed 2026-12-17 and not taken; one idea is tracked as R-078.
 
 ### R-035: Use TextSearchProvider for RAG
 
@@ -719,6 +744,42 @@ contention is real (R-073) but it was not the cause of these failures.
 and every container start warms `mongot` with a throwaway vector index (`AF_TEST_WARMUP_ATLAS=0` opts out), as the EF Core provider's test fixtures do. **Measured:** the first vector index on a cold `mongot` took about 7.6 s to be queryable against 1.7 to 2.2 s for the next ones (0.5 CPU container, idle);
 RAM-backed data directories (`tmpfs`, which the EF Core provider uses) did not help on this machine (`fsync` averaged 287 ms with it against 234 ms without) and are not adopted. **Cost:** the integration tests no longer run on `net8.0` and `net10.0` on every PR (weekly instead); a failed start now fails the whole run from the assembly
 fixture. **Open:** whether CI is green is only provable on CI; Evergreen's `#77` to `#80` failures were read for #79, #80 and #81 only; the unexplained one-off stalls seen earlier (#78 Evergreen, 30 s group) may have been the same cause.
+
+### R-075: Memory has no hook to skip or reshape what it stores
+
+**Severity:** minor
+
+Memory stores every eligible message verbatim. Upstream #62 (ABX-104) proposed a `BeforeStore` callback (skip or transform a message) and a `MaxContentLength` limit; the 2026-12-17 assessment found problems: a transformed message is not re-checked for eligibility (a transform that returns a `tool`-role message stores a document that makes every later recall hitting it throw `MongoDBMappingException`), a transform that drops `MessageId` or is not deterministic breaks retry idempotency (R-031), and `MaxContentLength` makes one long message fail the whole turn's batch (silently under fail-open) and counts characters, the wrong unit for an embedding limit. MAF's base store filters (which we do not expose) already cover the "skip" half. **Open:** expose the MAF base store filters, a corrected `BeforeStore` (eligibility re-checked, `MessageId` preserved, determinism documented), or both. With R-030.
+
+### R-076: Memory cannot list content or delete by source message or time window
+
+**Severity:** minor
+
+Upstream #62 proposed `ListEntriesAsync` (content inside the requested scope) and `DeleteByOriginAsync` (session, user, message id and time bounds). Assessed 2026-12-17: not taken as written. `ListEntriesAsync` has no projection (every page carries embeddings) and an application-only scope would return every user's content; `DeleteByOriginAsync` rejects an empty filter but `CreatedTo = MaxValue` with an application-only scope deletes a whole application, origin ids are trimmed while scope ids are not, sub-millisecond bounds are truncated, and a store in flight can re-insert after the delete. What is genuinely new is delete by source message id and by time window. **Open, after R-037 settles the scope vocabulary:** whether Memory should offer content export or origin deletion at all, and if so narrow methods with a minimum scope, a projection, millisecond-normalised bounds and documented race semantics; Python parity or an ADR 0009 exception.
+
+### R-077: Memory's store catches only MongoException
+
+**Severity:** minor
+
+`StoreCoreInnerAsync` (`Memory/MongoDBMemoryProvider.cs`) catches only `MongoException`, so a `FormatException` from an oversized document (or any other non-Mongo failure of `InsertManyAsync`) escapes `StoreAIContextAsync`'s fail-open catches and never calls `FinishRetryAttempt`, leaving the retry attempt in flight. Low severity: a real embedder normally rejects text that large first. Found by the upstream #62 assessment (2026-12-17); not fixed.
+
+### R-078: The model sees neither a RAG source's name nor its URL
+
+**Severity:** minor
+
+RAG context is one `User` message whose text holds the chunk text; the source name and URL are only in annotations, which chat clients may not send (not checked for the OpenAI adapter). Upstream #59 (ABX-125) printed them as plain text with `---`/`Source:` markers, which a malicious chunk can forge, and repeated each chunk as a `Snippet`, so it was not taken. **Open:** model-visible, non-forgeable attribution, one text part per chunk. With R-035 and after R-068 (URL scheme allow-list).
+
+### R-079: Atlas automated embedding (upstream #58) is not adopted yet
+
+**Severity:** question
+
+Upstream #58 adds Atlas `autoEmbed` vector indexes and text queries for Memory and RAG. Assessed 2026-12-17: a legitimate feature, take later with rework. The feature commit complies with ADR 0006 (no provisioning from provider hooks), but the PR head merges upstream's #56 `AutoCreateIndexes` (reverted in #49), which with an `autoEmbed` index would start a billed Voyage embedding of a whole collection from a provider hook; it adds 8 public constructors (R-040), does not compile on `net472` (`IReadOnlySet`, `Enumerable.Order`), has public model and dimension allowlists that will go stale, edits `docs/spec/` for a .NET-only change, and its tests depend on the removed doubles. **It becomes a take when:** #49 is merged, the API shape is decided with R-040 (an option or embedding-source type, not a constructor family), an experiment shows whether Atlas Local accepts an `autoEmbed` definition without a Voyage key, `net472`, definition equality and allowlist problems are fixed, the docs are corrected (data egress and billing, eventual consistency, the Atlas policy that can disable the feature), and a key-gated test path is decided (an approved CI environment holding a Voyage key, or the real-Atlas job). **User decisions open:** whether automated embedding is in scope for the first release (the original spec excluded it; .NET-only versus Python needs an ADR 0009 rationale), and whether to write a short ADR on the data-egress and billing decision. The upstream PR is closed with a pointer to this item; its diff stays on GitHub.
+
+### R-080: Every History clear scanned the collection for legacy reservations
+
+**Severity:** minor
+
+The clear transaction ran `DeleteMany({scope, _kind: "reservation"})` for documents written by pre-L-038 builds. All History indexes are partial on `_kind: "message"`, so it was a collection scan inside the transaction on every clear (90 documents examined for a 6-document session; 10,090 against 10,006 on the batched path), and our explain test only covered the message delete. **Resolved 2026-12-17 (L-083, decision 4: the package is unreleased, precedent L-042(3)):** the cleanup is removed; leftover reservations stay (every read and index ignores them), and a new explain test covers every command a clear sends. Found by the upstream #59 assessment. **Open, separate:** `RetryAttemptState.Token` is still written only so a rollback to the reservation-based build can read the state (L-042(4)); the same precedent could drop it.
 
 ## Build, CI and release
 

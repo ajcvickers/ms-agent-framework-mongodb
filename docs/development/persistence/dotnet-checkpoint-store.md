@@ -292,6 +292,12 @@ Workflow Checkpoint Store parity there is tracked separately in the
 shared contract, not the on-disk `checkpoint` payload shape, which is
 inherently .NET-framework-serializer-defined.
 
+### Document size
+
+`SaveCheckpointAsync` measures the checkpoint document before the converge read and before the transaction, and rejects one over
+MongoDB's 16 MiB limit with `MongoDBPersistenceException`: no read, no transaction and no sequence counter document is touched
+(R-049, L-081). The message names the size and the limit, never the content.
+
 ## Verification and operations
 
 Offline public-seam tests under

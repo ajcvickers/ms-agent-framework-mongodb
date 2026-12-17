@@ -107,6 +107,17 @@ establish a public API compatibility baseline in the SemVer sense -- see
   throw, and `1.50`, `-0.0` and `double.Epsilon` came back respelled). Schema version 2 documents are rejected when read:
   clear the session with `ClearMessagesAsync`. Stop old writers before upgrading; a build that reads schema 2 cannot read
   what this one wrote.
+- `MongoDBChatHistoryProvider`, `MongoDBAgentSessionStore` and `MongoDBCheckpointStore` reject a document over MongoDB's 16 MiB
+  limit with `MongoDBPersistenceException`, before anything is sent, instead of a raw driver `FormatException` (or, for
+  `SetAsync`, a generic persistence error wrapping the server's refusal). Sizes are serialized document bytes, so escape-heavy History messages reach the limit
+  sooner than their text length suggests; the message never contains the content.
+- `MongoDBAgentSessionStore.ListAsync` filters on the scope discriminator, so it uses the `session_scope_lookup` index instead of
+  scanning the collection.
+- `MongoDBChatHistoryProvider.ClearMessagesAsync` no longer deletes the `_kind: "reservation"` documents that pre-release builds wrote
+  before saves used transactions: deleting them scanned the whole collection on every clear. Reads and indexes ignore them; delete
+  them by hand if you want the space back.
+- `MongoDBMemoryProvider.StoreAsync` ignores messages tagged by `MongoDBRAGContextProvider`, so retrieved chunks passed by a direct
+  caller are not stored as memories.
 
 ### Removed
 
