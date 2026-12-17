@@ -16,30 +16,24 @@ namespace MongoDB.AgentFramework.Tests.History;
 [Trait("Category", "integration-history")]
 public sealed class MongoDBChatHistoryShardKeyTests : IAsyncLifetime
 {
-    private MongoClient _client = null!;
-    private readonly List<string> _databases = [];
+    private RealDatabase _db = null!;
 
-    public async ValueTask InitializeAsync()
-    {
-        await AtlasLocalFixture.EnsureStartedAsync();
-        _client = new MongoClient(MongoTestEnvironment.Uri);
-    }
+    public async ValueTask InitializeAsync() =>
+        _db = await HistoryRealServerTestBase.OpenSharedAsync(GetType());
 
+    // Null when InitializeAsync failed (no Docker, say); a NullReferenceException here would hide that failure.
     public async ValueTask DisposeAsync()
     {
-        foreach (string database in _databases)
+        if (_db is not null)
         {
-            await _client.DropDatabaseAsync(database);
+            await _db.DisposeAsync();
         }
-
-        _client?.Dispose();
     }
 
     [Fact]
     public async Task CounterWritesCarryTheShardKeyPrefix()
     {
-        string database = MongoTestEnvironment.CreateDatabaseName(nameof(MongoDBChatHistoryShardKeyTests));
-        _databases.Add(database);
+        string database = _db.Name;
         var recorder = new CommandRecorder { DatabaseName = database };
         using MongoClient recording = RecordingClients.Create(
             MongoTestEnvironment.Uri, recorder);

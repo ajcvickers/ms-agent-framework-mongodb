@@ -14,23 +14,20 @@ namespace MongoDB.AgentFramework.Tests.History;
 [Trait("Category", "integration-history")]
 public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
 {
-    private MongoClient _client = null!;
-    private readonly List<string> _databases = [];
+    private const string CollectionName = "chat_history";
 
-    public async ValueTask InitializeAsync()
-    {
-        await AtlasLocalFixture.EnsureStartedAsync();
-        _client = new MongoClient(MongoTestEnvironment.Uri);
-    }
+    private RealDatabase _db = null!;
 
+    public async ValueTask InitializeAsync() =>
+        _db = await HistoryRealServerTestBase.OpenSharedAsync(GetType());
+
+    // Null when InitializeAsync failed (no Docker, say); a NullReferenceException here would hide that failure.
     public async ValueTask DisposeAsync()
     {
-        foreach (string database in _databases)
+        if (_db is not null)
         {
-            await _client.DropDatabaseAsync(database);
+            await _db.DisposeAsync();
         }
-
-        _client?.Dispose();
     }
 
     // the clear's killSessions. The existing "clear-cancelled" case cancels before DeleteOneAsync, which is now the
@@ -38,11 +35,12 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
     // after the counter delete ran on the server instead, on a private cluster so no other test can reuse (and so
     // abort) the stranded server session.
     [Theory]
+    [FreshDatabase("The interrupted clear strands a server transaction that would block the next test's reset.")]
     [InlineData(false)]
     [InlineData(true)]
     public async Task AClearInterruptedAfterItsCounterDeleteDoesNotBlockAnotherApplicationInstance(bool deadline)
     {
-        string database = NewDatabase(nameof(AClearInterruptedAfterItsCounterDeleteDoesNotBlockAnotherApplicationInstance));
+        string database = _db.Name;
         using MongoClient interruptedApplication = PrivateClient("interrupted");
         IMongoCollection<BsonDocument> real =
             interruptedApplication.GetDatabase(database).GetCollection<BsonDocument>("chat_history");
@@ -83,9 +81,10 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
     // as "operation was interrupted" on a CountDocuments once). Racy to observe, so this asserts the
     // cause instead: the cancelled transaction's lsid is never used again.
     [Fact]
+    [FreshDatabase("Ten cancelled saves strand server transactions that would block the next test's reset.")]
     public async Task ACancelledTransactionsServerSessionIsNeverReused()
     {
-        string database = NewDatabase(nameof(ACancelledTransactionsServerSessionIsNeverReused));
+        string database = _db.Name;
         var commands = new List<(string Name, BsonValue Lsid)>();
         MongoClientSettings settings = MongoClientSettings.FromConnectionString(MongoTestEnvironment.Uri);
         settings.ApplicationName = $"dirty-{Guid.NewGuid():N}";
@@ -156,7 +155,7 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
     [Fact]
     public async Task PreCheckChunksAreIdempotentAndDetectPartlyStoredBatchesInAnyChunk()
     {
-        IMongoCollection<BsonDocument> real = NewCollection(nameof(PreCheckChunksAreIdempotentAndDetectPartlyStoredBatchesInAnyChunk));
+        IMongoCollection<BsonDocument> real = _db.Collection(CollectionName);
         await using var provider = new MongoDBChatHistoryProvider(real, Options("chunks") with { MaxMessages = 10_000 });
         await provider.EnsureIndexesAsync();
         ChatMessage[] fiveThousandAndOne = Batch(Enumerable.Range(0, 5_001).Select(i => $"m{i}"));
@@ -186,7 +185,7 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
     [Fact]
     public async Task ConcurrentWritersAllRepairADeletedCounterAndCommit()
     {
-        IMongoCollection<BsonDocument> real = NewCollection(nameof(ConcurrentWritersAllRepairADeletedCounterAndCommit));
+        IMongoCollection<BsonDocument> real = _db.Collection(CollectionName);
         await using var setup = new MongoDBChatHistoryProvider(real, Options("setup"));
         await setup.EnsureIndexesAsync();
 
@@ -224,9 +223,10 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
     // a duplicate key that is not on the sequence (here a caller's own unique index) is a conflict, writes
     // nothing, and the repair never lowers a counter that is above the stored messages ($max, not $set).
     [Fact]
+    [FreshDatabase("It adds a unique index of its own, which would make every later save in the class conflict.")]
     public async Task ANonSequenceDuplicateIsAConflictAndTheRepairDoesNotLowerTheCounter()
     {
-        IMongoCollection<BsonDocument> real = NewCollection(nameof(ANonSequenceDuplicateIsAConflictAndTheRepairDoesNotLowerTheCounter));
+        IMongoCollection<BsonDocument> real = _db.Collection(CollectionName);
         await using var provider = new MongoDBChatHistoryProvider(real, Options("s"));
         await provider.EnsureIndexesAsync();
         await provider.SaveMessagesAsync("s", Batch(["a"]));
@@ -257,7 +257,7 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
     [InlineData("string")]
     public async Task ATamperedStoredSequenceIsNotWrittenIntoTheCounter(string tamper)
     {
-        IMongoCollection<BsonDocument> real = NewCollection(nameof(ATamperedStoredSequenceIsNotWrittenIntoTheCounter) + tamper);
+        IMongoCollection<BsonDocument> real = _db.Collection(CollectionName);
         await using var provider = new MongoDBChatHistoryProvider(real, Options("s"));
         await provider.EnsureIndexesAsync();
         await provider.SaveMessagesAsync("s", Batch(["a", "b", "c"]));
@@ -299,7 +299,7 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
     [Fact]
     public async Task ARepairUpsertThatLosesTheCounterCreationRaceIsRetried()
     {
-        IMongoCollection<BsonDocument> real = NewCollection(nameof(ARepairUpsertThatLosesTheCounterCreationRaceIsRetried));
+        IMongoCollection<BsonDocument> real = _db.Collection(CollectionName);
         await using var setup = new MongoDBChatHistoryProvider(real, Options("s"));
         await setup.EnsureIndexesAsync();
         await setup.SaveMessagesAsync("s", Batch(["a", "b", "c"]));
@@ -337,7 +337,7 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
     [Fact]
     public async Task ARepairThatFindsNothingAfterARacingClearStillCommitsTheRetriedSave()
     {
-        IMongoCollection<BsonDocument> real = NewCollection(nameof(ARepairThatFindsNothingAfterARacingClearStillCommitsTheRetriedSave));
+        IMongoCollection<BsonDocument> real = _db.Collection(CollectionName);
         await using var setup = new MongoDBChatHistoryProvider(real, Options("s"));
         await setup.EnsureIndexesAsync();
         await setup.SaveMessagesAsync("s", Batch(["a", "b", "c"]));
@@ -389,7 +389,7 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
     [Fact]
     public async Task ARepairRacingAnotherWritersCommitDoesNotLowerTheCounter()
     {
-        IMongoCollection<BsonDocument> real = NewCollection(nameof(ARepairRacingAnotherWritersCommitDoesNotLowerTheCounter));
+        IMongoCollection<BsonDocument> real = _db.Collection(CollectionName);
         await using var other = new MongoDBChatHistoryProvider(real, Options("s"));
         await other.EnsureIndexesAsync();
         await other.SaveMessagesAsync("s", Batch(["a", "b", "c"]));
@@ -427,7 +427,7 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
     [Fact]
     public async Task ARepairedCounterIsScopedSoClearResetsIt()
     {
-        IMongoCollection<BsonDocument> real = NewCollection(nameof(ARepairedCounterIsScopedSoClearResetsIt));
+        IMongoCollection<BsonDocument> real = _db.Collection(CollectionName);
         await using var provider = new MongoDBChatHistoryProvider(real, Options("s") with { TenantId = "t" });
         await provider.EnsureIndexesAsync();
         await provider.SaveMessagesAsync("s", Batch(["a", "b"]));
@@ -452,7 +452,7 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
     [Fact]
     public async Task TheRepairReadsThePrimaryWhenTheCollectionPrefersSecondaries()
     {
-        string database = NewDatabase(nameof(TheRepairReadsThePrimaryWhenTheCollectionPrefersSecondaries));
+        string database = _db.Name;
         var finds = new List<BsonDocument>();
         MongoClientSettings settings = MongoClientSettings.FromConnectionString(MongoTestEnvironment.Uri);
         settings.ClusterConfigurator = builder => builder.Subscribe<CommandStartedEvent>(started =>
@@ -493,7 +493,7 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
     [Fact]
     public async Task FrameworkSaveOfIdlessMessagesThroughARepairCommitsAndRetiresRetryState()
     {
-        IMongoCollection<BsonDocument> real = NewCollection(nameof(FrameworkSaveOfIdlessMessagesThroughARepairCommitsAndRetiresRetryState));
+        IMongoCollection<BsonDocument> real = _db.Collection(CollectionName);
         await using var provider = new MongoDBChatHistoryProvider(real, Options("s"));
         await provider.EnsureIndexesAsync();
         await provider.SaveMessagesAsync("s", Batch(["a", "b"]));
@@ -528,16 +528,6 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
         settings.ApplicationName = $"{name}-{Guid.NewGuid():N}";
         return new MongoClient(settings);
     }
-
-    private string NewDatabase(string name)
-    {
-        string database = MongoTestEnvironment.CreateDatabaseName(name);
-        _databases.Add(database);
-        return database;
-    }
-
-    private IMongoCollection<BsonDocument> NewCollection(string name) =>
-        _client.GetDatabase(NewDatabase(name)).GetCollection<BsonDocument>("chat_history");
 
     private static MongoDBChatHistoryProviderOptions Options(string sessionId) =>
         new()

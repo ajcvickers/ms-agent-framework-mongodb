@@ -14,25 +14,21 @@ namespace MongoDB.AgentFramework.Tests.History;
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("Category", "integration-history")]
+[FreshDatabase("Each test deliberately strands a server transaction by interrupting a save or clear; a stranded one would block the next test's reset for 60 to 90 s.")]
 public sealed class MongoDBChatHistoryCancelStrandingTests : IAsyncLifetime
 {
-    private MongoClient _client = null!;
-    private readonly List<string> _databases = [];
+    private RealDatabase _db = null!;
 
-    public async ValueTask InitializeAsync()
-    {
-        await AtlasLocalFixture.EnsureStartedAsync();
-        _client = new MongoClient(MongoTestEnvironment.Uri);
-    }
+    public async ValueTask InitializeAsync() =>
+        _db = await HistoryRealServerTestBase.OpenSharedAsync(GetType());
 
+    // Null when InitializeAsync failed (no Docker, say); a NullReferenceException here would hide that failure.
     public async ValueTask DisposeAsync()
     {
-        foreach (string database in _databases)
+        if (_db is not null)
         {
-            await _client.DropDatabaseAsync(database);
+            await _db.DisposeAsync();
         }
-
-        _client?.Dispose();
     }
 
     [Theory]
@@ -42,8 +38,7 @@ public sealed class MongoDBChatHistoryCancelStrandingTests : IAsyncLifetime
     [InlineData("save-cancelled-strict-api")]  // as save-cancelled, on a Stable API strict client, which rejects killSessions
     public async Task AnInterruptedTransactionDoesNotBlockAnotherApplicationInstance(string interruption)
     {
-        string database = MongoTestEnvironment.CreateDatabaseName(nameof(MongoDBChatHistoryCancelStrandingTests));
-        _databases.Add(database);
+        string database = _db.Name;
         // The interrupted instance gets a private cluster too, so no other test in this process can pick its stranded
         // server session from a shared pool (a new transaction number on that session aborts the stranded transaction).
         using MongoClient interruptedApplication =
