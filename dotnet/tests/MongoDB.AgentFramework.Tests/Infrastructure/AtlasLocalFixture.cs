@@ -37,9 +37,21 @@ public sealed class AtlasLocalFixture : IAsyncLifetime
 
     public async ValueTask DisposeAsync()
     {
-        if (s_container is not null)
+        try
         {
-            await s_container.DisposeAsync().ConfigureAwait(false);
+            // An external deployment outlives the process, so what the tests left on it (the class-scoped shared
+            // databases) is dropped here; the per-process container is simply removed.
+            if (MongoTestEnvironment.IsExternalDeployment)
+            {
+                await MongoTestEnvironment.RunExternalCleanupsAsync().ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            if (s_container is not null)
+            {
+                await s_container.DisposeAsync().ConfigureAwait(false);
+            }
         }
     }
 

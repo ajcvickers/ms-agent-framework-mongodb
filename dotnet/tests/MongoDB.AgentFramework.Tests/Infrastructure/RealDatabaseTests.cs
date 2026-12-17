@@ -15,6 +15,8 @@ public sealed class RealDatabaseTests
         using var observer = new MongoClient(MongoTestEnvironment.Uri);
         try
         {
+            // CreateAsync is the test's own database, never a view over a class's shared one (SharedDatabaseTests).
+            Assert.False(db.IsShared);
             await db.Collection().InsertOneAsync(new BsonDocument("_id", 1));
             Assert.Contains(name, await (await observer.ListDatabaseNamesAsync()).ToListAsync());
 

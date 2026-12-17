@@ -11,33 +11,27 @@ namespace MongoDB.AgentFramework.Tests.Persistence;
 
 public sealed class MongoDBAgentSessionStoreIntegrationTests : IAsyncLifetime
 {
-    private MongoClient _client = null!;
-    private string? _databaseName;
+    private RealDatabase _db = null!;
 
-    public async ValueTask InitializeAsync()
-    {
-        await AtlasLocalFixture.EnsureStartedAsync();
-        _client = new MongoClient(MongoTestEnvironment.Uri);
-    }
+    public async ValueTask InitializeAsync() =>
+        _db = await RealDatabase.ForTestAsync(GetType());
 
+    // Null when InitializeAsync failed (no Docker, say); a NullReferenceException here would hide that failure.
     public async ValueTask DisposeAsync()
     {
-        if (_databaseName is not null)
+        if (_db is not null)
         {
-            await _client.DropDatabaseAsync(_databaseName);
+            await _db.DisposeAsync();
         }
-
-        _client?.Dispose();
     }
 
     [Fact]
     [Trait("Category", "integration-persistence")]
     [Trait("Category", "Integration")]
+    [FreshDatabase("It creates the store's indexes, which the shared database's structure check would report.")]
     public async Task ExactReloadCasRetryIsolationTtlAndAuthorizedCleanup()
     {
-        _databaseName = MongoTestEnvironment.CreateDatabaseName(nameof(ExactReloadCasRetryIsolationTtlAndAuthorizedCleanup));
-        IMongoCollection<MongoDB.Bson.BsonDocument> collection =
-            _client.GetDatabase(_databaseName).GetCollection<MongoDB.Bson.BsonDocument>("agent_sessions");
+        IMongoCollection<MongoDB.Bson.BsonDocument> collection = _db.Collection("agent_sessions");
 
         static MongoDBAgentSessionStoreOptions Options(string tenantId) =>
             new()

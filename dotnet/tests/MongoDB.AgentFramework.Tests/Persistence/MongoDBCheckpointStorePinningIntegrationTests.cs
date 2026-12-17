@@ -9,23 +9,20 @@ namespace MongoDB.AgentFramework.Tests.Persistence;
 /// <summary>The checkpoint transaction pins read preference and write concern, whatever the client defaults are.</summary>
 public sealed class MongoDBCheckpointStorePinningIntegrationTests : IAsyncLifetime
 {
-    private string? _database;
-    private MongoClient _admin = null!;
+    private const string CollectionName = "checkpoints";
 
-    public async ValueTask InitializeAsync()
-    {
-        await AtlasLocalFixture.EnsureStartedAsync();
-        _admin = new MongoClient(MongoTestEnvironment.Uri);
-    }
+    private RealDatabase _db = null!;
 
+    public async ValueTask InitializeAsync() =>
+        _db = await RealDatabase.ForSharedTestAsync(GetType(), CollectionName);
+
+    // Null when InitializeAsync failed (no Docker, say); a NullReferenceException here would hide that failure.
     public async ValueTask DisposeAsync()
     {
-        if (_database is not null)
+        if (_db is not null)
         {
-            await _admin.DropDatabaseAsync(_database);
+            await _db.DisposeAsync();
         }
-
-        _admin.Dispose();
     }
 
     [Fact]
@@ -33,8 +30,7 @@ public sealed class MongoDBCheckpointStorePinningIntegrationTests : IAsyncLifeti
     [Trait("Category", "Integration")]
     public async Task ASaveCommitsWithMajorityOnAClientDefaultingToAWeakWriteConcernAndSecondaryReads()
     {
-        _database = MongoTestEnvironment.CreateDatabaseName("checkpointpin");
-        var recorder = new CommandRecorder { DatabaseName = _database };
+        var recorder = new CommandRecorder { DatabaseName = _db.Name };
         MongoClientSettings settings = MongoClientSettings.FromConnectionString(MongoTestEnvironment.Uri);
         settings.ReadPreference = ReadPreference.Secondary;
         settings.WriteConcern = WriteConcern.W1;
@@ -42,7 +38,7 @@ public sealed class MongoDBCheckpointStorePinningIntegrationTests : IAsyncLifeti
             builder.Subscribe<MongoDB.Driver.Core.Events.CommandStartedEvent>(recorder.Record);
         using var client = new MongoClient(settings);
         var store = new MongoDBCheckpointStore(
-            client.GetDatabase(_database).GetCollection<BsonDocument>("checkpoints"),
+            client.GetDatabase(_db.Name).GetCollection<BsonDocument>(CollectionName),
             new MongoDBCheckpointStoreOptions
             {
                 TenantId = "tenant",

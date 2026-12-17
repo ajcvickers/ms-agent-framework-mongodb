@@ -32,7 +32,7 @@ public sealed class MongoDBAgentSessionStoreTelemetryTests : IAsyncLifetime
     private RealDatabase _db = null!;
 
     public async ValueTask InitializeAsync() =>
-        _db = await RealDatabase.CreateAsync("session_telemetry");
+        _db = await RealDatabase.ForSharedTestAsync(GetType(), CollectionName);
 
     // Null when InitializeAsync failed (no Docker, say); a NullReferenceException here would hide that failure.
     public async ValueTask DisposeAsync()
@@ -184,6 +184,7 @@ public sealed class MongoDBAgentSessionStoreTelemetryTests : IAsyncLifetime
     }
 
     [Fact]
+    [FreshDatabase("It creates the store's indexes, which the shared database's structure check would report.")]
     public async Task EnsureIndexesAsync_RecordsEnsureIndexOperationAndOmitsIndexName()
     {
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
@@ -199,6 +200,7 @@ public sealed class MongoDBAgentSessionStoreTelemetryTests : IAsyncLifetime
     }
 
     [Fact]
+    [FreshDatabase("It creates the store's indexes, which the shared database's structure check would report.")]
     public async Task ValidateIndexesAsync_RecordsValidateIndexOperation()
     {
         MongoDBAgentSessionStore seeder = CreateStore();
