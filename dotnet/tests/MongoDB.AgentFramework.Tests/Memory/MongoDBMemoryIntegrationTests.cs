@@ -1,4 +1,5 @@
 using Microsoft.Extensions.AI;
+using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.Bson;
 using MongoDB.Driver;
 
@@ -6,6 +7,7 @@ namespace MongoDB.AgentFramework.Tests.Memory;
 
 [Trait("Category", "Integration")]
 [Trait("Category", "integration-memory")]
+[FreshDatabase("Its tests create and wait for a vector search index.")]
 public sealed class MongoDBMemoryIntegrationTests : MemoryRealServerTestBase
 {
     [Fact]
