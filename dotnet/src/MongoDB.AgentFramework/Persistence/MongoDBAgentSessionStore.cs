@@ -732,7 +732,18 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
             {
                 try
                 {
-                    FilterDefinition<BsonDocument> filter = ScopeFilter(IsolationScope()) & NotExpiredFilter();
+                    // The discriminator (a function of the four dimensions, stored by every create and set) is what
+                    // session_scope_lookup { scope_discriminator, session_id } is keyed on: without it the list scans
+                    // the whole collection and sorts in memory. The four dimension equalities are kept as a guard in addition: the
+                    // discriminator is only a hash input of _id, and the equalities keep the filter self-evidently scoped
+                    // and protect against any document whose stored discriminator is not the canonical form.
+                    FilterDefinition<BsonDocument> filter =
+                        Builders<BsonDocument>.Filter.Eq(
+                            "scope_discriminator",
+                            CanonicalScopeDiscriminator(
+                                _options.TenantId, _options.ApplicationId, _options.AgentId, _options.UserId)) &
+                        ScopeFilter(IsolationScope()) &
+                        NotExpiredFilter();
                     if (!string.IsNullOrEmpty(continuationToken))
                     {
                         filter &= Builders<BsonDocument>.Filter.Gt("session_id", continuationToken);
