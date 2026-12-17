@@ -94,10 +94,14 @@ jobs:
           dotnet-version: |
             8.0.x
             10.0.x
+      # The script runs every test of each test project (unit and integration together). AF_TEST_PREWARM_ATLAS starts
+      # Atlas Local (and warms its search service) before any test runs, so the container start is not counted against
+      # the first integration tests' 30 s and 60 s timeouts; the unit tests in the same run don't mind it.
       - name: Restore, test, build, pack, and consumer-smoke exact version
         shell: pwsh
         working-directory: dotnet
         env:
+          AF_TEST_PREWARM_ATLAS: "1"
           EXTENSIONS_AI_VERSION: ${{ needs.resolve.outputs.extensions-ai-version }}
           EXTENSIONS_LOGGING_VERSION: ${{ needs.resolve.outputs.extensions-logging-version }}
           MONGODB_DRIVER_VERSION: ${{ needs.resolve.outputs.mongodb-driver-version }}
