@@ -113,6 +113,28 @@ public abstract class HistoryRealServerTestBase : IAsyncLifetime
         recorder.Documents.Count(static document =>
             document.TryGetValue("startTransaction", out BsonValue start) && start.ToBoolean());
 
+    // Whether any recorded command names the legacy reservation documents. It recognises only a _kind value naming
+    // "reservation", at any depth (also inside an operator such as $in); the tests' exact call lists back it up for any
+    // other shape. Builds before L-038 wrote them; this build neither writes nor clears them.
+    internal static bool SentReservationQuery(CommandRecorder recorder) =>
+        recorder.Documents.Any(static document => NamesReservation(document));
+
+    private static bool NamesReservation(BsonValue value) => value switch
+    {
+        BsonDocument document => document.Elements.Any(static element =>
+            (element.Name == "_kind" && ContainsReservation(element.Value)) || NamesReservation(element.Value)),
+        BsonArray array => array.Any(static child => NamesReservation(child)),
+        _ => false,
+    };
+
+    private static bool ContainsReservation(BsonValue value) => value switch
+    {
+        BsonString text => text.Value == "reservation",
+        BsonDocument document => document.Values.Any(static child => ContainsReservation(child)),
+        BsonArray array => array.Any(static child => ContainsReservation(child)),
+        _ => false,
+    };
+
     // Every command inside a transaction carries autocommit: false; the batch deletes run outside one.
     internal static int NonTransactionalDeletes(CommandRecorder recorder) =>
         recorder.Documents.Count(static document =>

@@ -118,11 +118,15 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
         Assert.Single(await MessageDocumentsAsync());
     }
 
+    // A reservation document left by a build before L-038 is ignored by reads and by clear: the clear sends no query
+    // for it (the package is unreleased, and no History index covers it, so that delete scanned the collection).
     [Fact]
-    public async Task StaleReservationDocumentsAreIgnoredByReadsAndRemovedByClear()
+    public async Task StaleReservationDocumentsAreIgnoredByReadsAndByClear()
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        var recorder = new CommandRecorder { DatabaseName = Db.Name };
+        using MongoClient recording = RecordingClients.Create(MongoTestEnvironment.Uri, recorder);
+        await using MongoDBChatHistoryProvider provider = CreateProvider(RecordingCollection(recording));
         await provider.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "x") { MessageId = "x" }]);
         BsonDocument stale = Assert.Single(await MessageDocumentsAsync()).DeepClone().AsBsonDocument;
         stale["_id"] = "stale";
@@ -130,10 +134,12 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
         await Collection.InsertOneAsync(stale);
 
         Assert.Single(await provider.GetMessagesAsync("session"));
-        // The reservation is not counted as a cleared message, but it is removed.
+        recorder.Clear();
+        // The reservation is not counted as a cleared message, and it is not removed.
         Assert.Equal(1, await provider.ClearMessagesAsync("session"));
 
-        Assert.Empty(await AllDocumentsAsync());
+        Assert.Equal("stale", Assert.Single(await AllDocumentsAsync())["_id"].AsString);
+        Assert.False(SentReservationQuery(recorder));
     }
 
     [Fact]

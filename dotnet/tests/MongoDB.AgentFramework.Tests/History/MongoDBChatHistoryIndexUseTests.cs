@@ -87,4 +87,148 @@ public sealed class MongoDBChatHistoryIndexUseTests : IAsyncLifetime
                 $"{name} examined {stats["totalDocsExamined"]} documents: {explain["queryPlanner"]["winningPlan"]}");
         }
     }
+
+    /// <summary>
+    /// Every command a clear sends, on both paths (one transaction; batches outside a transaction, then one), uses the
+    /// session's indexes: none is a collection scan and none examines more than the cleared session's own documents,
+    /// though the collection also holds other sessions' and other tenants' documents. A clear sends no command that this
+    /// test cannot explain other than cursor and transaction control.
+    /// </summary>
+    [Theory(Timeout = 120_000)]
+    [InlineData(5)]
+    [InlineData(MongoDBChatHistoryProvider.ClearBatchSize + 5)]
+    public async Task EveryCommandAClearSendsUsesTheSessionIndexes(int messages)
+    {
+        string database = _db.Name;
+        IMongoCollection<BsonDocument> raw = _db.Collection("chat_history");
+        var recorder = new CommandRecorder { DatabaseName = database };
+        using MongoClient recording = RecordingClients.Create(MongoTestEnvironment.Uri, recorder);
+        IMongoCollection<BsonDocument> collection =
+            recording.GetDatabase(database).GetCollection<BsonDocument>("chat_history");
+        var options = new MongoDBChatHistoryProviderOptions
+        {
+            ApplicationId = "index", AgentId = "index", SessionId = "s",
+        };
+        await using var provider = new MongoDBChatHistoryProvider(collection, options);
+        await provider.EnsureIndexesAsync();
+        // Other sessions of the same agent, and the same session id under another tenant and under another agent.
+        MongoDBChatHistoryProviderOptions[] neighbours =
+        [
+            options with { SessionId = "o1" },
+            options with { SessionId = "o2" },
+            options with { TenantId = "other-tenant" },
+            options with { AgentId = "other-agent" },
+        ];
+        foreach (MongoDBChatHistoryProviderOptions other in neighbours)
+        {
+            await using var neighbour = new MongoDBChatHistoryProvider(collection, other);
+            await neighbour.SaveMessagesAsync(other.SessionId, Enumerable.Range(0, 20)
+                .Select(i => new ChatMessage(ChatRole.User, $"m{i}") { MessageId = $"m{i}" }).ToArray());
+        }
+
+        await provider.SaveMessagesAsync("s", [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
+        FilterDefinition<BsonDocument> own =
+            Builders<BsonDocument>.Filter.Eq("tenant_id", BsonNull.Value) &
+            Builders<BsonDocument>.Filter.Eq("application_id", "index") &
+            Builders<BsonDocument>.Filter.Eq("agent_id", "index") &
+            Builders<BsonDocument>.Filter.Eq("session_id", "s");
+        BsonDocument first = await raw.Find(own & Builders<BsonDocument>.Filter.Eq("_kind", "message")).SingleAsync();
+        await LargeHistory.InsertAsync(raw, LargeHistory.Copies(first, messages));
+        await raw.UpdateOneAsync(
+            own & Builders<BsonDocument>.Filter.Eq("_kind", "sequence"),
+            Builders<BsonDocument>.Update.Set("sequence", (long)messages));
+
+        List<BsonDocument> before = await _db.DocumentsAsync("chat_history");
+        recorder.Clear();
+        long cleared = await provider.ClearMessagesAsync("s");
+        IReadOnlyList<BsonDocument> commands = recorder.Documents;
+        // The large row takes the batched path: one full batch is deleted outside a transaction, the small row none.
+        Assert.Equal(
+            messages / MongoDBChatHistoryProvider.ClearBatchSize,
+            HistoryRealServerTestBase.NonTransactionalDeletes(recorder));
+        List<BsonDocument> after = await _db.DocumentsAsync("chat_history");
+
+        Assert.Equal(messages, cleared);
+        // The clear removed the session's messages and its counter, and nothing of the neighbours.
+        long sessionDocuments = before.Count - after.Count;
+        Assert.Equal(messages + 1L, sessionDocuments);
+        Assert.Equal(neighbours.Length * 21, after.Count);
+
+        // Put the session back as it was before the clear, so each command is explained against at least as many
+        // documents as it saw (conservative: the commands after the first batch delete ran against fewer).
+        await raw.DeleteManyAsync(FilterDefinition<BsonDocument>.Empty);
+        await LargeHistory.InsertAsync(raw, before);
+
+        string[] control = ["getMore", "killCursors", "commitTransaction", "abortTransaction"];
+        string[] explainable = ["find", "delete", "update", "findAndModify", "aggregate", "count", "distinct"];
+        var findings = new List<string>();
+        var explained = new List<string>();
+        foreach (BsonDocument command in commands)
+        {
+            string name = command.GetElement(0).Name;
+            if (control.Contains(name))
+            {
+                continue;
+            }
+
+            Assert.True(explainable.Contains(name), $"A clear sent a '{name}' command, which this test does not explain.");
+            BsonDocument explainableCommand =
+                MongoDB.Bson.Serialization.BsonSerializer.Deserialize<BsonDocument>(command.ToBson());
+            foreach (string field in SessionFields)
+            {
+                explainableCommand.Remove(field);
+            }
+
+            BsonDocument explain = await _db.Database.RunCommandAsync<BsonDocument>(
+                new BsonDocument { { "explain", explainableCommand }, { "verbosity", "executionStats" } });
+            BsonValue winningPlan = explain["queryPlanner"]["winningPlan"];
+            BsonDocument stats = explain["executionStats"].AsBsonDocument;
+            long examined = stats["totalDocsExamined"].ToInt64();
+            bool scans = HasStage(winningPlan, "COLLSCAN") || HasStage(stats, "COLLSCAN");
+            string summary = $"{name} {Filter(command)}: stages {string.Join(" > ", Stages(winningPlan))}, " +
+                $"docsExamined {examined} (session documents {sessionDocuments}, collection {before.Count})";
+            explained.Add(summary);
+            if (scans || examined > sessionDocuments)
+            {
+                findings.Add(summary);
+            }
+        }
+
+        TestContext.Current.TestOutputHelper?.WriteLine(string.Join(Environment.NewLine, explained));
+        // The read of the first batch, the counter delete and the message delete, at least.
+        Assert.True(explained.Count >= 3, string.Join(Environment.NewLine, explained));
+        Assert.True(findings.Count == 0, "Scans: " + string.Join(Environment.NewLine, findings));
+    }
+
+    private static bool HasStage(BsonValue value, string stage) => value switch
+    {
+        BsonDocument document =>
+            (document.TryGetValue("stage", out BsonValue name) && name == stage) ||
+            document.Values.Any(child => HasStage(child, stage)),
+        BsonArray array => array.Any(child => HasStage(child, stage)),
+        _ => false,
+    };
+
+    private static IEnumerable<string> Stages(BsonValue value) => value switch
+    {
+        BsonDocument document =>
+            (document.TryGetValue("stage", out BsonValue name) && name.IsString ? [name.AsString] : Array.Empty<string>())
+                .Concat(document.Values.SelectMany(Stages)),
+        BsonArray array => array.SelectMany(Stages),
+        _ => [],
+    };
+
+    // The filter of a find or of the single statement of a delete or update, without a long $in list.
+    private static string Filter(BsonDocument command)
+    {
+        BsonValue filter = command.GetElement(0).Name switch
+        {
+            "find" => command.GetValue("filter", new BsonDocument()),
+            "delete" => command["deletes"][0]["q"],
+            "update" => command["updates"][0]["q"],
+            _ => command.GetValue("query", new BsonDocument()),
+        };
+        string json = filter.ToJson();
+        return json.Length > 300 ? json.Substring(0, 300) + "..." : json;
+    }
 }
