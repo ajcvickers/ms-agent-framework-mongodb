@@ -220,7 +220,9 @@ partial-filtered `session_expiration_ttl` TTL index on `expires_at`
 (`expireAfter = TimeSpan.Zero`, filtered to documents where `expires_at` is a
 BSON date so undated sessions never expire). `ValidateIndexesAsync` checks
 exact key order, unique flags, partial filters, and TTL expiry without
-mutating MongoDB. Runtime privileges are find, insert, update, and scoped
+mutating MongoDB. `ListAsync` filters on `scope_discriminator` first, so it
+uses `session_scope_lookup` and examines only the listed sessions instead of
+scanning the collection (L-082). Runtime privileges are find, insert, update, and scoped
 delete; provisioning additionally needs index-management privileges.
 
 The .NET payload is not claimed physically interoperable with Python; Session
@@ -229,6 +231,14 @@ Store parity there is tracked separately in the
 (authorization scoping, optimistic concurrency semantics, TTL) is the shared
 contract, not the on-disk `session` payload shape, which is inherently
 .NET-`AIAgent`-defined.
+
+### Document size
+
+`CreateAsync` and `SetAsync` measure the document that will be stored (serialized bytes, including the identity hash, the scope fields
+and the payload) before any server call, and reject one over MongoDB's 16 MiB limit with `MongoDBPersistenceException`, leaving the
+stored session unchanged (R-049, L-081). The message names the size and the limit, never the content. The driver rejects an oversized
+insert itself, but it never rejects an oversized update: the server refuses the resulting document, and refuses a command over about
+32 MiB, which is why `SetAsync` checks first.
 
 ## Verification and operations
 
