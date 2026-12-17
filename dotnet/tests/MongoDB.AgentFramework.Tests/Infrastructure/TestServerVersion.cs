@@ -39,6 +39,7 @@ public sealed class TestServerVersion
     private static async Task<TestServerVersion> ReadAsync()
     {
         await AtlasLocalFixture.EnsureStartedAsync();
+        // Direct on purpose: it reads buildInfo from admin and uses no test database, so there is nothing to share or drop.
         using var client = new MongoClient(MongoTestEnvironment.Uri);
         BsonDocument buildInfo = await client.GetDatabase("admin")
             .RunCommandAsync<BsonDocument>(new BsonDocument("buildInfo", 1));
