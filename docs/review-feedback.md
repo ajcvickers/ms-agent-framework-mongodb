@@ -100,6 +100,7 @@ Optional: a line or two, only if the title isn't enough.
 | [R-071](#r-071-a-history-batched-clear-test-timed-out-on-the-github-runner) | A History batched-clear test timed out on the GitHub runner | question |
 | [R-072](#r-072-a-fake-clock-test-measured-virtual-time-after-the-call-returned-and-flaked-on-evergreen) | A fake-clock test measured virtual time after the call returned and flaked on Evergreen | minor |
 | [R-073](#r-073-the-real-server-tests-create-and-drop-a-database-per-test-and-contend-on-the-shared-container) | The real-server tests create and drop a database per test and contend on the shared container | minor |
+| [R-074](#r-074-ci-integration-tests-run-on-three-target-frameworks-at-once-and-starve-the-host) | CI integration tests run on three target frameworks at once and starve the host | minor |
 
 ## Cross-cutting
 
@@ -702,6 +703,17 @@ worst single reset about 3 s at 0.5 CPU, deadline margin about 10x): accepted fo
 tests could be marked `[FreshDatabase]` if the reset cost matters; (c) the held-counter tests in `TransactionEdgeCase` are shared (the spec put them in the fresh tier): their holder abort is now in a `finally`; (d) EndToEnd is entirely fresh; (e) a killed run against an external
 deployment leaves every class database behind; (f) whole-suite repeats under CPU load were not run (only the new infrastructure tests, 50 times); (g) the 3 s timing assertion in the fast loop (`DroppingClassDatabasesRunsTheDropsConcurrently...`) is the one timing
 assertion there: watch it in CI; (h) the baseline of a class's first shared test is accepted without enforcement, mitigated by order runs; (i) whether CI actually stops stalling is unknown until it runs.
+
+### R-074: CI integration tests run on three target frameworks at once and starve the host
+
+**Severity:** minor
+
+The GitHub build and Evergreen's `run-tests.sh` ran `Category=Integration` on `net8.0`, `net10.0` and `net11.0` at the same time: three test processes and three Atlas Local containers (each with its own `mongot`) on a 4 vCPU host. After
+the shared test databases (R-073), #77 to #80 still failed their integration runs with one to three timeouts of 30 s or 60 s per run, on different tests each time (History `DeadlineReach`, Memory
+`DeadlineClockTests`, RAG search tests), mostly in classes that create no index. That looks like the whole host being starved, not a test fault (an inference: a 0.5 CPU container flaked the same way even alone).
+
+**Change (L-078):** CI runs the integration tests on `net11.0` only; the unit tests still run on every framework; the weekly `dotnet-atlas-local-matrix.yml` gains `net10.0` and `net8.0` legs (one job each); the smoke script is unchanged. **Cost:** the
+integration tests no longer run on `net8.0` and `net10.0` on every PR (weekly instead). **Open:** whether this stops the timeouts is unknown until CI runs it; Evergreen's failing tests were not read.
 
 ## Build, CI and release
 

@@ -186,11 +186,17 @@ root, with `MONGODB_URI` unset:
 ```bash
 bash dotnet/evergreen/generate-version.sh                  # e.g. 0.1.0-preview.1-ci.<sha> until a dotnet-v* tag exists
 TEST_SUITE=unit bash dotnet/evergreen/run-tests.sh         # unit tests, every test TFM, ~15 s
-TEST_SUITE=integration bash dotnet/evergreen/run-tests.sh  # plus integration tests (Docker), a few minutes
+TEST_SUITE=integration bash dotnet/evergreen/run-tests.sh  # plus integration tests on net11.0 only (Docker), a few minutes
 PACKAGE_VERSION=$(bash dotnet/evergreen/generate-version.sh) bash dotnet/evergreen/pack-packages.sh
 PACKAGE_VERSION=<same version> bash dotnet/evergreen/run-smoke-tests.sh  # integration tests against the package
 bash dotnet/evergreen/atlas-local-image.tests.sh             # shell test of the image-pin helper (no Docker; local only, no workflow runs it)
 ```
+
+CI runs the integration tests on `net11.0` only (the GitHub build and Evergreen's `run-tests.sh`): three target frameworks at
+once start three Atlas Local containers and three test processes, which starved the 4 vCPU hosts (whole groups of unrelated
+tests timed out together, R-071, R-074). The unit tests still run on every framework, the weekly `dotnet-atlas-local-matrix.yml`
+runs the integration tests on `net10.0` and `net8.0` (one job each), and `run-smoke-tests.sh` still runs every framework of the
+test project against the packed package. Locally `dotnet test MongoDB.AgentFramework.slnx` still runs every framework.
 
 JUnit results go to `dotnet/artifacts/test-results/`, packages to `dotnet/artifacts/nuget/`. The smoke script
 temporarily edits the test project and `Directory.Packages.props` and restores them on exit. Releases are

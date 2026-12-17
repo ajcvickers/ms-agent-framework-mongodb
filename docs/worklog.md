@@ -1407,3 +1407,10 @@ with `FakeTimeProvider`. Choices, made with the user:
   numbers in R-073; mutations (no reset, no drift check, dispose that drops) each fail tests; the drift check made a no-op shows no hidden dependence in reverse or shuffled order. **Not verified:** `net472` at runtime, Evergreen, real Atlas, whole-suite repeats under CPU load.
   **Honest result:** modest (about 11% faster at 1 CPU, none at 0.5 CPU, fewer and shorter drops); the rest of the cost is RAG and Memory search work (Tier 3, open in R-073).
 - **Rulings:** the baseline of a class's first shared test is not enforced (mitigated by order runs); Memory and RAG search tests stay fresh; the large-seed History resets are accepted (measured, 10x deadline margin).
+\n
+### L-078 · 2026-12-17 · change · CI runs the integration tests on net11.0 only (R-074)
+
+- **Change:** `dotnet-build.yml` and `evergreen/run-tests.sh` pass `--framework net11.0` for the integration phase; the unit phase is unchanged (every framework). `dotnet-atlas-local-matrix.yml` gets `net10.0` and `net8.0` legs. `run-smoke-tests.sh` is unchanged (it tests
+  the packed package on every framework of the test project). `dotnet/AGENTS.md` and `evergreen/README.md` say so.
+- **Why:** after the shared test databases (R-073), #77 to #80 still failed with one to three 30 s or 60 s timeouts per integration run on different tests: three frameworks at once mean three test processes and three Atlas Local containers on a 4 vCPU host.
+- **Not verified:** that it stops the timeouts (CI is the only proof); Evergreen's failing tests were not read.
