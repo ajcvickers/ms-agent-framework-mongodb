@@ -168,9 +168,10 @@ public sealed class MongoDBChatHistoryTransactionTests : IAsyncLifetime
             new(ChatRole.User, new string('a', 17 * 1024 * 1024)),
         ];
 
-        // R-049 owns the exception type; this only pins that nothing is left behind.
-        await Assert.ThrowsAnyAsync<Exception>(() => provider.SaveMessagesAsync("huge", batch));
+        // R-049: the oversized message is rejected before anything is sent (MongoDBChatHistoryDocumentSizeTests).
+        await Assert.ThrowsAsync<MongoDBPersistenceException>(() => provider.SaveMessagesAsync("huge", batch));
 
+        Assert.Equal(0, await CountAsync(collection, "sequence"));
         Assert.Equal(0, await collection.CountDocumentsAsync(FilterDefinition<BsonDocument>.Empty));
     }
 

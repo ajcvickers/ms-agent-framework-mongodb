@@ -894,6 +894,20 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
         DateTimeOffset now = _clock();
         DateTimeOffset? effectiveExpiresAt = expiresAt ?? DefaultExpiresAt(now);
 
+        // R-049: a checkpoint is one document, which MongoDB limits to 16 MiB. It is measured exactly (the sequence the
+        // transaction allocates is an Int64, as this placeholder is) before the converge read and the transaction, so an
+        // oversized checkpoint costs no server call: it can't have been stored by an earlier attempt either. The failure
+        // is not retryable: the same bytes fail again.
+        long size = BsonDocumentLimits.MeasureWithPayload(
+            BuildCheckpointDocument(
+                scope, sessionId, checkpointId, parentCheckpointId, 1L, payloadBytes, now, effectiveExpiresAt),
+            "checkpoint",
+            []);
+        if (size > BsonDocumentLimits.MaxDocumentBytes)
+        {
+            throw BsonDocumentLimits.Oversized(OversizedCheckpoint, size);
+        }
+
         // Check for an existing checkpoint before opening a transaction, so a purely idempotent retry (the
         // common case) never opens a transaction or burns a sequence value.
         MongoDBCheckpointRecord? converged = await TryConvergeAsync(
@@ -905,6 +919,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
         }
 
         IClientSessionHandle? session = null;
+        BsonDocument? inserting = null;
         try
         {
             session = await _collection.Database.Client.StartSessionAsync(cancellationToken: cancellationToken)
@@ -928,6 +943,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
                     BsonDocument candidate = BuildCheckpointDocument(
                         scope, sessionId, checkpointId, parentCheckpointId, sequence, payloadBytes, now,
                         effectiveExpiresAt);
+                    inserting = candidate;
                     await _collection.InsertOneAsync(txnSession, candidate, cancellationToken: token)
                         .ConfigureAwait(false);
                     return ToRecord(candidate);
@@ -959,6 +975,15 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
                 "so no ordering guarantee could be honored; the checkpoint was not written. Deploy against a " +
                 "replica set or sharded cluster, or mongos, to use this store.",
                 exception);
+        }
+        catch (FormatException exception) when (
+            inserting is not null &&
+            BsonDocumentLimits.Measure(inserting) is var oversized && oversized > BsonDocumentLimits.MaxDocumentBytes)
+        {
+            // A backstop for the check above: the driver refused the document while it serialized the insert.
+            // WithTransactionAsync has aborted the transaction, so nothing was written and no sequence value was used.
+            // Any other FormatException is not a size failure and propagates unchanged.
+            throw BsonDocumentLimits.Oversized(OversizedCheckpoint, oversized, exception);
         }
         catch (OperationCanceledException)
         {
@@ -1061,6 +1086,8 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
             cancellationToken).ConfigureAwait(false);
         return result["sequence_value"].ToInt64();
     }
+
+    private const string OversizedCheckpoint = "The checkpoint";
 
     private static BsonDocument BuildCheckpointDocument(
         BsonDocument scope,
