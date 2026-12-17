@@ -30,8 +30,9 @@ with "MongoDB is not available" and `docker events` shows no container:
 sandbox-exec -f /private/tmp/nodocker.sb dotnet test MongoDB.AgentFramework.slnx --framework net11.0 --filter "Category!=Integration"
 ```
 
-The fixture prints one line to stderr when it starts a container (`Atlas Local: <image>, MongoDB <version>`); `dotnet test`
-hides it, run the test assembly directly (`dotnet tests/MongoDB.AgentFramework.Tests/bin/Debug/net11.0/MongoDB.AgentFramework.Tests.dll -class ...`) to see it.
+The fixture prints to stderr when it starts a container: one line with the build (`Atlas Local: <image>, MongoDB <version>`)
+and one for the mongot warm-up (below). `dotnet test` hides them unless it runs with `--logger "console;verbosity=normal"`;
+or run the test assembly directly (`dotnet tests/MongoDB.AgentFramework.Tests/bin/Debug/net11.0/MongoDB.AgentFramework.Tests.dll -class ...`) to see them.
 
 The fast loop runs the pure unit tests, the rerank-double tests (`RAG/RerankDoubles.cs`) and the tests that need no
 server. For Persistence, History, Memory and RAG that means option and input validation, constructors, lifecycle and
@@ -40,6 +41,12 @@ ownership over lazy clients, and a few offline tests over `LazyCollection` (a re
 `integration-memory`, `integration-rag`, `integration-rag-search`, `integration-rag-hybrid`,
 `integration-index-management`) and need Docker; `integration-rag` is the trait the CI job `integration-rag-vector` runs.
 
+Order checks: `AF_TEST_ORDER` reorders the tests of each class (`reverse`, or `shuffle:<integer seed>`, same seed same order;
+unset or `default` is xUnit's order; anything else fails the run). Classes that share a database (see the integration-test
+contract) must pass in any order, so after touching one run, for example,
+`AF_TEST_ORDER=reverse dotnet test MongoDB.AgentFramework.slnx --framework net11.0 --filter "Category=Integration"` and the same
+with `shuffle:1`.
+
 Full loop: every test on every test target framework, needs Docker, about 3 minutes on `latest` (2 m 42 s measured 2026-12-15, with the three test targets running in parallel).
 
 ```bash
@@ -47,7 +54,7 @@ dotnet test MongoDB.AgentFramework.slnx
 ```
 
 Integration tests (`Category=Integration`, including the end-to-end agent tests) run against an
-Atlas-local container (`latest` unless `ATLAS_LOCAL_IMAGE` says otherwise), started lazily, one per test process — so the full loop is safe to run in parallel with other
+Atlas-local container (`latest` unless `ATLAS_LOCAL_IMAGE` says otherwise), started lazily (or before any test with `AF_TEST_PREWARM_ATLAS=1`, below), one per test process — so the full loop is safe to run in parallel with other
 clones. With Docker unavailable they fail fast with a clear message;
 setting `MONGODB_URI` points them at an existing deployment instead (CI's weekly real-Atlas job does this).
 Per-feature `--filter` category values: `integration-memory`, `integration-history`, `integration-rag` (the
@@ -63,10 +70,49 @@ The integration-test contract (`AtlasLocalFixture`, `MongoTestEnvironment` and `
 
 - Tag the test `[Trait("Category", "Integration")]` (plus its per-feature category above).
 - `await AtlasLocalFixture.EnsureStartedAsync()` before reading `MongoTestEnvironment.Uri`; the container starts
-  lazily, so the unit-only loop never needs Docker.
-- Create the test database with `MongoTestEnvironment.CreateDatabaseName(...)` and drop it in `DisposeAsync`.
-  `RealDatabase.CreateAsync(...)` does both (it also starts the container and disposes the client), and
-  `History/HistoryRealServerTestBase` wraps it for the History tests.
+  lazily, inside the first test that needs it, so the unit-only loop never needs Docker. With `AF_TEST_PREWARM_ATLAS=1`
+  (or `true`) the fixture starts it before any test runs instead, outside the per-test timeouts (bounded at 5 minutes; a
+  failed start fails the whole run with the fixture's exception). CI sets it for its integration runs (not the unit
+  steps): when the container starts lazily, its cold start (image pull plus container start, about a minute on CI) is
+  counted against the first tests' 30 s and 60 s timeouts. Once its own container is up (not with `MONGODB_URI`), the
+  fixture warms the search service with a throwaway vector index and prints
+  `Atlas Local warm-up: first vector index queryable after N ms` (the first index on a cold mongot is slow). Its bound is
+  2 minutes for a prewarmed start and 15 s for a lazy one, which runs inside the first test and so must leave most of
+  that test's budget. A failed or timed-out warm-up prints one line and the run carries on, but
+  `AtlasLocalWarmUpTests` then fails, so a broken warm-up shows. `AF_TEST_WARMUP_ATLAS=0` skips the warm-up.
+- Get the test database from `RealDatabase` (it starts the container, builds the client and name, and cleans up), not by
+  hand with `MongoTestEnvironment.CreateDatabaseName(...)`; `History/HistoryRealServerTestBase`,
+  `Memory/MemoryRealServerTestBase` and `RAG/RAGRealServerTestBase` wrap it. Dispose it in `DisposeAsync`. Two kinds:
+  - **Shared (the default).** `RealDatabase.ForSharedTestAsync(GetType(), "records", ...)` or `ForTestAsync(GetType())` gives a view over one database and client per test class,
+    created by the class's first test and kept for the process. Before each test every collection is emptied with
+    `deleteMany({})` (as a command with `maxTimeMS`) and its indexes, views and search indexes are kept, so a test sees empty collections that already
+    have what the class's base setup and its first test created (a later test can't add structure: the drift check below
+    stops it). Pass `GetType()`, not `typeof(Base)`: a base class passing its own type would make parallel derived classes
+    share one database and reset each other's. `ForSharedTestAsync` also creates the named collections if missing; call it
+    as the last step of `InitializeAsync` that can leave state behind, because xUnit does not call `DisposeAsync` when
+    `InitializeAsync` throws (the helper releases the view when its own work fails, but anything created after it is the
+    test's to clean up). Each class is its own xUnit collection, so its tests run serially (classes still run in
+    parallel). One view per test at a time. Disposing the view never drops the database.
+  - **Fresh.** `RealDatabase.CreateAsync(name)`, or `[FreshDatabase("reason")]` on a test method or class (inherited),
+    which makes `ForTestAsync`/`ForSharedTestAsync` return a database of the test's own, dropped in `DisposeAsync`; in that mode the named collections are NOT created (a test that
+    needs the collection creates it, as before). Mark
+    a test when it changes structure (creates or drops a collection, index, view or search index), exercises the
+    search-index lifecycle, can leave a transaction or lock behind (stranded or cancelled transactions), needs a collection
+    that does not exist, or asserts a listing or index set. The reason is one short sentence. When unsure, mark it.
+- Drift check: closing a shared view compares the database's structure (collections and views with options, full index
+  specifications, search-index names and types; not search-index state) with what the class's previous shared test left,
+  and fails the test that changed it, naming it (when a view was never disposed, because `InitializeAsync` threw, the check
+  runs when the next test opens its view and blames the earlier test by name) and telling it to take `[FreshDatabase]`; the changed structure then
+  becomes the baseline. Blind spot: the first shared test of a class defines the baseline and nothing enforces what that is,
+  so an unmarked test that creates an index defines it when it runs first and goes unnoticed. After converting or adding to a
+  class, run it with `AF_TEST_ORDER=reverse` and with a few `AF_TEST_ORDER=shuffle:<n>` (see Test loops) to expose that.
+- `AF_TEST_RESET_TIMEOUT_SECONDS` (a positive number, default 30) bounds the per-test reset and the structure check. A reset
+  that times out means an earlier test left a transaction or lock behind, or a collection is too big to empty in time; give
+  that test `[FreshDatabase]` rather than raising the limit, except on a slow machine.
+- Cleanup: with our own container nothing is dropped (the container goes with the process). Against an external deployment
+  (`MONGODB_URI`) the class databases are dropped when the assembly fixture is disposed; the fresh ones are dropped by their
+  test. A run against an external deployment that is killed leaves every class database (`aftest_*`) behind, not only the
+  ones in flight, because that cleanup runs only when the assembly fixture is disposed.
 
 Atlas Local image: the tests default to `mongodb/mongodb-atlas-local:latest`, and the fixture checks for a newer image and
 pulls it when there is one (Testcontainers `PullPolicy.Always`, a `docker pull`: layers download only when the registry
@@ -150,11 +196,17 @@ root, with `MONGODB_URI` unset:
 ```bash
 bash dotnet/evergreen/generate-version.sh                  # e.g. 0.1.0-preview.1-ci.<sha> until a dotnet-v* tag exists
 TEST_SUITE=unit bash dotnet/evergreen/run-tests.sh         # unit tests, every test TFM, ~15 s
-TEST_SUITE=integration bash dotnet/evergreen/run-tests.sh  # plus integration tests (Docker), a few minutes
+TEST_SUITE=integration bash dotnet/evergreen/run-tests.sh  # plus integration tests on net11.0 only (Docker), a few minutes
 PACKAGE_VERSION=$(bash dotnet/evergreen/generate-version.sh) bash dotnet/evergreen/pack-packages.sh
 PACKAGE_VERSION=<same version> bash dotnet/evergreen/run-smoke-tests.sh  # integration tests against the package
 bash dotnet/evergreen/atlas-local-image.tests.sh             # shell test of the image-pin helper (no Docker; local only, no workflow runs it)
 ```
+
+CI runs the integration tests on `net11.0` only (the GitHub build and Evergreen's `run-tests.sh`): three target frameworks at
+once start three Atlas Local containers and three test processes, which starved the 4 vCPU hosts (whole groups of unrelated
+tests timed out together, R-071, R-074). The unit tests still run on every framework, the weekly `dotnet-atlas-local-matrix.yml`
+runs the integration tests on `net10.0` and `net8.0` (one job each), and `run-smoke-tests.sh` still runs every framework of the
+test project against the packed package. Locally `dotnet test MongoDB.AgentFramework.slnx` still runs every framework.
 
 JUnit results go to `dotnet/artifacts/test-results/`, packages to `dotnet/artifacts/nuget/`. The smoke script
 temporarily edits the test project and `Directory.Packages.props` and restores them on exit. Releases are

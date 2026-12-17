@@ -98,6 +98,9 @@ Optional: a line or two, only if the title isn't enough.
 | [R-069](#r-069-the-rag-security-wiring-has-no-docker-free-test) | The RAG security wiring has no Docker-free test | minor |
 | [R-070](#r-070-real-server-test-robustness-follow-ups) | Real-server test robustness follow-ups | minor |
 | [R-071](#r-071-a-history-batched-clear-test-timed-out-on-the-github-runner) | A History batched-clear test timed out on the GitHub runner | question |
+| [R-072](#r-072-a-fake-clock-test-measured-virtual-time-after-the-call-returned-and-flaked-on-evergreen) | A fake-clock test measured virtual time after the call returned and flaked on Evergreen | minor |
+| [R-073](#r-073-the-real-server-tests-create-and-drop-a-database-per-test-and-contend-on-the-shared-container) | The real-server tests create and drop a database per test and contend on the shared container | minor |
+| [R-074](#r-074-ci-integration-tests-fail-when-the-atlas-local-container-starts-inside-the-first-tests-timeouts) | CI integration tests fail when the Atlas Local container starts inside the first tests' timeouts | minor |
 
 ## Cross-cutting
 
@@ -665,6 +668,57 @@ only the default sockets and is macOS only.
 `MongoDBChatHistoryBatchedClearUnitTests.AClearThatFailsBetweenBatchesIsRetriedToCompletion` hit its 60 s timeout in the "Run integration tests" step of the Build job on PR #78, and that PR's Evergreen patch also
 failed (log not read). The test passed in every local full run, so it is probably load-dependent (a large batched clear on a shared runner that starts several Atlas Local containers), but it is unexplained. Read the
 Evergreen log, see whether it recurs on the next PR, and then give the test a timeout derived from its work or make its data smaller.
+
+### R-072: A fake-clock test measured virtual time after the call returned and flaked on Evergreen
+
+**Severity:** minor
+
+`BoundedExponentialPollingTests.RunAsync_bounds_a_hung_attempt_by_the_remaining_overall_deadline` asserted that the fake clock stood between 50 s and 52 s when `RunAsync` returned. After the deadline fires the
+loop continues on a thread-pool hop, and `FakeClockExtensions.RunAsync` keeps advancing 1 s every ~1 ms of real time meanwhile, so a slow host overshoots (56 s on Evergreen, on #77 and #79; the unit phase fails
+before any integration test runs). It failed 2 of 60 runs under CPU load locally.
+
+**Resolved 2026-12-16 (L-076):** the test records the virtual time inside the attempt token's cancellation callback (it runs inside `Advance`, so it is exact), asserts one attempt and a minimum elapsed time, and no
+longer bounds the virtual time after return. It passed 150 runs under the same load; disabling the per-attempt deadline bound makes it fail. A separate stall seen on #78's Evergreen (several unrelated tests timing out at 30 s together
+while three Atlas Local containers started) is not explained and is not part of this item.
+
+### R-073: The real-server tests create and drop a database per test and contend on the shared container
+
+**Severity:** minor
+
+Every real-server test created a uniquely named database and dropped it, and xUnit runs the classes of one process in parallel against one Atlas Local container (up to five containers on a CI host). With a CPU-limited container the
+catalog work stretched into seconds (own containers, three runs at once, 2026-12-16: at 0.5 CPU `commitTransaction` up to 13 s, `dropDatabase` 6.8 s, `aggregate` 6 s; each `dropDatabase` costs about 100 ms even idle), which is the likely
+mechanism behind the 30 s and 60 s group timeouts on #78's Evergreen and #79's GitHub Build (R-071). Not reproduced as a failing run locally.
+
+**Phase 1 done 2026-12-16 (L-077):** tiered reuse. A class-scoped database (`RealDatabase.ForTestAsync` / `ForSharedTestAsync`), collections emptied with a `maxTimeMS` `DeleteMany` and indexes kept between the tests of a class, a drift
+check that fails the test that changed the shared structure, `[FreshDatabase("reason")]` for the tests that need their own database, `AF_TEST_ORDER` (reverse, shuffle) to expose order dependence, class databases dropped at assembly dispose only with
+`MONGODB_URI`. Persistence and History are about 88% shared; Memory about 30%; RAG about 5%; EndToEnd none (the search-index tests stay fresh by design).
+
+**Measured (same host and pinned image, three runs at once, `net11.0`; before and after four hours apart):** wall time at 1 CPU about 145 s to 129 s (about 11%), at 0.5 CPU no change (about 184 s both). `dropDatabase`, `createCollection`
+and index builds down by about 40% in count; the slow `dropDatabase` operations about two thirds fewer and their worst case at 1 CPU 2.2 s to 0.19 s; the worst `commitTransaction` lower; at 0.5 CPU the single 13 s outlier is gone but
+operations of 1 s or more are not fewer overall. The spec's criterion "lower worst-case latency at 0.5 and 1 CPU" is met at 1 CPU and only partly at 0.5. What is left is RAG and Memory search work (`aggregate`, `createSearchIndexes`, index builds,
+about 70 to 147 s of summed server time per run at 0.5 CPU), which stays fresh by design. The per-test resets of the large History seeds (10,005 to 40,000 documents) cost more than before (slow-reset totals 1.4 to 4.4 s per run at 1 CPU, 6 to 11 s at 0.5 CPU,
+worst single reset about 3 s at 0.5 CPU, deadline margin about 10x): accepted for now.
+
+**Open:** (a) Tier 3: one collection and index per RAG (and Memory search) class with unique tenants and "seed, then poll", the only change that attacks the remaining cost; decide after looking at these numbers; (b) the large-seed History
+tests could be marked `[FreshDatabase]` if the reset cost matters; (c) the held-counter tests in `TransactionEdgeCase` are shared (the spec put them in the fresh tier): their holder abort is now in a `finally`; (d) EndToEnd is entirely fresh; (e) a killed run against an external
+deployment leaves every class database behind; (f) whole-suite repeats under CPU load were not run (only the new infrastructure tests, 50 times); (g) the 3 s timing assertion in the fast loop (`DroppingClassDatabasesRunsTheDropsConcurrently...`) is the one timing
+assertion there: watch it in CI; (h) the baseline of a class's first shared test is accepted without enforcement, mitigated by order runs; (i) whether CI actually stops stalling is unknown until it runs.
+
+### R-074: CI integration tests fail when the Atlas Local container starts inside the first tests' timeouts
+
+**Severity:** minor
+
+#77 to #81 failed their GitHub Build and Evergreen integration runs with one to five timeouts of 30 s or 60 s per run, on different tests each time (History `DeadlineReach`, Memory `DeadlineClockTests`, RAG search tests). **Root cause (read from the logs
+2026-12-17):** the container starts lazily inside the first real-server tests (`AtlasLocalFixture.EnsureStartedAsync()` from a test's `InitializeAsync`) and xUnit's per-test `Timeout` includes `InitializeAsync`, so a test with a 30 s or 60 s timeout that runs first
+in a process is charged the whole cold start (image pull plus start: about 60 s on GitHub, about 46 s on Evergreen; about 3 minutes on a laptop with an image it had never pulled). Evidence: Evergreen's #81 failure message ("timed out after 30000 ms" while the fixture printed
+"Atlas Local: ..." at 46.7 s); GitHub #79/#80 (test processes started 09:29:20, container lines at 09:30:18 to :24, the 60 s timeouts fired at 09:30:20); and a local reproduction with an image that was not pulled (both `DeadlineClockTests` failed with 30 s timeouts
+during the pull; with the container started before the tests they passed in milliseconds). Class order is random and many classes start at once, so each run fails a different one to three tests. I first read the pattern as CPU starvation of the host (three frameworks, three containers):
+contention is real (R-073) but it was not the cause of these failures.
+
+**Changes:** (1) L-078: CI runs the integration tests on `net11.0` only (halves the load; the weekly matrix covers `net10.0` and `net8.0`); (2) L-079: with `AF_TEST_PREWARM_ATLAS=1` (set by the CI integration phases) the assembly fixture starts the container before any test runs, bounded at 5 minutes,
+and every container start warms `mongot` with a throwaway vector index (`AF_TEST_WARMUP_ATLAS=0` opts out), as the EF Core provider's test fixtures do. **Measured:** the first vector index on a cold `mongot` took about 7.6 s to be queryable against 1.7 to 2.2 s for the next ones (0.5 CPU container, idle);
+RAM-backed data directories (`tmpfs`, which the EF Core provider uses) did not help on this machine (`fsync` averaged 287 ms with it against 234 ms without) and are not adopted. **Cost:** the integration tests no longer run on `net8.0` and `net10.0` on every PR (weekly instead); a failed start now fails the whole run from the assembly
+fixture. **Open:** whether CI is green is only provable on CI; Evergreen's `#77` to `#80` failures were read for #79, #80 and #81 only; the unexplained one-off stalls seen earlier (#78 Evergreen, 30 s group) may have been the same cause.
 
 ## Build, CI and release
 
