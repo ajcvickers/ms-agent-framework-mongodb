@@ -134,6 +134,57 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
         Assert.False(document.Contains("vectors.content"));
     }
 
+    [Fact]
+    public async Task StoreIgnoresMessagesTheRagContextProviderGenerated()
+    {
+        // A caller that passes an agent's request messages straight to StoreAsync includes the retrieved RAG context
+        // message (tagged _rag_generated); a retrieved chunk must never become a memory.
+        var embeddings = new RecordingEmbeddingGenerator();
+        MongoDBMemoryProvider provider = CreateProvider(embeddings: embeddings, scope: UserScope);
+        var generated = new ChatMessage(ChatRole.User, "retrieved chunk text")
+        {
+            AdditionalProperties = new AdditionalPropertiesDictionary
+            {
+                [MongoDBRAGContextProvider.GeneratedTagKey] = true,
+            },
+        };
+
+        await provider.StoreAsync([new ChatMessage(ChatRole.User, "blue preference"), generated], UserScope);
+
+        BsonDocument stored = Assert.Single(await AllDocumentsAsync());
+        Assert.Equal("blue preference", stored["content"].AsString);
+        Assert.Equal(["blue preference"], Assert.Single(embeddings.Calls));
+    }
+
+    [Fact]
+    public async Task StoreOfOnlyRagGeneratedMessagesReturnsNormallyAndStoresAndEmbedsNothing()
+    {
+        var embeddings = new RecordingEmbeddingGenerator();
+        MongoDBMemoryProvider provider = CreateProvider(embeddings: embeddings, scope: UserScope);
+        ChatMessage[] generated =
+        [
+            new(ChatRole.User, "retrieved chunk one")
+            {
+                AdditionalProperties = new AdditionalPropertiesDictionary
+                {
+                    [MongoDBRAGContextProvider.GeneratedTagKey] = true,
+                },
+            },
+            new(ChatRole.User, "retrieved chunk two")
+            {
+                AdditionalProperties = new AdditionalPropertiesDictionary
+                {
+                    [MongoDBRAGContextProvider.GeneratedTagKey] = true,
+                },
+            },
+        ];
+
+        await provider.StoreAsync(generated, UserScope);
+
+        Assert.Empty(await AllDocumentsAsync());
+        Assert.Empty(embeddings.Calls);
+    }
+
     // ---- Search ----
 
     [FreshDatabase("It creates and waits for a vector search index.")]

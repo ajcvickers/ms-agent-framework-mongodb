@@ -263,6 +263,14 @@ public sealed class AgentRunTests : IAsyncLifetime
 
             AssertEachRequestCarries(chatClient, retrievedText, RememberedText);
             await AssertOnlyTheConversationIsStoredAsync(history);
+
+            // Memory stored only what the caller stored: the retrieved chunk never became a memory.
+            List<BsonDocument> memories = await _client.GetDatabase(_databaseName)
+                .GetCollection<BsonDocument>("memories").Find(FilterDefinition<BsonDocument>.Empty).ToListAsync();
+            Assert.NotEmpty(memories);
+            Assert.DoesNotContain(
+                memories,
+                memoryDocument => memoryDocument.ToJson().Contains(retrievedText, StringComparison.Ordinal));
         }
     }
 
