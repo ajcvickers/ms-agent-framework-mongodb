@@ -200,12 +200,20 @@ public sealed class BoundedExponentialPollingTests
         // cancellation promptly; RunAsync must still bound the overall wait to `timeout`.
         var clock = new FakeTimeProvider();
         DateTimeOffset start = clock.GetUtcNow();
+        int attempts = 0;
+        TimeSpan? cancelledAfter = null;
 
         InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(
             () => clock.RunAsync(
                 () => BoundedExponentialPolling.RunAsync<int>(
                     async token =>
                     {
+                        attempts++;
+                        // The token is cancelled by the per-attempt deadline timer, whose callback runs inside
+                        // clock.Advance, so this is the virtual time at which the deadline fired. Measuring the
+                        // clock after RunAsync returns would also count the advances that RunAsync makes while the
+                        // loop's thread-pool continuation is still pending, which grows with the load on the host.
+                        token.Register(() => cancelledAfter = clock.GetUtcNow() - start);
                         await Task.Delay(Timeout.InfiniteTimeSpan, token).ConfigureAwait(false);
                         return 0;
                     },
@@ -219,7 +227,10 @@ public sealed class BoundedExponentialPollingTests
                 step: TimeSpan.FromSeconds(1)));
 
         Assert.IsType<TimeoutException>(exception.InnerException);
-        Assert.InRange(clock.GetUtcNow() - start, TimeSpan.FromSeconds(50), TimeSpan.FromSeconds(52));
+        Assert.Equal(1, attempts);
+        Assert.NotNull(cancelledAfter);
+        Assert.InRange(cancelledAfter.Value, TimeSpan.FromSeconds(50), TimeSpan.FromSeconds(51));
+        Assert.True(clock.GetUtcNow() - start >= TimeSpan.FromSeconds(50));
     }
 
     [Fact]
