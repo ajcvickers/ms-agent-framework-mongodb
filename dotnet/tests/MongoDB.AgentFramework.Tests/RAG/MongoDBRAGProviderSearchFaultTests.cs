@@ -100,6 +100,7 @@ public sealed class MongoDBRAGProviderSearchFaultTests : RAGRealServerTestBase
     [Theory(Timeout = 60_000)]
     [InlineData(MongoDBSearchMode.VectorAnn)]
     [InlineData(MongoDBSearchMode.VectorEnn)]
+    [FreshDatabase("It creates and waits for a vector search index.")]
     public async Task SearchNeverIssuesAWriteOperation(MongoDBSearchMode mode)
     {
         await SeedAsync(Chunk("chunk-1"));
@@ -121,6 +122,7 @@ public sealed class MongoDBRAGProviderSearchFaultTests : RAGRealServerTestBase
     [Theory(Timeout = 60_000)]
     [InlineData(MongoDBSearchMode.VectorAnn)]
     [InlineData(MongoDBSearchMode.VectorEnn)]
+    [FreshDatabase("It creates a vector search index and lists the indexes before and after a search.")]
     public async Task SearchNeverCreatesAnIndex(MongoDBSearchMode mode)
     {
         // Retrieval is read-only with respect to index management: only the explicit MongoDBRAGIndexManager
@@ -142,6 +144,7 @@ public sealed class MongoDBRAGProviderSearchFaultTests : RAGRealServerTestBase
     [Theory(Timeout = 60_000)]
     [InlineData(MongoDBSearchMode.VectorAnn)]
     [InlineData(MongoDBSearchMode.VectorEnn)]
+    [FreshDatabase("It asserts that a search of a collection with no vector search index creates none.")]
     public async Task SearchWithNoIndexReturnsAnEmptyListAndDoesNotCreateTheIndex(MongoDBSearchMode mode)
     {
         // Review Focus 1. A real server answers a search on a missing index with no documents and no error, and the

@@ -18,6 +18,7 @@ namespace MongoDB.AgentFramework.Tests.RAG;
 /// </remarks>
 [Trait("Category", "Integration")]
 [Trait("Category", "integration-rag-hybrid")]
+[FreshDatabase("Its tests create and wait for vector and search indexes.")]
 public sealed class MongoDBRAGHybridSearchTests : RAGRealServerTestBase
 {
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(30);
