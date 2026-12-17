@@ -2,6 +2,7 @@
 
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
+using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.AgentFramework.Tests.RAG;
 using static MongoDB.AgentFramework.Tests.RAG.RAGChunkDocuments;
 
@@ -14,6 +15,7 @@ namespace MongoDB.AgentFramework.Tests.EndToEnd;
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("Category", "integration-rag")]
+[FreshDatabase("It creates and waits for a vector search index.")]
 public sealed class InMemoryHistoryInteropTests : RAGRealServerTestBase
 {
     private const string RetrievedText = "Widgets ship in blue for tenant A.";

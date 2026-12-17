@@ -25,6 +25,7 @@ namespace MongoDB.AgentFramework.Tests.RAG;
 /// </remarks>
 [Trait("Category", "Integration")]
 [Trait("Category", "integration-rag-hybrid")]
+[FreshDatabase("Its tests create and validate the vector and search indexes of hybrid mode, and update the search index.")]
 public sealed class MongoDBRAGHybridCapabilityValidationTests : RAGRealServerTestBase
 {
     private const string VectorName = "agent_framework_rag_vector";

@@ -17,6 +17,7 @@ namespace MongoDB.AgentFramework.Tests.RAG;
 /// </remarks>
 [Trait("Category", "Integration")]
 [Trait("Category", "integration-rag-hybrid")]
+[FreshDatabase("Its tests create and wait for vector and search indexes, or only a vector index.")]
 public sealed class MongoDBRAGHybridSearchFaultTests : RAGRealServerTestBase
 {
     private const string Aggregate = "AggregateAsync";

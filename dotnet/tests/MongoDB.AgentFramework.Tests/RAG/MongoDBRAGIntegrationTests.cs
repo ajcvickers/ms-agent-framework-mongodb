@@ -23,28 +23,26 @@ namespace MongoDB.AgentFramework.Tests.RAG;
 /// write and delete documents whose IDs carry a unique, test-owned prefix.
 /// </para>
 /// </remarks>
+[FreshDatabase("Its tests create a collection and vector, search and hybrid indexes, and wait for them.")]
 public sealed class MongoDBRAGIntegrationTests : IAsyncLifetime
 {
     private static readonly TimeSpan IndexReadyTimeout = TimeSpan.FromMinutes(2);
 
-    private MongoClient _client = null!;
-    private string? _databaseName;
+    private RealDatabase _db = null!;
 
-    public async ValueTask InitializeAsync()
-    {
-        await AtlasLocalFixture.EnsureStartedAsync();
-        _client = new MongoClient(MongoTestEnvironment.Uri);
-    }
+    // The shared client: owned and disposed by the infrastructure, never here. Marked [FreshDatabase], so the test's own
+    // database is dropped in DisposeAsync; a pre-provisioned database (MONGODB_RAG_* set) is never dropped.
+    private MongoClient Client => _db.Client;
 
+    public async ValueTask InitializeAsync() => _db = await RealDatabase.ForSharedTestAsync(GetType());
+
+    // Null when InitializeAsync failed (no Docker, say); a NullReferenceException here would hide that failure.
     public async ValueTask DisposeAsync()
     {
-        // Only set for self-provisioned runs: a pre-provisioned database is never dropped.
-        if (_databaseName is not null)
+        if (_db is not null)
         {
-            await _client.DropDatabaseAsync(_databaseName);
+            await _db.DisposeAsync();
         }
-
-        _client?.Dispose();
     }
 
     private sealed record RagTarget(
@@ -55,7 +53,7 @@ public sealed class MongoDBRAGIntegrationTests : IAsyncLifetime
         string SearchIndexName,
         bool PreProvisioned);
 
-    private async Task<RagTarget> CreateTargetAsync(string testName)
+    private async Task<RagTarget> CreateTargetAsync()
     {
         string? collectionName = GetSetting("MONGODB_RAG_COLLECTION");
         string? vectorIndexName = GetSetting("MONGODB_RAG_VECTOR_INDEX");
@@ -66,10 +64,10 @@ public sealed class MongoDBRAGIntegrationTests : IAsyncLifetime
             ? GetSetting("MONGODB_DATABASE") ?? throw new InvalidOperationException(
                 "MONGODB_DATABASE must name the database that holds the pre-provisioned MONGODB_RAG_* collection " +
                 "and indexes.")
-            : _databaseName = MongoTestEnvironment.CreateDatabaseName(testName);
+            : _db.Name;
         collectionName ??= "af_rag_dotnet_integration";
 
-        IMongoDatabase database = _client.GetDatabase(databaseName);
+        IMongoDatabase database = Client.GetDatabase(databaseName);
         if (!preProvisioned)
         {
             await database.CreateCollectionAsync(collectionName);
@@ -142,7 +140,7 @@ public sealed class MongoDBRAGIntegrationTests : IAsyncLifetime
     [Trait("Category", "Integration")]
     public async Task VectorAnnAndEnnSearchIsolateTenantsOnAPreProvisionedIndex()
     {
-        RagTarget target = await CreateTargetAsync(nameof(VectorAnnAndEnnSearchIsolateTenantsOnAPreProvisionedIndex));
+        RagTarget target = await CreateTargetAsync();
         string databaseName = target.DatabaseName;
         string collectionName = target.CollectionName;
         IMongoCollection<BsonDocument> collection = target.Collection;
@@ -158,7 +156,7 @@ public sealed class MongoDBRAGIntegrationTests : IAsyncLifetime
             MandatoryFilter = MongoDBRAGFilter.Equal("tenant_id", "tenant-a"),
         };
         MongoDBRAGProvider provider = new(
-            _client,
+            Client,
             databaseName,
             collectionName,
             new RecordingEmbeddingGenerator(),
@@ -177,7 +175,7 @@ public sealed class MongoDBRAGIntegrationTests : IAsyncLifetime
             TopK = 10,
         };
         await using MongoDBRAGProvider annReadinessProvider = new(
-            _client,
+            Client,
             databaseName,
             collectionName,
             new RecordingEmbeddingGenerator(),
@@ -192,7 +190,7 @@ public sealed class MongoDBRAGIntegrationTests : IAsyncLifetime
             MandatoryFilter = MongoDBRAGFilter.Equal("tenant_id", "tenant-a"),
         };
         await using MongoDBRAGProvider ennProvider = new(
-            _client,
+            Client,
             databaseName,
             collectionName,
             new RecordingEmbeddingGenerator(),
@@ -206,7 +204,7 @@ public sealed class MongoDBRAGIntegrationTests : IAsyncLifetime
             TopK = 10,
         };
         await using MongoDBRAGProvider ennReadinessProvider = new(
-            _client,
+            Client,
             databaseName,
             collectionName,
             new RecordingEmbeddingGenerator(),
@@ -346,7 +344,7 @@ public sealed class MongoDBRAGIntegrationTests : IAsyncLifetime
     [Trait("Category", "Integration")]
     public async Task FullTextSearchIsolatesTenantsOnAPreProvisionedIndex()
     {
-        RagTarget target = await CreateTargetAsync(nameof(FullTextSearchIsolatesTenantsOnAPreProvisionedIndex));
+        RagTarget target = await CreateTargetAsync();
         string databaseName = target.DatabaseName;
         string collectionName = target.CollectionName;
         IMongoCollection<BsonDocument> collection = target.Collection;
@@ -362,7 +360,7 @@ public sealed class MongoDBRAGIntegrationTests : IAsyncLifetime
             TopK = 10,
             MandatoryFilter = MongoDBRAGFilter.Equal("tenant_id", "tenant-a"),
         };
-        await using MongoDBRAGProvider provider = new(_client, databaseName, collectionName, options);
+        await using MongoDBRAGProvider provider = new(Client, databaseName, collectionName, options);
 
         // No MandatoryFilter: used only to independently confirm both tenant documents are searchable at all
         // before the tenant-A-scoped provider's exclusion of tenant B is asserted below. Without this, that
@@ -375,7 +373,7 @@ public sealed class MongoDBRAGIntegrationTests : IAsyncLifetime
             SearchTextFieldNames = ["text"],
             TopK = 10,
         };
-        await using MongoDBRAGProvider readinessProvider = new(_client, databaseName, collectionName, readinessOptions);
+        await using MongoDBRAGProvider readinessProvider = new(Client, databaseName, collectionName, readinessOptions);
         try
         {
             await collection.InsertManyAsync(
@@ -431,7 +429,7 @@ public sealed class MongoDBRAGIntegrationTests : IAsyncLifetime
     [Trait("Category", "Integration")]
     public async Task HybridRrfSearchIsolatesTenantsOnPreProvisionedIndexes()
     {
-        RagTarget target = await CreateTargetAsync(nameof(HybridRrfSearchIsolatesTenantsOnPreProvisionedIndexes));
+        RagTarget target = await CreateTargetAsync();
         string databaseName = target.DatabaseName;
         string collectionName = target.CollectionName;
         IMongoCollection<BsonDocument> collection = target.Collection;
@@ -459,7 +457,7 @@ public sealed class MongoDBRAGIntegrationTests : IAsyncLifetime
             TopK = 10,
         };
         await using MongoDBRAGProvider vectorReadinessProvider = new(
-            _client, databaseName, collectionName, new RecordingEmbeddingGenerator(), 3, vectorReadinessOptions);
+            Client, databaseName, collectionName, new RecordingEmbeddingGenerator(), 3, vectorReadinessOptions);
         var textReadinessOptions = new MongoDBRAGProviderOptions
         {
             SearchMode = MongoDBSearchMode.FullText,
@@ -468,7 +466,7 @@ public sealed class MongoDBRAGIntegrationTests : IAsyncLifetime
             TopK = 10,
         };
         await using MongoDBRAGProvider textReadinessProvider = new(
-            _client, databaseName, collectionName, textReadinessOptions);
+            Client, databaseName, collectionName, textReadinessOptions);
 
         var hybridOptions = new MongoDBRAGProviderOptions
         {
@@ -480,7 +478,7 @@ public sealed class MongoDBRAGIntegrationTests : IAsyncLifetime
             MandatoryFilter = MongoDBRAGFilter.Equal("tenant_id", "tenant-a"),
         };
         await using MongoDBRAGProvider hybridProvider = new(
-            _client, databaseName, collectionName, new RecordingEmbeddingGenerator(), 3, hybridOptions);
+            Client, databaseName, collectionName, new RecordingEmbeddingGenerator(), 3, hybridOptions);
 
         // A dedicated, non-tenant-filtered pair of Hybrid providers with opposite weight configurations, used
         // below to prove ordering is genuinely weight-sensitive rather than incidental: vectorMatchId's embedding
@@ -500,7 +498,7 @@ public sealed class MongoDBRAGIntegrationTests : IAsyncLifetime
             MandatoryFilter = MongoDBRAGFilter.Equal("tenant_id", "weight-fixture"),
         };
         await using MongoDBRAGProvider vectorHeavyProvider = new(
-            _client,
+            Client,
             databaseName,
             collectionName,
             new RecordingEmbeddingGenerator { EmbeddingFactory = weightEmbeddingFactory },
@@ -518,7 +516,7 @@ public sealed class MongoDBRAGIntegrationTests : IAsyncLifetime
             MandatoryFilter = MongoDBRAGFilter.Equal("tenant_id", "weight-fixture"),
         };
         await using MongoDBRAGProvider textHeavyProvider = new(
-            _client,
+            Client,
             databaseName,
             collectionName,
             new RecordingEmbeddingGenerator { EmbeddingFactory = weightEmbeddingFactory },

@@ -31,6 +31,7 @@ public sealed class MongoDBRAGRerankingRealServerTests : RAGRealServerTestBase
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(30);
 
     [Fact(Timeout = 90_000)]
+    [FreshDatabase("It creates and waits for a vector search index.")]
     public async Task WithoutRerankingResultsCarryNoRerankScoreOrDetails()
     {
         await SeedAsync(Chunk("chunk-1"));
@@ -72,6 +73,7 @@ public sealed class MongoDBRAGRerankingRealServerTests : RAGRealServerTestBase
     }
 
     [Fact(Timeout = 90_000)]
+    [FreshDatabase("It creates and waits for a vector search index.")]
     public async Task ARealRerankRejectionFromAtlasLocalIsACapabilityErrorNotAGenericRetrievalFailure()
     {
         await SeedAsync(Chunk("chunk-1"));
@@ -104,6 +106,7 @@ public sealed class MongoDBRAGRerankingRealServerTests : RAGRealServerTestBase
 
     [Fact(Timeout = 90_000)]
     [Trait("Category", "integration-rag-hybrid")]
+    [FreshDatabase("It creates and waits for vector and search indexes.")]
     public async Task HybridRerankingAppendsRerankAfterRetrievalAndNarrowsToTopK()
     {
         IReadOnlyList<BsonDocument>? stages = await HybridRerankStagesAsync(new MongoDBRAGProviderOptions
@@ -126,6 +129,7 @@ public sealed class MongoDBRAGRerankingRealServerTests : RAGRealServerTestBase
 
     [Fact(Timeout = 90_000)]
     [Trait("Category", "integration-rag-hybrid")]
+    [FreshDatabase("It creates and waits for vector and search indexes.")]
     public async Task HybridRerankingPreservesTheFusedScoreAndRawScoreDetailsBeforeRerank()
     {
         IReadOnlyList<BsonDocument>? stages = await HybridRerankStagesAsync(new MongoDBRAGProviderOptions

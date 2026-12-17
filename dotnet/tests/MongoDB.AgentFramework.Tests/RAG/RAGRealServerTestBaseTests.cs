@@ -6,6 +6,7 @@ namespace MongoDB.AgentFramework.Tests.RAG;
 
 [Trait("Category", "Integration")]
 [Trait("Category", "integration-rag")]
+[FreshDatabase("Its tests create and wait for a vector search index.")]
 public sealed class RAGRealServerTestBaseTests : RAGRealServerTestBase
 {
     private static BsonDocument Chunk(string id, string text, float[] embedding, string tenant) =>

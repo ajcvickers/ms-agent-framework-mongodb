@@ -19,6 +19,7 @@ namespace MongoDB.AgentFramework.Tests.RAG;
 /// server could not run would fail the test rather than only look right.
 /// </remarks>
 [Trait("Category", "Integration")]
+[FreshDatabase("Its tests create and wait for the indexes that map every filter field.")]
 public sealed class MongoDBRAGContractTests : RAGRealServerTestBase
 {
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(30);

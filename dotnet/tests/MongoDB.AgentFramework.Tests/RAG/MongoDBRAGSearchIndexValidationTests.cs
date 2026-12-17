@@ -24,6 +24,7 @@ namespace MongoDB.AgentFramework.Tests.RAG;
 /// </remarks>
 [Trait("Category", "Integration")]
 [Trait("Category", "integration-rag-search")]
+[FreshDatabase("Its tests create search indexes and validate them, or validate a missing one.")]
 public sealed class MongoDBRAGSearchIndexValidationTests : RAGRealServerTestBase
 {
     private const string IndexName = "agent_framework_rag_search";

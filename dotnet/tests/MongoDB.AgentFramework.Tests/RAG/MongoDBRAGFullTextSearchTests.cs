@@ -18,6 +18,7 @@ namespace MongoDB.AgentFramework.Tests.RAG;
 /// </remarks>
 [Trait("Category", "Integration")]
 [Trait("Category", "integration-rag-search")]
+[FreshDatabase("Its tests create and wait for a search index, or check the search without one.")]
 public sealed class MongoDBRAGFullTextSearchTests : RAGRealServerTestBase
 {
     private const string Aggregate = "AggregateAsync";

@@ -16,6 +16,7 @@ namespace MongoDB.AgentFramework.Tests.RAG;
 /// (vector first) with separate once-per-problem state per index kind.
 /// </summary>
 [Trait("Category", "Integration")]
+[FreshDatabase("Its tests create, drop and list vector and search indexes.")]
 public sealed class MongoDBRAGDiagnoseEmptySearchTests : RAGRealServerTestBase
 {
     private const string List = "SearchIndexes.ListAsync";

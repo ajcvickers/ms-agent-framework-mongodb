@@ -15,6 +15,7 @@ namespace MongoDB.AgentFramework.Tests.RAG;
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("Category", "integration-index-management")]
+[FreshDatabase("Its tests create, update and drop vector and search indexes.")]
 public sealed class MongoDBRAGIndexManagerRealServerTests : RAGRealServerTestBase
 {
     private const string VectorName = "facade_vector";

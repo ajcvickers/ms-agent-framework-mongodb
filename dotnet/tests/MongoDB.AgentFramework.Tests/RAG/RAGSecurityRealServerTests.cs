@@ -17,6 +17,7 @@ namespace MongoDB.AgentFramework.Tests.RAG;
 [Trait("Category", "integration-rag")]
 [Trait("Category", "integration-rag-search")]
 [Trait("Category", "integration-rag-hybrid")]
+[FreshDatabase("It creates and waits for vector and search indexes.")]
 public sealed class RAGSecurityRealServerTests : RAGRealServerTestBase
 {
     [Fact(Timeout = 90_000)]

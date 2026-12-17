@@ -11,6 +11,7 @@ namespace MongoDB.AgentFramework.Tests.RAG;
 /// document's score bit for bit, in the same order. A rounded, scaled or otherwise altered score cannot pass, which a
 /// range assertion would let through.
 /// </summary>
+[FreshDatabase("Its tests each create and wait for a vector index, a search index or both.")]
 public sealed class MongoDBRAGExactScoreTests : RAGRealServerTestBase
 {
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(30);
