@@ -6,8 +6,13 @@ using MongoDB.Driver;
 namespace MongoDB.AgentFramework.Tests.RAG;
 
 /// <summary>
-/// One uniquely named real database per test (xUnit builds a new instance per test). Concrete classes carry the
-/// <c>Integration</c> trait and their <c>integration-rag*</c> category themselves.
+/// A real database shared by the tests of a class (reset between tests; see <see cref="RealDatabase.ForSharedTestAsync"/>),
+/// or the test's own database when it is marked <see cref="FreshDatabaseAttribute"/>. In the shared mode the
+/// <c>rag_chunks</c> collection is created once up front and the shared baseline never has a search index: a test that
+/// provisions, creates, lists and asserts, validates, waits for or drops a vector, search or hybrid index, or that
+/// needs an index-free collection to stay index-free, must be marked <see cref="FreshDatabaseAttribute"/> (so must a
+/// class built around such tests). Concrete classes carry the <c>Integration</c> trait and their <c>integration-rag*</c>
+/// category themselves.
 /// </summary>
 /// <remarks>
 /// Order matters on Atlas Local: seed documents with <see cref="SeedAsync"/> BEFORE <see cref="ProvisionAsync"/>, so
@@ -31,25 +36,55 @@ public abstract class RAGRealServerTestBase : IAsyncLifetime
 
     protected IMongoCollection<BsonDocument> Collection => Db.Collection(CollectionName);
 
+    // ForSharedTestAsync honours [FreshDatabase] and ensures the collection when the database is shared. A fresh database
+    // is left without it, but every RAG test has always started with the collection created explicitly (so index
+    // creation never races implicit collection creation), so it is created here too. Both are the last state-leaving
+    // step; the view is released here if the fresh create fails (xUnit skips DisposeAsync when InitializeAsync throws).
     public async ValueTask InitializeAsync()
     {
-        Db = await RealDatabase.CreateAsync(GetType().Name);
+        RealDatabase db = await RealDatabase.ForSharedTestAsync(GetType(), CollectionName);
+        if (!db.IsShared)
+        {
+            try
+            {
+                await db.Database.CreateCollectionAsync(CollectionName);
+            }
+            catch
+            {
+                try
+                {
+                    await db.DisposeAsync();
+                }
+                catch
+                {
+                    // Never mask the failure being reported.
+                }
 
-        // Explicit, so index creation never races implicit collection creation.
-        await Db.Database.CreateCollectionAsync(CollectionName);
+                throw;
+            }
+        }
+
+        Db = db;
     }
 
     // Db is null when InitializeAsync failed (no Docker, say); a NullReferenceException here would hide that failure.
+    // The recording clients are this class's own and go first, in a finally; the shared view's dispose runs the drift
+    // check and may throw, so it goes last.
     public async ValueTask DisposeAsync()
     {
-        foreach (MongoClient client in _recordingClients)
+        try
         {
-            client.Dispose();
+            foreach (MongoClient client in _recordingClients)
+            {
+                client.Dispose();
+            }
         }
-
-        if (Db is not null)
+        finally
         {
-            await Db.DisposeAsync();
+            if (Db is not null)
+            {
+                await Db.DisposeAsync();
+            }
         }
     }
 

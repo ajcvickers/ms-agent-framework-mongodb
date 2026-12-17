@@ -40,6 +40,7 @@ public sealed class MongoDBRAGProviderTelemetryTests : RAGRealServerTestBase
     [Fact(Timeout = 90_000)]
     [Trait("Category", "Integration")]
     [Trait("Category", "integration-rag")]
+    [FreshDatabase("It creates and waits for a vector search index.")]
     public async Task SearchAsync_WithVectorAnn_RecordsRetrieveAnnModeAndCandidateBucket()
     {
         await SeedAsync(Chunk("c1"));
@@ -66,6 +67,7 @@ public sealed class MongoDBRAGProviderTelemetryTests : RAGRealServerTestBase
     [Fact(Timeout = 90_000)]
     [Trait("Category", "Integration")]
     [Trait("Category", "integration-rag-search")]
+    [FreshDatabase("It creates and waits for a search index.")]
     public async Task SearchAsync_WithFullText_RecordsFullTextModeAndNoCandidateBucket()
     {
         // The search index maps tenant_id as a token and the text field "text". The stored chunk matches "blue widgets"
@@ -92,6 +94,7 @@ public sealed class MongoDBRAGProviderTelemetryTests : RAGRealServerTestBase
     [Fact(Timeout = 90_000)]
     [Trait("Category", "Integration")]
     [Trait("Category", "integration-rag-hybrid")]
+    [FreshDatabase("It creates and waits for vector and search indexes.")]
     public async Task SearchAsync_WithHybridRrf_RecordsDistinctRetrieveAndValidateIndexActivities()
     {
         await SeedAsync(Chunk("c1"));
@@ -211,6 +214,7 @@ public sealed class MongoDBRAGProviderTelemetryTests : RAGRealServerTestBase
     [Fact(Timeout = 60_000)]
     [Trait("Category", "Integration")]
     [Trait("Category", "integration-rag-search")]
+    [FreshDatabase("It creates and waits for a search index.")]
     public async Task ValidateSearchIndexAsync_RecordsValidateIndexOperationAndOmitsIndexName()
     {
         // ProvisionAsync returns once the real search index is queryable, so validation (which requires readiness) passes.

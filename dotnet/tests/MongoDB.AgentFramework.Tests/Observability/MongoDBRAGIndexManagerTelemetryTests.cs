@@ -26,6 +26,7 @@ namespace MongoDB.AgentFramework.Tests.Observability;
 /// </remarks>
 [Trait("Category", "Integration")]
 [Trait("Category", "integration-index-management")]
+[FreshDatabase("Its tests create, list and drop vector and search indexes.")]
 public sealed class MongoDBRAGIndexManagerTelemetryTests : RAGRealServerTestBase
 {
     private const string VectorName = "facade_vector";

@@ -84,6 +84,7 @@ public sealed class MongoDBRAGContextProviderTests : RAGRealServerTestBase
         new(provider, options);
 
     [Fact(Timeout = 90_000)]
+    [FreshDatabase("It creates and waits for a vector search index.")]
     public async Task SuppliesOneUserMessageWithOneContentPerChunk()
     {
         // Two chunks whose embeddings differ, so the real cosine order is known: chunk-1 equals the query vector.
@@ -123,6 +124,7 @@ public sealed class MongoDBRAGContextProviderTests : RAGRealServerTestBase
     }
 
     [Fact(Timeout = 90_000)]
+    [FreshDatabase("It creates and waits for a vector search index.")]
     public async Task ContextMessageSerializesWithoutBsonPayload()
     {
         // R-047: a context message that reaches a serializing consumer (a chat history store, a session
@@ -148,6 +150,7 @@ public sealed class MongoDBRAGContextProviderTests : RAGRealServerTestBase
     }
 
     [Fact(Timeout = 90_000)]
+    [FreshDatabase("It creates and waits for a vector search index.")]
     public async Task ContextMessageIsTaggedAsGeneratedAndNotAsFrameworkExternalInput()
     {
         await SeedAndSettleAsync(Options(), SourcedChunk("chunk-1", "Widgets ship in blue.", null, null));
@@ -162,6 +165,7 @@ public sealed class MongoDBRAGContextProviderTests : RAGRealServerTestBase
     }
 
     [Fact(Timeout = 90_000)]
+    [FreshDatabase("It creates and waits for a vector search index.")]
     public async Task EmptyResultsProduceAnEmptyContextWithoutInstructions()
     {
         // The collection holds a chunk of tenant-a, proven searchable first; the adapter's provider is scoped to
@@ -385,6 +389,7 @@ public sealed class MongoDBRAGContextProviderTests : RAGRealServerTestBase
     }
 
     [Fact(Timeout = 90_000)]
+    [FreshDatabase("It creates and waits for a vector search index.")]
     public async Task ContextMessagesKeepTheCompleteResultOnTheCitation()
     {
         BsonDocument chunk = SourcedChunk("chunk-1", "Widgets ship in blue.", "Catalog", "https://example.test/c");
@@ -406,6 +411,7 @@ public sealed class MongoDBRAGContextProviderTests : RAGRealServerTestBase
     }
 
     [Fact(Timeout = 90_000)]
+    [FreshDatabase("It creates and waits for a vector search index.")]
     public async Task ContextMessagesCarryStandardCitationAnnotationsWithSourceNameAndUrl()
     {
         await SeedAndSettleAsync(
@@ -429,6 +435,7 @@ public sealed class MongoDBRAGContextProviderTests : RAGRealServerTestBase
     }
 
     [Fact(Timeout = 90_000)]
+    [FreshDatabase("It creates and waits for a vector search index.")]
     public async Task EachChunkContentCarriesItsOwnCitation()
     {
         BsonDocument first = SourcedChunk("chunk-1", "Widgets ship in blue.", "Catalog", "https://example.test/c");
@@ -454,6 +461,7 @@ public sealed class MongoDBRAGContextProviderTests : RAGRealServerTestBase
     }
 
     [Fact(Timeout = 90_000)]
+    [FreshDatabase("It creates and waits for a vector search index.")]
     public async Task ChunkWithoutASourceHasNoCitationTitleOrUrlButKeepsItsText()
     {
         await SeedAndSettleAsync(Options(), SourcedChunk("chunk-1", "Widgets ship in blue.", null, null));
@@ -470,6 +478,7 @@ public sealed class MongoDBRAGContextProviderTests : RAGRealServerTestBase
     }
 
     [Fact(Timeout = 90_000)]
+    [FreshDatabase("It creates and waits for a vector search index.")]
     public async Task ContextMessagesOmitCitationUrlWhenSourceUrlIsMissingOrInvalid()
     {
         // The stored source has a name and: no url; text that is not a url; a relative path (not an absolute url; a rooted "/docs/a" is deliberately not used because .NET on Unix parses it as an absolute file:// uri, which the provider then accepts). Each
@@ -502,6 +511,7 @@ public sealed class MongoDBRAGContextProviderTests : RAGRealServerTestBase
 
     [Fact(Timeout = 90_000)]
     [Trait("Category", "integration-rag-hybrid")]
+    [FreshDatabase("It creates and waits for vector and search indexes.")]
     public async Task HybridSearchWorksTransparentlyThroughTheContextAdapter()
     {
         await SeedAsync(SourcedChunk("chunk-1", "Widgets ship in blue.", "Catalog", "https://example.test/c"));

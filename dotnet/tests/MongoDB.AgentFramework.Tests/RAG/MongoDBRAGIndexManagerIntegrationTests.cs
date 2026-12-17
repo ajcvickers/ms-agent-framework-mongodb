@@ -12,25 +12,21 @@ namespace MongoDB.AgentFramework.Tests.RAG;
 /// separation docs/spec/features/index-management.md and ADR 0006 describe. Runs against the per-process
 /// Atlas-local container, or <c>MONGODB_URI</c> when set.
 /// </summary>
+[FreshDatabase("It creates a collection and both hybrid indexes, and waits for them.")]
 public sealed class MongoDBRAGIndexManagerIntegrationTests : IAsyncLifetime
 {
-    private MongoClient _client = null!;
-    private string? _databaseName;
+    private RealDatabase _db = null!;
 
-    public async ValueTask InitializeAsync()
-    {
-        await AtlasLocalFixture.EnsureStartedAsync();
-        _client = new MongoClient(MongoTestEnvironment.Uri);
-    }
+    // Marked [FreshDatabase], so this is the test's own database (dropped, client disposed, in DisposeAsync).
+    public async ValueTask InitializeAsync() => _db = await RealDatabase.ForSharedTestAsync(GetType());
 
+    // Null when InitializeAsync failed (no Docker, say); a NullReferenceException here would hide that failure.
     public async ValueTask DisposeAsync()
     {
-        if (_databaseName is not null)
+        if (_db is not null)
         {
-            await _client.DropDatabaseAsync(_databaseName);
+            await _db.DisposeAsync();
         }
-
-        _client?.Dispose();
     }
 
     [Fact]
@@ -38,7 +34,6 @@ public sealed class MongoDBRAGIndexManagerIntegrationTests : IAsyncLifetime
     [Trait("Category", "Integration")]
     public async Task ProvisionerRoleCreatesBothIndexesAndRuntimeRoleValidatesWithoutMutating()
     {
-        _databaseName = MongoTestEnvironment.CreateDatabaseName(nameof(ProvisionerRoleCreatesBothIndexesAndRuntimeRoleValidatesWithoutMutating));
         const string collectionName = "rag_chunks";
         var vectorDefinition = new MongoDBVectorSearchIndexDefinition(
             indexName: "agent_framework_rag_vector",
@@ -53,16 +48,16 @@ public sealed class MongoDBRAGIndexManagerIntegrationTests : IAsyncLifetime
         // The "provisioner" facade: standing in for deployment-time tooling running under a more privileged
         // identity than the runtime provider connects with.
         await using var provisioner = new MongoDBRAGIndexManager(
-            _client, _databaseName, collectionName, vectorDefinition, searchDefinition);
+            _db.Client, _db.Name, collectionName, vectorDefinition, searchDefinition);
 
         // The "runtime" facade: read-only validation only, standing in for what a running
         // MongoDBRAGProvider configured for HybridRrf would do on every query path.
         await using var runtime = new MongoDBRAGIndexManager(
-            _client, _databaseName, collectionName, vectorDefinition, searchDefinition);
+            _db.Client, _db.Name, collectionName, vectorDefinition, searchDefinition);
 
         try
         {
-            await _client.GetDatabase(_databaseName).CreateCollectionAsync(collectionName);
+            await _db.Database.CreateCollectionAsync(collectionName);
             Assert.Null(await provisioner.GetVectorSearchIndexAsync());
             Assert.Null(await provisioner.GetSearchIndexAsync());
 

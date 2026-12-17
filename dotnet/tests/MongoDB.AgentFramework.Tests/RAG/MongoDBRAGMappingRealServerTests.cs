@@ -1,3 +1,4 @@
+using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.Bson;
 
 namespace MongoDB.AgentFramework.Tests.RAG;
@@ -12,6 +13,7 @@ namespace MongoDB.AgentFramework.Tests.RAG;
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("Category", "integration-rag")]
+[FreshDatabase("Its tests create and wait for a vector search index.")]
 public sealed class MongoDBRAGMappingRealServerTests : RAGRealServerTestBase
 {
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(30);
