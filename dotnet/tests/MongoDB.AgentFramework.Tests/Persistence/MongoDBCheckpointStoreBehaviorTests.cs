@@ -18,7 +18,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     private RealDatabase _db = null!;
 
     public async ValueTask InitializeAsync() =>
-        _db = await RealDatabase.CreateAsync("checkpoint_behavior");
+        _db = await RealDatabase.ForSharedTestAsync(GetType(), CollectionName);
 
     // Null when InitializeAsync failed (no Docker, say); a NullReferenceException here would hide that failure.
     public async ValueTask DisposeAsync()
@@ -288,6 +288,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
+    [FreshDatabase("It creates the store's indexes, which the shared database's structure check would report.")]
     public async Task EnsureIndexesAsyncCreatesTheRequiredRegularAndTtlIndexesAndValidateIndexesAsyncSucceeds()
     {
         var store = CreateStore(defaultExpiration: TimeSpan.FromDays(1));
@@ -631,6 +632,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     // ---------------------------------------------------------------------------------------------------
 
     [Fact]
+    [FreshDatabase("It creates the store's indexes, which the shared database's structure check would report.")]
     public async Task EnsureIndexesAsyncScopesRegularIndexesToCheckpointsAndTtlIndexToCheckpointsWithDateExpiry()
     {
         var store = CreateStore();
@@ -651,6 +653,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
+    [FreshDatabase("It creates the store's indexes and replaces one.")]
     public async Task ValidateIndexesAsyncRejectsATtlIndexMissingCheckpointDocTypeIsolation()
     {
         var store = CreateStore();
@@ -672,6 +675,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
+    [FreshDatabase("It creates the store's indexes and replaces one.")]
     public async Task ValidateIndexesAsyncRejectsARegularIndexMissingCheckpointDocTypeIsolation()
     {
         var store = CreateStore();
@@ -1338,6 +1342,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
+    [FreshDatabase("It needs the indexes to be absent, then creates and drops them.")]
     public async Task ValidateIndexesAsyncReportsEachMissingRequiredIndexByName()
     {
         var store = CreateStore();
@@ -1358,6 +1363,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
+    [FreshDatabase("It creates the store's indexes and replaces one.")]
     public async Task ValidateIndexesAsyncRejectsAnIdentityIndexThatIsNotUnique()
     {
         var store = CreateStore();
@@ -1387,6 +1393,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
+    [FreshDatabase("It creates the store's indexes and replaces one.")]
     public async Task ValidateIndexesAsyncRejectsASequenceIndexWithTheWrongKeyOrderOrDirection()
     {
         var store = CreateStore();
@@ -1411,6 +1418,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
+    [FreshDatabase("It creates the store's indexes and replaces one.")]
     public async Task ValidateIndexesAsyncRejectsATtlIndexThatExpiresLateOrNotAtAll()
     {
         var store = CreateStore();
@@ -1440,6 +1448,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
+    [FreshDatabase("It adds an index of its own under the store's index name.")]
     public async Task EnsureIndexesAsyncReportsAConflictingExistingIndexAsAPersistenceException()
     {
         // An index already under the store's name with other keys (an older layout, or made by hand): the real server
@@ -1456,6 +1465,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
+    [FreshDatabase("It replaces the collection's name with a view.")]
     public async Task ValidateIndexesAsyncOnAViewReportsTheServersRefusalAsARetrievalException()
     {
         // A view under the store's collection name: the real server refuses to list its indexes.
@@ -1627,6 +1637,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
+    [FreshDatabase("It creates two collections of its own (via_database, via_client), which would change the shared structure.")]
     public async Task DatabaseAndClientConstructorsUseTheNamedCollectionAndLeaveTheClientCallerOwned()
     {
         var options = new MongoDBCheckpointStoreOptions
@@ -1655,6 +1666,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
+    [FreshDatabase("It creates a TTL index and runs the server-wide fast TTL monitor, which would delete neighbours' documents.")]
     public async Task TtlIndexExpiresCheckpointsOnARealServer()
     {
         var store = CreateStore();
@@ -1781,7 +1793,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     /// to commit), so the loser never retries, its retry signal never fires and the winner waits out its hang guard.
     /// With the collection already there, the loser's upsert conflicts at once and retries.
     /// </summary>
-    private Task CreateCollectionForAGatedRaceAsync() => _db.Database.CreateCollectionAsync(CollectionName);
+    private Task CreateCollectionForAGatedRaceAsync() => _db.EnsureCollectionAsync(CollectionName);
 
     /// <summary>
     /// A settable fake clock used to prove sequence allocation is independent of timestamp ordering, without a
