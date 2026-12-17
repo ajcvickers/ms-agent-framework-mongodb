@@ -347,6 +347,12 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
     /// <exception cref="MongoDBCapabilityException">
     /// The deployment does not support multi-document transactions (a standalone <c>mongod</c>).
     /// </exception>
+    /// <exception cref="MongoDBPersistenceException">
+    /// The batch was not written: for example a message would be stored as a document over MongoDB's 16 MiB document
+    /// size limit (sizes are serialized document bytes, so escaped JSON characters count more than one byte), two
+    /// messages of the batch share a message ID, the batch is partly stored or conflicts with stored messages, or the
+    /// server or network failed (the cause is the inner exception).
+    /// </exception>
     public Task SaveMessagesAsync(
         string sessionId,
         IEnumerable<ChatMessage> messages,
@@ -463,6 +469,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
                         }
                     }
 
+                    EnsureCandidatesFit(candidates);
                     await SaveBatchAsync(scope, candidates, token).ConfigureAwait(false);
                 },
                 _options.PersistenceTimeout,
@@ -1070,11 +1077,9 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
                         for (int ordinal = 0; ordinal < candidates.Count; ordinal++)
                         {
                             BsonDocument candidate = candidates[ordinal];
-                            candidate["sequence"] = firstSequence + ordinal;
-                            candidate["created_at"] = now;
-                            if (_options.Retention is { } retention)
+                            foreach (BsonElement field in InsertedFields(firstSequence + ordinal, now))
                             {
-                                candidate["expires_at"] = now + retention;
+                                candidate[field.Name] = field.Value;
                             }
                         }
 
@@ -1113,6 +1118,14 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
                 "replica set is enough), a sharded cluster or mongos.",
                 exception);
         }
+        catch (FormatException exception) when (
+            stage == "insert" && LargestDocument(candidates) is var largest && largest > BsonDocumentLimits.MaxDocumentBytes)
+        {
+            // A backstop for EnsureCandidatesFit: the driver refused a document over the limit while it serialized the
+            // insert. WithTransactionAsync has aborted the transaction, so nothing was written and no sequence value was
+            // used. Any other FormatException is not a size failure and propagates unchanged.
+            throw BsonDocumentLimits.Oversized(OversizedMessage, largest, exception);
+        }
         catch (MongoException exception) when (stage == "insert" && IsDuplicateKey(exception))
         {
             // A concurrent writer committed first. The aborted transaction burned no sequence value. Read after
@@ -1148,6 +1161,41 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
             session?.Dispose();
         }
     }
+
+    private const string OversizedMessage = "A message in this History batch";
+
+    // R-049: every message is one document, which MongoDB limits to 16 MiB. Each candidate is measured exactly as
+    // SaveBatchAsync will insert it, with placeholders for the fields it sets inside the transaction, so an oversized
+    // batch fails before any server call. The failure is not retryable: the same bytes fail every time.
+    private void EnsureCandidatesFit(IReadOnlyList<BsonDocument> candidates)
+    {
+        BsonElement[] placeholders = InsertedFields(0L, DateTime.UtcNow).ToArray();
+        foreach (BsonDocument candidate in candidates)
+        {
+            long size = BsonDocumentLimits.MeasureWithPayload(candidate, "message", placeholders);
+            if (size > BsonDocumentLimits.MaxDocumentBytes)
+            {
+                throw BsonDocumentLimits.Oversized(OversizedMessage, size);
+            }
+        }
+    }
+
+    // The fields SaveBatchAsync sets on each candidate inside the transaction. Every one is fixed width (an Int64 and
+    // DateTimes), so EnsureCandidatesFit measures them exactly with placeholder values.
+    private IEnumerable<BsonElement> InsertedFields(long sequence, DateTime now)
+    {
+        yield return new BsonElement("sequence", sequence);
+        yield return new BsonElement("created_at", now);
+        if (_options.Retention is { } retention)
+        {
+            yield return new BsonElement("expires_at", now + retention);
+        }
+    }
+
+    // The exact size of the largest candidate, measured independently of EnsureCandidatesFit's shortcut so a slip there
+    // can't hide here. It serializes (and allocates) every candidate in full, so it runs only on the failure path.
+    private static long LargestDocument(IReadOnlyList<BsonDocument> candidates) =>
+        candidates.Count == 0 ? 0 : candidates.Max(BsonDocumentLimits.Measure);
 
     private const string SequenceIndexName = "history_scoped_sequence";
 

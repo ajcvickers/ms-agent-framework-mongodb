@@ -266,8 +266,12 @@ A vulnerable floor fails restore (NuGetAudit, NU1901-NU1904, as errors) and the 
   a READY-but-not-queryable or STALE listing (`MongoDBRAGDiagnoseEmptySearchTests`), an old or unparsable server version
   (`Database.RunCommandAsync`, `buildInfo`), or an index definition the server refuses to hold (a malformed shape it
   rejects at create). It never fakes a success, and each use carries a comment naming what
-  it simulates. Never run `clock.RunAsync` (it advances the fake clock continuously) over real server calls; use the
-  injector's `Reached`/`WaitUntilReachedAsync` plus an `ObservedClock` (`Memory/ObservedClock.cs`) handshake.
+  it simulates. A hook may also alter a call's argument to force a failure that the real driver or server then reports,
+  when that failure can't otherwise be produced (for example an oversized document, to exercise the size backstop in
+  `MongoDBChatHistoryDocumentSizeTests` and the Session and Checkpoint size tests); that fakes no success either, and
+  carries the same comment. Never run `clock.RunAsync` (it advances the fake clock continuously) over real server
+  calls; use the injector's `Reached`/`WaitUntilReachedAsync` plus an `ObservedClock`
+  (`Memory/ObservedClock.cs`) handshake.
   `LostCommitReply` wraps a collection, and the client and sessions reached through it, so a transaction commits on the
   server but the caller sees a connection failure; it composes with `FaultInjector`. A new double needs the user's
   approval.

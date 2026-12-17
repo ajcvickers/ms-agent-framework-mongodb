@@ -364,27 +364,19 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
                 DateTimeOffset now = _clock();
                 DateTimeOffset? effectiveExpiresAt = expiresAt ?? DefaultExpiresAt(now);
                 bool expiryIsDefaultDerived = expiresAt is null && effectiveExpiresAt is not null;
-                var candidate = new BsonDocument
-                {
-                    { "_id", ScopedId(scope, sessionId) },
-                    { "schema_version", SchemaVersion },
-                    { "framework_version", FrameworkSerializationVersion },
-                    { "version", 1L },
-                    { "created_at", now.UtcDateTime },
-                    { "updated_at", now.UtcDateTime },
-                    {
-                        "expires_at",
-                        effectiveExpiresAt is { } expires
-                            ? expires.UtcDateTime
-                            : BsonNull.Value
-                    },
-                    { "session", payload },
-                };
-                candidate.AddRange(scope);
+                BsonDocument candidate = SessionDocument(scope, sessionId, payload, now, effectiveExpiresAt);
+                EnsureFits(candidate);
                 try
                 {
                     await _collection.InsertOneAsync(candidate, cancellationToken: token)
                         .ConfigureAwait(false);
+                }
+                catch (FormatException exception) when (
+                    BsonDocumentLimits.Measure(candidate) is var size && size > BsonDocumentLimits.MaxDocumentBytes)
+                {
+                    // A backstop for EnsureFits: the driver refused the document while it serialized the insert, so
+                    // nothing was sent. Any other FormatException is not a size failure and propagates unchanged.
+                    throw BsonDocumentLimits.Oversized(OversizedSnapshot, size, exception);
                 }
                 catch (MongoException exception) when (IsDuplicateKey(exception))
                 {
@@ -477,6 +469,11 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
                 DateTimeOffset now = _clock();
                 DateTimeOffset? effectiveExpiresAt = expiresAt ?? DefaultExpiresAt(now);
                 bool expiryIsDefaultDerived = expiresAt is null && effectiveExpiresAt is not null;
+
+                // The server limits an update by the document it results in, which has the fields and BSON types of a
+                // created one: the stored created_at and version (an Int64 the update increments) in place of these.
+                BsonDocument resulting = SessionDocument(scope, sessionId, payload, now, effectiveExpiresAt);
+                EnsureFits(resulting);
                 FilterDefinition<BsonDocument> filter = IdentityFilter(scope) &
                     Builders<BsonDocument>.Filter.Eq("schema_version", SchemaVersion) &
                     Builders<BsonDocument>.Filter.Eq("framework_version", FrameworkSerializationVersion);
@@ -533,6 +530,19 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
                         "A concurrent write raced this unconditional upsert at the same authorized identity. " +
                         "Reload the current session and retry.",
                         exception);
+                }
+                catch (MongoCommandException exception) when (
+                    exception.Code == BsonObjectTooLarge &&
+                    BsonDocumentLimits.Measure(resulting) is var size && size > BsonDocumentLimits.MaxDocumentBytes)
+                {
+                    // A backstop for EnsureFits. The driver doesn't refuse an update command for its size (so there is
+                    // no FormatException here); the server refuses the document it would result in, or a command over
+                    // 32 MiB + 64 KiB, and changes nothing. This re-measures the document EnsureFits already admitted,
+                    // so it fires only if MeasureWithPayload and Measure disagree: it guards against measurement drift
+                    // and is otherwise unreachable. When the document this store writes fits, the refusal is about
+                    // something else (a stored field this store doesn't write, say) and stays a plain persistence
+                    // failure below; that guard is pinned by a test of a resulting document the server refuses.
+                    throw BsonDocumentLimits.Oversized(OversizedSnapshot, size, exception);
                 }
                 catch (OperationCanceledException)
                 {
@@ -932,6 +942,51 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
             { "user_id", dimensions["user_id"] },
             { "session_id", sessionId },
         };
+    }
+
+    // The stored session document: what a create inserts, and the shape (the same fields and BSON types) of the document
+    // a set results in.
+    private static BsonDocument SessionDocument(
+        BsonDocument scope,
+        string sessionId,
+        BsonBinaryData payload,
+        DateTimeOffset now,
+        DateTimeOffset? effectiveExpiresAt)
+    {
+        var document = new BsonDocument
+        {
+            { "_id", ScopedId(scope, sessionId) },
+            { "schema_version", SchemaVersion },
+            { "framework_version", FrameworkSerializationVersion },
+            { "version", 1L },
+            { "created_at", now.UtcDateTime },
+            { "updated_at", now.UtcDateTime },
+            {
+                "expires_at",
+                effectiveExpiresAt is { } expires
+                    ? expires.UtcDateTime
+                    : BsonNull.Value
+            },
+            { "session", payload },
+        };
+        document.AddRange(scope);
+        return document;
+    }
+
+    private const string OversizedSnapshot = "The session snapshot";
+
+    // The server's code for a document or command over its size limit.
+    private const int BsonObjectTooLarge = 10334;
+
+    // R-049: a session is one document, which MongoDB limits to 16 MiB. The document is measured exactly before any
+    // server call, so an oversized snapshot fails without one. The failure is not retryable: the same bytes fail again.
+    private static void EnsureFits(BsonDocument document)
+    {
+        long size = BsonDocumentLimits.MeasureWithPayload(document, "session", []);
+        if (size > BsonDocumentLimits.MaxDocumentBytes)
+        {
+            throw BsonDocumentLimits.Oversized(OversizedSnapshot, size);
+        }
     }
 
     private static FilterDefinition<BsonDocument> ScopeFilter(BsonDocument dimensions) =>
