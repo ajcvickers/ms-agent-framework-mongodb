@@ -58,6 +58,7 @@ public sealed class MongoDBMemoryProviderTelemetryTests : MemoryRealServerTestBa
         Assert.Single(await AllDocumentsAsync());
     }
 
+    [FreshDatabase("It creates and waits for a vector search index.")]
     [Fact]
     public async Task SearchAsync_OnSuccess_RecordsRetrieveOutcomeModeAndCandidateBucket()
     {
@@ -82,6 +83,7 @@ public sealed class MongoDBMemoryProviderTelemetryTests : MemoryRealServerTestBa
         Assert.NotNull(activity.GetTagItem("candidate_bucket"));
     }
 
+    [FreshDatabase("It creates and waits for a vector search index.")]
     [Fact]
     public async Task SearchAsync_WithNoMatches_RecordsEmptyOutcome()
     {
@@ -245,6 +247,7 @@ public sealed class MongoDBMemoryProviderTelemetryTests : MemoryRealServerTestBa
         Assert.Equal(1, activity.GetTagItem("result_count"));
     }
 
+    [FreshDatabase("It creates a vector search index and lists the indexes.")]
     [Fact]
     public async Task EnsureVectorSearchIndexAsync_RecordsEnsureIndexOperationAndOmitsIndexName()
     {

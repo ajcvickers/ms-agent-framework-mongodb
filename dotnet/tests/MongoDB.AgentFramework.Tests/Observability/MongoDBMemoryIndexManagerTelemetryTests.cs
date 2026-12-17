@@ -16,6 +16,7 @@ namespace MongoDB.AgentFramework.Tests.Observability;
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("Category", "integration-index-management")]
+[FreshDatabase("Its tests create, list and drop a vector search index.")]
 public sealed class MongoDBMemoryIndexManagerTelemetryTests : MemoryRealServerTestBase
 {
     [Fact]

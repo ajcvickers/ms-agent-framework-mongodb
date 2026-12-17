@@ -157,6 +157,7 @@ public sealed class MongoDBMemoryProviderRealServerTests : MemoryRealServerTestB
 
     // ---- Search results ----
 
+    [FreshDatabase("It creates and waits for a vector search index.")]
     [Fact]
     public async Task SearchReturnsTheStoredMessageWithItsIdentityAndScope()
     {
@@ -178,6 +179,7 @@ public sealed class MongoDBMemoryProviderRealServerTests : MemoryRealServerTestB
         Assert.Equal(id, result.Message.AdditionalProperties!["_memory_id"]);
     }
 
+    [FreshDatabase("It creates and waits for a vector search index.")]
     [Fact]
     public async Task SearchScoresTheSameDirectionHighestAndAnOrthogonalOneInTheMiddle()
     {
@@ -198,6 +200,7 @@ public sealed class MongoDBMemoryProviderRealServerTests : MemoryRealServerTestB
         Assert.Equal(0.5, results[1].Score, 3);
     }
 
+    [FreshDatabase("It creates and waits for a vector search index.")]
     [Fact]
     public async Task SearchReturnsNoMoreResultsThanTheLimit()
     {
@@ -220,6 +223,7 @@ public sealed class MongoDBMemoryProviderRealServerTests : MemoryRealServerTestB
         Assert.Equal(2, results.Count);
     }
 
+    [FreshDatabase("It creates and waits for a vector search index.")]
     [Fact]
     public async Task SearchReportsAStoredDocumentWithAnUnsupportedRoleAsAMappingError()
     {
@@ -281,6 +285,7 @@ public sealed class MongoDBMemoryProviderRealServerTests : MemoryRealServerTestB
 
     // ---- Index creation ----
 
+    [FreshDatabase("It creates a vector search index and waits for it with the default deadline.")]
     [Fact]
     public async Task EnsureWithTheDefaultDeadlineAndPollIntervalWaitsUntilTheIndexIsQueryable()
     {
