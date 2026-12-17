@@ -40,6 +40,12 @@ ownership over lazy clients, and a few offline tests over `LazyCollection` (a re
 `integration-memory`, `integration-rag`, `integration-rag-search`, `integration-rag-hybrid`,
 `integration-index-management`) and need Docker; `integration-rag` is the trait the CI job `integration-rag-vector` runs.
 
+Order checks: `AF_TEST_ORDER` reorders the tests of each class (`reverse`, or `shuffle:<integer seed>`, same seed same order;
+unset or `default` is xUnit's order; anything else fails the run). Classes that share a database (see the integration-test
+contract) must pass in any order, so after touching one run, for example,
+`AF_TEST_ORDER=reverse dotnet test MongoDB.AgentFramework.slnx --framework net11.0 --filter "Category=Integration"` and the same
+with `shuffle:1`.
+
 Full loop: every test on every test target framework, needs Docker, about 3 minutes on `latest` (2 m 42 s measured 2026-12-15, with the three test targets running in parallel).
 
 ```bash
@@ -64,9 +70,39 @@ The integration-test contract (`AtlasLocalFixture`, `MongoTestEnvironment` and `
 - Tag the test `[Trait("Category", "Integration")]` (plus its per-feature category above).
 - `await AtlasLocalFixture.EnsureStartedAsync()` before reading `MongoTestEnvironment.Uri`; the container starts
   lazily, so the unit-only loop never needs Docker.
-- Create the test database with `MongoTestEnvironment.CreateDatabaseName(...)` and drop it in `DisposeAsync`.
-  `RealDatabase.CreateAsync(...)` does both (it also starts the container and disposes the client), and
-  `History/HistoryRealServerTestBase` wraps it for the History tests.
+- Get the test database from `RealDatabase` (it starts the container, builds the client and name, and cleans up), not by
+  hand with `MongoTestEnvironment.CreateDatabaseName(...)`; `History/HistoryRealServerTestBase`,
+  `Memory/MemoryRealServerTestBase` and `RAG/RAGRealServerTestBase` wrap it. Dispose it in `DisposeAsync`. Two kinds:
+  - **Shared (the default).** `RealDatabase.ForSharedTestAsync(GetType(), "records", ...)` or `ForTestAsync(GetType())` gives a view over one database and client per test class,
+    created by the class's first test and kept for the process. Before each test every collection is emptied with
+    `deleteMany({})` (as a command with `maxTimeMS`) and its indexes, views and search indexes are kept, so a test sees empty collections that already
+    have what the class's base setup and its first test created (a later test can't add structure: the drift check below
+    stops it). Pass `GetType()`, not `typeof(Base)`: a base class passing its own type would make parallel derived classes
+    share one database and reset each other's. `ForSharedTestAsync` also creates the named collections if missing; call it
+    as the last step of `InitializeAsync` that can leave state behind, because xUnit does not call `DisposeAsync` when
+    `InitializeAsync` throws (the helper releases the view when its own work fails, but anything created after it is the
+    test's to clean up). Each class is its own xUnit collection, so its tests run serially (classes still run in
+    parallel). One view per test at a time. Disposing the view never drops the database.
+  - **Fresh.** `RealDatabase.CreateAsync(name)`, or `[FreshDatabase("reason")]` on a test method or class (inherited),
+    which makes `ForTestAsync`/`ForSharedTestAsync` return a database of the test's own, dropped in `DisposeAsync`; in that mode the named collections are NOT created (a test that
+    needs the collection creates it, as before). Mark
+    a test when it changes structure (creates or drops a collection, index, view or search index), exercises the
+    search-index lifecycle, can leave a transaction or lock behind (stranded or cancelled transactions), needs a collection
+    that does not exist, or asserts a listing or index set. The reason is one short sentence. When unsure, mark it.
+- Drift check: closing a shared view compares the database's structure (collections and views with options, full index
+  specifications, search-index names and types; not search-index state) with what the class's previous shared test left,
+  and fails the test that changed it, naming it (when a view was never disposed, because `InitializeAsync` threw, the check
+  runs when the next test opens its view and blames the earlier test by name) and telling it to take `[FreshDatabase]`; the changed structure then
+  becomes the baseline. Blind spot: the first shared test of a class defines the baseline and nothing enforces what that is,
+  so an unmarked test that creates an index defines it when it runs first and goes unnoticed. After converting or adding to a
+  class, run it with `AF_TEST_ORDER=reverse` and with a few `AF_TEST_ORDER=shuffle:<n>` (see Test loops) to expose that.
+- `AF_TEST_RESET_TIMEOUT_SECONDS` (a positive number, default 30) bounds the per-test reset and the structure check. A reset
+  that times out means an earlier test left a transaction or lock behind, or a collection is too big to empty in time; give
+  that test `[FreshDatabase]` rather than raising the limit, except on a slow machine.
+- Cleanup: with our own container nothing is dropped (the container goes with the process). Against an external deployment
+  (`MONGODB_URI`) the class databases are dropped when the assembly fixture is disposed; the fresh ones are dropped by their
+  test. A run against an external deployment that is killed leaves every class database (`aftest_*`) behind, not only the
+  ones in flight, because that cleanup runs only when the assembly fixture is disposed.
 
 Atlas Local image: the tests default to `mongodb/mongodb-atlas-local:latest`, and the fixture checks for a newer image and
 pulls it when there is one (Testcontainers `PullPolicy.Always`, a `docker pull`: layers download only when the registry

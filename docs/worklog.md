@@ -1386,3 +1386,24 @@ with `FakeTimeProvider`. Choices, made with the user:
 - **Tests:** a shell test for the helper (`evergreen/atlas-local-image.tests.sh`, mutation-checked); the integration suite ran locally on the pinned image, on `preview` and on 8.3.2; the smoke script ran with the pin.
 - **Not verified:** the Evergreen YAML path, any GitHub Actions run (the matrix workflow's first run, runner Docker behavior and timing), the `latest` leg locally. `preview` reports the same server version as `latest` today, so
   that leg adds build coverage, not version coverage. **Open in R-065:** an 8.0 leg (unverified there), the real-Atlas native-rerank smoke test, the R-063 success branch on real Atlas.
+
+### L-076 · 2026-12-16 · change · A fake-clock polling test no longer measures virtual time after the call returns (R-072)
+
+- **Change:** `BoundedExponentialPollingTests.RunAsync_bounds_a_hung_attempt_by_the_remaining_overall_deadline` took the fake clock reading after `BoundedExponentialPolling.RunAsync` returned and required 50 to 52 s; under load the
+  stepper in `FakeClockExtensions.RunAsync` ran several steps ahead during the loop's thread-pool continuation (56 s on Evergreen for #77 and #79, which stopped those runs in the unit phase). The test now records the virtual time inside
+  the attempt token's cancellation callback (exact: it runs inside `Advance`), asserts exactly one attempt and a minimum elapsed time. No production change.
+- **Verified:** the old test failed 2 of 60 runs under CPU load, the new one passed 60, then the whole class 150 more; a mutation that doubles the per-attempt deadline fails it; the Docker-free loop on `net11.0` passes.
+  Not verified: Evergreen. **Not addressed:** #78's Evergreen stall (several tests timing out at 30 s together during the parallel integration phase), cause unknown.
+
+### L-077 · 2026-12-16 · change · Real-server tests share a database per class; `[FreshDatabase]` opts out (R-073)
+
+- **Change:** test project only. `RealDatabase.ForTestAsync` and `ForSharedTestAsync` give the tests of a class one lazily created database (static registry keyed by the test class type); before each test every non-system collection is emptied
+  with a `delete` carrying `maxTimeMS` (a client-side cancel left the delete running on the server) and indexes are kept; the test that changed the collection, index, search-index or collection-option structure fails at its dispose (or, when its view
+  was never disposed, at the next open, naming the earlier test). `[FreshDatabase("reason")]` on a method or class gives today's per-test database. `AF_TEST_ORDER=reverse|shuffle:<seed>` reorders the tests of a class to expose order
+  dependence; `AF_TEST_RESET_TIMEOUT_SECONDS` raises the reset deadline. With `MONGODB_URI` the class databases are dropped when the assembly fixture is disposed; with our own container nothing is dropped. History, Persistence and the index-free
+  Memory and RAG tests use it; the 112 `[FreshDatabase]` marks cover the structural, stranded-transaction, TTL, search-index and missing-collection tests. A fake-clock test measured virtual time after the call returned (R-072, L-076).
+- **Why:** per-test databases cost catalog work that stretches into seconds in a CPU-limited container shared by parallel classes (R-073).
+- **Verified:** per area, the converted classes pass in default, reverse and two shuffled orders (`net11.0`; reverse and one shuffle on `net8.0` and `net10.0`); the whole suite on all three frameworks; the Docker-free loop with Docker blocked; `net472` compile; the harness
+  numbers in R-073; mutations (no reset, no drift check, dispose that drops) each fail tests; the drift check made a no-op shows no hidden dependence in reverse or shuffled order. **Not verified:** `net472` at runtime, Evergreen, real Atlas, whole-suite repeats under CPU load.
+  **Honest result:** modest (about 11% faster at 1 CPU, none at 0.5 CPU, fewer and shorter drops); the rest of the cost is RAG and Memory search work (Tier 3, open in R-073).
+- **Rulings:** the baseline of a class's first shared test is not enforced (mitigated by order runs); Memory and RAG search tests stay fresh; the large-seed History resets are accepted (measured, 10x deadline margin).
