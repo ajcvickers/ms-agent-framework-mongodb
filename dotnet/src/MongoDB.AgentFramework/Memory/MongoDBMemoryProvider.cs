@@ -1074,7 +1074,8 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
 
     private static bool IsProviderAttributed(ChatMessage message) =>
         message.AdditionalProperties?.ContainsKey("_memory_id") is true ||
-        message.AdditionalProperties?.ContainsKey("source_id") is true;
+        message.AdditionalProperties?.ContainsKey("source_id") is true ||
+        message.AdditionalProperties?.ContainsKey(MongoDBRAGContextProvider.GeneratedTagKey) is true;
 
     private static BsonDocument ScopeDocument(MongoDBMemoryScope scope)
     {
