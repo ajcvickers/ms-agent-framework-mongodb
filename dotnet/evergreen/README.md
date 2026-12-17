@@ -37,7 +37,7 @@ From the repository root:
 ```bash
 bash dotnet/evergreen/generate-version.sh
 TEST_SUITE=unit bash dotnet/evergreen/run-tests.sh          # unit tests only
-TEST_SUITE=integration bash dotnet/evergreen/run-tests.sh   # plus integration tests (needs Docker)
+TEST_SUITE=integration bash dotnet/evergreen/run-tests.sh   # plus integration tests on net11.0 only (needs Docker)
 PACKAGE_VERSION=$(bash dotnet/evergreen/generate-version.sh) bash dotnet/evergreen/pack-packages.sh   # also runs verify-sourcelink.sh
 PACKAGE_VERSION=... bash dotnet/evergreen/run-smoke-tests.sh   # needs the packed package in dotnet/artifacts/nuget
 bash dotnet/evergreen/atlas-local-image.tests.sh   # shell test of the image-pin helper (local only; no workflow runs it)
