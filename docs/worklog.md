@@ -1414,3 +1414,12 @@ with `FakeTimeProvider`. Choices, made with the user:
   the packed package on every framework of the test project). `dotnet/AGENTS.md` and `evergreen/README.md` say so.
 - **Why:** after the shared test databases (R-073), #77 to #80 still failed with one to three 30 s or 60 s timeouts per integration run on different tests: three frameworks at once mean three test processes and three Atlas Local containers on a 4 vCPU host.
 - **Not verified:** that it stops the timeouts (CI is the only proof); Evergreen's failing tests were not read.
+
+### L-079 · 2026-12-17 · change · Atlas Local starts before any test timeout and mongot is warmed (R-074)
+
+- **Change:** `AtlasLocalFixture.InitializeAsync` starts the container when `AF_TEST_PREWARM_ATLAS` is `1` or `true` (bounded at 5 minutes; the CI integration phases set it: GitHub build, Evergreen `run-tests.sh`, the smoke script, the weekly matrix and the compatibility run); every start of
+  our own container then creates a throwaway vector search index and waits until it is queryable (`AF_TEST_WARMUP_ATLAS=0` skips it). Tests: pure theories for both switches and an integration test that the warm-up ran. `AGENTS.md` says so.
+- **Why:** the cold start counted against the first tests' 30 s and 60 s timeouts (R-074); the EF Core provider acquires its server in a fixture and warms the search service the same way.
+- **Reproduced and fixed locally:** with an image not yet pulled, `DeadlineClockTests` failed with 30 s timeouts without the switch and passed with it (start of about 3 minutes before the first test). `tmpfs` data directories were measured and not adopted (no gain here).
+- **Not verified:** CI (the only proof); a Linux runner's disk behavior with `tmpfs`.
+

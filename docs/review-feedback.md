@@ -100,7 +100,7 @@ Optional: a line or two, only if the title isn't enough.
 | [R-071](#r-071-a-history-batched-clear-test-timed-out-on-the-github-runner) | A History batched-clear test timed out on the GitHub runner | question |
 | [R-072](#r-072-a-fake-clock-test-measured-virtual-time-after-the-call-returned-and-flaked-on-evergreen) | A fake-clock test measured virtual time after the call returned and flaked on Evergreen | minor |
 | [R-073](#r-073-the-real-server-tests-create-and-drop-a-database-per-test-and-contend-on-the-shared-container) | The real-server tests create and drop a database per test and contend on the shared container | minor |
-| [R-074](#r-074-ci-integration-tests-run-on-three-target-frameworks-at-once-and-starve-the-host) | CI integration tests run on three target frameworks at once and starve the host | minor |
+| [R-074](#r-074-ci-integration-tests-fail-when-the-atlas-local-container-starts-inside-the-first-tests-timeouts) | CI integration tests fail when the Atlas Local container starts inside the first tests' timeouts | minor |
 
 ## Cross-cutting
 
@@ -704,16 +704,21 @@ tests could be marked `[FreshDatabase]` if the reset cost matters; (c) the held-
 deployment leaves every class database behind; (f) whole-suite repeats under CPU load were not run (only the new infrastructure tests, 50 times); (g) the 3 s timing assertion in the fast loop (`DroppingClassDatabasesRunsTheDropsConcurrently...`) is the one timing
 assertion there: watch it in CI; (h) the baseline of a class's first shared test is accepted without enforcement, mitigated by order runs; (i) whether CI actually stops stalling is unknown until it runs.
 
-### R-074: CI integration tests run on three target frameworks at once and starve the host
+### R-074: CI integration tests fail when the Atlas Local container starts inside the first tests' timeouts
 
 **Severity:** minor
 
-The GitHub build and Evergreen's `run-tests.sh` ran `Category=Integration` on `net8.0`, `net10.0` and `net11.0` at the same time: three test processes and three Atlas Local containers (each with its own `mongot`) on a 4 vCPU host. After
-the shared test databases (R-073), #77 to #80 still failed their integration runs with one to three timeouts of 30 s or 60 s per run, on different tests each time (History `DeadlineReach`, Memory
-`DeadlineClockTests`, RAG search tests), mostly in classes that create no index. That looks like the whole host being starved, not a test fault (an inference: a 0.5 CPU container flaked the same way even alone).
+#77 to #81 failed their GitHub Build and Evergreen integration runs with one to five timeouts of 30 s or 60 s per run, on different tests each time (History `DeadlineReach`, Memory `DeadlineClockTests`, RAG search tests). **Root cause (read from the logs
+2026-12-17):** the container starts lazily inside the first real-server tests (`AtlasLocalFixture.EnsureStartedAsync()` from a test's `InitializeAsync`) and xUnit's per-test `Timeout` includes `InitializeAsync`, so a test with a 30 s or 60 s timeout that runs first
+in a process is charged the whole cold start (image pull plus start: about 60 s on GitHub, about 46 s on Evergreen; about 3 minutes on a laptop with an image it had never pulled). Evidence: Evergreen's #81 failure message ("timed out after 30000 ms" while the fixture printed
+"Atlas Local: ..." at 46.7 s); GitHub #79/#80 (test processes started 09:29:20, container lines at 09:30:18 to :24, the 60 s timeouts fired at 09:30:20); and a local reproduction with an image that was not pulled (both `DeadlineClockTests` failed with 30 s timeouts
+during the pull; with the container started before the tests they passed in milliseconds). Class order is random and many classes start at once, so each run fails a different one to three tests. I first read the pattern as CPU starvation of the host (three frameworks, three containers):
+contention is real (R-073) but it was not the cause of these failures.
 
-**Change (L-078):** CI runs the integration tests on `net11.0` only; the unit tests still run on every framework; the weekly `dotnet-atlas-local-matrix.yml` gains `net10.0` and `net8.0` legs (one job each); the smoke script is unchanged. **Cost:** the
-integration tests no longer run on `net8.0` and `net10.0` on every PR (weekly instead). **Open:** whether this stops the timeouts is unknown until CI runs it; Evergreen's failing tests were not read.
+**Changes:** (1) L-078: CI runs the integration tests on `net11.0` only (halves the load; the weekly matrix covers `net10.0` and `net8.0`); (2) L-079: with `AF_TEST_PREWARM_ATLAS=1` (set by the CI integration phases) the assembly fixture starts the container before any test runs, bounded at 5 minutes,
+and every container start warms `mongot` with a throwaway vector index (`AF_TEST_WARMUP_ATLAS=0` opts out), as the EF Core provider's test fixtures do. **Measured:** the first vector index on a cold `mongot` took about 7.6 s to be queryable against 1.7 to 2.2 s for the next ones (0.5 CPU container, idle);
+RAM-backed data directories (`tmpfs`, which the EF Core provider uses) did not help on this machine (`fsync` averaged 287 ms with it against 234 ms without) and are not adopted. **Cost:** the integration tests no longer run on `net8.0` and `net10.0` on every PR (weekly instead); a failed start now fails the whole run from the assembly
+fixture. **Open:** whether CI is green is only provable on CI; Evergreen's `#77` to `#80` failures were read for #79, #80 and #81 only; the unexplained one-off stalls seen earlier (#78 Evergreen, 30 s group) may have been the same cause.
 
 ## Build, CI and release
 

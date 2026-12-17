@@ -30,8 +30,9 @@ with "MongoDB is not available" and `docker events` shows no container:
 sandbox-exec -f /private/tmp/nodocker.sb dotnet test MongoDB.AgentFramework.slnx --framework net11.0 --filter "Category!=Integration"
 ```
 
-The fixture prints one line to stderr when it starts a container (`Atlas Local: <image>, MongoDB <version>`); `dotnet test`
-hides it, run the test assembly directly (`dotnet tests/MongoDB.AgentFramework.Tests/bin/Debug/net11.0/MongoDB.AgentFramework.Tests.dll -class ...`) to see it.
+The fixture prints to stderr when it starts a container: one line with the build (`Atlas Local: <image>, MongoDB <version>`)
+and one for the mongot warm-up (below). `dotnet test` hides them unless it runs with `--logger "console;verbosity=normal"`;
+or run the test assembly directly (`dotnet tests/MongoDB.AgentFramework.Tests/bin/Debug/net11.0/MongoDB.AgentFramework.Tests.dll -class ...`) to see them.
 
 The fast loop runs the pure unit tests, the rerank-double tests (`RAG/RerankDoubles.cs`) and the tests that need no
 server. For Persistence, History, Memory and RAG that means option and input validation, constructors, lifecycle and
@@ -53,7 +54,7 @@ dotnet test MongoDB.AgentFramework.slnx
 ```
 
 Integration tests (`Category=Integration`, including the end-to-end agent tests) run against an
-Atlas-local container (`latest` unless `ATLAS_LOCAL_IMAGE` says otherwise), started lazily, one per test process — so the full loop is safe to run in parallel with other
+Atlas-local container (`latest` unless `ATLAS_LOCAL_IMAGE` says otherwise), started lazily (or before any test with `AF_TEST_PREWARM_ATLAS=1`, below), one per test process — so the full loop is safe to run in parallel with other
 clones. With Docker unavailable they fail fast with a clear message;
 setting `MONGODB_URI` points them at an existing deployment instead (CI's weekly real-Atlas job does this).
 Per-feature `--filter` category values: `integration-memory`, `integration-history`, `integration-rag` (the
@@ -69,7 +70,16 @@ The integration-test contract (`AtlasLocalFixture`, `MongoTestEnvironment` and `
 
 - Tag the test `[Trait("Category", "Integration")]` (plus its per-feature category above).
 - `await AtlasLocalFixture.EnsureStartedAsync()` before reading `MongoTestEnvironment.Uri`; the container starts
-  lazily, so the unit-only loop never needs Docker.
+  lazily, inside the first test that needs it, so the unit-only loop never needs Docker. With `AF_TEST_PREWARM_ATLAS=1`
+  (or `true`) the fixture starts it before any test runs instead, outside the per-test timeouts (bounded at 5 minutes; a
+  failed start fails the whole run with the fixture's exception). CI sets it for its integration runs (not the unit
+  steps): when the container starts lazily, its cold start (image pull plus container start, about a minute on CI) is
+  counted against the first tests' 30 s and 60 s timeouts. Once its own container is up (not with `MONGODB_URI`), the
+  fixture warms the search service with a throwaway vector index and prints
+  `Atlas Local warm-up: first vector index queryable after N ms` (the first index on a cold mongot is slow). Its bound is
+  2 minutes for a prewarmed start and 15 s for a lazy one, which runs inside the first test and so must leave most of
+  that test's budget. A failed or timed-out warm-up prints one line and the run carries on, but
+  `AtlasLocalWarmUpTests` then fails, so a broken warm-up shows. `AF_TEST_WARMUP_ATLAS=0` skips the warm-up.
 - Get the test database from `RealDatabase` (it starts the container, builds the client and name, and cleans up), not by
   hand with `MongoTestEnvironment.CreateDatabaseName(...)`; `History/HistoryRealServerTestBase`,
   `Memory/MemoryRealServerTestBase` and `RAG/RAGRealServerTestBase` wrap it. Dispose it in `DisposeAsync`. Two kinds:
