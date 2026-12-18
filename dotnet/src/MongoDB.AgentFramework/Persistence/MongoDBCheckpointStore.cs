@@ -938,15 +938,28 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
             return await session.WithTransactionAsync(
                 async (txnSession, token) =>
                 {
-                    long sequence = await AllocateSequenceAsync(txnSession, scope, sessionId, token)
-                        .ConfigureAwait(false);
-                    BsonDocument candidate = BuildCheckpointDocument(
-                        scope, sessionId, checkpointId, parentCheckpointId, sequence, payloadBytes, now,
-                        effectiveExpiresAt);
-                    inserting = candidate;
-                    await _collection.InsertOneAsync(txnSession, candidate, cancellationToken: token)
-                        .ConfigureAwait(false);
-                    return ToRecord(candidate);
+                    try
+                    {
+                        long sequence = await AllocateSequenceAsync(txnSession, scope, sessionId, token)
+                            .ConfigureAwait(false);
+                        BsonDocument candidate = BuildCheckpointDocument(
+                            scope, sessionId, checkpointId, parentCheckpointId, sequence, payloadBytes, now,
+                            effectiveExpiresAt);
+                        inserting = candidate;
+                        await _collection.InsertOneAsync(txnSession, candidate, cancellationToken: token)
+                            .ConfigureAwait(false);
+
+                        // The driver commits with this token. A cancelled token makes its commit throw after marking
+                        // the transaction committed without sending anything, so on a client that cannot kill
+                        // sessions the transaction would stay open; stop here and abort instead (R-053).
+                        token.ThrowIfCancellationRequested();
+                        return ToRecord(candidate);
+                    }
+                    catch (Exception) when (token.IsCancellationRequested)
+                    {
+                        await MongoDBTransactionSupport.AbortWithOwnDeadlineAsync(txnSession).ConfigureAwait(false);
+                        throw;
+                    }
                 },
                 transactionOptions,
                 cancellationToken).ConfigureAwait(false);
@@ -984,6 +997,11 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
             // WithTransactionAsync has aborted the transaction, so nothing was written and no sequence value was used.
             // Any other FormatException is not a size failure and propagates unchanged.
             throw BsonDocumentLimits.Oversized(OversizedCheckpoint, oversized, exception);
+        }
+        catch (OperationCanceledException) when (session is not null)
+        {
+            MongoDBTransactionSupport.EndServerTransaction(session, _collection.Database.Client);
+            throw;
         }
         catch (OperationCanceledException)
         {

@@ -1055,8 +1055,8 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
         Assert.Empty(await _db.DocumentsAsync(CollectionName));
 
         // The fresh store shares the client, so its transaction reuses the pooled server session, which ends the
-        // transaction the cancelled save left open. From a client with another pool this save would wait until the
-        // server reaps that transaction (R-053 part 1, open). The guard is a hang guard, not a sleep.
+        // transaction the cancelled save left open. MongoDBCheckpointStoreCancelStrandingTests covers a client with
+        // another pool. The guard is a hang guard, not a sleep.
         using var guard = new CancellationTokenSource(HangGuard.DefaultTimeout);
         try
         {

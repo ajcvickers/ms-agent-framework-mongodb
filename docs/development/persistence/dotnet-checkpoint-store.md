@@ -120,6 +120,14 @@ before opening a transaction, so a purely idempotent retry -- the common case
   (R-051) and the store throws `MongoDBCapabilityException` rather than
   silently claiming an ordering guarantee the deployment cannot provide, and
   no checkpoint is written.
+- **Cancellation (R-053).** A save cancelled or timed out while its transaction is open would otherwise leave the
+  transaction (and its counter write) open on the server for 60 to 90 s, because the driver ends it client-side without
+  telling the server; a later save to that session from a client with its own session pool, and `dropDatabase`, wait for it. The store aborts the transaction
+  with its own short deadline and, as a backstop for a command still in flight, marks the session dirty and sends
+  `killSessions` for it. It is the same mechanism as the Chat History provider's (`MongoDBTransactionSupport`), with the
+  same limits: `killSessions` is not available on Atlas M0 and Flex or to Stable API strict clients (the awaited abort
+  covers those), and the cancellation reaches the caller up to about 5 s later than the cancel when the network is stalled.
+  See [Chat History](../history/dotnet-history.md) for details.
 
 Monotonic `sequence` allocation is independent of wall-clock timestamps:
 `GetLatestCheckpointAsync` and `RetrieveIndexAsync`'s ordering are always

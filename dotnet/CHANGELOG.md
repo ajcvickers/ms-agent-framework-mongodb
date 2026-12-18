@@ -48,7 +48,8 @@ establish a public API compatibility baseline in the SemVer sense -- see
   transaction (replica set or sharded cluster; the driver's client-side standalone
   error is reported as `MongoDBCapabilityException`), pins read concern, read
   preference and write concern for it, and a driver `TimeoutException` surfaces as
-  `MongoDBPersistenceException` or `MongoDBRetrievalException`.
+  `MongoDBPersistenceException` or `MongoDBRetrievalException`. A save that is cancelled or times out ends its
+  server transaction (it can return up to about 5 s late on a stalled link).
 - Documented the expected `InvalidOperationException` ("Only ConversationId or ChatHistoryProvider may be used")
   raised by MAF's `ChatClientAgent` when a service-managed-history chat client (the OpenAI/Azure OpenAI Responses
   client with stored output, OpenAI Conversations, Foundry agents) is combined with `MongoDBChatHistoryProvider`,
