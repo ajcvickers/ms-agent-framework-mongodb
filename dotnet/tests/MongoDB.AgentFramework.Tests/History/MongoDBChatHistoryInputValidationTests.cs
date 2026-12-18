@@ -257,11 +257,29 @@ public sealed class MongoDBChatHistoryInputValidationTests
         MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(
             () => provider.SaveMessagesAsync(
                 "session",
-                [new ChatMessage(ChatRole.User, "a") { MessageId = "dup" }, new ChatMessage(ChatRole.User, "b") { MessageId = "dup" }]));
+                [new ChatMessage(ChatRole.User, "a") { MessageId = "dup" }, new ChatMessage(ChatRole.User, "a") { MessageId = "dup" }]));
 
         Assert.Contains("duplicate message ID", exception.Message, StringComparison.OrdinalIgnoreCase);
         // No read, no transaction, no write.
         Assert.Empty(_injector.Calls);
+    }
+
+    // R-054: the identity is the id and the content, so one id with different content is not a duplicate. The batch
+    // passes the check and reaches the (absent) server, which fails it for another reason.
+    [Fact]
+    public async Task SameIdWithDifferentContentInOneBatchIsNotADuplicate()
+    {
+        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        using var cancelled = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
+
+        Exception? thrown = await Record.ExceptionAsync(() => provider.SaveMessagesAsync(
+            "session",
+            [new ChatMessage(ChatRole.User, "a") { MessageId = "dup" }, new ChatMessage(ChatRole.User, "b") { MessageId = "dup" }],
+            cancelled.Token));
+
+        Assert.DoesNotContain("duplicate message ID", thrown?.Message ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        // The batch got past the duplicate check and reached the (absent) server.
+        Assert.NotEmpty(_injector.Calls);
     }
 
     [Fact]

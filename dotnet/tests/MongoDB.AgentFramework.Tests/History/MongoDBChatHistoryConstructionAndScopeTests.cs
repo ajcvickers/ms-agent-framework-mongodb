@@ -17,10 +17,13 @@ public sealed class MongoDBChatHistoryConstructionAndScopeTests : HistoryRealSer
         await PrepareAsync();
         await using var provider = new MongoDBChatHistoryProvider(Db.Client, Db.Name, CollectionName, Options());
 
-        await provider.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "hello") { MessageId = "m" }]);
+        var message = new ChatMessage(ChatRole.User, "hello") { MessageId = "m" };
+        await provider.SaveMessagesAsync("session", [message]);
 
-        Assert.Equal("m", Assert.Single(await MessageDocumentsAsync())["stable_message_id"]);
-        Assert.Equal(["m"], (await provider.GetMessagesAsync("session")).Select(message => message.MessageId));
+        Assert.Equal(
+            MongoDBChatHistoryProvider.StableMessageId("m", LosslessMessageFixtures.ExpectedBytes(message)),
+            Assert.Single(await MessageDocumentsAsync())["stable_message_id"].AsString);
+        Assert.Equal(["m"], (await provider.GetMessagesAsync("session")).Select(saved => saved.MessageId));
     }
 
     [Fact]
@@ -29,10 +32,13 @@ public sealed class MongoDBChatHistoryConstructionAndScopeTests : HistoryRealSer
         await PrepareAsync();
         await using var provider = new MongoDBChatHistoryProvider(Db.Database, CollectionName, Options());
 
-        await provider.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "hello") { MessageId = "m" }]);
+        var message = new ChatMessage(ChatRole.User, "hello") { MessageId = "m" };
+        await provider.SaveMessagesAsync("session", [message]);
 
-        Assert.Equal("m", Assert.Single(await MessageDocumentsAsync())["stable_message_id"]);
-        Assert.Equal(["m"], (await provider.GetMessagesAsync("session")).Select(message => message.MessageId));
+        Assert.Equal(
+            MongoDBChatHistoryProvider.StableMessageId("m", LosslessMessageFixtures.ExpectedBytes(message)),
+            Assert.Single(await MessageDocumentsAsync())["stable_message_id"].AsString);
+        Assert.Equal(["m"], (await provider.GetMessagesAsync("session")).Select(saved => saved.MessageId));
     }
 
     [Fact]
@@ -45,8 +51,8 @@ public sealed class MongoDBChatHistoryConstructionAndScopeTests : HistoryRealSer
         await padded.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "from padded") { MessageId = "p" }]);
         await trimmed.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "from trimmed") { MessageId = "t" }]);
 
-        Assert.Equal(["p", "t"], (await padded.GetMessagesAsync("session")).Select(message => message.MessageId));
-        Assert.Equal(["p", "t"], (await trimmed.GetMessagesAsync("session")).Select(message => message.MessageId));
+        Assert.Equal(["p", "t"], (await padded.GetMessagesAsync("session")).Select(saved => saved.MessageId));
+        Assert.Equal(["p", "t"], (await trimmed.GetMessagesAsync("session")).Select(saved => saved.MessageId));
         List<BsonDocument> stored = await MessageDocumentsAsync();
         Assert.Equal(2, stored.Count);
         Assert.All(stored, document => Assert.Equal("t", document["tenant_id"]));

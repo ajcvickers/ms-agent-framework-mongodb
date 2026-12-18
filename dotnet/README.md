@@ -151,13 +151,15 @@ replica set that cannot reach a majority they wait until `PersistenceTimeout` (s
 `EnsureIndexesAsync` is the only mutating provisioning operation. Runtime history
 does not use MongoDB Search or the Memory collection. `ClearMessagesAsync` rejects
 any session other than the configured authorization scope. Unknown stored versions
-fail with migration guidance. History schema version 3 stores each message as the
-serializer's exact JSON bytes (BSON Binary), so numbers read back exactly; version 2
-added canonical scope discrimination. Version 2 documents are rejected when they are
+fail with migration guidance. History schema version 4 stores each message as the serializer's exact JSON bytes
+(BSON Binary), so numbers read back exactly, and identifies it by its id and content
+(version 3 introduced the exact bytes); version 2 added canonical scope discrimination.
+Version 2 and 3 documents are rejected when they are
 read (a session whose latest window holds one fails to load): clear the session with
-`ClearMessagesAsync`, or convert it by deserializing and re-serializing each message.
+`ClearMessagesAsync`, or convert it by deserializing and re-serializing each message (converting version 3 to 4 also
+requires recomputing `stable_message_id` and `_id`, so clearing the session is the supported path).
 Version 1 documents have no scope discriminator, so a scoped provider never matches
-them. Stop every older writer before upgrading: a build that reads version 2 cannot
+them. Stop every older writer before upgrading: a build that reads an earlier version cannot
 read what this one writes, and rolling back means clearing the sessions this build wrote.
 
 **Server-side (service-managed) history.** A `ChatHistoryProvider` keeps history

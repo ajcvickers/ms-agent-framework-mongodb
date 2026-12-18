@@ -139,7 +139,7 @@ public sealed class MongoDBChatHistoryIntegrationTests : IAsyncLifetime
             // The bytes survive a real BSON round trip untouched.
             foreach (ChatMessage message in messages)
             {
-                MongoDB.Bson.BsonDocument document = stored.Single(d => d["stable_message_id"] == message.MessageId);
+                MongoDB.Bson.BsonDocument document = stored.Single(d => d["message_id"] == message.MessageId);
                 MongoDB.Bson.BsonBinaryData payload = Assert.IsType<MongoDB.Bson.BsonBinaryData>(document["message"]);
                 Assert.Equal(MongoDB.Bson.BsonBinarySubType.Binary, payload.SubType);
                 Assert.Equal(LosslessMessageFixtures.ExpectedBytes(message), payload.Bytes);
@@ -181,7 +181,7 @@ public sealed class MongoDBChatHistoryIntegrationTests : IAsyncLifetime
         await provider.SaveMessagesAsync("legacy", [legacy]);
         // Rewrite it the way schema version 2 stored it: a BSON document payload.
         await collection.UpdateOneAsync(
-            new MongoDB.Bson.BsonDocument("stable_message_id", "legacy"),
+            new MongoDB.Bson.BsonDocument("message_id", "legacy"),
             new MongoDB.Bson.BsonDocument("$set", new MongoDB.Bson.BsonDocument
             {
                 { "schema_version", 2 },
@@ -200,7 +200,7 @@ public sealed class MongoDBChatHistoryIntegrationTests : IAsyncLifetime
 
         Assert.Equal(["fresh"], (await provider.GetMessagesAsync("legacy")).Select(m => m.Text));
         MongoDB.Bson.BsonDocument stored = await collection
-            .Find(new MongoDB.Bson.BsonDocument("stable_message_id", "fresh")).SingleAsync();
+            .Find(new MongoDB.Bson.BsonDocument("message_id", "fresh")).SingleAsync();
         Assert.Equal(1L, stored["sequence"].ToInt64());
         Assert.IsType<MongoDB.Bson.BsonBinaryData>(stored["message"]);
     }
@@ -223,7 +223,7 @@ public sealed class MongoDBChatHistoryIntegrationTests : IAsyncLifetime
             _ => throw new ArgumentOutOfRangeException(nameof(shape), shape, null),
         };
         await collection.UpdateOneAsync(
-            new MongoDB.Bson.BsonDocument("stable_message_id", "m"),
+            new MongoDB.Bson.BsonDocument("message_id", "m"),
             new MongoDB.Bson.BsonDocument("$set", new MongoDB.Bson.BsonDocument("message", payload)));
 
         await Assert.ThrowsAsync<MongoDBMappingException>(() => provider.GetMessagesAsync("corrupt"));

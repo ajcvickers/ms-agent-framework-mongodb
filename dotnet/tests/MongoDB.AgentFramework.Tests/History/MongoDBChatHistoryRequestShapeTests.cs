@@ -120,16 +120,18 @@ public sealed class MongoDBChatHistoryRequestShapeTests
         CaptureFind(1);
         await using MongoDBChatHistoryProvider provider = CreateProvider(Options() with { TenantId = "tenant" });
 
+        var first = new ChatMessage(ChatRole.User, "a") { MessageId = "m-1" };
+        var second = new ChatMessage(ChatRole.Assistant, "b") { MessageId = "m-2" };
         await Assert.ThrowsAsync<CapturedCall>(() => provider.SaveMessagesAsync(
             "session",
-            [new ChatMessage(ChatRole.User, "a") { MessageId = "m-1" }, new ChatMessage(ChatRole.Assistant, "b") { MessageId = "m-2" }]));
+            [first, second]));
 
         (BsonDocument filter, FindOptions<BsonDocument, BsonDocument> options) = Find(0);
         BsonDocument scope = Scope("tenant", "app", "agent", "session");
         Assert.Equal(
             new BsonDocument
             {
-                { "_id", new BsonDocument("$in", new BsonArray { ScopedId(scope, "m-1"), ScopedId(scope, "m-2") }) },
+                { "_id", new BsonDocument("$in", new BsonArray { ScopedId(scope, first), ScopedId(scope, second) }) },
                 { "_kind", "message" },
                 {
                     "scope_discriminator",
@@ -200,18 +202,19 @@ public sealed class MongoDBChatHistoryRequestShapeTests
         Assert.Equal(expectedDiscriminator, save["scope_discriminator"]["$eq"]);
         string[] stableIds =
         [
-            "6f33b8ce37ddb327c3490a8dd7fafb907235647fa6dd7fa812e5cfcc447e3609",
-            "0ff116fc2061410a693d494b5b0d30830aa94a4d4f9fd2c581872b8c71ba6c9f",
-            "48923e0e2aed3e3197c1eae9b110b9c17175c1afb7d9d618fa166926dba94600",
+            "b1a1c065fa845f24c9fae716495631f08a768777f227b51b5e14a2e56ed334ed",
+            "6e8c62f462f47f4cd4577bdf22b7276ad390e35c4e04f833a624a36b24e746a3",
+            "a177f2c60b2d6e162b0b2219bff212b485be483f012c01ce81aae0bcb85a78c2",
         ];
         Assert.Equal(new BsonArray(stableIds), save["_id"]["$in"]);
-        // The pinned ids are SHA-256("message|" + scope JSON + "|" + message ID), computed here without the library.
+        // The pinned ids are SHA-256("message|" + scope JSON + "|" + message ID + "#" + SHA-256 of the payload bytes),
+        // computed here without the library.
         BsonDocument scopeDocument = Scope(
             scope.GetProperty("tenant_id").GetString(),
             scope.GetProperty("application_id").GetString()!,
             scope.GetProperty("agent_id").GetString()!,
             sessionId);
-        Assert.Equal(stableIds, messages.Select(message => ScopedId(scopeDocument, message.MessageId!)));
+        Assert.Equal(stableIds, messages.Select(message => ScopedId(scopeDocument, message)));
     }
 
     // A framework invocation without a session (a stateless run) stores the request and the response messages; the
@@ -221,17 +224,19 @@ public sealed class MongoDBChatHistoryRequestShapeTests
     {
         CaptureFind(1);
         await using MongoDBChatHistoryProvider provider = CreateProvider();
+        var question = new ChatMessage(ChatRole.User, "question") { MessageId = "q" };
+        var answer = new ChatMessage(ChatRole.Assistant, "answer") { MessageId = "a" };
 
         await Assert.ThrowsAsync<CapturedCall>(async () => await provider.InvokedAsync(
             new ChatHistoryProvider.InvokedContext(
                 new StubAgent(),
                 session: null,
-                [new ChatMessage(ChatRole.User, "question") { MessageId = "q" }],
-                [new ChatMessage(ChatRole.Assistant, "answer") { MessageId = "a" }]),
+                [question],
+                [answer]),
             default));
 
         BsonDocument scope = Scope(tenantId: null, "app", "agent", "session");
-        Assert.Equal(new BsonArray { ScopedId(scope, "q"), ScopedId(scope, "a") }, Find(0).Filter["_id"]["$in"]);
+        Assert.Equal(new BsonArray { ScopedId(scope, question), ScopedId(scope, answer) }, Find(0).Filter["_id"]["$in"]);
     }
 
     // The framework's default InvokedCoreAsync never hands StoreChatHistoryAsync a failed run's context (which has no
@@ -243,10 +248,11 @@ public sealed class MongoDBChatHistoryRequestShapeTests
     {
         CaptureFind(1);
         await using MongoDBChatHistoryProvider provider = CreateProvider();
+        var question = new ChatMessage(ChatRole.User, "question") { MessageId = "q" };
         var context = new ChatHistoryProvider.InvokedContext(
             new StubAgent(),
             new TestSession(),
-            [new ChatMessage(ChatRole.User, "question") { MessageId = "q" }],
+            [question],
             new InvalidOperationException("the agent run failed"));
         Assert.Null(context.ResponseMessages);
         MethodInfo? store = typeof(MongoDBChatHistoryProvider).GetMethod(
@@ -260,7 +266,7 @@ public sealed class MongoDBChatHistoryRequestShapeTests
             () => ((ValueTask)store!.Invoke(provider, [context, CancellationToken.None])!).AsTask());
 
         BsonDocument scope = Scope(tenantId: null, "app", "agent", "session");
-        Assert.Equal(new BsonArray { ScopedId(scope, "q") }, Find(0).Filter["_id"]["$in"]);
+        Assert.Equal(new BsonArray { ScopedId(scope, question) }, Find(0).Filter["_id"]["$in"]);
     }
 
     private void CaptureFind(int nth) =>
@@ -307,8 +313,12 @@ public sealed class MongoDBChatHistoryRequestShapeTests
             ",\"tenant_id\":" + (tenantId is null ? "null" : JsonSerializer.Serialize(tenantId)) +
             ",\"user_id\":null},\"version\":1}");
 
-    private static string ScopedId(BsonDocument scope, string messageId) =>
-        Sha256Hex($"message|{scope.ToJson()}|{messageId}");
+    // R-054: a message's identity is "<message id>#<SHA-256 of its payload bytes>", computed here without the library's
+    // helper.
+    private static string ScopedId(BsonDocument scope, ChatMessage message) =>
+        Sha256Hex(
+            $"message|{scope.ToJson()}|{message.MessageId}#" +
+            Convert.ToHexString(SHA256.HashData(LosslessMessageFixtures.ExpectedBytes(message))).ToLowerInvariant());
 
     private static string Sha256Hex(string value)
     {

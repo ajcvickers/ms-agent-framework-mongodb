@@ -11,8 +11,8 @@ informed: [Contributors]
 
 > **.NET status (2026-12-04):** Revised for .NET by R-029 / L-035 (schema version 3 stores each message as the
 > serializer's exact JSON bytes, BSON Binary) and by R-032 / L-037 (save and clear use a transaction, no reservation
-> documents). Still stands for Python, which stays on schema version 2 with a structured payload and its own sequence
-> protocol.
+> documents), and by L-086 (schema version 4: message identity is id plus content). Still stands for
+> Python, which stays on schema version 2 with a structured payload and its own sequence protocol.
 
 ## Context and Problem Statement
 
@@ -68,3 +68,16 @@ server's 60 s transaction lifetime (every valid shard key keeps one session on o
 backstop and the counter repair are described in `docs/development/history/dotnet-history.md`.
 When a majority is not reachable the transaction waits for `PersistenceTimeout`, which defaults to none, so deployments that can lose
 majority should set one.
+
+## Revision for .NET: message identity (2026-12-18, L-086)
+
+For the .NET package only, a message's stored identity is its message id and its content: `stable_message_id` is
+`"<MessageId>#<hex SHA-256 of the exact payload bytes>"` for a message with a framework id, and `schema_version` is 4. The
+framework's history is an append-only list in which one id can recur with different content (a tool-approval request, then
+the function call it becomes); keying on the id alone rejected the second as partly stored and broke the session (R-054).
+A retry (same id, same content) derives the same identity and stays idempotent; same id with new content is a new message.
+Messages without an id keep random retry-stable ids. Schema 3 documents are rejected as incompatible. Python is unchanged
+(the .NET payload is not claimed interoperable). Limitations: the same id and content emitted again after other content is
+skipped as a retry only when the whole batch is already stored, and otherwise fails as partly stored; a retry whose bytes
+differ (serializer or package versions) derives a different identity and is stored again, or fails as partly stored when
+only some messages differ.

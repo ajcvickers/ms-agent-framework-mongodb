@@ -102,7 +102,7 @@ establish a public API compatibility baseline in the SemVer sense -- see
   chunk. `MongoDBChatHistoryProvider` stores only `External` request messages by
   default, so injected context (RAG, Memory) is neither stored nor replayed; set
   `StoreInputRequestMessageFilter` to store more.
-- `MongoDBChatHistoryProvider` stores each message as the serializer's exact JSON bytes (BSON Binary, schema version 3)
+- `MongoDBChatHistoryProvider` stores each message as the serializer's exact JSON bytes (BSON Binary, schema version 4)
   instead of a parsed BSON document, so numbers and text read back exactly (large `ulong` and `decimal` values used to
   throw, and `1.50`, `-0.0` and `double.Epsilon` came back respelled). Schema version 2 documents are rejected when read:
   clear the session with `ClearMessagesAsync`. Stop old writers before upgrading; a build that reads schema 2 cannot read
@@ -111,6 +111,14 @@ establish a public API compatibility baseline in the SemVer sense -- see
   limit with `MongoDBPersistenceException`, before anything is sent, instead of a raw driver `FormatException` (or, for
   `SetAsync`, a generic persistence error wrapping the server's refusal). Sizes are serialized document bytes, so escape-heavy History messages reach the limit
   sooner than their text length suggests; the message never contains the content.
+- `MongoDBChatHistoryProvider` identifies a message by its id and its content (`stable_message_id` is `<MessageId>#<SHA-256 of
+  the payload>`, schema version 4), so a message id re-emitted with different content is stored as a new message instead of
+  failing the batch. This fixes tool approval (`ApprovalRequiredAIFunction`) with the default per-run persistence, which broke
+  the session. A retry of an identical batch is still a no-op. Limitations: the same id and content emitted again after
+  other content is skipped as a retry only when the whole batch is already stored, and otherwise fails as partly stored; a
+  retry whose serialized bytes differ (for example across serializer or package versions) is stored again, or fails as
+  partly stored when only some messages differ. Schema version 3 documents are rejected when read: clear the session with
+  `ClearMessagesAsync`.
 - `MongoDBAgentSessionStore.ListAsync` filters on the scope discriminator, so it uses the `session_scope_lookup` index instead of
   scanning the collection.
 - `MongoDBChatHistoryProvider.ClearMessagesAsync` no longer deletes the `_kind: "reservation"` documents that pre-release builds wrote

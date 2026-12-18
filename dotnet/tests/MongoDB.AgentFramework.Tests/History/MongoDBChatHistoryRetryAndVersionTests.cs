@@ -51,7 +51,7 @@ public sealed class MongoDBChatHistoryRetryAndVersionTests : HistoryRealServerTe
     [Theory]
     [InlineData("text")]
     [InlineData("number-spelling")]
-    public async Task DifferentContentUnderAnExistingMessageIdIsRejected(string variant)
+    public async Task StoredBytesThatNoLongerMatchTheirIdentityAreRejectedAsIncompatibleStoredData(string variant)
     {
         await PrepareAsync();
         await using MongoDBChatHistoryProvider provider = CreateProvider();
@@ -70,10 +70,16 @@ public sealed class MongoDBChatHistoryRetryAndVersionTests : HistoryRealServerTe
                 AdditionalProperties = new AdditionalPropertiesDictionary { ["n"] = 1.5m },
             };
         await provider.SaveMessagesAsync("session", [first]);
+        // R-054: the identity includes the content, so saving different content under the same id appends a new
+        // message instead of colliding. What can still collide is a stored row whose bytes no longer match its
+        // identity (tampered or damaged); the retry of the original message must be rejected, not accepted.
+        await UpdateStoredMessageAsync(Builders<BsonDocument>.Update.Set(
+            "message",
+            new BsonBinaryData(LosslessMessageFixtures.ExpectedBytes(second), BsonBinarySubType.Binary)));
         byte[] before = (await MessageDocumentsAsync()).Single()["message"].AsBsonBinaryData.Bytes.ToArray();
 
         MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(
-            () => provider.SaveMessagesAsync("session", [second]));
+            () => provider.SaveMessagesAsync("session", [first]));
 
         Assert.Contains("incompatible stored data", exception.Message, StringComparison.Ordinal);
         Assert.Equal(before, (await MessageDocumentsAsync()).Single()["message"].AsBsonBinaryData.Bytes);

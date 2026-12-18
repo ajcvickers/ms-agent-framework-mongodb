@@ -467,8 +467,10 @@ Found while reviewing the Chat History transaction change (L-043); it fails the 
 approval-response run then emits an assistant message with the same `MessageId` and different content (the `FunctionCall`), so History
 rejects the batch as partly stored, or as incompatible stored data in the previous build, and every later run fails with
 `InvalidOperationException: ToolApprovalRequestContent found ... no matching ToolApprovalResponseContent`. The error text ("save it with new
-message IDs") is not actionable for the user. `RequirePerServiceCallChatHistoryPersistence = true` works. Decide how the identity model should
-treat a re-emitted id with different content, add an end-to-end approval test, and until then document the per-service-call workaround.
+message IDs") is not actionable for the user. `RequirePerServiceCallChatHistoryPersistence = true` worked around it.
+
+**Resolved 2026-12-18 (L-086):** a message is identified by its id and its content, so the re-emitted id is stored as a new message (schema 4).
+End-to-end approval tests cover both persistence modes.
 
 ### R-055: The History cancellation tests have not run on real Atlas
 
