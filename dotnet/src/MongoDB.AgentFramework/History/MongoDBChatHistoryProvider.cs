@@ -1487,7 +1487,6 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
             RetryAttemptState attempt = batch.Failed!.Count == 0
                 ? new RetryAttemptState
                 {
-                    Token = Guid.NewGuid().ToString(),
                     Ids = [],
                 }
                 : batch.Failed[0];
@@ -1804,11 +1803,6 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
 
     private sealed class RetryAttemptState
     {
-        // Not used by this build (reading ignores it and a state without one loads). It is still written because the
-        // build that used reservation documents rejects retry state that lacks it, on every later save in the session,
-        // which would break a rollback or a mixed-version deployment.
-        public string? Token { get; set; }
-
         public Dictionary<string, string>? Ids { get; set; } = [];
     }
 }

@@ -779,7 +779,7 @@ Upstream #58 adds Atlas `autoEmbed` vector indexes and text queries for Memory a
 
 **Severity:** minor
 
-The clear transaction ran `DeleteMany({scope, _kind: "reservation"})` for documents written by pre-L-038 builds. All History indexes are partial on `_kind: "message"`, so it was a collection scan inside the transaction on every clear (90 documents examined for a 6-document session; 10,090 against 10,006 on the batched path), and our explain test only covered the message delete. **Resolved 2026-12-17 (L-083, decision 4: the package is unreleased, precedent L-042(3)):** the cleanup is removed; leftover reservations stay (every read and index ignores them), and a new explain test covers every command a clear sends. Found by the upstream #59 assessment. **Open, separate:** `RetryAttemptState.Token` is still written only so a rollback to the reservation-based build can read the state (L-042(4)); the same precedent could drop it.
+The clear transaction ran `DeleteMany({scope, _kind: "reservation"})` for documents written by pre-L-038 builds. All History indexes are partial on `_kind: "message"`, so it was a collection scan inside the transaction on every clear (90 documents examined for a 6-document session; 10,090 against 10,006 on the batched path), and our explain test only covered the message delete. **Resolved 2026-12-17 (L-083, decision 4: the package is unreleased, precedent L-042(3)):** the cleanup is removed; leftover reservations stay (every read and index ignores them), and a new explain test covers every command a clear sends. Found by the upstream #59 assessment. The write-only `RetryAttemptState.Token` (kept for a rollback to the reservation-based build, L-042(4)) was dropped too on 2026-12-18 (L-085).
 
 ## Build, CI and release
 

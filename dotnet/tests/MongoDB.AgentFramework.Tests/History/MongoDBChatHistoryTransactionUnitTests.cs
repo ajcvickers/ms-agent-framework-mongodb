@@ -197,7 +197,7 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
     }
 
     [Fact]
-    public async Task APersistedRetryStateCarriesATokenSoOlderBuildsCanReadIt()
+    public async Task APersistedRetryStateHasNoToken()
     {
         await PrepareAsync();
         var recorder = new CommandRecorder { DatabaseName = Db.Name };
@@ -216,11 +216,10 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
         Assert.Equal(1, Count(recorder, "abortTransaction"));
         Assert.Equal(0, Count(recorder, "commitTransaction"));
         Assert.Empty(await AllDocumentsAsync());
-        // The previous build rejects retry state without a token on every later save in the session.
-        Assert.Matches(
-            new System.Text.RegularExpressions.Regex(
-                "\"token\"\\s*:\\s*\"[0-9a-f-]{36}\"", System.Text.RegularExpressions.RegexOptions.IgnoreCase),
-            session.StateBag.Serialize().GetRawText());
+        // The state records the failed attempt, and carries no token (the reservation-based build is not supported).
+        string state = session.StateBag.Serialize().GetRawText();
+        Assert.Contains("\"ids\"", state, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("token", state, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact(Timeout = 60_000)]
