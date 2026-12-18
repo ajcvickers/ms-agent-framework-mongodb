@@ -129,7 +129,7 @@ public sealed class MongoDBChatHistoryRepairAndChunkingInputTests
                 [
                     new ChatMessage(ChatRole.User, "a") { MessageId = "dup" },
                     new ChatMessage(ChatRole.User, "b"),
-                    new ChatMessage(ChatRole.User, "c") { MessageId = "dup" },
+                    new ChatMessage(ChatRole.User, "a") { MessageId = "dup" },
                 ]));
 
         Assert.Contains("duplicate message ID", exception.Message, StringComparison.OrdinalIgnoreCase);
