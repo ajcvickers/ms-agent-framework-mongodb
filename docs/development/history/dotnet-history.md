@@ -41,7 +41,7 @@ Direct storage (`SaveMessagesAsync`) is not filtered. Direct storage and lifecyc
 storage use the same exact serialization and authorization path, and a message
 that cannot be serialized fails with `MongoDBMappingException`.
 
-Every message document contains `_kind: "message"`, `schema_version: 3`,
+Every message document contains `_kind: "message"`, `schema_version: 4`,
 `framework_version: 1`, the complete canonical scope, an atomic sequence,
 stable storage identity, optional framework message identity, role, UTC timestamps,
 and a `message` payload that is the serializer's exact UTF-8 JSON as BSON Binary (L-035). The canonical scope stores a versioned
@@ -55,15 +55,17 @@ only the envelope representation, and the payload is opaque bytes, so numbers an
 serializer writes is what is stored; a lone UTF-16 surrogate is written as U+FFFD by `System.Text.Json` itself) and
 cannot be queried; no text flattening or Memory document is used. The bytes are the serializer's, so they can differ
 between `System.Text.Json` versions and targets for the same value (`net472` spells `0.1` as `0.10000000000000001`, and
-older versions escape some newer Unicode characters): a fleet that mixes them and re-saves an explicit-`MessageId`
-message across the two sees a duplicate-identity conflict. Escaped text also takes more room than the old BSON strings
-(an emoji is 12 bytes, not 4), so escape-heavy messages reach the 16 MiB document limit sooner. A batch holding a message whose
-document would exceed the limit is rejected before anything is sent, with `MongoDBPersistenceException` (R-049, L-081): the size is
-the serialized document (the escaped JSON bytes plus a few hundred bytes of envelope: about 450 with short ids, more with long ones), the message names the size and the limit
+older versions escape some newer Unicode characters): a fleet that mixes them and retries a save across the two derives
+different identities for the retry (see the limitation under Message identity). Escaped text also takes more room than
+the old BSON strings (an emoji is 12 bytes, not 4), so escape-heavy messages reach the 16 MiB document limit sooner.
+A batch holding a message whose document would exceed the limit is rejected before anything is sent, with
+`MongoDBPersistenceException` (R-049, L-081): the size is the serialized document (the escaped JSON bytes plus a few
+hundred bytes of envelope: about 515 with short ids, more with long ones), the message names the size and the limit
 and never the content, nothing is stored and the sequence counter is untouched.
 Unknown envelope or framework versions raise `MongoDBMappingException` with
 migration guidance. Schema version 2 was a breaking authorization-boundary change and
-version 3 changed the payload to exact bytes; version 2 documents are rejected when read, not replayed in place, and
+version 3 changed the payload to exact bytes; version 4 changed the stored message identity (id plus payload hash, L-086);
+versions 2 and 3 documents are rejected when read, not replayed in place, and
 version 1 documents have no scope discriminator, so a scoped provider never matches them. Stop every older writer before
 upgrading: both versions can write to the same session, after which neither can read it, and the old build reports a
 misleading version message. Rolling back means clearing the sessions the new build wrote. A clear no longer removes reservation documents left by builds before
@@ -103,8 +105,25 @@ sharded cluster or `mongos`; a single-node replica set such as Atlas Local is en
   is validated and returned without a transaction), then runs one transaction: the counter `FindOneAndUpdate` allocates a
   contiguous range and one ordered `InsertMany` writes the whole batch. A batch is all or nothing and an aborted transaction burns
   no sequence value. Order is commit order: a batch that failed and is retried after a later batch committed is ordered after it.
-  A batch that contains the same message ID twice is rejected before any write.
-- **Concurrent writers.** If another writer commits the same batch first, the duplicate-key failure is resolved by re-reading the
+  A batch that contains the same message ID with identical content twice is rejected before any write; the same ID with
+  different content is legal and saves both messages in order.
+- **Message identity.** A message with a framework `MessageId` is identified by that ID and its content:
+  `stable_message_id` is `"<MessageId>#<lowercase hex SHA-256 of the exact payload bytes>"`, and `message_id` still holds
+  the original ID. The framework's history is an append-only list in which one ID can recur with different content (a
+  tool-approval request, then the function call it becomes), so a re-emitted ID with new content is stored as a new
+  message, and tool approval works with the default per-run persistence. The same ID and the same content derive the same
+  identity, so a retry stays a no-op. Limitations: (1) the same ID and content emitted again after other content (A, B, A)
+  cannot be told from a retry. A batch made only of such already-stored messages is skipped as a retry; a batch that also
+  holds new messages (the normal per-run save, which includes the run's new request) is rejected as partly stored and the
+  run fails (in-memory history would append both copies). A client that replays an identical response, such as a caching
+  or scripted chat client, can hit this. (2) A retry whose serialized bytes differ (a different `System.Text.Json` version
+  across a mixed fleet, or an Agent Framework or Microsoft.Extensions.AI upgrade that adds serialized members) derives
+  different identities: if every message differs the batch is appended again with no error, and if only some differ it is
+  rejected as partly stored.
+  A message without an ID keeps a random identity that is stable across retries of the same attempt (no `#`). Schema 3
+  documents (identity without the hash) are rejected as incompatible when read: clear the session with `ClearMessagesAsync`.
+- **Concurrent writers.** Two writers saving the same ID with different content both commit, in commit order (before,
+  one of them conflicted). If another writer commits the same batch first, the duplicate-key failure is resolved by re-reading the
   batch after the transaction returns: all stored and compatible is success, only some stored is a conflict. A duplicate key on
   the sequence index with none of the batch stored means stored messages sit at or above the counter (the counter document was
   deleted or restored from an older state): the provider raises the counter to the highest stored sequence, once, and tries
@@ -168,7 +187,7 @@ Representative message:
 ```json
 {
   "_kind": "message",
-  "schema_version": 3,
+  "schema_version": 4,
   "framework_version": 1,
   "scope_discriminator": "canonical SHA-256 discriminator",
   "tenant_id": null,
@@ -177,7 +196,7 @@ Representative message:
   "user_id": null,
   "session_id": "session",
   "sequence": 42,
-  "stable_message_id": "message-42",
+  "stable_message_id": "message-42#<sha256 of the payload bytes>",
   "message_id": "message-42",
   "created_at": "UTC BSON date",
   "expires_at": "optional UTC BSON date",

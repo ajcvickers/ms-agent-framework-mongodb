@@ -17,7 +17,7 @@ namespace MongoDB.AgentFramework;
 public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisposable
 {
     /// <summary>The stored MongoDB envelope schema version.</summary>
-    public const int SchemaVersion = 3;
+    public const int SchemaVersion = 4;
 
     /// <summary>The public Agent Framework JSON serialization version.</summary>
     public const int FrameworkSerializationVersion = 1;
@@ -350,8 +350,8 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
     /// <exception cref="MongoDBPersistenceException">
     /// The batch was not written: for example a message would be stored as a document over MongoDB's 16 MiB document
     /// size limit (sizes are serialized document bytes, so escaped JSON characters count more than one byte), two
-    /// messages of the batch share a message ID, the batch is partly stored or conflicts with stored messages, or the
-    /// server or network failed (the cause is the inner exception).
+    /// messages of the batch share a message ID and identical content, the batch is partly stored or conflicts with
+    /// stored messages, or the server or network failed (the cause is the inner exception).
     /// </exception>
     public Task SaveMessagesAsync(
         string sessionId,
@@ -434,7 +434,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
                     foreach (PreparedMessage item in prepared)
                     {
                         string stableMessageId = item.HasFrameworkId
-                            ? item.Message.MessageId!
+                            ? StableMessageId(item.Message.MessageId!, item.Payload.Bytes)
                             : retryAttempt.Attempt.Ids![item.Ordinal.ToString(
                                 System.Globalization.CultureInfo.InvariantCulture)];
                         var candidate = new BsonDocument
@@ -460,12 +460,13 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
                     var distinct = new HashSet<string>(StringComparer.Ordinal);
                     foreach (PreparedMessage item in prepared)
                     {
-                        string id = item.HasFrameworkId ? item.Message.MessageId! : string.Empty;
-                        if (item.HasFrameworkId && !distinct.Add(id))
+                        if (item.HasFrameworkId &&
+                            !distinct.Add(StableMessageId(item.Message.MessageId!, item.Payload.Bytes)))
                         {
                             throw new MongoDBPersistenceException(
-                                $"A History batch contains a duplicate message ID ('{id}'); every message in a batch " +
-                                "needs a distinct ID. The batch was not written.");
+                                $"A History batch contains a duplicate message ID ('{item.Message.MessageId}') " +
+                                "with identical content; a message ID may repeat in a batch only with different " +
+                                "content. The batch was not written.");
                         }
                     }
 
@@ -1027,8 +1028,9 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
         if (existing.Count != candidates.Count)
         {
             throw new MongoDBPersistenceException(
-                "A History batch is partly stored: some of its message identities already exist and others do not. " +
-                "The batch was not written; save it with new message IDs or clear the session.");
+                "A History batch is partly stored: some of its messages (same ID and content) already exist and " +
+                "others do not. The batch was not written; clear the session or save only the messages that are " +
+                "not stored.");
         }
 
         var byId = existing.ToDictionary(static d => d["_id"].AsString, StringComparer.Ordinal);
@@ -1372,10 +1374,13 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
             schema.AsInt32 != SchemaVersion)
         {
             throw new MongoDBMappingException(
-                "Unsupported History schema version: only version 3 can be read. Versions 1 and 2 cannot: " +
-                "version 2 introduced a breaking authorization-scope boundary and version 3 stores each message " +
-                "as exact JSON bytes. Clear the stored history (ClearMessagesAsync), or write a migration that " +
-                "deserializes and re-serializes each message with the framework serializer, before replay.");
+                "Unsupported History schema version: only version 4 can be read. Versions 1 and 2 cannot, and " +
+                "neither can version 3: version 2 introduced a breaking authorization-scope boundary, version 3 " +
+                "stores each message as exact JSON bytes and version 4 identifies a message by its id and " +
+                "content. Clear the stored history (ClearMessagesAsync), or write a migration that deserializes " +
+                "and re-serializes each message with the framework serializer, before replay; converting version 3 " +
+                "data also requires recomputing stable_message_id and _id, so clearing the session is the supported " +
+                "path.");
         }
 
         if (!document.TryGetValue("framework_version", out BsonValue framework) ||
@@ -1427,6 +1432,12 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
         };
         return Hash(value.ToJson());
     }
+
+    // R-054: a message's identity is its message id and its content, because the framework's history is an append-only
+    // list in which one id can recur with different content (a tool-approval request, then the function call it
+    // becomes). Same id and same bytes derive the same identity, so a retry stays idempotent.
+    internal static string StableMessageId(string messageId, byte[] payload) =>
+        $"{messageId}#{Convert.ToHexString(SHA256.HashData(payload)).ToLowerInvariant()}";
 
     private static string ScopedId(BsonDocument scope, string messageId) =>
         Hash($"message|{scope.ToJson()}|{messageId}");

@@ -854,7 +854,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
         await provider.SaveMessagesAsync("session", messages);
 
         Dictionary<string, BsonValue> stored = (await MessageDocumentsAsync())
-            .ToDictionary(d => d["stable_message_id"].AsString, d => d["message"]);
+            .ToDictionary(d => d["message_id"].AsString, d => d["message"]);
         foreach (ChatMessage message in messages)
         {
             BsonBinaryData payload = Assert.IsType<BsonBinaryData>(stored[message.MessageId!]);

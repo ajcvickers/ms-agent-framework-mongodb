@@ -54,7 +54,11 @@ public sealed class MongoDBChatHistoryTimeoutMappingTests : HistoryRealServerTes
 
         // Nothing was written or deleted: only the seeded message is stored.
         BsonDocument stored = Assert.Single(await MessageDocumentsAsync());
-        Assert.Equal("seed", stored["stable_message_id"].AsString);
+        Assert.Equal(
+            MongoDBChatHistoryProvider.StableMessageId(
+                "seed",
+                LosslessMessageFixtures.ExpectedBytes(new ChatMessage(ChatRole.User, "seed") { MessageId = "seed" })),
+            stored["stable_message_id"].AsString);
     }
 
     private FaultInjector TimeoutOnFirstFind() =>

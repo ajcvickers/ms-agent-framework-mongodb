@@ -268,7 +268,7 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
             _ => "9",
         };
         await real.UpdateOneAsync(
-            new BsonDocument { { "_kind", "message" }, { "stable_message_id", "c" } },
+            new BsonDocument { { "_kind", "message" }, { "message_id", "c" } },
             Builders<BsonDocument>.Update.Set("sequence", bad));
         await real.UpdateOneAsync(Kind("sequence"), Builders<BsonDocument>.Update.Set("sequence", 1L));
 
