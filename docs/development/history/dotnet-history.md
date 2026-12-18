@@ -149,8 +149,8 @@ sharded cluster or `mongos`; a single-node replica set such as Atlas Local is en
 Stable scoped message
 IDs make writes idempotent. Messages without an ID receive random fallback IDs
 tracked in version 2 pending-attempt state advertised
-through `StateKeys` (this build ignores the `Token` in that state and loads state without one, but still writes one, because the
-reservation-based build rejects state that lacks it, which would break a rollback). Framework lifecycle storage keeps that state in
+through `StateKeys` (a `Token` written by an earlier pre-release build is ignored when state is loaded, and this build no longer writes one, so
+rolling back to the reservation-based build is not supported: it rejects state without a token, L-085). Framework lifecycle storage keeps that state in
 `AgentSession.StateBag`; direct storage keeps it in the provider. Operational and
 cancelled attempts retain IDs across session serialization and
 provider recreation, so a retry after a commit whose reply was lost finds its own batch and converges. Confirmed success or
