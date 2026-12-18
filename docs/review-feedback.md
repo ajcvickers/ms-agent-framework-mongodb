@@ -442,7 +442,7 @@ covered by the helper's unit tests only. The test is skipped when `MONGODB_URI` 
 **Severity:** major
 
 Found while reviewing the Chat History transaction change (L-041, L-043), whose History code is fixed; `MongoDBCheckpointStore.SaveCheckpointCoreAsync`
-(`WithTransactionAsync` around the sequence allocation and insert) has the same two problems and is not changed. (1) A cancelled or
+(`WithTransactionAsync` around the sequence allocation and insert) had the same two problems and was not changed then. (1) A cancelled or
 timed-out save ends its transaction client-side without the server being told (the driver aborts and commits with the cancelled token), so
 the server keeps the counter write open for 60 to 90 s and every later save to that session conflicts until then. History now aborts with its
 own short deadline and also marks the session dirty and sends `killSessions` (which is not available on Atlas M0 and Flex or to Stable API
@@ -451,12 +451,14 @@ code 72 (History pins `local`). Update the Checkpoint store the same way, with r
 pool (a different `ApplicationName`); the Session store uses no transactions.
 
 **Part (2) fixed 2026-12-07 (L-044):** the Checkpoint transaction pins read concern `local`, primary reads and majority write concern,
-with a real-server test on clients that default to `available` and `linearizable`. Part (1), cancellation, is still open.
+with a real-server test on clients that default to `available` and `linearizable`. Part (1), cancellation, was still open then.
 
 **Part (1) on a real server (2026-12-10, L-053):** it reproduces. A save cancelled or timed out inside its transaction leaves the transaction open
 (seen as an idle transaction in `$currentOp`); `dropDatabase`, or a save to the same session from a client with its own session pool, then
 waits on the order of a minute and a half. A client sharing the driver's session pool reuses the stranded server session and ends it at once.
-The Persistence tests work around it (the timeout test hangs the pre-check find; the cancellation test uses its own client). Nothing is fixed.
+The Persistence tests work around it (the timeout test hangs the pre-check find; the cancellation test uses its own client). Nothing was fixed then.
+
+**Part (1) resolved 2026-12-18 (L-087):** the Checkpoint save aborts its transaction with its own deadline and kills the session on cancellation, sharing History's helpers; real-server tests cover cancel, timeout and cancel-after-insert, including a strict Stable API client.
 
 ### R-054: Tool approval with the default per-run history persistence breaks the session
 
@@ -482,6 +484,8 @@ credentials, and no meaning for a `mongodb+srv` URI) and reads `$currentOp` with
 cancel tests assume `killSessions` and Stable API behavior that M0 and Flex tiers differ on. Nobody has run any of them on Atlas. Once CI
 runs, run `integration-history` on a real cluster; make the kill-race test skip when the URI is not a plain host (a `Skip` needs this R-NNN)
 or move it out of `integration-history`.
+
+`MongoDBCheckpointStoreCancelStrandingTests` (L-087) has the same status: it has run on Atlas Local only, and `integration-persistence` is also a weekly real-Atlas category.
 
 ### R-056: Wall-clock deadline tests are flaky
 

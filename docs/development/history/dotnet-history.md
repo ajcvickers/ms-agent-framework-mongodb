@@ -158,7 +158,8 @@ sharded cluster or `mongos`; a single-node replica set such as Atlas Local is en
   for up to about 60 s. The abort is awaited, with a 5 s deadline of its own, before the cancellation reaches the caller (the
   kill is not awaited): on a healthy connection that takes milliseconds, but when the network or server is stalled a cancel
   takes up to about 5 s longer than expected, and a `PersistenceTimeout` of 1 s fails after about 6 s. Cancelling or timing out
-  also costs one server session and up to three `killSessions` commands, even when the abort succeeded.
+  also costs one server session and up to three `killSessions` commands, even when the abort succeeded. The Checkpoint store
+  uses the same mechanism for its save (`MongoDBTransactionSupport`).
 - **Driver timeouts.** A driver `TimeoutException` (no server could be selected in time) surfaces as
   `MongoDBPersistenceException` from save and clear and as `MongoDBRetrievalException` from load, as any other driver failure
   does.

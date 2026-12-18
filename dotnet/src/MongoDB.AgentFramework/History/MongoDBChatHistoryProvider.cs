@@ -572,7 +572,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
                             }
                             catch (Exception) when (transactionToken.IsCancellationRequested)
                             {
-                                await AbortWithOwnDeadlineAsync(transaction).ConfigureAwait(false);
+                                await MongoDBTransactionSupport.AbortWithOwnDeadlineAsync(transaction).ConfigureAwait(false);
                                 throw;
                             }
                         },
@@ -583,7 +583,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
                 {
                     if (session is not null)
                     {
-                        EndServerTransaction(session);
+                        MongoDBTransactionSupport.EndServerTransaction(session, _collection.Database.Client);
                     }
 
                     throw;
@@ -1093,7 +1093,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
                     }
                     catch (Exception) when (token.IsCancellationRequested)
                     {
-                        await AbortWithOwnDeadlineAsync(transaction).ConfigureAwait(false);
+                        await MongoDBTransactionSupport.AbortWithOwnDeadlineAsync(transaction).ConfigureAwait(false);
                         throw;
                     }
                 },
@@ -1102,7 +1102,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
         }
         catch (OperationCanceledException) when (session is not null)
         {
-            EndServerTransaction(session);
+            MongoDBTransactionSupport.EndServerTransaction(session, _collection.Database.Client);
             throw;
         }
         catch (Exception exception) when (MongoDBTransactionSupport.IsUnsupported(exception))
@@ -1212,25 +1212,6 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
             _ => false,
         };
 
-    /// <summary>
-    /// Aborts an open transaction with a short deadline of its own. A cancelled caller's token would stop the driver
-    /// from sending abortTransaction at all, leaving the transaction (and its counter write) open on the server until
-    /// the server reaps it 60 to 90 s later.
-    /// </summary>
-    private static async Task AbortWithOwnDeadlineAsync(IClientSessionHandle session)
-    {
-        try
-        {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            await session.AbortTransactionAsync(timeout.Token).ConfigureAwait(false);
-        }
-#pragma warning disable CA1031 // Best effort: the kill below and the server's own expiry are the backstops.
-        catch (Exception)
-        {
-        }
-#pragma warning restore CA1031
-    }
-
     /// <summary>Raises the session's counter to the highest stored sequence; false when nothing is stored.</summary>
     private async Task<bool> RepairCounterAsync(BsonDocument scope, CancellationToken cancellationToken)
     {
@@ -1283,61 +1264,6 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
             {
             }
         }
-    }
-
-    /// <summary>
-    /// Ends a cancelled transaction on the server. The driver aborts and commits with the caller's cancelled token,
-    /// which marks the transaction ended without sending abortTransaction, so the server keeps it (and the counter
-    /// write) open until it reaps it, 60-90 s later; every later save to the session conflicts until then. Killing
-    /// our own session needs no privilege. Best effort and not awaited, so the kill adds no delay (the awaited abort
-    /// before it can: up to its 5 s deadline when the network is what failed); the session is marked dirty so the
-    /// driver never reuses it.
-    /// </summary>
-    private void EndServerTransaction(IClientSessionHandle session)
-    {
-        BsonDocument lsid;
-        IMongoClient client;
-        try
-        {
-            lsid = session.WrappedCoreSession.Id;
-            session.WrappedCoreSession.MarkDirty();
-            client = _collection.Database.Client;
-        }
-#pragma warning disable CA1031 // Best effort: the server reaps the transaction on its own.
-        catch (Exception)
-        {
-            return;
-        }
-
-        _ = KillSessionAsync(client, lsid);
-    }
-
-    // The kill goes out on another connection, so the server can run it before a command the cancelled call had
-    // already sent; when that command is the one that starts the transaction, it starts after the kill and stays open.
-    // The session is dirty and never reused, so killing it again later cannot touch anyone else's work.
-    private static readonly TimeSpan[] KillDelays = [TimeSpan.Zero, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(5)];
-
-    private static async Task KillSessionAsync(IMongoClient client, BsonDocument lsid)
-    {
-        foreach (TimeSpan delay in KillDelays)
-        {
-            try
-            {
-                if (delay > TimeSpan.Zero)
-                {
-                    await Task.Delay(delay).ConfigureAwait(false);
-                }
-
-                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-                await client.GetDatabase("admin").RunCommandAsync<BsonDocument>(
-                    new BsonDocument("killSessions", new BsonArray { lsid }),
-                    cancellationToken: timeout.Token).ConfigureAwait(false);
-            }
-            catch (Exception)
-            {
-            }
-        }
-#pragma warning restore CA1031
     }
 
     private static BsonBinaryData SerializeMessage(ChatMessage message)
