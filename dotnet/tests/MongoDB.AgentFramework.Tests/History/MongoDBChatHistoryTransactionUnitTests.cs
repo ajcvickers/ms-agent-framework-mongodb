@@ -152,12 +152,14 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
             provider.StateKeys.Single(),
             new
             {
-                Version = 2,
+                Version = 3,
+                Lineage = "old-lineage",
+                Next = 1,
                 Batches = new Dictionary<string, object>
                 {
                     ["old-fingerprint"] = new
                     {
-                        Failed = new[] { new { Ids = new Dictionary<string, string> { ["0"] = "old-id" } } },
+                        Failed = new[] { new { Lineage = "old-lineage", Base = 0 } },
                         InFlight = new Dictionary<string, object>(),
                     },
                 },
@@ -166,11 +168,14 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
 
         await provider.InvokedAsync(Invoked(session), default);
 
-        Assert.Single(await MessageDocumentsAsync());
+        // The restored cursor is used: the batch takes the next unreserved position under the restored lineage.
+        Assert.Equal(
+            MongoDBChatHistoryProvider.PositionMessageId("old-lineage", 1),
+            Assert.Single(await MessageDocumentsAsync())["stable_message_id"].AsString);
     }
 
     [Fact]
-    public async Task RetryStateWrittenByThePreviousBuildWithATokenStillLoads()
+    public async Task RetryStateWithAnUnknownPropertyStillLoads()
     {
         await PrepareAsync();
         await using MongoDBChatHistoryProvider provider = CreateProvider();
@@ -179,12 +184,14 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
             provider.StateKeys.Single(),
             new
             {
-                Version = 2,
+                Version = 3,
+                Lineage = "old-lineage",
+                Next = 1,
                 Batches = new Dictionary<string, object>
                 {
                     ["old-fingerprint"] = new
                     {
-                        Failed = new[] { new { Token = "old-token", Ids = new Dictionary<string, string> { ["0"] = "old-id" } } },
+                        Failed = new[] { new { Token = "old-token", Lineage = "old-lineage", Base = 0 } },
                         InFlight = new Dictionary<string, object>(),
                     },
                 },
@@ -193,7 +200,43 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
 
         await provider.InvokedAsync(Invoked(session), default);
 
-        Assert.Single(await MessageDocumentsAsync());
+        // The restored cursor is used: the batch takes the next unreserved position under the restored lineage.
+        Assert.Equal(
+            MongoDBChatHistoryProvider.PositionMessageId("old-lineage", 1),
+            Assert.Single(await MessageDocumentsAsync())["stable_message_id"].AsString);
+    }
+
+    // An attempt reserved before the session started a new lineage (a stale state, C1) keeps its own lineage, so its
+    // position may lie beyond the current lineage's cursor; the state loads and new batches use the current lineage.
+    [Fact]
+    public async Task RetryStateWithAnAttemptFromAnEarlierLineageStillLoads()
+    {
+        await PrepareAsync();
+        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        var session = new TestSession();
+        session.StateBag.SetValue(
+            provider.StateKeys.Single(),
+            new
+            {
+                Version = 3,
+                Lineage = "new-lineage",
+                Next = 1,
+                Batches = new Dictionary<string, object>
+                {
+                    ["old-fingerprint"] = new
+                    {
+                        Failed = new[] { new { Lineage = "old-lineage", Base = 7 } },
+                        InFlight = new Dictionary<string, object>(),
+                    },
+                },
+            });
+        session = new TestSession(AgentSessionStateBag.Deserialize(session.StateBag.Serialize()));
+
+        await provider.InvokedAsync(Invoked(session), default);
+
+        Assert.Equal(
+            MongoDBChatHistoryProvider.PositionMessageId("new-lineage", 1),
+            Assert.Single(await MessageDocumentsAsync())["stable_message_id"].AsString);
     }
 
     [Fact]
@@ -218,7 +261,7 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
         Assert.Empty(await AllDocumentsAsync());
         // The state records the failed attempt, and carries no token (the reservation-based build is not supported).
         string state = session.StateBag.Serialize().GetRawText();
-        Assert.Contains("\"ids\"", state, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("\"base\":0", state, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("token", state, StringComparison.OrdinalIgnoreCase);
     }
 

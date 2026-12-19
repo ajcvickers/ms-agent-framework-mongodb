@@ -16,7 +16,7 @@ namespace MongoDB.AgentFramework.Tests.History;
 public sealed class MongoDBChatHistoryTransactionEdgeCaseUnitTests : HistoryRealServerTestBase
 {
     // a duplicate-key error from the counter findAndModify must not enter message convergence: it is an
-    // ordinary retryable persistence failure (fallback ids kept), per the spec's "distinguish by the failing operation".
+    // ordinary retryable persistence failure (the failed attempt keeps its reserved position), per the spec's "distinguish by the failing operation".
     [Fact]
     public async Task DuplicateKeyFromTheCounterIsARetryableFailureNotConvergence()
     {
@@ -34,15 +34,26 @@ public sealed class MongoDBChatHistoryTransactionEdgeCaseUnitTests : HistoryReal
         Assert.Equal("MongoDB History persistence failed.", exception.Message);
         MongoCommandException duplicate = Assert.IsType<MongoCommandException>(exception.InnerException);
         Assert.Equal(11000, duplicate.Code);
-        Assert.Equal(1, session.StateBag.Count);   // retryable: fallback id kept for the retry
+        // Retryable: the failed attempt stays pending with its reserved position (base 0) for the retry.
+        System.Text.Json.JsonElement failedState =
+            session.StateBag.Serialize().GetProperty(provider.StateKeys.Single());
+        string lineage = failedState.GetProperty("lineage").GetString()!;
+        Assert.Equal(1L, failedState.GetProperty("next").GetInt64());
+        System.Text.Json.JsonElement failedAttempts = Assert.Single(
+            failedState.GetProperty("batches").EnumerateObject()).Value.GetProperty("failed");
+        Assert.Equal(0L, Assert.Single(failedAttempts.EnumerateArray()).GetProperty("base").GetInt64());
         // The insert was never reached, and no convergence read followed the failure.
         Assert.Equal(["FindAsync", "FindOneAndUpdateAsync"], injector.Calls);
         Assert.Empty(await MessageDocumentsAsync());
 
         await Collection.DeleteOneAsync(Builders<BsonDocument>.Filter.Eq("_kind", "blocker"));
         await provider.InvokedAsync(Invoked(session), default);
-        Assert.Equal(0, session.StateBag.Count);
-        Assert.Single(await MessageDocumentsAsync());
+        Assert.Equal(1, session.StateBag.Count);
+        Assert.Empty(session.StateBag.Serialize().GetProperty(provider.StateKeys.Single()).GetProperty("batches")
+            .EnumerateObject());
+        Assert.Equal(
+            MongoDBChatHistoryProvider.PositionMessageId(lineage, 0),
+            Assert.Single(await MessageDocumentsAsync())["stable_message_id"].AsString);
     }
 
     // in a fully stored multi-message batch, an incompatible message that is not the first is still rejected.

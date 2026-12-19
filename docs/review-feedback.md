@@ -227,6 +227,8 @@ context.
 
 `CreateMemoryId` computes a content hash but stores a GUID, so retries create duplicate memories.
 
+**Update 2026-12-18:** a message with a `MessageId` already gets a stable id; only an id-less message falls back to a GUID kept in the retry state. History's answer (L-088, a position reserved in persisted session state) does not transfer as is: Memory has no persisted position. Needs its own design.
+
 ### R-038: Memory stores raw messages, not facts
 
 **Severity:** question
@@ -257,6 +259,8 @@ and is replayed on every later turn.
 
 Messages without a `MessageId` get random GUIDs held only in the `StateBag`. A crash mid-batch duplicates and reorders
 the transcript.
+
+**Resolved 2026-12-18 (L-088):** a message without an id is identified by a position reserved in the session's retry state (`~pos:<lineage>:<position>`), so a retry of a batch from the same or an older restored session state is idempotent. Limits: a process with no persisted session state, a state persisted before the session's first id-less save, and the direct API across processes, still duplicate a replayed batch. A restored older or forked state saving different content starts a new lineage and appends instead of failing. A crash mid-batch no longer applies (a save is one transaction, R-032).
 
 ### R-029: Chat History stores messages lossily
 

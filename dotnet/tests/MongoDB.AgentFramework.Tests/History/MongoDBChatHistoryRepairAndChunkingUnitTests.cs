@@ -49,7 +49,7 @@ public sealed class MongoDBChatHistoryRepairAndChunkingUnitTests : HistoryRealSe
         Assert.Equal(["Id", "id"], (await provider.GetMessagesAsync("session")).Select(m => m.MessageId));
     }
 
-    // Blank and missing ids get fallback ids, so several in one batch never count as duplicates of each other.
+    // Blank and missing ids get position identities, so several in one batch never count as duplicates of each other.
     [Fact]
     public async Task BlankAndMissingIdsInOneBatchNeverCollide()
     {

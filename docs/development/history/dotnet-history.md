@@ -120,11 +120,18 @@ sharded cluster or `mongos`; a single-node replica set such as Atlas Local is en
   across a mixed fleet, or an Agent Framework or Microsoft.Extensions.AI upgrade that adds serialized members) derives
   different identities: if every message differs the batch is appended again with no error, and if only some differ it is
   rejected as partly stored.
-  A message without an ID keeps a random identity that is stable across retries of the same attempt (no `#`). Schema 3
+  A message without an ID is identified by a position reserved in the session's retry state: `stable_message_id` is
+  `"~pos:<lineage>:<position>"` (it ends in `:` and digits and a framework-ID identity ends in `#` and 64 hex digits, so
+  the two cannot collide), where the position is the attempt's reserved base plus the message's ordinal in the batch
+  (ordinals count every message of the batch, with or without an ID). A blank or whitespace-only `MessageId` counts as no
+  ID: the message gets a position identity, and `message_id` keeps the value as given (null, or the blank string). See
+  "Retry state" below. Schema 3
   documents (identity without the hash) are rejected as incompatible when read: clear the session with `ClearMessagesAsync`.
 - **Concurrent writers.** Two writers saving the same ID with different content both commit, in commit order (before,
   one of them conflicted). If another writer commits the same batch first, the duplicate-key failure is resolved by re-reading the
-  batch after the transaction returns: all stored and compatible is success, only some stored is a conflict. A duplicate key on
+  batch after the transaction returns: all stored and compatible is success, only some stored is a conflict, except that a
+  message without an ID whose position holds other content (or a batch only partly stored at its positions) starts a new
+  lineage and saves again (see "Retry state"). A duplicate key on
   the sequence index with none of the batch stored means stored messages sit at or above the counter (the counter document was
   deleted or restored from an older state): the provider raises the counter to the highest stored sequence, once, and tries
   again; if that does not cure it, or the duplicate is on another index, the conflict is reported. The repair runs only when a
@@ -166,20 +173,60 @@ sharded cluster or `mongos`; a single-node replica set such as Atlas Local is en
 - **Callers that wrap `IMongoCollection`** in a decorator must forward `Database.Client`, the session overloads,
   `InsertManyAsync`, `DeleteManyAsync` and `WithReadPreference` and `WithWriteConcern`.
 
-Stable scoped message
-IDs make writes idempotent. Messages without an ID receive random fallback IDs
-tracked in version 2 pending-attempt state advertised
-through `StateKeys` (a `Token` written by an earlier pre-release build is ignored when state is loaded, and this build no longer writes one, so
-rolling back to the reservation-based build is not supported: it rejects state without a token, L-085). Framework lifecycle storage keeps that state in
-`AgentSession.StateBag`; direct storage keeps it in the provider. Operational and
-cancelled attempts retain IDs across session serialization and
-provider recreation, so a retry after a commit whose reply was lost finds its own batch and converges. Confirmed success or
-compatible duplicate convergence retires the attempt, so a later identical turn receives a new
-identity. Ambiguous version 1, malformed, or unsupported retry state fails with
-migration guidance while unrelated session state remains intact. Latest-N reads apply every
-scope field before a descending sequence sort and limit, then reverse the bounded
+Latest-N reads apply every scope field before a descending sequence sort and limit, then reverse the bounded
 result to chronological order. Applications must not clear and write the same
 session concurrently.
+
+### Retry state
+
+Stable scoped message IDs make writes idempotent. A message without an ID is identified by a lineage and a position
+reserved in the retry state (`~pos:<lineage>:<position>`), advertised through `StateKeys` as
+`mongodb_history_pending_batches`. The lineage is a random GUID created the first time an ID-less message is saved, and
+`Next` is a counter of the next unreserved position, starting at 0; neither exists until then, so a session that only
+saves messages with IDs carries no extra state. When an attempt for a batch begins, it reserves `count` positions (the
+number of messages in the batch) and advances `Next` at once, before any server call, so two identical batches in flight
+together reserve different ranges and a genuine repeat ("ok" twice) is stored twice. A failed attempt that may have
+committed (a lost reply, a cancellation) keeps its reserved base with the batch's fingerprint, and the retry of the same
+batch takes it back. A retry of a failed or unknown-outcome batch is therefore idempotent, in process and from an older
+restored session state (the same lineage and `Next` reserve the same base), and finds its own rows already stored; the restored state must already carry the lineage, so a state persisted before the session's first id-less save starts a new lineage (limitation b). A
+reservation that is never used (a size rejection, a non-retryable failure) is skipped; only distinctness and stability
+matter, not gaps. A fresh `StateBag` gets a new lineage, so it never collides with rows an earlier bag stored.
+
+A state can be stale: restored from before a save that committed (a run whose reply was lost, re-run from the state the
+application persisted before it) or one of two copies of one state that both save (concurrent requests for one session).
+Its batch then reserves positions that stored rows already hold. When those rows hold the same content the batch is
+treated as stored, as above. When a stored row at one of the batch's positions holds other content, or only some of the
+batch is stored there, the save starts a new lineage (`Next` becomes the batch's size, the attempt takes positions from 0),
+saves the state and tries once more, so the batch is appended, as the earlier random IDs did; the turns after it continue
+the new lineage. A message the batch shares with the stored rows (the same user message re-run with a different reply) is
+then stored again. Each attempt keeps the lineage it reserved under, so the retry of an attempt reserved before the switch
+still derives its own identities. Only position identities start a new lineage: a conflict on a message with an ID fails
+as before. A second collision under the new lineage fails with `MongoDBPersistenceException`.
+
+Framework lifecycle storage keeps this state in `AgentSession.StateBag`, and a serialized session carries the lineage and
+`Next` once an ID-less message has been saved (they stay in the state after the save, not only while a retry is
+pending). Direct storage (`SaveMessagesAsync(sessionId, messages)`) has no session, so it keeps the state in the
+provider instance: retry safety in process only, nothing across processes. Confirmed success or compatible duplicate
+convergence retires the attempt, so a later identical turn reserves a new position. The retry state is version 3 (version 2
+carried a map of random IDs; a `Token` written by an earlier pre-release build is ignored when state is loaded, and this
+build no longer writes one, so rolling back to the reservation-based build is not supported: it rejects state without a
+token, L-085). A stored version 2 state, like an ambiguous version 1, malformed, or otherwise unsupported one, fails with
+migration guidance while unrelated session state remains intact: clear `mongodb_history_pending_batches` from the
+session state (the package is unreleased). Existing rows keep their old random IDs and read normally.
+
+Limitations of ID-less identity:
+
+- (a) Two processes that restore the same session state and save the same content derive the same IDs, so one message is
+  stored: the same logical batch.
+- (b) A process that restarts with no persisted session state starts a new lineage, so a replayed batch gets new IDs and
+  is stored again. This is the remainder for applications that do not persist session state, and for the direct API
+  across processes.
+- (c) `Next` is a counter per lineage, not the database `sequence`.
+- (d) A batch retried from an older state that already reserved a later range for a different batch (after the state it
+  was reserved in was lost) derives that other batch's range, so batches with the same content can collapse. This needs a
+  restored state older than the failed attempt and a different batch reserved in between.
+- (e) A stale state (above) whose batch differs from the stored rows starts a new lineage and appends the whole batch, so
+  messages it shares with them (a re-run's user message) are stored twice.
 
 ## Schema and indexes
 

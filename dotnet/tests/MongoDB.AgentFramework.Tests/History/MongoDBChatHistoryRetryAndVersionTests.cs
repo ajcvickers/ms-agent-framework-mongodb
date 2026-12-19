@@ -86,7 +86,7 @@ public sealed class MongoDBChatHistoryRetryAndVersionTests : HistoryRealServerTe
     }
 
     [Fact]
-    public async Task FallbackIdsAreReusedOnlyForTheByteIdenticalBatch()
+    public async Task PositionsAreReusedOnlyForTheByteIdenticalBatch()
     {
         await PrepareAsync();
         var failedInsert = new List<BsonDocument>();
@@ -112,7 +112,7 @@ public sealed class MongoDBChatHistoryRetryAndVersionTests : HistoryRealServerTe
         await provider.SaveMessagesAsync("session", [Message(1.5m)]);
         await provider.SaveMessagesAsync("session", [Message(1.50m)]);
 
-        // Same text, different number spelling: a different batch, so it must not take over the failed batch's id.
+        // Same text, different number spelling: a different batch, so it must not take over the failed batch's reserved position.
         List<BsonDocument> stored = await MessageDocumentsAsync();
         Assert.Equal(2, stored.Count);
         Assert.NotEqual(failedId, stored[0]["stable_message_id"].AsString);

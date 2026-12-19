@@ -227,7 +227,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
     }
 
     [Fact]
-    public async Task DirectFallbackIdsAreReusedOnlyForFailedRetry()
+    public async Task DirectPositionsAreReusedOnlyForFailedRetry()
     {
         await PrepareAsync();
         var failedInsert = new List<BsonDocument>();
@@ -352,10 +352,10 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
             "unrelated",
             out Dictionary<string, int>? unrelated));
         Assert.Equal(42, unrelated!["value"]);
-        Assert.False(restored.StateBag.TryGetValue<Dictionary<string, object>>(
-            recreatedProvider.StateKeys.Single(),
-            out _));
-        Assert.Equal(1, restored.StateBag.Count);
+        // The retry commits: the pending batch is gone and only the position cursor stays under the provider's key.
+        Assert.Empty(restored.StateBag.Serialize().GetProperty(recreatedProvider.StateKeys.Single())
+            .GetProperty("batches").EnumerateObject());
+        Assert.Equal(2, restored.StateBag.Count);
     }
 
     [Fact]
@@ -363,7 +363,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
     {
         await PrepareAsync();
         // Hold the first attempt at its first transaction command (the counter), before anything reaches the server.
-        // Its fallback id is already in the session state by then.
+        // Its reserved position is already in the session state by then.
         var injector = FaultInjector.Over(Collection).Hang("FindOneAndUpdateAsync", 1);
         await using MongoDBChatHistoryProvider firstProvider = CreateProvider(injector.Collection);
         var original = new TestSession();
@@ -372,12 +372,14 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
             Invoked(original, "retry me"),
             cancellation.Token).AsTask();
         await injector.WaitUntilReachedAsync("FindOneAndUpdateAsync", 1, firstAttempt);
-        // The in-flight state holds the attempt id and the fallback id; both are GUIDs.
-        string[] persistedIds = System.Text.RegularExpressions.Regex.Matches(
-            original.StateBag.Serialize().GetRawText(),
-            "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
-            .Cast<System.Text.RegularExpressions.Match>().Select(match => match.Value).ToArray();
-        Assert.NotEmpty(persistedIds);
+        // The in-flight state holds the attempt id (a GUID) and the reserved position (base 0) under a lineage.
+        System.Text.Json.JsonElement inFlight = original.StateBag.Serialize().GetProperty(firstProvider.StateKeys.Single());
+        string lineage = inFlight.GetProperty("lineage").GetString()!;
+        Assert.Equal(1L, inFlight.GetProperty("next").GetInt64());
+        Assert.Matches(
+            "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+            Assert.Single(Assert.Single(inFlight.GetProperty("batches").EnumerateObject()).Value
+                .GetProperty("inFlight").EnumerateObject()).Name);
 
         var restored = new TestSession(
             AgentSessionStateBag.Deserialize(original.StateBag.Serialize()));
@@ -389,14 +391,15 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
         Assert.Equal(
             ["FindAsync", "FindOneAndUpdateAsync", "FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync"],
             injector.Calls);
-        Assert.Contains(Assert.Single(await MessageDocumentsAsync())["stable_message_id"].AsString, persistedIds);
-        Assert.False(restored.StateBag.TryGetValue<Dictionary<string, object>>(
-            recreatedProvider.StateKeys.Single(),
-            out _));
+        Assert.Equal(
+            "~pos:" + lineage + ":0",
+            Assert.Single(await MessageDocumentsAsync())["stable_message_id"].AsString);
+        Assert.Empty(restored.StateBag.Serialize().GetProperty(recreatedProvider.StateKeys.Single())
+            .GetProperty("batches").EnumerateObject());
     }
 
     [Fact]
-    public async Task CancelledFrameworkAttemptReusesThenRetiresFallbackId()
+    public async Task CancelledFrameworkAttemptReusesThenMovesPastItsReservedPosition()
     {
         await PrepareAsync();
         var cancelledInsert = new List<BsonDocument>();
@@ -428,7 +431,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
         await using MongoDBChatHistoryProvider provider = CreateProvider();
         var session = new TestSession();
 
-        // No barrier: each attempt records its fallback id in the session state before its first server call, and
+        // No barrier: each attempt reserves its position in the session state before its first server call, and
         // both make several real round trips, so the second attempt always starts while the first is in flight. The
         // two transactions conflict on the counter for real; the driver retries the loser.
         await Task.WhenAll(
@@ -438,13 +441,13 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
         List<BsonDocument> stored = await MessageDocumentsAsync();
         Assert.Equal(2, stored.Count);
         Assert.NotEqual(stored[0]["stable_message_id"], stored[1]["stable_message_id"]);
-        Assert.False(session.StateBag.TryGetValue<Dictionary<string, object>>(
-            provider.StateKeys.Single(),
-            out _));
+        System.Text.Json.JsonElement state = session.StateBag.Serialize().GetProperty(provider.StateKeys.Single());
+        Assert.Empty(state.GetProperty("batches").EnumerateObject());
+        Assert.Equal(2L, state.GetProperty("next").GetInt64());
     }
 
     [Fact]
-    public async Task CompatibleDuplicateKeyRaceConvergesAndRetiresFallbackId()
+    public async Task ACompatibleDuplicateKeyRaceConvergesAndALaterIdenticalSaveIsStoredAgain()
     {
         await PrepareAsync();
         var raced = new List<BsonDocument>();
@@ -479,11 +482,12 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
     }
 
     [Fact]
-    public async Task IncompatibleDuplicateKeyRaceFailsAndRetiresFallbackId()
+    public async Task AnIncompatibleDuplicateKeyRaceOnAPositionIdentityStartsANewLineageAndStores()
     {
         await PrepareAsync();
         var raced = new List<BsonDocument>();
-        // Another writer stores, outside the transaction, a document with the same identity and a different payload.
+        // Another writer stores, outside the transaction, a document with the same identity and a different payload: the
+        // position was taken by another copy of the state, so this save starts a new lineage and stores its message.
         var injector = FaultInjector.Over(Collection).OnCall("InsertManyAsync", 1, async args =>
         {
             BsonDocument[] copies = Pending(args);
@@ -495,24 +499,58 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
         });
         await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
-        await Assert.ThrowsAsync<MongoDBPersistenceException>(
-            () => provider.SaveMessagesAsync(
-                "session",
-                [new ChatMessage(ChatRole.User, "same")]));
-        // As in the compatible race, a write conflict first, then the duplicate key and the read that finds it.
-        Assert.Equal(
-            ["FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync", "FindOneAndUpdateAsync", "InsertManyAsync", "FindAsync"],
-            injector.Calls);
-        string incompatibleId = Assert.Single(raced)["stable_message_id"].AsString;
-
         await provider.SaveMessagesAsync(
             "session",
             [new ChatMessage(ChatRole.User, "same")]);
 
+        // A write conflict first, then the duplicate key and the read that finds the other content; then the save again
+        // under the new lineage. The raced document took sequence 1 without moving the counter, so that insert collides
+        // on the sequence index once, the counter is repaired (its read and $max) and the batch is saved.
+        Assert.Equal(
+            [
+                "FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync", "FindOneAndUpdateAsync", "InsertManyAsync",
+                "FindAsync",
+                "FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync", "FindAsync",
+                "FindAsync", "FindOneAndUpdateAsync",
+                "FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync",
+            ],
+            injector.Calls);
+        string racedId = Assert.Single(raced)["stable_message_id"].AsString;
         List<BsonDocument> stored = await MessageDocumentsAsync();
         Assert.Equal(2, stored.Count);
-        Assert.Equal(incompatibleId, stored[0]["stable_message_id"].AsString);
-        Assert.NotEqual(incompatibleId, stored[1]["stable_message_id"].AsString);
+        Assert.Equal(racedId, stored[0]["stable_message_id"].AsString);
+        Assert.Matches("^~pos:[0-9a-f]{32}:0$", stored[1]["stable_message_id"].AsString);
+        Assert.NotEqual(racedId.Split(':')[1], stored[1]["stable_message_id"].AsString.Split(':')[1]);
+        Assert.Equal("same", (await provider.GetMessagesAsync("session"))[1].Text);
+    }
+
+    [Fact]
+    public async Task AnIncompatibleDuplicateKeyRaceOnAMessageIdFails()
+    {
+        await PrepareAsync();
+        // Another writer stores, outside the transaction, a document with the same identity and a different payload.
+        var injector = FaultInjector.Over(Collection).OnCall("InsertManyAsync", 1, async args =>
+        {
+            BsonDocument[] copies = Pending(args);
+            copies[0]["message"] = new BsonBinaryData(
+                System.Text.Encoding.UTF8.GetBytes("""{"role":"assistant"}"""),
+                BsonBinarySubType.Binary);
+            await Collection.InsertManyAsync(copies);
+        });
+        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
+
+        MongoDBPersistenceException failure = await Assert.ThrowsAsync<MongoDBPersistenceException>(
+            () => provider.SaveMessagesAsync(
+                "session",
+                [new ChatMessage(ChatRole.User, "same") { MessageId = "m-1" }]));
+
+        // As in the compatible race, a write conflict first, then the duplicate key and the read that finds it; a message
+        // with an ID never starts a new lineage, so nothing is tried again.
+        Assert.Equal(
+            ["FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync", "FindOneAndUpdateAsync", "InsertManyAsync", "FindAsync"],
+            injector.Calls);
+        Assert.Contains("incompatible stored data", failure.Message, StringComparison.Ordinal);
+        Assert.Single(await MessageDocumentsAsync());
     }
 
     [Fact]
