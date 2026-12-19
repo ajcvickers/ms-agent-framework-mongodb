@@ -22,6 +22,7 @@ public sealed class MongoDBChatHistoryInputValidationTests
 
     [Theory]
     [InlineData(99, false)]
+    [InlineData(2, false)]
     [InlineData(1, true)]
     public async Task FrameworkRejectsUnsupportedOrMalformedRetryState(
         int version,
@@ -100,19 +101,25 @@ public sealed class MongoDBChatHistoryInputValidationTests
     // malformed shape is a configuration failure with migration guidance, never a NullReferenceException or a written
     // message with an empty identity. The state goes in as raw JSON because the state bag drops null properties.
     [Theory]
-    [InlineData("""{"version":2,"batches":{"fp":null}}""", "a batch has an invalid shape")]
-    [InlineData("""{"version":2,"batches":{"fp":{"failed":null,"inFlight":{}}}}""", "a batch has an invalid shape")]
-    [InlineData("""{"version":2,"batches":{"fp":{"failed":[],"inFlight":null}}}""", "a batch has an invalid shape")]
-    [InlineData("""{"version":2,"batches":{" ":{"failed":[],"inFlight":{}}}}""", "a batch has an invalid shape")]
-    [InlineData("""{"version":2,"batches":{"fp":{"failed":[],"inFlight":{"":{"ids":{}}}}}}""", "an in-flight attempt ID is empty")]
-    [InlineData("""{"version":2,"batches":{"fp":{"failed":[{"ids":{"0":"id"}}],"inFlight":{"":{"ids":{}}}}}}""", "an in-flight attempt ID is empty")]
-    [InlineData("""{"version":2,"batches":{"fp":{"failed":[],"inFlight":{"a":{"ids":{"0":" "}}}}}}""", "in-flight attempt contains invalid fallback IDs")]
-    [InlineData("""{"version":2,"batches":{"fp":{"failed":[],"inFlight":{"a":{"ids":null}}}}}""", "in-flight attempt contains invalid fallback IDs")]
-    [InlineData("""{"version":2,"batches":{"fp":{"failed":[{"ids":{"0":""}}],"inFlight":{}}}}""", "failed attempt contains invalid fallback IDs")]
-    [InlineData("""{"version":2,"batches":{"fp":{"failed":[{"ids":{"":"id"}}],"inFlight":{}}}}""", "failed attempt contains invalid fallback IDs")]
-    [InlineData("""{"version":2,"batches":{"fp":{"failed":[null],"inFlight":{}}}}""", "failed attempt contains invalid fallback IDs")]
-    [InlineData("""{"version":2,"batches":null}""", "the version is unsupported or required fields are missing")]
-    public async Task FrameworkRejectsAMalformedVersionTwoRetryState(string state, string detail)
+    [InlineData("""{"version":3,"batches":{"fp":null}}""", "a batch has an invalid shape")]
+    [InlineData("""{"version":3,"batches":{"fp":{"failed":null,"inFlight":{}}}}""", "a batch has an invalid shape")]
+    [InlineData("""{"version":3,"batches":{"fp":{"failed":[],"inFlight":null}}}""", "a batch has an invalid shape")]
+    [InlineData("""{"version":3,"batches":{" ":{"failed":[],"inFlight":{}}}}""", "a batch has an invalid shape")]
+    [InlineData("""{"version":3,"batches":{"fp":{"failed":[],"inFlight":{"":{}}}}}""", "an in-flight attempt ID is empty")]
+    [InlineData("""{"version":3,"lineage":"l","next":1,"batches":{"fp":{"failed":[{"lineage":"l","base":0}],"inFlight":{"":{}}}}}""", "an in-flight attempt ID is empty")]
+    [InlineData("""{"version":3,"lineage":"l","next":1,"batches":{"fp":{"failed":[],"inFlight":{"a":{"lineage":"l","base":-1}}}}}""", "in-flight attempt contains an invalid position")]
+    [InlineData("""{"version":3,"lineage":"l","next":1,"batches":{"fp":{"failed":[{"lineage":"l","base":-1}],"inFlight":{}}}}""", "failed attempt contains an invalid position")]
+    [InlineData("""{"version":3,"batches":{"fp":{"failed":[null],"inFlight":{}}}}""", "failed attempt contains an invalid position")]
+    [InlineData("""{"version":3,"batches":null}""", "the version is unsupported or required fields are missing")]
+    [InlineData("""{"version":3,"lineage":" ","batches":{}}""", "the position cursor is invalid")]
+    [InlineData("""{"version":3,"next":-1,"lineage":"l","batches":{}}""", "the position cursor is invalid")]
+    [InlineData("""{"version":3,"next":5,"batches":{}}""", "the position cursor is invalid")]
+    [InlineData("""{"version":3,"lineage":"l","next":1,"batches":{"fp":{"failed":[{"lineage":"l","base":1}],"inFlight":{}}}}""", "an attempt reserves a position beyond the cursor")]
+    [InlineData("""{"version":3,"lineage":"l","next":1,"batches":{"fp":{"failed":[],"inFlight":{"a":{"lineage":"l","base":1}}}}}""", "an attempt reserves a position beyond the cursor")]
+    [InlineData("""{"version":3,"lineage":"l","next":1,"batches":{"fp":{"failed":[{"base":0}],"inFlight":{}}}}""", "failed attempt contains an invalid position")]
+    [InlineData("""{"version":3,"lineage":"l","next":1,"batches":{"fp":{"failed":[{"lineage":" ","base":0}],"inFlight":{}}}}""", "failed attempt contains an invalid position")]
+    [InlineData("""{"version":3,"lineage":"l","next":1,"batches":{"fp":{"failed":[],"inFlight":{"a":{"lineage":"l"}}}}}""", "in-flight attempt contains an invalid position")]
+    public async Task FrameworkRejectsAMalformedVersionThreeRetryState(string state, string detail)
     {
         await using MongoDBChatHistoryProvider provider = CreateProvider();
         var session = new TestSession();

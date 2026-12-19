@@ -28,7 +28,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
     /// </summary>
     internal TimeProvider TimeProvider { get; set; } = TimeProvider.System;
 
-    private const int RetryStateVersion = 2;
+    private const int RetryStateVersion = 3;
 
     // Messages that AI context providers inject (RAG chunks, recalled memories) or that were replayed from history
     // are not part of the conversation, so by default only the caller's own request messages are stored.
@@ -410,52 +410,10 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
                     }
 
                     string batchFingerprint = BatchFingerprint(scope, prepared);
-                    retryAttempt = BeginRetryAttempt(batchFingerprint, sessionState);
-
-                    foreach (PreparedMessage item in prepared)
-                    {
-                        if (item.HasFrameworkId)
-                        {
-                            continue;
-                        }
-
-                        string key = item.Ordinal.ToString(
-                            System.Globalization.CultureInfo.InvariantCulture);
-                        if (!retryAttempt.Attempt.Ids!.TryGetValue(key, out string? fallbackId))
-                        {
-                            fallbackId = Guid.NewGuid().ToString();
-                            retryAttempt.Attempt.Ids.Add(key, fallbackId);
-                        }
-                    }
-
-                    PersistRetryAttempt(retryAttempt, sessionState);
-
-                    var candidates = new List<BsonDocument>(prepared.Count);
-                    foreach (PreparedMessage item in prepared)
-                    {
-                        string stableMessageId = item.HasFrameworkId
-                            ? StableMessageId(item.Message.MessageId!, item.Payload.Bytes)
-                            : retryAttempt.Attempt.Ids![item.Ordinal.ToString(
-                                System.Globalization.CultureInfo.InvariantCulture)];
-                        var candidate = new BsonDocument
-                        {
-                            { "_id", ScopedId(scope, stableMessageId) },
-                            { "_kind", "message" },
-                            { "schema_version", SchemaVersion },
-                            { "framework_version", FrameworkSerializationVersion },
-                            { "stable_message_id", stableMessageId },
-                            {
-                                "message_id",
-                                item.Message.MessageId is null
-                                    ? BsonNull.Value
-                                    : item.Message.MessageId
-                            },
-                            { "role", item.Message.Role.Value },
-                            { "message", item.Payload },
-                        };
-                        candidate.AddRange(scope);
-                        candidates.Add(candidate);
-                    }
+                    int reserve = prepared.Any(static item => !item.HasFrameworkId) ? prepared.Count : 0;
+                    retryAttempt = BeginRetryAttempt(batchFingerprint, reserve, sessionState);
+                    var positionIds = new HashSet<string>(StringComparer.Ordinal);
+                    List<BsonDocument> candidates = Candidates(scope, prepared, retryAttempt.Attempt, positionIds);
 
                     var distinct = new HashSet<string>(StringComparer.Ordinal);
                     foreach (PreparedMessage item in prepared)
@@ -471,7 +429,31 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
                     }
 
                     EnsureCandidatesFit(candidates);
-                    await SaveBatchAsync(scope, candidates, token).ConfigureAwait(false);
+                    try
+                    {
+                        await SaveBatchAsync(scope, candidates, positionIds, token).ConfigureAwait(false);
+                    }
+                    catch (PositionCollisionException)
+                    {
+                        // C1: the positions this attempt reserved hold other content, so the session state is stale (a
+                        // state restored from before a save that committed, or a fork of one). Start a new lineage, which
+                        // no stored row can use, and save once more; the messages are appended.
+                        RestartLineage(retryAttempt, reserve, sessionState);
+                        positionIds.Clear();
+                        candidates = Candidates(scope, prepared, retryAttempt.Attempt, positionIds);
+                        EnsureCandidatesFit(candidates);
+                        try
+                        {
+                            await SaveBatchAsync(scope, candidates, positionIds, token).ConfigureAwait(false);
+                        }
+                        catch (PositionCollisionException exception)
+                        {
+                            throw new MongoDBPersistenceException(
+                                "A History batch collided with stored messages under a new lineage as well: positions " +
+                                "it reserved hold other content. The batch was not written.",
+                                exception);
+                        }
+                    }
                 },
                 _options.PersistenceTimeout,
                 "MongoDB History persistence deadline exceeded.",
@@ -501,6 +483,50 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
             FinishRetryAttempt(retryAttempt, sessionState, retryableFailure: false);
             throw;
         }
+    }
+
+    // The documents to insert. An id-less message takes its identity from the attempt's own lineage and base, not the
+    // session's current lineage, so an attempt reserved before the session started a new lineage still derives the
+    // identities it may already have committed. The _id of every position-derived candidate goes into positionIds.
+    private static List<BsonDocument> Candidates(
+        BsonDocument scope,
+        IReadOnlyList<PreparedMessage> prepared,
+        RetryAttemptState attempt,
+        HashSet<string> positionIds)
+    {
+        var candidates = new List<BsonDocument>(prepared.Count);
+        foreach (PreparedMessage item in prepared)
+        {
+            string stableMessageId = item.HasFrameworkId
+                ? StableMessageId(item.Message.MessageId!, item.Payload.Bytes)
+                : PositionMessageId(attempt.Lineage!, attempt.Base!.Value + item.Ordinal);
+            string id = ScopedId(scope, stableMessageId);
+            if (!item.HasFrameworkId)
+            {
+                positionIds.Add(id);
+            }
+
+            var candidate = new BsonDocument
+            {
+                { "_id", id },
+                { "_kind", "message" },
+                { "schema_version", SchemaVersion },
+                { "framework_version", FrameworkSerializationVersion },
+                { "stable_message_id", stableMessageId },
+                {
+                    "message_id",
+                    item.Message.MessageId is null
+                        ? BsonNull.Value
+                        : item.Message.MessageId
+                },
+                { "role", item.Message.Role.Value },
+                { "message", item.Payload },
+            };
+            candidate.AddRange(scope);
+            candidates.Add(candidate);
+        }
+
+        return candidates;
     }
 
     /// <summary>
@@ -1015,10 +1041,16 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
         return found;
     }
 
-    /// <summary>Returns true when every candidate is already stored and compatible; throws when only some are.</summary>
+    /// <summary>
+    /// Returns true when every candidate is already stored and compatible; throws when only some are, or when a stored
+    /// one differs. When a stored row holds a position identity of this batch (positionIds) and the batch is not stored
+    /// exactly, the session state is stale and <see cref="PositionCollisionException"/> is thrown, unless a message with
+    /// an ID conflicts, which fails as before.
+    /// </summary>
     private static bool IsFullyStored(
         IReadOnlyList<BsonDocument> existing,
-        IReadOnlyList<BsonDocument> candidates)
+        IReadOnlyList<BsonDocument> candidates,
+        HashSet<string> positionIds)
     {
         if (existing.Count == 0)
         {
@@ -1027,6 +1059,11 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
 
         if (existing.Count != candidates.Count)
         {
+            if (existing.Any(d => positionIds.Contains(d["_id"].AsString)))
+            {
+                throw new PositionCollisionException();
+            }
+
             throw new MongoDBPersistenceException(
                 "A History batch is partly stored: some of its messages (same ID and content) already exist and " +
                 "others do not. The batch was not written; clear the session or save only the messages that are " +
@@ -1034,9 +1071,25 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
         }
 
         var byId = existing.ToDictionary(static d => d["_id"].AsString, StringComparer.Ordinal);
+        bool positionConflict = false;
         foreach (BsonDocument candidate in candidates)
         {
-            ValidateDuplicate(byId[candidate["_id"].AsString], candidate);
+            string id = candidate["_id"].AsString;
+            if (!IsCompatibleDuplicate(byId[id], candidate))
+            {
+                if (!positionIds.Contains(id))
+                {
+                    throw new MongoDBPersistenceException(
+                        "A duplicate History message identity contains incompatible stored data.");
+                }
+
+                positionConflict = true;
+            }
+        }
+
+        if (positionConflict)
+        {
+            throw new PositionCollisionException();
         }
 
         return true;
@@ -1045,12 +1098,14 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
     private async Task SaveBatchAsync(
         BsonDocument scope,
         List<BsonDocument> candidates,
+        HashSet<string> positionIds,
         CancellationToken cancellationToken,
         bool counterRepaired = false)
     {
         if (IsFullyStored(
                 await FindBatchAsync(scope, candidates, cancellationToken).ConfigureAwait(false),
-                candidates))
+                candidates,
+                positionIds))
         {
             return;
         }
@@ -1128,7 +1183,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
             // WithTransactionAsync has returned, never on the aborted session.
             List<BsonDocument> existing = await FindBatchAsync(scope, candidates, cancellationToken)
                 .ConfigureAwait(false);
-            if (!IsFullyStored(existing, candidates))
+            if (!IsFullyStored(existing, candidates, positionIds))
             {
                 // None of this batch is stored. When the duplicate is on the sequence index, stored messages sit at or
                 // above the counter (the counter document was deleted or restored from an older state): raise the
@@ -1138,7 +1193,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
                 if (!counterRepaired && IsSequenceIndexDuplicate(exception))
                 {
                     _ = await RepairCounterAsync(scope, cancellationToken).ConfigureAwait(false);
-                    await SaveBatchAsync(scope, candidates, cancellationToken, counterRepaired: true)
+                    await SaveBatchAsync(scope, candidates, positionIds, cancellationToken, counterRepaired: true)
                         .ConfigureAwait(false);
                     return;
                 }
@@ -1365,6 +1420,13 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
     internal static string StableMessageId(string messageId, byte[] payload) =>
         $"{messageId}#{Convert.ToHexString(SHA256.HashData(payload)).ToLowerInvariant()}";
 
+    // R-028: an id-less message is identified by where its batch was reserved in the session's retry state. Same
+    // lineage and position derive the same identity on every attempt; a genuine repeat reserves a later position.
+    // A "~pos:" identity ends in ':' plus at most 19 digits, and a framework-id identity always ends in '#' plus 64 hex
+    // digits, so the two forms cannot collide whatever the lineage holds.
+    internal static string PositionMessageId(string lineage, long position) =>
+        string.Create(System.Globalization.CultureInfo.InvariantCulture, $"~pos:{lineage}:{position}");
+
     private static string ScopedId(BsonDocument scope, string messageId) =>
         Hash($"message|{scope.ToJson()}|{messageId}");
 
@@ -1409,6 +1471,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
 
     private RetryAttempt BeginRetryAttempt(
         string fingerprint,
+        int reserve,
         AgentSessionStateBag? sessionState)
     {
         lock (_retryLock)
@@ -1422,31 +1485,59 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
             }
 
             RetryAttemptState attempt = batch.Failed!.Count == 0
-                ? new RetryAttemptState
-                {
-                    Ids = [],
-                }
+                ? new RetryAttemptState()
                 : batch.Failed[0];
             if (batch.Failed.Count > 0)
             {
                 batch.Failed.RemoveAt(0);
             }
 
+            if (reserve > 0 && attempt.Base is null)
+            {
+                state.Lineage ??= Guid.NewGuid().ToString("N");
+                attempt.Lineage = state.Lineage;
+                attempt.Base = state.Next;
+                state.Next += reserve;
+            }
+
             string attemptId = Guid.NewGuid().ToString();
             batch.InFlight!.Add(attemptId, attempt);
+            // The only save before the first server call, and under the lock: when the session has no state yet,
+            // LoadRetryState returns a detached new state, so two attempts begun on different threads would each
+            // create a lineage and the last write would win, leaving the other attempt's Base under a foreign lineage.
+            // Saving here means the second attempt loads the first one's lineage and advanced cursor. It runs before the
+            // attempt is registered as active: if it throws, the attempt is not left active, and a state that kept the
+            // in-flight entry turns it into a failed attempt (with its reservation) on the next load.
+            SaveRetryState(sessionState, state);
             _activeRetryAttempts.Add(attemptId);
-            return new RetryAttempt(fingerprint, attemptId, attempt, state);
+            return new RetryAttempt(fingerprint, attemptId, attempt);
         }
     }
 
-    private void PersistRetryAttempt(
-        RetryAttempt attempt,
+    // C1: the attempt's reserved positions hold other content, so the session state is stale. The session and the
+    // attempt move to a new lineage whose first positions the attempt takes; other attempts in the state keep the
+    // lineage they reserved under, so their retries still derive the identities they may have committed.
+    private void RestartLineage(
+        RetryAttempt retryAttempt,
+        int reserve,
         AgentSessionStateBag? sessionState)
     {
         lock (_retryLock)
         {
-            ValidateRetryAttempt(attempt.Attempt, "in-flight attempt");
-            SaveRetryState(sessionState, attempt.State);
+            RetryState state = LoadRetryState(sessionState);
+            NormalizeRetryState(state);
+            state.Lineage = Guid.NewGuid().ToString("N");
+            state.Next = reserve;
+            retryAttempt.Attempt.Lineage = state.Lineage;
+            retryAttempt.Attempt.Base = 0;
+            if (!state.Batches!.TryGetValue(retryAttempt.Fingerprint, out RetryBatch? batch))
+            {
+                batch = new();
+                state.Batches.Add(retryAttempt.Fingerprint, batch);
+            }
+
+            batch.InFlight![retryAttempt.AttemptId] = retryAttempt.Attempt;
+            SaveRetryState(sessionState, state);
         }
     }
 
@@ -1542,6 +1633,25 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
                 "the version is unsupported or required fields are missing");
         }
 
+        if (state.Next < 0 ||
+            (state.Lineage is null && state.Next != 0) ||
+            (state.Lineage is not null && string.IsNullOrWhiteSpace(state.Lineage)))
+        {
+            throw InvalidRetryState("the position cursor is invalid");
+        }
+
+        // Only an attempt reserved under the current lineage is bounded by its cursor: one reserved before the session
+        // started a new lineage keeps its own lineage and positions.
+        void CheckReserved(RetryAttemptState attempt)
+        {
+            if (attempt.Base is { } reserved &&
+                string.Equals(attempt.Lineage, state.Lineage, StringComparison.Ordinal) &&
+                reserved >= state.Next)
+            {
+                throw InvalidRetryState("an attempt reserves a position beyond the cursor");
+            }
+        }
+
         foreach ((string fingerprint, RetryBatch? batch) in state.Batches)
         {
             if (string.IsNullOrWhiteSpace(fingerprint) ||
@@ -1554,6 +1664,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
             foreach (RetryAttemptState? attempt in batch.Failed)
             {
                 ValidateRetryAttempt(attempt, "failed attempt");
+                CheckReserved(attempt!);
             }
 
             foreach ((string attemptId, RetryAttemptState? attempt) in batch.InFlight)
@@ -1564,6 +1675,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
                 }
 
                 ValidateRetryAttempt(attempt, "in-flight attempt");
+                CheckReserved(attempt!);
             }
         }
     }
@@ -1572,13 +1684,13 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
         RetryAttemptState? attempt,
         string location)
     {
+        // A position needs both a lineage and a base: one without the other, a negative base or a blank lineage is invalid.
         if (attempt is null ||
-            attempt.Ids is null ||
-            attempt.Ids.Any(static pair =>
-                string.IsNullOrWhiteSpace(pair.Key) ||
-                string.IsNullOrWhiteSpace(pair.Value)))
+            attempt.Base is < 0 ||
+            (attempt.Base is null) != (attempt.Lineage is null) ||
+            (attempt.Lineage is not null && string.IsNullOrWhiteSpace(attempt.Lineage)))
         {
-            throw InvalidRetryState($"{location} contains invalid fallback IDs");
+            throw InvalidRetryState($"{location} contains an invalid position");
         }
     }
 
@@ -1591,7 +1703,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
             return;
         }
 
-        if (state.Batches!.Count == 0)
+        if (state.Batches!.Count == 0 && state.Lineage is null)
         {
             sessionState.TryRemoveValue(ProviderStateKeys[0]);
         }
@@ -1624,23 +1736,17 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
             bulk.WriteErrors.Any(static error => error.Category == ServerErrorCategory.DuplicateKey)) ||
         exception is MongoCommandException { Code: 11000 or 11001 };
 
-    private static void ValidateDuplicate(
+    private static bool IsCompatibleDuplicate(
         BsonDocument existing,
-        BsonDocument candidate)
-    {
-        if (existing.GetValue("schema_version", BsonNull.Value) != SchemaVersion ||
-            existing.GetValue("framework_version", BsonNull.Value) != FrameworkSerializationVersion ||
-            existing.GetValue("stable_message_id", BsonNull.Value) !=
-                candidate.GetValue("stable_message_id", BsonNull.Value) ||
-            existing.GetValue("message_id", BsonNull.Value) !=
-                candidate.GetValue("message_id", BsonNull.Value) ||
-            existing.GetValue("message", BsonNull.Value) !=
-                candidate.GetValue("message", BsonNull.Value))
-        {
-            throw new MongoDBPersistenceException(
-                "A duplicate History message identity contains incompatible stored data.");
-        }
-    }
+        BsonDocument candidate) =>
+        existing.GetValue("schema_version", BsonNull.Value) == SchemaVersion &&
+        existing.GetValue("framework_version", BsonNull.Value) == FrameworkSerializationVersion &&
+        existing.GetValue("stable_message_id", BsonNull.Value) ==
+            candidate.GetValue("stable_message_id", BsonNull.Value) &&
+        existing.GetValue("message_id", BsonNull.Value) ==
+            candidate.GetValue("message_id", BsonNull.Value) &&
+        existing.GetValue("message", BsonNull.Value) ==
+            candidate.GetValue("message", BsonNull.Value);
 
     private static BsonDocument ValidateIndex(
         IEnumerable<BsonDocument> indexes,
@@ -1721,14 +1827,25 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
     private sealed record RetryAttempt(
         string Fingerprint,
         string AttemptId,
-        RetryAttemptState Attempt,
-        RetryState State);
+        RetryAttemptState Attempt);
+
+    // Thrown by IsFullyStored when the batch's position identities are taken by other content (C1); caught once in
+    // SaveMessagesCoreInnerAsync, which starts a new lineage and saves again. Never leaves the provider.
+    private sealed class PositionCollisionException : Exception
+    {
+    }
 
     private sealed class RetryState
     {
         public int Version { get; set; } = RetryStateVersion;
 
         public Dictionary<string, RetryBatch>? Batches { get; set; } = [];
+
+        // R-028: the lineage (random, created the first time an id-less message is saved) and the next unreserved
+        // position. A fresh state gets a fresh lineage, so it can never derive an identity an earlier state used.
+        public string? Lineage { get; set; }
+
+        public long Next { get; set; }
     }
 
     private sealed class RetryBatch
@@ -1740,6 +1857,11 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
 
     private sealed class RetryAttemptState
     {
-        public Dictionary<string, string>? Ids { get; set; } = [];
+        // The lineage the positions were reserved under, and the first position reserved for the batch's messages; both
+        // null for a batch whose messages all carry an id. The attempt keeps its lineage when the session later starts a
+        // new one.
+        public string? Lineage { get; set; }
+
+        public long? Base { get; set; }
     }
 }

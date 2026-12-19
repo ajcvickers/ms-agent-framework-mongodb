@@ -11,7 +11,7 @@ informed: [Contributors]
 
 > **.NET status (2026-12-04):** Revised for .NET by R-029 / L-035 (schema version 3 stores each message as the
 > serializer's exact JSON bytes, BSON Binary) and by R-032 / L-037 (save and clear use a transaction, no reservation
-> documents), and by L-086 (schema version 4: message identity is id plus content). Still stands for
+> documents), and by L-086 (schema version 4: message identity is id plus content) and L-088 (id-less messages are identified by a reserved position). Still stands for
 > Python, which stays on schema version 2 with a structured payload and its own sequence protocol.
 
 ## Context and Problem Statement
@@ -76,7 +76,21 @@ For the .NET package only, a message's stored identity is its message id and its
 framework's history is an append-only list in which one id can recur with different content (a tool-approval request, then
 the function call it becomes); keying on the id alone rejected the second as partly stored and broke the session (R-054).
 A retry (same id, same content) derives the same identity and stays idempotent; same id with new content is a new message.
-Messages without an id keep random retry-stable ids. Schema 3 documents are rejected as incompatible. Python is unchanged
+Messages without an id are identified by a position reserved in the session's retry state (2026-12-18, L-088, R-028):
+`stable_message_id` is `"~pos:<lineage>:<position>"`, where the lineage is a random id created the first time an id-less
+message is saved and the position is reserved, with the attempt's batch, when the attempt begins; a retry of a failed or
+unknown-outcome batch, in process or from an older restored session state, derives the same identity and stays idempotent
+(the restored state must already carry the lineage, so a state persisted before the session's first id-less save starts a new lineage (limitation b)),
+and a genuine repeat reserves a later position. Content alone would drop a repeated "ok" as a retry, and the database
+`sequence` exists only after commit. The retry state is version 3 and a stored version 2 is rejected with migration
+guidance. The direct API (no session state) keeps in-process retry safety only. A stale state (restored from before a save
+that committed, or one of two forks of one state) whose batch finds other content at its positions, or finds the batch only
+partly stored there, starts a new lineage and saves once more, so the batch is appended (a message it shares with the stored
+rows, such as a re-run's user message, is stored again) instead of the session failing; identical content stays a no-op,
+each attempt keeps the lineage it reserved under, and conflicts on messages with an ID fail as before. Limitations: a process with no persisted
+session state starts a new lineage and stores a replayed batch again; two processes restoring the same state and saving the
+same content store one message; a batch retried from an older state that already reserved a later range for a different
+batch can collapse with it. Schema 3 documents are rejected as incompatible. Python is unchanged
 (the .NET payload is not claimed interoperable). Limitations: the same id and content emitted again after other content is
 skipped as a retry only when the whole batch is already stored, and otherwise fails as partly stored; a retry whose bytes
 differ (serializer or package versions) derives a different identity and is stored again, or fails as partly stored when

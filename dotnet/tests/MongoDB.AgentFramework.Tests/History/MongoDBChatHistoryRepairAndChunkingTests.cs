@@ -488,10 +488,10 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
             find.GetValue("$readPreference", new BsonDocument()).AsBsonDocument.GetValue("mode", "").AsString));
     }
 
-    // id-less messages saved through the framework keep their fallback ids through the repaired path, and the
-    // retry state is retired once the repaired save commits.
+    // id-less messages saved through the framework keep their position identities through the repaired path, and the
+    // state keeps only the cursor once the repaired save commits.
     [Fact]
-    public async Task FrameworkSaveOfIdlessMessagesThroughARepairCommitsAndRetiresRetryState()
+    public async Task FrameworkSaveOfIdlessMessagesThroughARepairCommitsAndKeepsOnlyTheCursor()
     {
         IMongoCollection<BsonDocument> real = _db.Collection(CollectionName);
         await using var provider = new MongoDBChatHistoryProvider(real, Options("s"));
@@ -508,11 +508,18 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
                 [new ChatMessage(ChatRole.Assistant, "r")]),
             default);
 
-        Assert.Equal(0, session.StateBag.Count);
+        // After the committed save only the cursor (lineage and next position) stays; no batch is pending.
+        System.Text.Json.JsonElement state = session.StateBag.Serialize().GetProperty(provider.StateKeys.Single());
+        Assert.Equal(1, session.StateBag.Count);
+        Assert.Empty(state.GetProperty("batches").EnumerateObject());
+        Assert.Equal(2L, state.GetProperty("next").GetInt64());
+        string lineage = state.GetProperty("lineage").GetString()!;
         List<BsonDocument> stored = await real.Find(Kind("message"))
             .Sort(Builders<BsonDocument>.Sort.Ascending("sequence")).ToListAsync();
         Assert.Equal([1L, 2, 3, 4], stored.Select(d => d["sequence"].ToInt64()));
-        Assert.All(stored.Skip(2), d => Assert.True(Guid.TryParse(d["stable_message_id"].AsString, out _)));
+        Assert.Equal(
+            [MongoDBChatHistoryProvider.PositionMessageId(lineage, 0), MongoDBChatHistoryProvider.PositionMessageId(lineage, 1)],
+            stored.Skip(2).Select(d => d["stable_message_id"].AsString));
         Assert.Equal(["a", "b", null, null], (await provider.GetMessagesAsync("s")).Select(m => m.MessageId));
     }
 

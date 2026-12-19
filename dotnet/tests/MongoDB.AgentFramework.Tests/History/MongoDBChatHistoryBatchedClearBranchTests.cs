@@ -117,12 +117,12 @@ public sealed class MongoDBChatHistoryBatchedClearBranchTests : HistoryRealServe
     }
 
     [Fact(Timeout = 60_000)]
-    public async Task ADriverTimeoutOnSaveLeavesTheFallbackIdsReusableByTheRetry()
+    public async Task ADriverTimeoutOnSaveLeavesTheReservedPositionReusableByTheRetry()
     {
         await PrepareAsync();
         var timeout = new TimeoutException("server selection");
         string? failedId = null;
-        // Records the fallback id the provider generated, then fails the insert before it is sent.
+        // Records the position identity the provider derived, then fails the insert before it is sent.
         var injector = FaultInjector.Over(Collection).OnCall("InsertManyAsync", 1, args =>
         {
             failedId = args.OfType<IEnumerable<BsonDocument>>().First().Single()["stable_message_id"].AsString;
