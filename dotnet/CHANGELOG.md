@@ -120,6 +120,16 @@ establish a public API compatibility baseline in the SemVer sense -- see
   retry whose serialized bytes differ (for example across serializer or package versions) is stored again, or fails as
   partly stored when only some messages differ. Schema version 3 documents are rejected when read: clear the session with
   `ClearMessagesAsync`.
+- `MongoDBChatHistoryProvider` identifies a message without a `MessageId` by a lineage and a position reserved in the session's
+  retry state (`~pos:<lineage>:<position>`) instead of a random GUID, so a batch with an unknown commit outcome that is retried
+  from the same or an older restored session state is stored once, while a genuine repeat is still stored; the restored state
+  must already carry the lineage, so a state persisted before the session's first id-less save starts a new lineage (limitation
+  below). A serialized session now carries the lineage and position after an id-less save. The retry state is version 3: a stored
+  version 2 is rejected (clear `mongodb_history_pending_batches`). Limitations: a process with no persisted state starts a new
+  lineage and stores a replayed batch again (the direct `SaveMessagesAsync` API keeps in-process retry safety only); two
+  processes restoring the same state and saving the same content store one message. A restored older or forked state whose
+  batch has different content from the rows at its positions starts a new lineage and appends the batch (a message it shares
+  with them is stored again) instead of failing; identical content stays idempotent.
 - `MongoDBAgentSessionStore.ListAsync` filters on the scope discriminator, so it uses the `session_scope_lookup` index instead of
   scanning the collection.
 - `MongoDBChatHistoryProvider.ClearMessagesAsync` no longer deletes the `_kind: "reservation"` documents that pre-release builds wrote

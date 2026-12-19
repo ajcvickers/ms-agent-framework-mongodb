@@ -126,27 +126,32 @@ public sealed class MongoDBChatHistoryDocumentSizeTests : HistoryRealServerTestB
     }
 
     [Fact]
-    public async Task ARejectedBatchLeavesNoRetryStateAndTheNextSaveStartsAtSequenceOne()
+    public async Task ARejectedBatchLeavesNoPendingBatchAndTheNextSaveStartsAtSequenceOne()
     {
         await PrepareAsync();
         await using MongoDBChatHistoryProvider provider = CreateProvider();
         var session = new SizeTestSession();
 
-        // No message ID: the attempt records a fallback ID in the session state before the size check rejects it.
+        // No message ID: the attempt reserves a position in the session state before the size check rejects it.
         await Assert.ThrowsAsync<MongoDBPersistenceException>(
             () => provider.InvokedAsync(Invoked(session, new string('a', Limit)), default).AsTask());
 
-        // A size failure is not retryable: neither an in-flight nor a failed attempt is left for the batch.
-        Assert.False(session.StateBag.TryGetValue<Dictionary<string, object>>(provider.StateKeys.Single(), out _));
-        Assert.Equal(0, session.StateBag.Count);
+        // A size failure is not retryable: neither an in-flight nor a failed attempt is left for the batch, but the
+        // reservation is burned (the cursor moved past the rejected batch's one message).
+        System.Text.Json.JsonElement state = session.StateBag.Serialize().GetProperty(provider.StateKeys.Single());
+        Assert.Empty(state.GetProperty("batches").EnumerateObject());
+        Assert.Equal(1, state.GetProperty("next").GetInt64());
+        string lineage = state.GetProperty("lineage").GetString()!;
         Assert.Empty(await AllDocumentsAsync());
 
         await provider.InvokedAsync(Invoked(session, "next"), default);
 
         BsonDocument stored = Assert.Single(await MessageDocumentsAsync());
         Assert.Equal(1L, stored["sequence"].AsInt64);
+        Assert.Equal(MongoDBChatHistoryProvider.PositionMessageId(lineage, 1), stored["stable_message_id"].AsString);
         Assert.Equal(["next"], (await provider.GetMessagesAsync("session")).Select(m => m.Text));
-        Assert.Equal(0, session.StateBag.Count);
+        Assert.Empty(session.StateBag.Serialize().GetProperty(provider.StateKeys.Single()).GetProperty("batches")
+            .EnumerateObject());
     }
 
     [Fact]

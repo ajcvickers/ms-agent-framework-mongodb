@@ -197,7 +197,7 @@ public sealed class MongoDBChatHistoryCancelAbortTests : HistoryRealServerTestBa
     // The provider's own abort can fail. Here the transaction is already aborted when the provider aborts it, so the
     // driver rejects the second abort client-side (InvalidOperationException) without sending it. The failure is
     // swallowed: the caller still sees a cancellation, and a framework save of id-less messages stays retryable, so the
-    // retry reuses the fallback id and stores the message once. The hook runs once the write inside the transaction has
+    // retry reuses the reserved position and stores the message once. The hook runs once the write inside the transaction has
     // completed on the server (for a clear, the last delete), so the provider's own check before the commit cancels.
     [Theory]
     [InlineData("save")]
@@ -255,24 +255,30 @@ public sealed class MongoDBChatHistoryCancelAbortTests : HistoryRealServerTestBa
             Assert.Single(await AllDocumentsAsync(), static d => d["_kind"] == "sequence")["sequence"].ToInt64());
         if (operation == "save")
         {
-            // A cancellation is retryable: the attempt's fallback id stays in the session state for the retry.
+            // A cancellation is retryable: the failed attempt keeps its reserved position (base 0) for the retry.
             Assert.NotNull(attemptedId);
             Assert.Equal(1, session.StateBag.Count);
-            string state = session.StateBag.Serialize().GetRawText();
-            Assert.Contains(provider.StateKeys.Single(), state, StringComparison.Ordinal);
-            Assert.Contains(attemptedId, state, StringComparison.Ordinal);
+            System.Text.Json.JsonElement state = session.StateBag.Serialize().GetProperty(provider.StateKeys.Single());
+            Assert.Equal(1L, state.GetProperty("next").GetInt64());
+            string lineage = state.GetProperty("lineage").GetString()!;
+            System.Text.Json.JsonElement failed = Assert.Single(
+                state.GetProperty("batches").EnumerateObject()).Value.GetProperty("failed");
+            Assert.Equal(0L, Assert.Single(failed.EnumerateArray()).GetProperty("base").GetInt64());
+            Assert.Equal(MongoDBChatHistoryProvider.PositionMessageId(lineage, 0), attemptedId);
 
             await provider.InvokedAsync(Invoked(session), default);
 
             List<BsonDocument> stored = await MessageDocumentsAsync();
             Assert.Equal(2, stored.Count);
             Assert.Equal(attemptedId, stored[1]["stable_message_id"].AsString);
-            // The committed retry retires the state.
-            Assert.Equal(0, session.StateBag.Count);
+            // After the committed retry only the cursor stays; no batch is pending.
+            Assert.Equal(1, session.StateBag.Count);
+            Assert.Empty(session.StateBag.Serialize().GetProperty(provider.StateKeys.Single())
+                .GetProperty("batches").EnumerateObject());
         }
     }
 
-    // One id-less message, so the save takes a fallback id from the session's retry state.
+    // One id-less message, so the save reserves a position in the session's retry state.
     private static ChatHistoryProvider.InvokedContext Invoked(AgentSession session) =>
         new(
             new MongoDBChatHistoryTransactionEdgeCaseTests.EdgeCaseAgent(),

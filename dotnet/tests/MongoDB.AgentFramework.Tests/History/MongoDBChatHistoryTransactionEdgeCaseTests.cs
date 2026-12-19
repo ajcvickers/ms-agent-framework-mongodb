@@ -33,9 +33,9 @@ public sealed class MongoDBChatHistoryTransactionEdgeCaseTests : IAsyncLifetime
         }
     }
 
-    // PersistenceTimeout through the new transaction flow, and the timed-out attempt's fallback id is reused.
+    // PersistenceTimeout through the new transaction flow, and the timed-out attempt's reserved position is reused.
     [Fact]
-    public async Task SaveBlockedOnAHeldCounterTimesOutAndTheRetryReusesItsFallbackId()
+    public async Task SaveBlockedOnAHeldCounterTimesOutAndTheRetryReusesItsReservedPosition()
     {
         IMongoCollection<BsonDocument> real = _db.Collection(CollectionName);
         await using var seed = new MongoDBChatHistoryProvider(real, Options("held"));
@@ -60,8 +60,13 @@ public sealed class MongoDBChatHistoryTransactionEdgeCaseTests : IAsyncLifetime
                 () => provider.InvokedAsync(Invoked(session, "no id"), default).AsTask());
             watch.Stop();
             Assert.True(watch.Elapsed < TimeSpan.FromSeconds(20), $"took {watch.Elapsed}");
-            Assert.Equal(1, session.StateBag.Count);   // retryable: the fallback id is kept
-            pendingIds = Guids(session.StateBag.Serialize().GetRawText());
+            // Retryable: the failed attempt stays pending with its reserved position (base 0).
+            System.Text.Json.JsonElement pending =
+                session.StateBag.Serialize().GetProperty(provider.StateKeys.Single());
+            System.Text.Json.JsonElement failedAttempts = Assert.Single(
+                pending.GetProperty("batches").EnumerateObject()).Value.GetProperty("failed");
+            Assert.Equal(0L, Assert.Single(failedAttempts.EnumerateArray()).GetProperty("base").GetInt64());
+            pendingIds = [MongoDBChatHistoryProvider.PositionMessageId(pending.GetProperty("lineage").GetString()!, 0)];
         }
         finally
         {
@@ -76,7 +81,9 @@ public sealed class MongoDBChatHistoryTransactionEdgeCaseTests : IAsyncLifetime
             .SingleAsync();
         Assert.Contains(stored["stable_message_id"].AsString, pendingIds);
         Assert.Equal(2L, stored["sequence"].ToInt64());
-        Assert.Equal(0, session.StateBag.Count);
+        Assert.Equal(1, session.StateBag.Count);
+        Assert.Empty(session.StateBag.Serialize().GetProperty(provider.StateKeys.Single()).GetProperty("batches")
+            .EnumerateObject());
     }
 
     // ClearMessagesAsync timeout through its transaction leaves the session intact.
@@ -197,10 +204,10 @@ public sealed class MongoDBChatHistoryTransactionEdgeCaseTests : IAsyncLifetime
         Assert.Equal(["a", "b"], (await provider.GetMessagesAsync("ttl")).Select(m => m.MessageId));
     }
 
-    // a mixed explicit/fallback batch whose explicit message is already stored is a conflict, writes nothing,
-    // and retires the framework retry state (spec: "conflict and retire ids").
+    // a mixed explicit/id-less batch whose explicit message is already stored is a conflict, writes nothing,
+    // and leaves only the cursor in the retry state (no pending batch).
     [Fact]
-    public async Task MixedBatchWithAnAlreadyStoredExplicitMessageIsAConflictAndRetiresRetryState()
+    public async Task MixedBatchWithAnAlreadyStoredExplicitMessageIsAConflictAndLeavesOnlyTheCursor()
     {
         IMongoCollection<BsonDocument> real = _db.Collection(CollectionName);
         await using var provider = new MongoDBChatHistoryProvider(real, Options("mixed"));
@@ -216,7 +223,10 @@ public sealed class MongoDBChatHistoryTransactionEdgeCaseTests : IAsyncLifetime
                 default).AsTask());
 
         Assert.Contains("partly stored", exception.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(0, session.StateBag.Count);
+        // No batch stays pending; the burned reservation stays as the cursor.
+        Assert.Equal(1, session.StateBag.Count);
+        Assert.Empty(session.StateBag.Serialize().GetProperty(provider.StateKeys.Single()).GetProperty("batches")
+            .EnumerateObject());
         Assert.Equal(1, await CountAsync(real, "message"));
         BsonDocument counter = await real.Find(Builders<BsonDocument>.Filter.Eq("_kind", "sequence")).SingleAsync();
         Assert.Equal(1L, counter["sequence"].ToInt64());
@@ -310,11 +320,6 @@ public sealed class MongoDBChatHistoryTransactionEdgeCaseTests : IAsyncLifetime
         Assert.Equal(1L, message["sequence"].ToInt64());
         await provider.ValidateIndexesAsync();
     }
-
-    private static string[] Guids(string text) =>
-        System.Text.RegularExpressions.Regex.Matches(
-                text, "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
-            .Cast<System.Text.RegularExpressions.Match>().Select(match => match.Value).ToArray();
 
     private static ChatHistoryProvider.InvokedContext Invoked(AgentSession session, string text) =>
         new(new EdgeCaseAgent(), session, [new ChatMessage(ChatRole.User, text)], []);
