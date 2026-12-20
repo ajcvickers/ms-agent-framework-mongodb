@@ -229,6 +229,8 @@ context.
 
 **Update 2026-12-18:** a message with a `MessageId` already gets a stable id; only an id-less message falls back to a GUID kept in the retry state. History's answer (L-088, a position reserved in persisted session state) does not transfer as is: Memory has no persisted position. Needs its own design.
 
+**Resolved 2026-12-19 (L-089):** no code change. Memory already saves its fallback ids in the session state before the insert, so a retry from a restored bag after a failure or lost reply is idempotent; a message with a `MessageId` is idempotent in any process. A retry with no surviving state, or the direct API through another provider instance, still duplicates; identical text in separate runs is stored separately. Documented in the Memory guide ("Retry identity") and pinned by real-server tests. A content-derived id was rejected because it deduplicates genuine repeats and stops a repeat refreshing retention.
+
 ### R-038: Memory stores raw messages, not facts
 
 **Severity:** question
