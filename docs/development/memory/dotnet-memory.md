@@ -70,7 +70,7 @@ The .NET physical BSON schema is lowercase:
 }
 ```
 
-Messages with framework IDs use SHA-256 of immutable scope and message ID.
+Messages with a `MessageId` use SHA-256 of immutable scope and message ID.
 Messages without IDs receive UUIDs retained only for failed attempts. Direct
 calls keep retry state in the provider instance. Framework-hook calls advertise
 `mongodb_memory_pending_batches` through `AIContextProvider.StateKeys` and use
@@ -114,6 +114,34 @@ returned messages. The provider supplies the configured untrusted-memory
 instruction only when results exist. `InvokedAsync` calls
 `StoreAIContextAsync`; the framework's input/output filters prevent recursively
 storing provider context.
+
+### Retry identity
+
+A message with a `MessageId` is stored under an id derived from its scope and `MessageId`, so storing it again from any
+process or provider instance is a no-op: the duplicate key is treated as success and not counted as newly stored. This
+holds only while the document exists (after TTL expiry or `DeleteByIdAsync` it is stored again), and the handler never
+compares content, so the same `MessageId` with different text is also a no-op. Whether a message has a `MessageId` depends on the
+Agent Framework version and the chat client, and in the cases we looked at user input had none, so check what yours
+produce. Supply `MessageId`s on the messages you need this guarantee for.
+
+A message without a `MessageId` gets a random id. For a framework-hook call the provider writes that id into the
+session `StateBag` (`mongodb_memory_pending_batches`) before the insert and reuses it when an identical batch is
+replayed. A batch is identified by its scope and each message's role, `MessageId` and text, in order. The provider does
+not persist the session: the application must serialize it after the attempt began (a bag serialized before the attempt
+has no ids and duplicates), and may then restore it in the same or another process. The guarantee covers replaying an
+identical batch, for example after a lost insert reply. A re-run in which the model answers differently is a new batch,
+so its user message is stored again (with `PersistenceFailFast` an app typically retries by re-running; with the default
+fail-open the failure is swallowed and nothing retries).
+
+A successful run removes that batch's entry only. With fail-open, a lost reply followed by a later separate run with
+identical text in the same session reuses the failed slot and merges into one memory, and failed slots for batches that
+never recur stay in the bag. Otherwise identical text stored in separate successful runs creates separate memories. The
+direct `StoreAsync` keeps its retry state in the provider instance only.
+
+A retry duplicates the memory when no state for the attempt survives: the session was never saved after the attempt
+began, a fresh session is used, or the direct API is retried through another provider instance or process. This is
+accepted: the alternatives either merge genuinely repeated messages (and stop a repeat from refreshing retention) or
+need a persisted position and content comparison that Memory does not otherwise carry.
 
 ## Errors, lifecycle, and indexes
 

@@ -682,10 +682,94 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
         Assert.Equal(0, session.StateBag.Count);
     }
 
+    [Fact]
+    public async Task ARetryFromRestoredSessionStateAfterALostInsertReplyStoresTheMemoryOnce()
+    {
+        // The insert commits on the real server and the caller then sees a connection failure (a lost reply).
+        FaultInjector injector = FaultInjector.Over(Collection).FailAfter(Insert, 1, OfflineException());
+        MongoDBMemoryProvider firstProvider = CreateProvider(injector.Collection, scope: UserScope);
+        var session = new TestSession();
+
+        await firstProvider.InvokedAsync(InvokedFor(session, "lost reply"), default);
+
+        BsonDocument committed = Assert.Single(await AllDocumentsAsync());
+        Assert.Equal(1, session.StateBag.Count);
+        var restored = new TestSession(AgentSessionStateBag.Deserialize(session.StateBag.Serialize()));
+        MongoDBMemoryProvider recreatedProvider = CreateProvider(injector.Collection, scope: UserScope);
+        await recreatedProvider.InvokedAsync(InvokedFor(restored, "lost reply"), default);
+
+        // The retry reused the failed attempt's id, so the duplicate key counted as stored.
+        Assert.Equal(2, injector.CallCount(Insert));
+        Assert.Equal(committed["_id"], Assert.Single(await AllDocumentsAsync())["_id"]);
+        Assert.Equal(0, restored.StateBag.Count);
+    }
+
+    [Fact]
+    public async Task ARetryFromAFreshSessionAfterALostInsertReplyDuplicatesAMemoryWithoutAMessageId()
+    {
+        // Pins the documented limit: with no persisted state for the attempt, an id-less message cannot be recognised.
+        FaultInjector injector = FaultInjector.Over(Collection).FailAfter(Insert, 1, OfflineException());
+        MongoDBMemoryProvider provider = CreateProvider(injector.Collection, scope: UserScope);
+
+        await provider.InvokedAsync(InvokedFor(new TestSession(), "lost reply"), default);
+        await provider.InvokedAsync(InvokedFor(new TestSession(), "lost reply"), default);
+
+        List<BsonDocument> stored = await AllDocumentsAsync();
+        Assert.Equal(2, stored.Count);
+    }
+
+    [Fact]
+    public async Task AnIdlessMessageStoredAgainAfterALostReplyThroughTheDirectApiDuplicatesAcrossProviders()
+    {
+        // Pins the documented limit: the direct API keeps its retry state in the provider instance only.
+        FaultInjector injector = FaultInjector.Over(Collection).FailAfter(Insert, 1, OfflineException());
+        MongoDBMemoryProvider first = CreateProvider(injector.Collection, scope: UserScope);
+        ChatMessage[] messages = [new(ChatRole.User, "lost reply")];
+
+        await Assert.ThrowsAsync<MongoDBPersistenceException>(() => first.StoreAsync(messages, UserScope));
+        MongoDBMemoryProvider second = CreateProvider(scope: UserScope);
+        int stored = await second.StoreAsync(messages, UserScope);
+
+        Assert.Equal(1, stored);
+        Assert.Equal(2, (await AllDocumentsAsync()).Count);
+    }
+
+    [Fact]
+    public async Task AMessageWithAnIdStoredAgainAfterALostReplyFromANewProviderIsNotDuplicated()
+    {
+        FaultInjector injector = FaultInjector.Over(Collection).FailAfter(Insert, 1, OfflineException());
+        MongoDBMemoryProvider first = CreateProvider(injector.Collection, scope: UserScope);
+        ChatMessage[] messages = [new(ChatRole.User, "lost reply") { MessageId = "msg-1" }];
+
+        await Assert.ThrowsAsync<MongoDBPersistenceException>(() => first.StoreAsync(messages, UserScope));
+        MongoDBMemoryProvider second = CreateProvider(scope: UserScope);
+        int stored = await second.StoreAsync(messages, UserScope);
+
+        Assert.Equal(0, stored);
+        Assert.Single(await AllDocumentsAsync());
+    }
+
+    [Fact]
+    public async Task IdenticalIdlessTextInSeparateSuccessfulRunsCreatesSeparateMemoriesAndLeavesNoRetryState()
+    {
+        MongoDBMemoryProvider provider = CreateProvider(scope: UserScope);
+        var session = new TestSession();
+
+        await provider.InvokedAsync(InvokedFor(session, "ok"), default);
+        await provider.InvokedAsync(InvokedFor(session, "ok"), default);
+
+        List<BsonDocument> stored = await AllDocumentsAsync();
+        Assert.Equal(2, stored.Count);
+        Assert.Equal(0, session.StateBag.Count);
+    }
+
     // ---- Helpers ----
 
     private static string[] IdsOf(object?[] args) =>
         args.OfType<IEnumerable<BsonDocument>>().First().Select(document => document["_id"].AsString).ToArray();
+
+    private static AIContextProvider.InvokedContext InvokedFor(TestSession session, string text) =>
+        new(new StubAgent(), session, [new ChatMessage(ChatRole.User, text)], []);
 
     private static MongoConnectionException OfflineException() =>
         new(
