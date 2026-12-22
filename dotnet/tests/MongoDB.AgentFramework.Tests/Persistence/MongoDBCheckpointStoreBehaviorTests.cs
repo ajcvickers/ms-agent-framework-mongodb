@@ -174,6 +174,62 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ListingQueriesProjectThePayloadOutAndStillReturnTheSameResults()
+    {
+        var writer = CreateStore();
+        // Payloads big enough that downloading them would be the dominant cost of a listing.
+        JsonElement big = JsonSerializer.SerializeToElement(new string('x', 200_000));
+        var rootExpiry = new DateTimeOffset(2090, 1, 2, 3, 4, 5, TimeSpan.Zero);
+        await writer.SaveCheckpointAsync("session-proj", "root", big, expiresAt: rootExpiry);
+        await writer.SaveCheckpointAsync("session-proj", "child-a", big, parentCheckpointId: "root");
+        await writer.SaveCheckpointAsync("session-proj", "child-b", big, parentCheckpointId: "root");
+
+        var recorder = new CommandRecorder { DatabaseName = _db.Name };
+        using MongoClient client = RecordingClients.Create(MongoTestEnvironment.Uri, recorder);
+        var store = CreateStore(collection: client.GetDatabase(_db.Name).GetCollection<BsonDocument>(CollectionName));
+
+        IEnumerable<CheckpointInfo> all = await store.RetrieveIndexAsync("session-proj");
+        IEnumerable<CheckpointInfo> children = await store.RetrieveIndexAsync(
+            "session-proj", withParent: new CheckpointInfo("session-proj", "root"));
+        MongoDBCheckpointPage firstPage = await store.ListCheckpointsAsync("session-proj", limit: 2);
+        MongoDBCheckpointPage secondPage = await store.ListCheckpointsAsync(
+            "session-proj", limit: 2, firstPage.ContinuationToken);
+
+        Assert.Equal(["root", "child-a", "child-b"], all.Select(info => info.CheckpointId));
+        Assert.Equal(["child-a", "child-b"], children.Select(info => info.CheckpointId));
+        Assert.Equal(["root", "child-a"], firstPage.Items.Select(item => item.CheckpointId));
+        Assert.Equal(["child-b"], secondPage.Items.Select(item => item.CheckpointId));
+        // The summary fields the projection keeps still arrive: the expiry set on the root, and a creation time.
+        Assert.Equal(rootExpiry, firstPage.Items[0].ExpiresAt);
+        Assert.Null(firstPage.Items[1].ExpiresAt);
+        Assert.All(firstPage.Items, item => Assert.NotEqual(default, item.CreatedAt));
+        Assert.Equal(
+            ["root", "root"],
+            secondPage.Items.Concat(firstPage.Items).Where(item => item.ParentCheckpointId is not null)
+                .Select(item => item.ParentCheckpointId!));
+
+        // Every find the listings sent carries an inclusion projection without the payload field.
+        List<BsonDocument> finds = FindCommands(recorder).ToList();
+        Assert.NotEmpty(finds);
+        Assert.All(finds, find =>
+        {
+            Assert.True(find.Contains("projection"), "a listing find has no projection: " + find);
+            BsonDocument projection = find["projection"].AsBsonDocument;
+            Assert.False(projection.Contains("checkpoint"), find.ToString());
+            Assert.True(projection.Contains("sequence"), find.ToString());
+        });
+        // The paging finds need the whole summary (and the schema marker); the max-sequence find needs only the sequence.
+        string[] summaryFields =
+            ["session_id", "checkpoint_id", "parent_checkpoint_id", "sequence", "created_at", "expires_at", "schema_version"];
+        Assert.Contains(finds, find => summaryFields.All(field => find["projection"].AsBsonDocument.Contains(field)));
+        // The max-sequence find (the only one with limit 1) projects exactly the sequence and nothing else.
+        List<BsonDocument> maxSequenceFinds = finds.Where(find => find["limit"] == 1).ToList();
+        Assert.NotEmpty(maxSequenceFinds);
+        Assert.All(maxSequenceFinds, find =>
+            Assert.Equal(new BsonDocument { { "sequence", 1 }, { "_id", 0 } }, find["projection"].AsBsonDocument));
+    }
+
+    [Fact]
     public async Task ContinuationTokenFromADifferentScopeIsRejected()
     {
         var storeA = CreateStore(tenantId: "tenant-a");
@@ -1718,6 +1774,13 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
         return clock is null
             ? new MongoDBCheckpointStore(target, options)
             : new MongoDBCheckpointStore(target, options, clock);
+    }
+
+    private static IEnumerable<BsonDocument> FindCommands(CommandRecorder recorder)
+    {
+        IReadOnlyList<string> commands = recorder.Commands;
+        IReadOnlyList<BsonDocument> documents = recorder.Documents;
+        return Enumerable.Range(0, commands.Count).Where(index => commands[index] == "find").Select(index => documents[index]);
     }
 
     private async Task<List<BsonDocument>> CheckpointDocumentsAsync() =>

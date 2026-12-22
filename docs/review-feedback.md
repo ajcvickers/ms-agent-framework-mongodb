@@ -414,6 +414,8 @@ driver's client-side standalone error (R-051). One test now runs against a real 
 
 No projection, so `RetrieveIndexAsync` fetches every checkpoint payload to read a few metadata fields.
 
+**Resolved 2026-12-22 (L-090):** the listing finds and the max-sequence find project the payload out (inclusion list); `GetLatest`, `Load` and `Retrieve` still read it.
+
 ### R-042: Session store needs an AIAgent on every call
 
 **Severity:** minor

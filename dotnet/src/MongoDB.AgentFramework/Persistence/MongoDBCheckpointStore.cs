@@ -1176,7 +1176,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
 
     /// <summary>
     /// Returns the greatest committed <c>sequence</c> in scope, or <see langword="null"/> if no checkpoint
-    /// exists. Reads only the raw <c>sequence</c> field -- unlike <see cref="ToRecord"/>/<see cref="ToSummary"/>
+    /// exists. Reads only the raw <c>sequence</c> field (the find projects everything else out) -- unlike <see cref="ToRecord"/>/<see cref="ToSummary"/>
     /// it does not validate <c>schema_version</c>, since it exists purely to capture a snapshot upper bound for
     /// <see cref="RetrieveIndexAsync"/>'s enumeration, not to surface that document's content.
     /// </summary>
@@ -1189,6 +1189,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
         {
             Sort = Builders<BsonDocument>.Sort.Descending("sequence"),
             Limit = 1,
+            Projection = Builders<BsonDocument>.Projection.Include("sequence").Exclude("_id"),
         };
         using IAsyncCursor<BsonDocument> cursor = await _collection.FindAsync(
             ScopeSessionFilter(scope, sessionId),
@@ -1201,7 +1202,8 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
     }
 
     /// <summary>
-    /// Fetches one bounded, ascending-<c>sequence</c>-ordered page of raw checkpoint documents, shared by the
+    /// Fetches one bounded, ascending-<c>sequence</c>-ordered page of raw checkpoint documents carrying the summary
+    /// fields only (the payload is projected out on the server), shared by the
     /// public <see cref="ListCheckpointsAsync"/> facade (<paramref name="maxSequenceInclusive"/> is
     /// <see langword="null"/>, so it never excludes newly committed checkpoints) and
     /// <see cref="RetrieveIndexAsync"/>'s internal multi-page loop (<paramref name="maxSequenceInclusive"/> is
@@ -1231,6 +1233,18 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
         {
             Sort = Builders<BsonDocument>.Sort.Ascending("sequence"),
             Limit = limit + 1,
+            // The listing never needs the payload (ToSummary does not read it); projecting it out is the whole point of
+            // not downloading up to a page of full checkpoint payloads to return ids (R-033). An inclusion list, so a
+            // field added to the document later is not downloaded until a caller asks for it.
+            Projection = Builders<BsonDocument>.Projection
+                .Include("session_id")
+                .Include("checkpoint_id")
+                .Include("parent_checkpoint_id")
+                .Include("sequence")
+                .Include("created_at")
+                .Include("expires_at")
+                .Include("schema_version")
+                .Exclude("_id"),
         };
         using IAsyncCursor<BsonDocument> cursor = await _collection.FindAsync(filter, findOptions, cancellationToken)
             .ConfigureAwait(false);
