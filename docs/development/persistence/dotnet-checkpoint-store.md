@@ -160,6 +160,12 @@ merely allocation order.
 - **`ListCheckpointsAsync`** returns metadata-only summaries (no payload) in
   ascending `sequence` order, bounded per call, with an opaque
   scoped/versioned/tamper-rejecting continuation token for the next page.
+  The listing queries (this method, `RetrieveIndexAsync` and its max-sequence
+  lookup) project the payload out on the server, so a listing no longer
+  transfers or decodes payloads (the server still reads each document). Of the
+  read APIs, only `GetLatestCheckpointAsync`, `LoadCheckpointAsync` and
+  `RetrieveCheckpointAsync` return it; a save that converges on an existing
+  checkpoint also reads it.
 
 Authorization scope (`tenant_id` + `workflow_id`, and `session_id` within
 that scope) is applied to every query **before** any sort, limit, or delete
