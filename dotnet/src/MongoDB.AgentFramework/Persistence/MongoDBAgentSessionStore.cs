@@ -261,7 +261,13 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
 
     private static DateTimeOffset DefaultClock() => DateTimeOffset.UtcNow;
 
-    /// <summary>Loads the authorized session snapshot, or <see langword="null"/> if absent.</summary>
+    /// <summary>
+    /// Loads the authorized session snapshot, or <see langword="null"/> if absent or logically expired (its
+    /// <c>expires_at</c> is not in the future), even when the TTL index has not yet deleted the document. A
+    /// logically expired session is treated as absent by <see cref="CreateAsync"/> (which replaces it) and by
+    /// <see cref="SetAsync"/> with an expected version (which does not find it). Expiry is judged by this
+    /// process's clock, not the server's as the TTL index does.
+    /// </summary>
     public Task<MongoDBAgentSessionRecord?> GetAsync(
         string sessionId,
         AIAgent agent,
@@ -311,7 +317,15 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
                         exception);
                 }
 
-                return document is null
+                if (document is null)
+                {
+                    return null;
+                }
+
+                // An incompatible document is reported as such whether or not it has expired; only then is a
+                // compatible, logically expired one treated as absent.
+                ValidateSchemaVersion(document);
+                return IsExpired(document, _clock())
                     ? null
                     : await ToRecordAsync(
                         document,
@@ -326,6 +340,11 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
     /// <summary>
     /// Inserts a new authorized session snapshot. Fails if a session with the same identity already exists,
     /// unless the existing snapshot's content is identical to this call's (idempotent retry convergence).
+    /// A logically expired session (its <c>expires_at</c> is not in the future) that the TTL index has not yet
+    /// deleted counts as absent: it is replaced atomically (a compare-and-swap on the version read) by the new snapshot,
+    /// whose version is the expired one's plus one, so a holder of the old version can never update or delete the
+    /// new session. Expiry is judged by this process's clock, so a fast clock can replace a session another
+    /// process still sees as live (the TTL index uses the server's clock).
     /// </summary>
     public Task<MongoDBAgentSessionRecord> CreateAsync(
         string sessionId,
@@ -380,8 +399,54 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
                 }
                 catch (MongoException exception) when (IsDuplicateKey(exception))
                 {
-                    BsonDocument? existing = await FindExistingForPersistAsync(scope, token)
-                        .ConfigureAwait(false);
+                    // A logically expired document the TTL index has not yet deleted is absent. Replace it with one
+                    // compare-and-swap on the document read (its version, and still expired), writing the next version
+                    // so a stale holder of the old version can never match the new session. The TTL reaper may delete
+                    // it between the read and the swap, so an absent document retries the insert; the loop is bounded.
+                    BsonDocument? existing = null;
+                    bool settled = false;
+                    for (int attempt = 0; attempt < MaxReplaceAttempts && !settled; attempt++)
+                    {
+                        existing = await FindExistingForPersistAsync(scope, token).ConfigureAwait(false);
+                        if (existing is null)
+                        {
+                            if (await TryInsertAsync(candidate, token).ConfigureAwait(false))
+                            {
+                                return await ToRecordAsync(candidate, codec, token).ConfigureAwait(false);
+                            }
+
+                            continue;
+                        }
+
+                        if (HasCompatibleSchema(existing) && IsExpired(existing, now))
+                        {
+                            BsonDocument replacement = candidate.DeepClone().AsBsonDocument;
+                            replacement["version"] = existing["version"].ToInt64() + 1;
+                            if (await ReplaceExpiredAsync(scope, replacement, existing, now, token).ConfigureAwait(false))
+                            {
+                                return await ToRecordAsync(replacement, codec, token).ConfigureAwait(false);
+                            }
+
+                            // Replaced or removed by someone else first: judge what is there now.
+                            continue;
+                        }
+
+                        settled = true;
+                    }
+
+                    if (!settled)
+                    {
+                        // Every attempt lost a race, so `existing` is stale or absent: judge a fresh read, never it.
+                        existing = await FindExistingForPersistAsync(scope, token).ConfigureAwait(false);
+                        if (existing is null || (HasCompatibleSchema(existing) && IsExpired(existing, now)))
+                        {
+                            throw new MongoDBConcurrencyException(
+                                "Creating the session lost repeated races with concurrent writers or the TTL index " +
+                                "at the same authorized identity. Retry the call.",
+                                exception);
+                        }
+                    }
+
                     if (existing is not null && !HasCompatibleSchema(existing))
                     {
                         throw IncompatibleSchemaException();
@@ -427,6 +492,8 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
     /// or replaces) the authorized session snapshot. When <paramref name="expectedVersion"/> is supplied, the
     /// write is an atomic compare-and-swap: it succeeds only if the stored version still matches, and a retried
     /// call whose stored result already reflects this exact content converges rather than conflicting.
+    /// A logically expired session counts as absent: with an expected version the call fails as if no session
+    /// existed (it never revives the expired one); without one it rewrites whatever is stored, as before.
     /// </summary>
     public Task<MongoDBAgentSessionRecord> SetAsync(
         string sessionId,
@@ -479,7 +546,9 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
                     Builders<BsonDocument>.Filter.Eq("framework_version", FrameworkSerializationVersion);
                 if (parsedExpectedVersion is { } expected)
                 {
-                    filter &= Builders<BsonDocument>.Filter.Eq("version", expected);
+                    // A logically expired session is not found by a versioned update; it must not be revived. (An
+                    // unconditional upsert keeps its in-place behaviour: it rewrites whatever is stored.)
+                    filter &= Builders<BsonDocument>.Filter.Eq("version", expected) & NotExpiredFilter(now);
                 }
 
                 UpdateDefinition<BsonDocument> update = Builders<BsonDocument>.Update
@@ -569,16 +638,16 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
                 // incompatible and were therefore excluded by the filter above without being mutated).
                 BsonDocument? existing = await FindExistingForPersistAsync(scope, token)
                     .ConfigureAwait(false);
-                if (existing is null)
+                if (existing is not null && !HasCompatibleSchema(existing))
+                {
+                    throw IncompatibleSchemaException();
+                }
+
+                if (existing is null || IsExpired(existing, now))
                 {
                     throw new MongoDBConcurrencyException(
                         "No session exists at the authorized identity for the expected version. " +
                         "Use CreateAsync, or SetAsync without an expected version, to create it.");
-                }
-
-                if (!HasCompatibleSchema(existing))
-                {
-                    throw IncompatibleSchemaException();
                 }
 
                 if (existing["version"].ToInt64() == parsedExpectedVersion!.Value + 1 &&
@@ -743,7 +812,7 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
                             CanonicalScopeDiscriminator(
                                 _options.TenantId, _options.ApplicationId, _options.AgentId, _options.UserId)) &
                         ScopeFilter(IsolationScope()) &
-                        NotExpiredFilter();
+                        NotExpiredFilter(_clock());
                     if (!string.IsNullOrEmpty(continuationToken))
                     {
                         filter &= Builders<BsonDocument>.Filter.Gt("session_id", continuationToken);
@@ -1013,12 +1082,95 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
 
     /// <summary>
     /// A document is not expired when it has no expiration (<c>expires_at</c> is null) or its expiration is
-    /// still in the future. Applied to <see cref="ListAsync"/> so administrative enumeration never surfaces a
-    /// session that is logically expired but has not yet been reaped by the TTL index.
+    /// still in the future (a document expiring exactly at <paramref name="now"/> is expired). Applied to
+    /// <see cref="ListAsync"/> and to the filter of <see cref="SetAsync"/> with an expected version, so neither
+    /// surfaces or revives a session that is logically expired but has not yet been reaped by the TTL index
+    /// (<see cref="GetAsync"/> and <see cref="CreateAsync"/> use <c>IsExpired</c> on the document they read).
+    /// <paramref name="now"/> comes from the store's clock.
     /// </summary>
-    private static FilterDefinition<BsonDocument> NotExpiredFilter() =>
+    private static FilterDefinition<BsonDocument> NotExpiredFilter(DateTimeOffset now) =>
         Builders<BsonDocument>.Filter.Eq("expires_at", BsonNull.Value) |
-        Builders<BsonDocument>.Filter.Gt("expires_at", DateTime.UtcNow);
+        Builders<BsonDocument>.Filter.Gt("expires_at", now.UtcDateTime);
+
+    // True when the stored document's expires_at is a date at or before "now" (the exact complement of NotExpiredFilter for
+    // a null, missing or date expires_at, at the millisecond precision the server stores).
+    private static bool IsExpired(BsonDocument document, DateTimeOffset now) =>
+        document.TryGetValue("expires_at", out BsonValue expires) &&
+        expires.BsonType == BsonType.DateTime &&
+        expires.AsBsonDateTime.MillisecondsSinceEpoch <= now.ToUnixTimeMilliseconds();
+
+    private const int MaxReplaceAttempts = 3;
+
+    // An insert for the retry after a reaper removed the document: false when the identity is taken again.
+    private async Task<bool> TryInsertAsync(BsonDocument document, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _collection.InsertOneAsync(document, cancellationToken: cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        catch (MongoException exception) when (IsDuplicateKey(exception))
+        {
+            return false;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (MongoDBIntegrationException)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is MongoException or TimeoutException)
+        {
+            throw new MongoDBPersistenceException("MongoDB Session Store persistence failed.", exception);
+        }
+    }
+
+    // Replaces the compatible, logically expired document that was read (<paramref name="existing"/>) with the given
+    // one in a single replaceOne: a compare-and-swap whose filter holds only while the stored version is the one read
+    // and expires_at is still at or before "now", so there is no delete-then-insert window and no ABA. Returns false
+    // when nothing matched (it changed, was replaced or was reaped since the read).
+    private async Task<bool> ReplaceExpiredAsync(
+        BsonDocument scope,
+        BsonDocument replacement,
+        BsonDocument existing,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        FilterDefinition<BsonDocument> filter = IdentityFilter(scope) &
+            Builders<BsonDocument>.Filter.Eq("schema_version", SchemaVersion) &
+            Builders<BsonDocument>.Filter.Eq("framework_version", FrameworkSerializationVersion) &
+            Builders<BsonDocument>.Filter.Eq("version", existing["version"].ToInt64()) &
+            Builders<BsonDocument>.Filter.Type("expires_at", BsonType.DateTime) &
+            Builders<BsonDocument>.Filter.Lte("expires_at", now.UtcDateTime);
+        try
+        {
+            ReplaceOneResult result = await _collection.ReplaceOneAsync(
+                filter,
+                replacement,
+                new ReplaceOptions { IsUpsert = false },
+                cancellationToken).ConfigureAwait(false);
+            if (!result.IsAcknowledged)
+            {
+                throw new MongoDBPersistenceException("MongoDB Session Store replace was not acknowledged.");
+            }
+
+            return result.MatchedCount > 0;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (MongoDBIntegrationException)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is MongoException or TimeoutException)
+        {
+            throw new MongoDBPersistenceException("MongoDB Session Store persistence failed.", exception);
+        }
+    }
 
     private DateTimeOffset? DefaultExpiresAt(DateTimeOffset now) =>
         _options.DefaultExpiration is { } defaultExpiration ? now + defaultExpiration : null;

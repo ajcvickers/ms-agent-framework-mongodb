@@ -137,6 +137,13 @@ establish a public API compatibility baseline in the SemVer sense -- see
   them by hand if you want the space back.
 - `MongoDBMemoryProvider.StoreAsync` ignores messages tagged by `MongoDBRAGContextProvider`, so retrieved chunks passed by a direct
   caller are not stored as memories.
+- `MongoDBAgentSessionStore` treats a logically expired session (its `expires_at` is not in the future) as absent
+  before the TTL index deletes it, which can lag. `GetAsync` returns `null` for it; `CreateAsync` replaces it
+  atomically (a compare-and-swap on the version read) with a new session whose version is the expired one's plus one,
+  instead of throwing `MongoDBConcurrencyException`; and `SetAsync` with an expected version fails as if no session
+  existed. `ListAsync` already hid such sessions. `SetAsync` without an expected version and `DeleteAsync` are
+  unchanged. Expiry is judged by the store's clock (an `expires_at` equal to the current time is expired), which can
+  differ from the server's clock that the TTL index uses.
 
 ### Removed
 

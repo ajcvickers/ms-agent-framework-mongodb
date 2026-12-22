@@ -397,6 +397,8 @@ unsafe scheme. Decide whether to allow only `http` and `https` (and what to do w
 
 TTL deletion is delayed, so expired documents can still be found.
 
+**Resolved 2026-12-22 (L-091):** `GetAsync` and the versioned `SetAsync` treat a logically expired session as absent, `CreateAsync` replaces it atomically (continuing its version); `DeleteAsync` and the unconditional `SetAsync` are unchanged.
+
 ### R-019: Checkpoint store requires transactions
 
 **Severity:** question

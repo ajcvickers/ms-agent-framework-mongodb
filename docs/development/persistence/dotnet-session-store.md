@@ -101,7 +101,33 @@ version that publishes a real session-hosting contract can add a new codec
 (or a parallel adapter over the same BSON envelope) without changing the
 store's public methods, its storage schema, or any already-stored documents.
 
-- **`CreateAsync`** inserts a new document at version `1`. A duplicate-key
+- **Logical expiry.** The TTL index deletes an expired session some time after
+  its `expires_at`, so an expired document can still be stored. `GetAsync`,
+  `ListAsync`, `CreateAsync` and `SetAsync` with an `expectedVersion` treat
+  such a session as absent (`expires_at` at or before the store's clock
+  "now"; a null `expires_at` never expires); `SetAsync` without an expected
+  version and `DeleteAsync` are unchanged and still act on the stored
+  document. The consequences are below. Callers of those reads never see an
+  expired session (a record returned by `CreateAsync`/`SetAsync` for an
+  `expiresAt` already in the past is the exception: it is returned, and then
+  hidden from the next read). The stored document stays until the TTL index
+  removes it. Expiry is judged by each process's own clock, unlike the TTL
+  index, which uses the server's: a process whose clock runs fast can see a
+  live session as expired and replace it on `CreateAsync`.
+- **`GetAsync`** returns `null` for a logically expired session (telemetry
+  reports it as empty, like an absent one). A document with an incompatible
+  `schema_version`/`framework_version` throws the migration exception below
+  whether or not it has expired.
+- **`CreateAsync`** inserts a new document at version `1`. If a compatible,
+  logically expired document is in the way, it is replaced in one atomic
+  `replaceOne` that is a compare-and-swap on the document read (its version,
+  and that it is still expired). The new session's version is the expired
+  one's plus one, so versions stay monotonic and a holder of the old version
+  cannot update or delete the new session. If the TTL index deletes the
+  document between the read and the swap, the insert is retried (a few
+  attempts at most). When the new document is not itself already expired, of
+  several racing creators exactly one replaces it and the others follow the
+  rules below against the new document. Otherwise a duplicate-key
   race is resolved by content-equality: the already-stored document's payload
   bytes must always match what this call intended to write. The expiry
   comparison then depends on how this call's effective expiry was derived:
@@ -140,7 +166,11 @@ store's public methods, its storage schema, or any already-stored documents.
   schema/framework markers are incompatible, the call throws the migration
   exception below instead of a compare-and-swap conflict. If the stored
   document differs in version or content from what this call expected, it
-  throws `MongoDBConcurrencyException`.
+  throws `MongoDBConcurrencyException`. With an `expectedVersion`, a logically
+  expired session is not found: the call throws the same "no session exists"
+  `MongoDBConcurrencyException` as for a missing session and never revives the
+  expired one. `expectedVersion: null` is unchanged: it rewrites whatever is
+  stored, expired or not.
 - **`DeleteAsync`** without `expectedVersion` is an idempotent no-op
   (`false`) when nothing matches. If the scoped document exists but its
   schema/framework markers are incompatible, `DeleteAsync` throws the
@@ -148,7 +178,8 @@ store's public methods, its storage schema, or any already-stored documents.
   supplied -- rather than deleting a document it cannot safely read first.
   With `expectedVersion` against a compatible document, a version mismatch
   throws `MongoDBConcurrencyException` rather than silently deleting (or
-  silently not deleting) the wrong version.
+  silently not deleting) the wrong version. It deletes a logically expired
+  document like any other, so erasure does not depend on the TTL index.
 - **`ListAsync`** never deserializes session content; it returns
   metadata-only summaries in ascending `session_id` order with an opaque
   continuation token, bounded to at most 10,000 items per call, and excludes
