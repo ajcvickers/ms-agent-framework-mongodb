@@ -649,6 +649,295 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task GetAsyncHidesALogicallyExpiredSessionButReturnsOnesExpiringLaterOrNever()
+    {
+        var store = CreateStore();
+        var agent = new FakeSessionAgent();
+        await store.CreateAsync("get-never", new TestSession(), agent);
+        await store.CreateAsync(
+            "get-later", new TestSession(), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(1));
+        await store.CreateAsync(
+            "get-expired", new TestSession(), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(-1));
+
+        Assert.NotNull(await store.GetAsync("get-never", agent));
+        Assert.NotNull(await store.GetAsync("get-later", agent));
+        Assert.Null(await store.GetAsync("get-expired", agent));
+        // The expired session is still stored (no TTL index here, so the reaper cannot race this test); only the read hides it.
+        Assert.Equal(3, (await DocumentsAsync()).Count);
+    }
+
+    [Fact]
+    public async Task GetAsyncAndListAsyncAgreeOnTheExpiryBoundaryOnTheStoresClock()
+    {
+        DateTimeOffset expiry = DateTimeOffset.Parse("2026-01-01T00:00:00Z", CultureInfo.InvariantCulture);
+        var clock = new MutableClock(expiry - TimeSpan.FromSeconds(1));
+        var store = CreateStore(clock: clock.Read);
+        var agent = new FakeSessionAgent();
+        await store.CreateAsync("boundary", new TestSession(), agent, expiresAt: expiry);
+
+        // Before the expiry: visible to both.
+        Assert.NotNull(await store.GetAsync("boundary", agent));
+        Assert.Single((await store.ListAsync(10)).Items);
+
+        // Exactly at the expiry: expired for both.
+        clock.Now = expiry;
+        Assert.Null(await store.GetAsync("boundary", agent));
+        Assert.Empty((await store.ListAsync(10)).Items);
+
+        clock.Now = expiry + TimeSpan.FromSeconds(1);
+        Assert.Null(await store.GetAsync("boundary", agent));
+        Assert.Empty((await store.ListAsync(10)).Items);
+    }
+
+    private static AgentSessionStateBag Bag(string value)
+    {
+        var bag = new AgentSessionStateBag();
+        bag.SetValue("value", value);
+        return bag;
+    }
+
+    private static string? ValueOf(MongoDBAgentSessionRecord? record) =>
+        record?.Session.StateBag.GetValue<string>("value");
+
+    [Fact]
+    public async Task CreateAsyncReplacesALogicallyExpiredUnreapedSessionAtomicallyWithTheNextVersion()
+    {
+        var store = CreateStore();
+        var agent = new FakeSessionAgent();
+        DateTimeOffset past = DateTimeOffset.UtcNow.AddHours(-1);
+        MongoDBAgentSessionRecord first = await store.CreateAsync(
+            "create-over-expired", new TestSession(Bag("old")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(1));
+        MongoDBAgentSessionRecord bumped = await store.SetAsync(
+            "create-over-expired", new TestSession(Bag("old2")), agent, first.Version, past);
+        Assert.Equal("2", bumped.Version);
+        Assert.Null(await store.GetAsync("create-over-expired", agent));
+        DateTimeOffset newExpiry = DateTimeOffset.UtcNow.AddHours(1);
+
+        MongoDBAgentSessionRecord created = await store.CreateAsync(
+            "create-over-expired", new TestSession(Bag("new")), agent, expiresAt: newExpiry);
+
+        // Monotonic: the expired session was at version 2, so a holder of an old version can never match the new one.
+        Assert.Equal("3", created.Version);
+        MongoDBAgentSessionRecord? loaded = await store.GetAsync("create-over-expired", agent);
+        Assert.Equal("3", loaded?.Version);
+        Assert.Equal("new", ValueOf(loaded));
+        BsonDocument stored = Assert.Single(await DocumentsAsync());
+        Assert.Equal(3L, stored["version"].ToInt64());
+        Assert.True(Math.Abs((stored["expires_at"].ToUniversalTime() - newExpiry.UtcDateTime).TotalMilliseconds) < 1);
+    }
+
+    [Fact]
+    public async Task CreateAsyncOverANonExpiredSessionWithDifferentContentStillConflicts()
+    {
+        var store = CreateStore();
+        var agent = new FakeSessionAgent();
+        await store.CreateAsync(
+            "create-over-live", new TestSession(Bag("first")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(1));
+
+        await Assert.ThrowsAsync<MongoDBConcurrencyException>(() => store.CreateAsync(
+            "create-over-live", new TestSession(Bag("second")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(2)));
+        Assert.Equal("first", ValueOf(await store.GetAsync("create-over-live", agent)));
+    }
+
+    [Fact]
+    public async Task SetAsyncWithAnExpectedVersionOnALogicallyExpiredSessionFailsAsNotFoundAndNeverRevivesIt()
+    {
+        var store = CreateStore();
+        var agent = new FakeSessionAgent();
+        MongoDBAgentSessionRecord created = await store.CreateAsync(
+            "set-expired", new TestSession(Bag("old")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(-1));
+
+        MongoDBConcurrencyException exception = await Assert.ThrowsAsync<MongoDBConcurrencyException>(() =>
+            store.SetAsync(
+                "set-expired", new TestSession(Bag("new")), agent, expectedVersion: created.Version,
+                expiresAt: DateTimeOffset.UtcNow.AddHours(1)));
+
+        Assert.Contains("No session exists", exception.Message, StringComparison.Ordinal);
+        Assert.Null(await store.GetAsync("set-expired", agent));
+        Assert.Equal(1L, Assert.Single(await DocumentsAsync())["version"].ToInt64());
+    }
+
+    [Fact]
+    public async Task SetAsyncWithoutAnExpectedVersionStillRewritesAnExpiredSessionInPlace()
+    {
+        var store = CreateStore();
+        var agent = new FakeSessionAgent();
+        await store.CreateAsync(
+            "set-upsert-expired", new TestSession(Bag("old")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(-1));
+
+        MongoDBAgentSessionRecord set = await store.SetAsync(
+            "set-upsert-expired", new TestSession(Bag("new")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(1));
+
+        // The unconditional upsert is unchanged by R-018: it rewrites whatever is stored (version incremented).
+        Assert.Equal("2", set.Version);
+        Assert.Equal("new", ValueOf(await store.GetAsync("set-upsert-expired", agent)));
+        Assert.Single(await DocumentsAsync());
+    }
+
+    [Fact]
+    public async Task DeleteAsyncStillRemovesALogicallyExpiredSessionPhysically()
+    {
+        var store = CreateStore();
+        var agent = new FakeSessionAgent();
+        MongoDBAgentSessionRecord created = await store.CreateAsync(
+            "delete-expired", new TestSession(), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(-1));
+
+        // Erasure works without a TTL index: an expired document is deleted like any other (R-018 leaves Delete as it was).
+        Assert.True(await store.DeleteAsync("delete-expired", created.Version));
+        Assert.Empty(await DocumentsAsync());
+    }
+
+    [Fact]
+    public async Task AStaleHolderOfAnExpiredSessionsVersionCannotSetOrDeleteTheSessionThatReplacedIt()
+    {
+        var store = CreateStore();
+        var agent = new FakeSessionAgent();
+        MongoDBAgentSessionRecord old = await store.CreateAsync(
+            "aba", new TestSession(Bag("old")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(-1));
+        MongoDBAgentSessionRecord replaced = await store.CreateAsync(
+            "aba", new TestSession(Bag("new")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(1));
+        Assert.NotEqual(old.Version, replaced.Version);
+
+        await Assert.ThrowsAsync<MongoDBConcurrencyException>(() =>
+            store.SetAsync("aba", new TestSession(Bag("stale")), agent, expectedVersion: old.Version));
+        await Assert.ThrowsAsync<MongoDBConcurrencyException>(() => store.DeleteAsync("aba", old.Version));
+
+        Assert.Equal("new", ValueOf(await store.GetAsync("aba", agent)));
+    }
+
+    [Fact]
+    public async Task CreateOverAnExpiredSessionTheReaperDeletesMidwayInsertsInsteadOfReportingAConflict()
+    {
+        var agent = new FakeSessionAgent();
+        await CreateStore().CreateAsync(
+            "reaped", new TestSession(Bag("old")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(-1));
+        // What the TTL reaper does: after the create has read the expired document, the document disappears.
+        FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
+            .OnCallCompleted("FindAsync", 1, async () =>
+                await _db.Collection(CollectionName).DeleteManyAsync(Builders<BsonDocument>.Filter.Empty));
+
+        MongoDBAgentSessionRecord created = await CreateStore(collection: injector.Collection).CreateAsync(
+            "reaped", new TestSession(Bag("new")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(1));
+
+        Assert.Equal("1", created.Version);
+        Assert.Equal("new", ValueOf(await CreateStore().GetAsync("reaped", agent)));
+    }
+
+    [Fact]
+    public async Task TheReplaceOfAnExpiredSessionSwapsOnTheVersionItReadSoAnInterveningChangeIsNotOverwritten()
+    {
+        var agent = new FakeSessionAgent();
+        await CreateStore().CreateAsync(
+            "cas", new TestSession(Bag("old")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(-1));
+        // After the create reads version 1, the document changes (still expired) to version 7.
+        FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
+            .OnCallCompleted("FindAsync", 1, async () =>
+                await _db.Collection(CollectionName).UpdateManyAsync(
+                    Builders<BsonDocument>.Filter.Empty, Builders<BsonDocument>.Update.Set("version", 7L)));
+
+        MongoDBAgentSessionRecord created = await CreateStore(collection: injector.Collection).CreateAsync(
+            "cas", new TestSession(Bag("new")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(1));
+
+        // The first swap (on version 1) matched nothing; the retry read version 7 and swapped on that.
+        Assert.Equal("8", created.Version);
+    }
+
+    [Fact]
+    public async Task CreateThatLosesEveryReplaceRaceReportsRepeatedRacesNotDifferentContent()
+    {
+        var agent = new FakeSessionAgent();
+        await CreateStore().CreateAsync(
+            "lost-replace", new TestSession(Bag("old")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(-1));
+        // After each of the three reads the expired document changes (version 7, 8, 9; still expired), so each swap loses.
+        IMongoCollection<BsonDocument> raw = _db.Collection(CollectionName);
+        FaultInjector injector = FaultInjector.Over(raw);
+        for (int n = 1; n <= 3; n++)
+        {
+            long version = 6 + n;
+            injector.OnCallCompleted("FindAsync", n, async () => await raw.UpdateManyAsync(
+                Builders<BsonDocument>.Filter.Empty, Builders<BsonDocument>.Update.Set("version", version)));
+        }
+
+        MongoDBConcurrencyException exception = await Assert.ThrowsAsync<MongoDBConcurrencyException>(() =>
+            CreateStore(collection: injector.Collection).CreateAsync(
+                "lost-replace", new TestSession(Bag("new")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(1)));
+
+        Assert.Contains("lost repeated races", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task CreateThatLosesEveryInsertRaceToAnIdenticalWriterConvergesOnTheFreshDocument()
+    {
+        var agent = new FakeSessionAgent();
+        DateTimeOffset expiry = DateTimeOffset.UtcNow.AddHours(1);
+        await CreateStore().CreateAsync(
+            "lost-insert", new TestSession(Bag("same")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(-1));
+        IMongoCollection<BsonDocument> raw = _db.Collection(CollectionName);
+        // Attempt 1 reads the expired document, which then disappears (reaper) so its swap loses. Attempts 2 and 3 read
+        // nothing and their inserts each lose to an identical writer. The call must judge a fresh read, not the null.
+        FaultInjector injector = FaultInjector.Over(raw)
+            .OnCallCompleted("FindAsync", 1, async () => await raw.DeleteManyAsync(Builders<BsonDocument>.Filter.Empty))
+            .OnCall("InsertOneAsync", 2, async args => await raw.InsertOneAsync(((BsonDocument)args[0]!).DeepClone().AsBsonDocument))
+            .OnCall("FindAsync", 3, async () => await raw.DeleteManyAsync(Builders<BsonDocument>.Filter.Empty))
+            .OnCall("InsertOneAsync", 3, async args => await raw.InsertOneAsync(((BsonDocument)args[0]!).DeepClone().AsBsonDocument));
+
+        MongoDBAgentSessionRecord created = await CreateStore(collection: injector.Collection).CreateAsync(
+            "lost-insert", new TestSession(Bag("same")), agent, expiresAt: expiry);
+
+        Assert.Equal("1", created.Version);
+        Assert.Equal("same", ValueOf(await CreateStore().GetAsync("lost-insert", agent)));
+    }
+
+    [Fact]
+    public async Task GetAsyncReportsAnIncompatibleSessionAsAMappingExceptionEvenWhenItHasExpired()
+    {
+        var store = CreateStore();
+        var agent = new FakeSessionAgent();
+        await store.CreateAsync("incompat-expired", new TestSession(), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(-1));
+        await SetStoredFieldAsync("schema_version", 999);
+
+        await Assert.ThrowsAsync<MongoDBMappingException>(() => store.GetAsync("incompat-expired", agent));
+        await Assert.ThrowsAsync<MongoDBMappingException>(() => store.CreateAsync(
+            "incompat-expired", new TestSession(), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(1)));
+        await Assert.ThrowsAsync<MongoDBMappingException>(() => store.SetAsync(
+            "incompat-expired", new TestSession(), agent, expectedVersion: "1"));
+    }
+
+    [Fact]
+    public async Task ConcurrentCreatesOverTheSameExpiredSessionHaveExactlyOneWinner()
+    {
+        var store = CreateStore();
+        var agent = new FakeSessionAgent();
+        await store.CreateAsync(
+            "race-expired", new TestSession(Bag("old")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(-1));
+
+        async Task<(MongoDBAgentSessionRecord? Record, Exception? Failure)> Attempt(int n)
+        {
+            try
+            {
+                return (
+                    await store.CreateAsync(
+                        "race-expired",
+                        new TestSession(Bag($"contender-{n}")),
+                        agent,
+                        expiresAt: DateTimeOffset.UtcNow.AddHours(1)),
+                    null);
+            }
+            catch (MongoDBConcurrencyException exception)
+            {
+                return (null, exception);
+            }
+        }
+
+        var results = await Task.WhenAll(Enumerable.Range(0, 8).Select(n => Task.Run(() => Attempt(n))));
+
+        MongoDBAgentSessionRecord winner = Assert.Single(results, result => result.Record is not null).Record!;
+        Assert.Equal(7, results.Count(result => result.Failure is not null));
+        Assert.Equal(2L, Assert.Single(await DocumentsAsync())["version"].ToInt64());
+        Assert.Equal(ValueOf(winner), ValueOf(await store.GetAsync("race-expired", agent)));
+    }
+
+    [Fact]
     public async Task RetrievalDeadlineElapsesOnTheStoresClock()
     {
         TimeSpan timeout = TimeSpan.FromSeconds(30);
@@ -689,7 +978,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task CreateWithDefaultExpirationRetryAfterExistingExpiryHasPassedConflicts()
+    public async Task CreateWithDefaultExpirationAfterExistingExpiryHasPassedReplacesTheExpiredSession()
     {
         var clock = new MutableClock(DateTimeOffset.Parse("2026-01-01T00:00:00Z", CultureInfo.InvariantCulture));
         var store = CreateStore(defaultExpiration: TimeSpan.FromMinutes(30), clock: clock.Read);
@@ -699,11 +988,14 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
 
         await store.CreateAsync("session-28", new TestSession(bag), agent);
 
-        // Advance the fake clock past the persisted default expiry: the existing document is logically expired,
-        // so it is not a compatible default-expiration convergence target even though the payload matches.
+        // Advance the fake clock past the persisted default expiry: the existing document is logically expired, so it
+        // is absent, not a convergence target even though the payload matches, and the create replaces it (R-018).
         clock.Now += TimeSpan.FromHours(1);
-        await Assert.ThrowsAsync<MongoDBConcurrencyException>(() =>
-            store.CreateAsync("session-28", new TestSession(bag), agent));
+        MongoDBAgentSessionRecord replaced = await store.CreateAsync("session-28", new TestSession(bag), agent);
+
+        Assert.Equal("2", replaced.Version);
+        Assert.Equal(clock.Now + TimeSpan.FromMinutes(30), replaced.ExpiresAt);
+        Assert.NotNull(await store.GetAsync("session-28", agent));
     }
 
     [Fact]
