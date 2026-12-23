@@ -22,6 +22,8 @@ establish a public API compatibility baseline in the SemVer sense -- see
   for scoped semantic conversation recall over MongoDB Vector Search.
   `MongoDBMemoryProviderOptions.DiagnoseEmptySearch` (default off) logs a warning when a search that returns nothing
   finds the Vector Search index missing, not yet queryable or failed; it adds one `listSearchIndexes` call to such searches.
+  The Memory and RAG `Ensure*` index methods create the collection when it does not exist yet, so they work on a new
+  database; the create-only methods do not.
 - `MongoDBRAGProviderOptions.DiagnoseEmptySearch` (default off) does the same for RAG: a search that returns nothing
   inspects the index or indexes its mode queries (vector, search, or both for hybrid) and logs a warning for one that is
   missing, not yet queryable or failed; it adds one `listSearchIndexes` call per inspected index to such searches.

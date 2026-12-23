@@ -62,7 +62,7 @@ these are the specification's explicitly distinct **create** / **update** /
 | `GetIndexAsync` / `GetVectorSearchIndexAsync` / `GetSearchIndexAsync` | No | `null` if the named index does not exist. |
 | `ValidateIndexAsync` / `ValidateVectorSearchIndexAsync` / `ValidateSearchIndexAsync` / `ValidateHybridAsync` | No | Read-only comparison; see below. |
 | `CreateIndexAsync` / `CreateVectorSearchIndexAsync` / `CreateSearchIndexAsync` / `CreateHybridAsync` | Yes, explicit | **Create-only**: throws `MongoDBIndexAlreadyExistsException` if the index already exists (checked both before the driver call and again if a concurrent creator wins the create race). |
-| `EnsureIndexAsync` / `EnsureVectorSearchIndexAsync` / `EnsureSearchIndexAsync` / `EnsureHybridAsync` | Yes, explicit | **Reconciliation**: creates if missing, updates if an existing index does not match the definition, then optionally waits. Idempotent under concurrent callers. |
+| `EnsureIndexAsync` / `EnsureVectorSearchIndexAsync` / `EnsureSearchIndexAsync` / `EnsureHybridAsync` | Yes, explicit | **Reconciliation**: creates if missing (creating the collection too if the server reports it missing), updates if an existing index does not match the definition, then optionally waits. Idempotent under concurrent callers. |
 | `UpdateIndexAsync` / `UpdateVectorSearchIndexAsync` / `UpdateSearchIndexAsync` | Yes, explicit | Replaces an *existing* index's definition; a missing index is an error, never silently created. |
 | `WaitUntilReadyAsync` / `WaitUntilVectorSearchIndexReadyAsync` / `WaitUntilSearchIndexReadyAsync` | No | Polls only; never creates. |
 | `DropIndexAsync` / `DropVectorSearchIndexAsync` / `DropSearchIndexAsync` | Yes, explicit | Already-absent is a successful no-op. |
@@ -230,6 +230,13 @@ index (server error 68) as a successful no-op rather than surfacing an
 "already exists" failure, and `Drop*` treats the index already being absent
 as a successful no-op.
 
+The server accepts a search index only on a collection that exists. When it
+rejects the index because the collection is missing (server error 26),
+`Ensure*` creates the collection with default options and tries once more. It
+never attempts that when the collection exists, so a provisioner without the
+`createCollection` privilege only needs it for a missing collection. Create the
+collection first if it needs its own options. `Create*` does not create it.
+
 ## Errors, privileges, and observability
 
 Every facade surfaces the same stable exception categories the rest of the
@@ -252,7 +259,7 @@ Per docs/spec/features/index-management.md's required-privileges table:
 | --- | --- | --- |
 | Memory runtime (`MongoDBMemoryProvider`) | Read/aggregate/insert on the memory collection, plus Search query permissions (and `listSearchIndexes`, only for the optional `DiagnoseEmptySearch`) | Never constructs `MongoDBMemoryIndexManager` for mutation; `ValidateVectorSearchIndexAsync` only. |
 | RAG runtime (`MongoDBRAGProvider`) | Read/aggregate on the knowledge collection, plus Search query permissions, plus `listSearchIndexes` (HybridRrf searches and the `Validate*` methods always; other modes only for the optional `DiagnoseEmptySearch`) and `buildInfo` for HybridRrf and reranking | Never constructs `MongoDBRAGIndexManager` for mutation; `ValidateSearchIndexAsync`/`ValidateHybridSearchCapabilityAsync` only. |
-| Index provisioner (deployment tooling) | List/create/update/drop Search indexes on approved collections | Constructs `MongoDBMemoryIndexManager`/`MongoDBRAGIndexManager` explicitly, typically under a distinct, more privileged connection string than the runtime provider uses. `Ensure*`/`Update*`/`Drop*`. |
+| Index provisioner (deployment tooling) | List/create/update/drop Search indexes on approved collections, plus `createCollection` if `Ensure*` runs before the collection exists | Constructs `MongoDBMemoryIndexManager`/`MongoDBRAGIndexManager` explicitly, typically under a distinct, more privileged connection string than the runtime provider uses. `Ensure*`/`Update*`/`Drop*`. |
 | Integration tests | Create/drop test-prefixed collections and indexes in an isolated database | Uses a uniquely named database per test and drops it afterwards; runs on Atlas Local (`mongodb/mongodb-atlas-local:latest`, or the image `ATLAS_LOCAL_IMAGE` names; `MONGODB_URI` points it at an existing deployment instead). |
 
 Runtime identities should **not** receive index-management privileges

@@ -148,6 +148,87 @@ public sealed class MongoDBMemoryIndexManagerRealServerTests : MemoryRealServerT
         Assert.Single(await ListRealIndexesAsync());
     }
 
+    // R-081: on a new database nothing has been stored yet, so the collection does not exist and the server rejects the
+    // index. These tests skip PrepareAsync, which is what hid it.
+    [Fact]
+    public async Task EnsureCreatesTheCollectionWhenItDoesNotExist()
+    {
+        MongoDBMemoryIndexManager manager = CreateManager();
+
+        MongoDBIndexInfo info = await manager.EnsureIndexAsync(waitUntilReady: true, timeout: TimeSpan.FromMinutes(1));
+
+        Assert.True(info.Queryable);
+        Assert.Equal([CollectionName], await (await Db.Database.ListCollectionNamesAsync()).ToListAsync());
+    }
+
+    [Fact]
+    public async Task ConcurrentEnsureCallsAllSucceedWhenTheCollectionDoesNotExist()
+    {
+        MongoDBMemoryIndexManager manager = CreateManager();
+
+        MongoDBIndexInfo[] results = await Task.WhenAll(
+            Enumerable.Range(0, 8).Select(_ => manager.EnsureIndexAsync()));
+
+        Assert.All(results, result => Assert.Equal(FacadeIndex, result.Name));
+        Assert.Single(await ListRealIndexesAsync());
+    }
+
+    // A current server accepts creating a collection that already exists with the same options. One that answers
+    // NamespaceExists instead is covered by MongoDBSearchIndexesTests.CreateMapsTheSecondMissingCollectionFailureInsteadOfLooping.
+    [Fact]
+    public async Task EnsureSucceedsWhenAnotherCallerCreatesTheCollectionFirst()
+    {
+        var injector = FaultInjector.Over(Collection);
+        injector.OnCall("Database.CreateCollectionAsync", 1, () => Db.Database.CreateCollectionAsync(CollectionName));
+        MongoDBMemoryIndexManager manager = CreateManager(injector.Collection);
+
+        MongoDBIndexInfo info = await manager.EnsureIndexAsync();
+
+        Assert.Equal(FacadeIndex, info.Name);
+        Assert.Equal(1, injector.CallCount("Database.CreateCollectionAsync"));
+    }
+
+    // A provisioner that may only manage search indexes must not start needing the createCollection privilege.
+    [Fact]
+    public async Task EnsureNeverTriesToCreateACollectionThatExists()
+    {
+        await PrepareAsync();
+        var injector = FaultInjector.Over(Collection);
+        MongoDBMemoryIndexManager manager = CreateManager(injector.Collection);
+
+        await manager.EnsureIndexAsync();
+        await manager.EnsureIndexAsync();
+
+        Assert.Equal(0, injector.CallCount("Database.CreateCollectionAsync"));
+    }
+
+    [Fact]
+    public async Task EnsureReportsAMissingPrivilegeToCreateTheCollection()
+    {
+        // Simulates an identity without createCollection: the test server runs without authentication.
+        MongoCommandException denied = ServerErrors.CommandFailed(13, "Unauthorized", "not authorized to create");
+        var injector = FaultInjector.Over(Collection).FailBefore("Database.CreateCollectionAsync", 1, denied);
+        MongoDBMemoryIndexManager manager = CreateManager(injector.Collection);
+
+        MongoDBIndexPrivilegeException exception = await Assert.ThrowsAsync<MongoDBIndexPrivilegeException>(
+            () => manager.EnsureIndexAsync());
+
+        Assert.Same(denied, exception.InnerException);
+    }
+
+    [Fact]
+    public async Task CreateOnlyDoesNotCreateAMissingCollection()
+    {
+        MongoDBMemoryIndexManager manager = CreateManager();
+
+        MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(
+            () => manager.CreateIndexAsync());
+
+        // What Ensure recognises as a missing collection, as the real server reports it.
+        Assert.Equal(26, Assert.IsType<MongoCommandException>(exception.InnerException).Code);
+        Assert.Empty(await (await Db.Database.ListCollectionNamesAsync()).ToListAsync());
+    }
+
     [Fact]
     public async Task ConcurrentDropCallsAllSucceedAsIdempotentNoOps()
     {

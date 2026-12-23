@@ -263,6 +263,28 @@ public sealed class MongoDBRAGIndexManagerRealServerTests : RAGRealServerTestBas
         Assert.Equal(2, indexes.Count);
     }
 
+    // R-081: the base class creates the collection, so these drop it to get the first run of a new database.
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task EnsureCreatesTheCollectionWhenItDoesNotExist(bool vector, bool search)
+    {
+        await Db.Database.DropCollectionAsync(CollectionName);
+        MongoDBRAGIndexManager manager = CreateManager(vector, search);
+
+        await ((vector, search) switch
+        {
+            (true, true) => manager.EnsureHybridAsync(),
+            (true, false) => manager.EnsureVectorSearchIndexAsync(),
+            _ => manager.EnsureSearchIndexAsync(),
+        });
+
+        string[] expected = [.. vector ? [VectorName] : Array.Empty<string>(), .. search ? [SearchName] : Array.Empty<string>()];
+        IReadOnlyList<MongoDBIndexInfo> indexes = await manager.ListIndexesAsync();
+        Assert.Equal(expected.Order(), indexes.Select(index => index.Name).Order());
+    }
+
     [Fact]
     public async Task CreateVectorSucceedsWhenTheIndexIsMissing()
     {

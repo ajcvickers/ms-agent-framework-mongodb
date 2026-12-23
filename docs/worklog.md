@@ -1511,3 +1511,9 @@ with `FakeTimeProvider`. Choices, made with the user:
 - **Tests (real server):** Get, List and boundary agreement; Create over an expired session (fresh content, continued version, new expiry); stale Set and Delete against the replaced session fail; concurrent creators over one expired session have one winner; a reaper deletion between the read and the replace; exhausted attempts; incompatible-schema consistency; Delete of an expired session still removes it. One existing test, `CreateWithDefaultExpirationRetryAfterExistingExpiryHasPassedConflicts`, asserted the old conflict and became `...ReplacesTheExpiredSession`.
 - **Mutation checks:** removing the version term from the replace filter, the continued version, the insert retry, the expiry guard on Get, the expiry guard on versioned Set, and the post-loop re-read each turn the matching tests red.
 - **Not verified:** `net472` at runtime; real Atlas.
+
+### L-094 · 2026-12-23 · change · Ensuring a search index creates a missing collection (R-081)
+
+- **Change:** the Memory and RAG Ensure methods create the collection when the server rejects the index because it does not exist (code 26), then try once more. Not tried up front: a provisioner that may manage search indexes but not create collections would start to fail. Create-only, update and validate are unchanged. The customer support app's own workaround is gone.
+- **Tests (real server):** Memory provider, Memory manager and RAG (vector, search, hybrid) on a missing collection, concurrent callers, an existing collection never re-created, a refused `createCollection`, create-only unchanged. Always creating the collection, and not accepting "already exists", each turns a test red; the second only in the unit test, because a current server accepts re-creating an identical collection.
+- **Not verified:** the error code on real Atlas (the message is matched as well).

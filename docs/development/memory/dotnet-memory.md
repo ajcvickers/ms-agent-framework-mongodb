@@ -160,7 +160,7 @@ backup, replica, application audit, or legal-retention copies.
 
 No constructor, direct runtime API, or framework hook provisions an index.
 `EnsureVectorSearchIndexAsync` explicitly creates the configured vector index
-with all four filter paths and can poll for readiness. After creation, polling
+(and the collection, if it does not exist yet) with all four filter paths and can poll for readiness. After creation, polling
 tolerates both temporarily missing and building index observations. Deadline
 expiry raises `MongoDBTimeoutException` with the last index state as its inner
 exception; caller cancellation always propagates.
