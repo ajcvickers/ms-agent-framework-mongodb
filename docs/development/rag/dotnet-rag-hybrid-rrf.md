@@ -280,7 +280,9 @@ Tests live under `dotnet/tests/MongoDB.AgentFramework.Tests/RAG/` and were writt
   was removed when this slice first landed; the mandatory-validation review fix (below) reintroduced a directly
   reachable `MongoDBCapabilityException` trigger through `SearchAsync` itself (missing/misconfigured index, or a
   recognized `$rankFusion`-unsupported command error), so context-adapter fail-open behavior for Hybrid capability
-  failures is now covered again via `MongoDBRAGHybridSearchFaultTests`' capability-validation tests.
+  failures is now covered again via `MongoDBRAGHybridSearchFaultTests`' capability-validation tests. A connection lost
+  during the check a search runs is not a capability finding: `SearchAsync` reports it as `MongoDBRetrievalException`, so
+  the adapter fails open (L-096). `ValidateHybridSearchCapabilityAsync` itself still reports `MongoDBCapabilityException`.
 - `MongoDBRAGContractTests` — a new
   `MandatoryFilterIsCompletelyAndIndependentlyTranslatedIntoBothHybridInputBranches` test asserting a multi-branch
   AND/OR/IN/range `MandatoryFilter` translates completely and independently into both `$vectorSearch.filter` and

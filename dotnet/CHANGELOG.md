@@ -26,6 +26,9 @@ establish a public API compatibility baseline in the SemVer sense -- see
   date and original role, instead of as separate messages with their original roles. Memories of the current
   conversation (the session of the storage scope) are left out unless `MongoDBMemoryProviderOptions.IncludeCurrentSession`
   is set.
+  When MongoDB can't be reached, Memory and RAG (every search mode) now report it as `MongoDBRetrievalException` or
+  `MongoDBPersistenceException` instead of the driver's `TimeoutException`, so an agent run goes on without recalled or
+  retrieved context instead of failing. A message too big for one document is a `MongoDBPersistenceException`.
   The Memory and RAG `Ensure*` index methods create the collection when it does not exist yet, so they work on a new
   database; the create-only methods do not.
 - `MongoDBRAGProviderOptions.DiagnoseEmptySearch` (default off) does the same for RAG: a search that returns nothing

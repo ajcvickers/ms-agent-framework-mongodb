@@ -177,6 +177,11 @@ Cancellation and configuration/mapping/index failures are never suppressed.
 At the framework boundary, operational retrieval and embedding failures return
 empty additional context with content-free logging. Operational persistence
 fails open by default; `PersistenceFailFast` propagates it.
+A deployment that can't be reached counts as operational: the driver reports a failed server
+selection as a `TimeoutException`, which is translated like a `MongoException`. The driver waits up to
+its server selection timeout (30 seconds by default) first, so set `RetrievalTimeout` and
+`PersistenceTimeout` for a shorter wait. A message whose document would be over 16 MiB is a persistence
+failure too: the whole batch is refused before anything is written.
 
 `DeleteByIdAsync` combines `_id` with scope. `ClearSessionAsync` combines a
 non-empty session with scope. `ClearUserAsync` requires user plus application
