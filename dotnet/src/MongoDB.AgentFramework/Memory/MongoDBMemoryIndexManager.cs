@@ -287,7 +287,7 @@ public sealed class MongoDBMemoryIndexManager : IAsyncDisposable
     }
 
     /// <summary>
-    /// Creates the configured index if missing, or updates it if an existing index does not match
+    /// Creates the configured index if missing (and the collection, if that is missing too), or updates it if an existing index does not match
     /// <see cref="Definition"/> (docs/spec/features/index-management.md's <c>ensure expected definition</c>
     /// operation: explicit create/update plus optional bounded polling), then optionally waits for it to become
     /// queryable. A concurrent caller's create racing this one to the same end state is a successful no-op. This
@@ -332,7 +332,7 @@ public sealed class MongoDBMemoryIndexManager : IAsyncDisposable
         CancellationToken cancellationToken)
     {
         BsonDocument index = await MongoDBSearchIndexes.EnsureAsync(
-            _collection.SearchIndexes,
+            _collection,
             Definition.IndexName,
             SearchIndexType.VectorSearch,
             VectorSearchIndexEquivalence.BuildDefinition(Definition),

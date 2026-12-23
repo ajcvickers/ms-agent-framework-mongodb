@@ -64,6 +64,30 @@ public sealed class MongoDBMemoryIndexAndReadinessRealServerTests : MemoryRealSe
         Assert.All(fields.Skip(1), f => Assert.Equal("filter", f["type"].AsString));
     }
 
+    // R-081: the first run of every app, before anything has been remembered.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EnsureCreatesTheCollectionWhenItDoesNotExist(bool waitUntilReady)
+    {
+        MongoDBMemoryProvider provider = CreateProvider();
+
+        await provider.EnsureVectorSearchIndexAsync(waitUntilReady, TimeSpan.FromMinutes(1));
+
+        Assert.Single(await ListRealIndexesAsync(), i => i["name"] == IndexName);
+        Assert.Equal([CollectionName], await (await Db.Database.ListCollectionNamesAsync()).ToListAsync());
+    }
+
+    [Fact]
+    public async Task ValidateDoesNotCreateAMissingCollection()
+    {
+        MongoDBMemoryProvider provider = CreateProvider();
+
+        await Assert.ThrowsAsync<MongoDBIndexMissingException>(() => provider.ValidateVectorSearchIndexAsync());
+
+        Assert.Empty(await (await Db.Database.ListCollectionNamesAsync()).ToListAsync());
+    }
+
     [Fact]
     public async Task ValidateRejectsMissingAndMismatchedIndexes()
     {

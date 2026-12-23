@@ -107,6 +107,8 @@ Optional: a line or two, only if the title isn't enough.
 | [R-078](#r-078-the-model-sees-neither-a-rag-sources-name-nor-its-url) | The model sees neither a RAG source's name nor its URL | minor |
 | [R-079](#r-079-atlas-automated-embedding-upstream-58-is-not-adopted-yet) | Atlas automated embedding (upstream #58) is not adopted yet | question |
 | [R-080](#r-080-every-history-clear-scanned-the-collection-for-legacy-reservations) | Every History clear scanned the collection for legacy reservations | minor |
+| [R-081](#r-081-ensuring-a-search-index-fails-when-the-collection-does-not-exist) | Ensuring a search index fails when the collection does not exist | major |
+| [R-082](#r-082-the-search-index-definition-cannot-choose-an-analyzer) | The Search index definition cannot choose an analyzer | minor |
 
 ## Cross-cutting
 
@@ -185,6 +187,8 @@ Relevance drops as conversations grow, and long ones can exceed the embedding mo
 Four scope vocabularies across features, Memory has no tenant, and identity is fixed in options (Checkpoint `WorkflowId`,
 R-015), so no type can be a shared singleton.
 
+**From the customer support app (2026-12-23):** one conversation needs three scopes built by hand (`MongoDBChatHistoryProviderOptions`, `MongoDBMemoryScope`, `MongoDBAgentSessionStoreOptions`), and listing a customer's conversations needs a session store built for that customer.
+
 ### R-039: Add DI support
 
 **Severity:** major
@@ -221,6 +225,8 @@ context.
 
 **Notes from the upstream assessment (2026-12-17, #59 B5 and #62 B9, not yet taken):** keep `created_at` in the recall projection and carry the source message id as a property (`_memory_source_message_id`) rather than reusing the original `MessageId`; render provenance (session, time) inside the R-030 recall design, not as a text prefix on the stored text; a recalled `system` or `assistant` message must not be labelled "not an instruction" while keeping its role. Decide with R-030's recall shape.
 
+**From the customer support app (2026-12-23), seen in the requests sent to the model:** recalled messages arrive after the user's new message, with their original roles, and include turns of the current conversation that History has already replayed. For "Please refund SW-1002" the last message the model got was an old assistant reply, not the request. The app needs this first.
+
 ### R-031: Memory ids are random
 
 **Severity:** minor
@@ -245,6 +251,8 @@ No extraction, consolidation or replacement of stale facts. The spec chooses thi
 
 The session id comes from the provider's options, so you need one provider instance per conversation. MAF's model is
 one provider per agent, keyed by the session.
+
+**From the customer support app (2026-12-23):** the app builds a new history provider for each conversation, and has to put the customer into `SessionId` because History has no user in its scope. MAF's own `CosmosChatHistoryProvider` takes a `Func<AgentSession?, State>` instead, with conversation, tenant and user; our Memory provider already has that shape.
 
 ### R-027: Chat History stores injected context
 
@@ -608,6 +616,24 @@ already throws for a missing or not-ready index so the diagnosis covers a regres
 
 `MongoDBMemoryProvider.EnsureVectorSearchIndexAsync` creates indexes from a runtime type. ADRs 0006 and 0016 say
 runtime providers only validate indexes.
+
+### R-081: Ensuring a search index fails when the collection does not exist
+
+**Severity:** major
+
+On a new database `MongoDBMemoryProvider.EnsureVectorSearchIndexAsync` throws `MongoDBPersistenceException`: the server rejects `createSearchIndexes` with "Collection ... does not exist". That is every app's first run, because the first memory is written later. It is not documented, and the integration tests create the collection first, so none caught it. Found by the customer support app, which now creates the collection itself. `MongoDBMemoryIndexManager` and `MongoDBRAGIndexManager` create indexes through the same helper, so they should fail the same way (read in the code, not run).
+
+**Suggested:** the Ensure methods create a missing collection; the create-only and validate methods stay as they are.
+
+**Resolved 2026-12-23 (L-094):** as suggested. The RAG failure was confirmed on a real server.
+
+### R-082: The Search index definition cannot choose an analyzer
+
+**Severity:** minor
+
+`MongoDBSearchIndexDefinition` takes field names only, so every text field gets the server's default analyzer: no stemming and no stop words. In the customer support app "Is there a warranty on wheels?" ranks the shipping article first in full-text search, because "wheels" does not match "wheel" and "a" and "on" count.
+
+**Suggested:** an optional analyzer name on the definition, compared by validation like the rest.
 
 ## Ingestion and samples
 

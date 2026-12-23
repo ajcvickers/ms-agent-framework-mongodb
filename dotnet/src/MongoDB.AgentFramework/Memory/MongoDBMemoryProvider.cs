@@ -747,7 +747,10 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
         }
     }
 
-    /// <summary>Creates the missing Vector Search index, validates it, and optionally waits.</summary>
+    /// <summary>
+    /// Creates the missing Vector Search index, and the collection if that is missing too, validates the index, and
+    /// optionally waits.
+    /// </summary>
     public Task<string> EnsureVectorSearchIndexAsync(
         bool waitUntilReady = false,
         TimeSpan? timeout = null,
@@ -773,7 +776,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
         if (index is null)
         {
             await MongoDBSearchIndexes.CreateAsync(
-                _collection.SearchIndexes,
+                _collection,
                 new CreateSearchIndexModel(
                     _options.IndexName,
                     SearchIndexType.VectorSearch,

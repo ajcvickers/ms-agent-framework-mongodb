@@ -87,6 +87,22 @@ public sealed class MongoDBSearchIndexesTests
         Assert.False(MongoDBSearchIndexes.IsNotFound(Offline()));
     }
 
+    [Theory]
+    [InlineData(26, null, "x")]
+    [InlineData(999, "NamespaceNotFound", "x")]
+    [InlineData(999, "Other", "caused by :: Collection 'db.memories' does not exist.")]
+    public void IsCollectionMissingRecognisesTheCodeTheCodeNameOrTheMessage(int code, string? codeName, string message) =>
+        Assert.True(MongoDBSearchIndexes.IsCollectionMissing(Command(code, codeName, message)));
+
+    // Any other missing thing must not lead to creating a collection.
+    [Fact]
+    public void IsCollectionMissingIsFalseForOtherServerErrorsAndForNonCommandFailures()
+    {
+        Assert.False(MongoDBSearchIndexes.IsCollectionMissing(Command(27, "IndexNotFound", "the index does not exist")));
+        Assert.False(MongoDBSearchIndexes.IsCollectionMissing(Command(999, "Other", "collection is locked")));
+        Assert.False(MongoDBSearchIndexes.IsCollectionMissing(Offline()));
+    }
+
     // ---- Index documents ----
 
     [Fact]
@@ -150,7 +166,7 @@ public sealed class MongoDBSearchIndexesTests
     {
         FaultInjector injector = InjectorFailing("CreateOneAsync", Command(code, codeName, message));
 
-        await MongoDBSearchIndexes.CreateAsync(injector.Collection.SearchIndexes, Model, MapNeverCalled, default);
+        await MongoDBSearchIndexes.CreateAsync(injector.Collection, Model, MapNeverCalled, default);
 
         // The failure was swallowed because the driver call was made (once) and failed, not because it never ran.
         Assert.Equal(1, injector.CallCount("SearchIndexes.CreateOneAsync"));
@@ -160,10 +176,39 @@ public sealed class MongoDBSearchIndexesTests
     public async Task CreateMapsAnyOtherServerFailure()
     {
         MongoCommandException failure = Command(999, "InternalError", "boom");
-        IMongoSearchIndexManager manager = ManagerFailing("CreateOneAsync", failure);
+        IMongoCollection<BsonDocument> collection = InjectorFailing("CreateOneAsync", failure).Collection;
 
         InvalidOperationException mapped = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => MongoDBSearchIndexes.CreateAsync(manager, Model, Map, default));
+            () => MongoDBSearchIndexes.CreateAsync(collection, Model, Map, default));
+
+        Assert.Same(failure, mapped.InnerException);
+    }
+
+    [Fact]
+    public async Task CreateMapsAFailureToCreateTheMissingCollection()
+    {
+        MongoCommandException failure = Command(999, "InternalError", "boom");
+        FaultInjector injector = InjectorFailing("CreateOneAsync", Command(26, "NamespaceNotFound", "x"))
+            .FailBefore("Database.CreateCollectionAsync", 1, failure);
+
+        InvalidOperationException mapped = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => MongoDBSearchIndexes.CreateAsync(injector.Collection, Model, Map, default));
+
+        Assert.Same(failure, mapped.InnerException);
+        Assert.Equal(1, injector.CallCount("SearchIndexes.CreateOneAsync"));
+    }
+
+    [Fact]
+    public async Task CreateMapsTheSecondMissingCollectionFailureInsteadOfLooping()
+    {
+        // Simulates the collection being dropped again between the two creates.
+        MongoCommandException failure = Command(26, "NamespaceNotFound", "again");
+        FaultInjector injector = InjectorFailing("CreateOneAsync", Command(26, "NamespaceNotFound", "x"))
+            .FailBefore("SearchIndexes.CreateOneAsync", 2, failure)
+            .FailBefore("Database.CreateCollectionAsync", 1, Command(48, "NamespaceExists", "x"));
+
+        InvalidOperationException mapped = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => MongoDBSearchIndexes.CreateAsync(injector.Collection, Model, Map, default));
 
         Assert.Same(failure, mapped.InnerException);
     }
@@ -171,10 +216,11 @@ public sealed class MongoDBSearchIndexesTests
     [Fact]
     public async Task CreateLetsCancellationThroughWithoutMapping()
     {
-        IMongoSearchIndexManager manager = ManagerFailing("CreateOneAsync", new OperationCanceledException());
+        IMongoCollection<BsonDocument> collection =
+            InjectorFailing("CreateOneAsync", new OperationCanceledException()).Collection;
 
         await Assert.ThrowsAsync<OperationCanceledException>(
-            () => MongoDBSearchIndexes.CreateAsync(manager, Model, MapNeverCalled, default));
+            () => MongoDBSearchIndexes.CreateAsync(collection, Model, MapNeverCalled, default));
     }
 
     [Theory]

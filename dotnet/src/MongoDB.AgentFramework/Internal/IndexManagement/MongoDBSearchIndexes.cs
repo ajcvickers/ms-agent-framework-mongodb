@@ -82,14 +82,58 @@ internal static class MongoDBSearchIndexes
     /// <summary>
     /// Creates <paramref name="model"/>, treating a concurrent creator having already created the identically
     /// named index as a successful no-op (idempotent Ensure) rather than surfacing an "already exists" failure --
-    /// the desired end state was already achieved.
+    /// the desired end state was already achieved. A missing collection is created first, because the server only
+    /// accepts a search index on a collection that exists. That happens only after the server has reported it missing,
+    /// so an identity that may manage search indexes but not create collections is unaffected when it is there.
     /// </summary>
-    public static Task CreateAsync(
-        IMongoSearchIndexManager manager,
+    public static async Task CreateAsync(
+        IMongoCollection<BsonDocument> collection,
         CreateSearchIndexModel model,
         Func<MongoException, Exception> mapException,
-        CancellationToken cancellationToken) =>
-        CreateCoreAsync(manager, model, static _ => null, mapException, cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        bool collectionMissing = false;
+        await CreateCoreAsync(
+            collection.SearchIndexes,
+            model,
+            static _ => null,
+            exception =>
+            {
+                collectionMissing = IsCollectionMissing(exception);
+                return collectionMissing ? null : mapException(exception);
+            },
+            cancellationToken).ConfigureAwait(false);
+        if (!collectionMissing)
+        {
+            return;
+        }
+
+        await CreateCollectionAsync(collection, mapException, cancellationToken).ConfigureAwait(false);
+        await CreateCoreAsync(collection.SearchIndexes, model, static _ => null, mapException, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Creates the collection; a concurrent caller having created it first is a successful no-op.</summary>
+    private static async Task CreateCollectionAsync(
+        IMongoCollection<BsonDocument> collection,
+        Func<MongoException, Exception> mapException,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await collection.Database
+                .CreateCollectionAsync(collection.CollectionNamespace.CollectionName, cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (MongoCommandException exception) when (exception.Code == 48)
+        {
+            // NamespaceExists.
+        }
+        catch (MongoException exception)
+        {
+            throw mapException(exception);
+        }
+    }
 
     /// <summary>
     /// Shared create mechanics for both the idempotent <see cref="CreateAsync"/> (used by <see cref="EnsureAsync"/>)
@@ -98,13 +142,14 @@ internal static class MongoDBSearchIndexes
     /// <paramref name="onAlreadyExists"/> returning <see langword="null"/> swallows it as a successful no-op
     /// (<see cref="CreateAsync"/>'s contract); returning a non-null exception surfaces it instead
     /// (<see cref="CreateOnlyAsync"/>'s contract, since a caller that explicitly asked to create-only must be told
-    /// something was already there rather than silently proceeding).
+    /// something was already there rather than silently proceeding). <paramref name="mapException"/> may also return
+    /// <see langword="null"/> to handle a failure itself, which <see cref="CreateAsync"/> does for a missing collection.
     /// </summary>
     private static async Task CreateCoreAsync(
         IMongoSearchIndexManager manager,
         CreateSearchIndexModel model,
         Func<MongoException, Exception?> onAlreadyExists,
-        Func<MongoException, Exception> mapException,
+        Func<MongoException, Exception?> mapException,
         CancellationToken cancellationToken)
     {
         try
@@ -115,16 +160,13 @@ internal static class MongoDBSearchIndexes
         {
             throw;
         }
-        catch (MongoException exception) when (IsAlreadyExists(exception))
+        catch (MongoException exception)
         {
-            if (onAlreadyExists(exception) is { } mapped)
+            Exception? mapped = IsAlreadyExists(exception) ? onAlreadyExists(exception) : mapException(exception);
+            if (mapped is not null)
             {
                 throw mapped;
             }
-        }
-        catch (MongoException exception)
-        {
-            throw mapException(exception);
         }
     }
 
@@ -171,7 +213,7 @@ internal static class MongoDBSearchIndexes
 
     /// <summary>
     /// The explicit reconciliation operation (docs/spec/features/index-management.md's <c>ensure expected
-    /// definition</c>): creates the index if missing, or updates it if <paramref name="canReconcile"/> reports the
+    /// definition</c>): creates the index if missing (and its collection, see <see cref="CreateAsync"/>), or updates it if <paramref name="canReconcile"/> reports the
     /// existing index is safe to automatically reconcile and <paramref name="isCompatible"/> reports it does not
     /// match. An existing index <paramref name="canReconcile"/> reports as <em>not</em> safe to reconcile (a
     /// terminal <c>Failed</c> build, or an index of the wrong type -- see <see cref="CanReconcile"/>) is never
@@ -186,7 +228,7 @@ internal static class MongoDBSearchIndexes
     /// auto-repaired.
     /// </summary>
     public static async Task<BsonDocument> EnsureAsync(
-        IMongoSearchIndexManager manager,
+        IMongoCollection<BsonDocument> collection,
         string indexName,
         SearchIndexType type,
         BsonDocument definitionDocument,
@@ -198,12 +240,13 @@ internal static class MongoDBSearchIndexes
         Func<MongoException, Exception> mapInspectionException,
         CancellationToken cancellationToken)
     {
+        IMongoSearchIndexManager manager = collection.SearchIndexes;
         BsonDocument? index = await FindAsync(manager, indexName, mapInspectionException, cancellationToken)
             .ConfigureAwait(false);
         if (index is null)
         {
             await CreateAsync(
-                manager,
+                collection,
                 new CreateSearchIndexModel(indexName, type, definitionDocument),
                 mapCreateException,
                 cancellationToken).ConfigureAwait(false);
@@ -335,6 +378,19 @@ internal static class MongoDBSearchIndexes
           (message.Contains("already exists", StringComparison.OrdinalIgnoreCase) ||
            // The loser of two overlapping creates of the same index on Atlas Local says this instead.
            message.Contains("duplicate index names", StringComparison.OrdinalIgnoreCase))));
+
+    /// <summary>
+    /// Detects the server rejecting an index because its collection does not exist (server error code
+    /// 26/"NamespaceNotFound", or an equivalent error message). Narrower than <see cref="IsNotFound"/>, which any
+    /// missing thing satisfies: only a missing collection may lead to creating one.
+    /// </summary>
+    public static bool IsCollectionMissing(Exception exception) =>
+        exception is MongoCommandException command &&
+        (command.Code == 26 ||
+         string.Equals(command.CodeName, "NamespaceNotFound", StringComparison.OrdinalIgnoreCase) ||
+         (command.ErrorMessage is { } message &&
+          message.Contains("collection", StringComparison.OrdinalIgnoreCase) &&
+          message.Contains("does not exist", StringComparison.OrdinalIgnoreCase)));
 
     /// <summary>
     /// Detects a server command failure indicating the index does not exist, used to make index dropping
