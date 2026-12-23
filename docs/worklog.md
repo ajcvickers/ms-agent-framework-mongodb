@@ -1539,3 +1539,11 @@ with `FakeTimeProvider`. Choices, made with the user:
 - **Decision (user, 2026-12-23):** a new public exception, instead of the driver's `TimeoutException` or a mapped capability, retrieval or persistence error. An outage says nothing about the index or the deployment.
 - **Change:** `MongoDBSearchIndexes` recognises a failed server selection, a lost connection and a paused connection pool before any caller's own mapping, so every Memory and RAG index method behaves the same; the RAG version check does too. A search still reports an outage as `MongoDBRetrievalException` (L-096), always with the driver's exception as the inner exception.
 - **Tests:** every index method over a real client with nothing listening, and each driver call failing both ways. All red before the change.
+
+### L-098 · 2026-12-23 · fix · Tests no longer time out waiting for search indexes on a machine with many CPUs (R-084)
+
+- **Cause (measured):** one test per logical CPU against one search service that builds two indexes at a time. On 64 CPUs the full suite failed even when the machine was nearly idle.
+- **Change:** at most 16 tests at once per process (fewer on a machine with fewer CPUs, so CI's 4-CPU hosts are unchanged); the search service builds 16 indexes at once; the container starts before the first test whenever a run includes an integration test, without `AF_TEST_PREWARM_ATLAS`; `ObservedClock` shows a timer only once it is registered. No timeout was raised and no test is retried or skipped.
+- **Which change did what (full suite, two frameworks at once, three runs each):** faster builds with 64 tests at once still failed every time; 16 tests at once with the default builds failed once, from the clock bug; both together never failed and had the shortest index waits.
+- **Not adopted:** a shorter change-stream wait in the search service (no clear gain), several containers per process, one shared index per class (R-073) and other timeouts: not needed.
+- **Verified:** repeated full runs on every framework at once, and pairs of `net11.0` runs, without a failure. The machine was less busy than in the runs that failed, so heavy load from other work is not covered by this. CI has not run it yet.

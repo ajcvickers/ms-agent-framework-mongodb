@@ -24,12 +24,15 @@ internal sealed class ObservedClock : FakeTimeProvider
 
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
+        // Registered first: a test advances the clock as soon as it sees the timer, and a timer registered after that
+        // advance would never fire.
+        ITimer timer = base.CreateTimer(callback, state, dueTime, period);
         lock (_dueTimes)
         {
             _dueTimes.Add(dueTime);
         }
 
-        return base.CreateTimer(callback, state, dueTime, period);
+        return timer;
     }
 
     /// <summary>

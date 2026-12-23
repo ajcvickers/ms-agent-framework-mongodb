@@ -47,19 +47,24 @@ contract) must pass in any order, so after touching one run, for example,
 `AF_TEST_ORDER=reverse dotnet test MongoDB.AgentFramework.slnx --framework net11.0 --filter "Category=Integration"` and the same
 with `shuffle:1`.
 
-Full loop: every test on every test target framework, needs Docker, about 3 minutes on `latest` (2 m 42 s measured 2026-12-15, with the three test targets running in parallel).
+Full loop: every test on every test target framework, needs Docker, about 3 minutes on `latest` (2 m 42 s measured 2026-12-15, with the three test targets running in parallel; about 5 minutes on a 64-CPU Windows machine, 2026-12-23, with `net472` too).
 
 ```bash
 dotnet test MongoDB.AgentFramework.slnx
 ```
 
 Integration tests (`Category=Integration`, including the end-to-end agent tests) run against an
-Atlas-local container (`latest` unless `ATLAS_LOCAL_IMAGE` says otherwise), started lazily (or before any test with `AF_TEST_PREWARM_ATLAS=1`, below), one per test process — so the full loop is safe to run in parallel with other
+Atlas-local container (`latest` unless `ATLAS_LOCAL_IMAGE` says otherwise), started before the first test when the run includes an integration test, one per test process — so the full loop is safe to run in parallel with other
 clones. With Docker unavailable they fail fast with a clear message;
 setting `MONGODB_URI` points them at an existing deployment instead (CI's weekly real-Atlas job does this).
 Per-feature `--filter` category values: `integration-memory`, `integration-history`, `integration-rag` (the
 `integration-rag-vector` job in `.github/workflows/dotnet-integration.yml`), `integration-rag-search`,
 `integration-rag-hybrid`, `integration-index-management`, `integration-persistence`.
+
+Parallelism: a test process runs at most 16 tests at once (`Infrastructure/TestRunSetup.cs`), or one per logical CPU when
+there are fewer. xUnit's own default is one per CPU, which on a 64-CPU machine made so many tests wait for a search index at
+once that they ran into their timeouts, and was not faster (R-084). `-- xUnit.MaxParallelThreads=<n>` overrides it for a run.
+If index waits time out again, look for `Queued initial syncs` and `numConcurrentInitialSyncs` in the container's log first.
 
 TTL tests set the server-wide `ttlMonitorSleepSecs` through `FastTtlMonitor` (serialised; the previous value is restored
 whether or not the wait succeeds, and a failed restore never hides a failed wait). While
@@ -69,12 +74,14 @@ the helper leaves the parameter alone and waits up to a bounded, longer time (th
 The integration-test contract (`AtlasLocalFixture`, `MongoTestEnvironment` and `RealDatabase` live in `tests/MongoDB.AgentFramework.Tests/Infrastructure/`):
 
 - Tag the test `[Trait("Category", "Integration")]` (plus its per-feature category above).
-- `await AtlasLocalFixture.EnsureStartedAsync()` before reading `MongoTestEnvironment.Uri`; the container starts
-  lazily, inside the first test that needs it, so the unit-only loop never needs Docker. With `AF_TEST_PREWARM_ATLAS=1`
-  (or `true`) the fixture starts it before any test runs instead, outside the per-test timeouts (bounded at 5 minutes; a
-  failed start fails the whole run with the fixture's exception). CI sets it for its integration runs (not the unit
-  steps): when the container starts lazily, its cold start (image pull plus container start, about a minute on CI) is
-  counted against the first tests' 30 s and 60 s timeouts. Once its own container is up (not with `MONGODB_URI`), the
+- `await AtlasLocalFixture.EnsureStartedAsync()` before reading `MongoTestEnvironment.Uri`. When the run includes a test of
+  category `Integration`, the fixture starts the container before any test runs, outside the per-test timeouts (bounded at
+  5 minutes; a failed start fails the whole run with the fixture's exception), because a cold start (image pull plus
+  container start, about a minute on CI) would otherwise count against the first tests' 30 s and 60 s timeouts. A unit-only
+  run starts nothing. `AF_TEST_PREWARM_ATLAS` forces it: `1` always starts it there (CI sets this for its integration
+  runs), `0` leaves it to the first test that needs it. The fixture also raises the number of indexes the search service
+  builds at once from 2 to 16, through a start script that it puts before the image's own (9.x images only; on 8.x it has no
+  effect). `AtlasLocalWarmUpTests` fails if a new image ignores that setting. Once its own container is up (not with `MONGODB_URI`), the
   fixture warms the search service with a throwaway vector index and prints
   `Atlas Local warm-up: first vector index queryable after N ms` (the first index on a cold mongot is slow). Its bound is
   2 minutes for a prewarmed start and 15 s for a lazy one, which runs inside the first test and so must leave most of
