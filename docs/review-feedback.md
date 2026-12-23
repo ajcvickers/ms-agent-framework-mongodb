@@ -112,6 +112,7 @@ Optional: a line or two, only if the title isn't enough.
 | [R-083](#r-083-index-management-reports-an-unreachable-server-as-a-raw-timeoutexception) | Index management reports an unreachable server as a raw TimeoutException | minor |
 | [R-084](#r-084-the-tests-time-out-waiting-for-search-indexes-on-a-machine-with-many-cpus) | The tests time out waiting for search indexes on a machine with many CPUs | major |
 | [R-085](#r-085-an-app-cannot-choose-which-messages-memory-stores) | An app cannot choose which messages Memory stores | major |
+| [R-086](#r-086-recalled-memories-have-no-score-and-no-minimum-score) | Recalled memories have no score and no minimum score | minor |
 
 ## Cross-cutting
 
@@ -182,6 +183,8 @@ conversation.
 **Severity:** major
 
 Relevance drops as conversations grow, and long ones can exceed the embedding model's token limit. No query-builder hook.
+
+**Partly addressed 2026-12-23 (L-100):** Memory has `SearchInputMessageFilter`. RAG has nothing yet.
 
 ### R-037: Unify scope and take identity from the session
 
@@ -342,6 +345,8 @@ say whether readability was weighed against Binary, and it is unchecked whether 
 Revisit for all three stores together: Binary or string, a schema or format version bump for each, the serialize and deserialize code, the
 duplicate and identity checks that compare bytes, and tests. Reading `message` in History is the case that prompted it.
 
+**From the customer support app (2026-12-23):** "open the database and look" is a natural thing to show, and every conversation is base64. A search of the stored history for a word in it found nothing.
+
 ### R-060: History index methods let a raw driver TimeoutException escape
 
 **Severity:** minor
@@ -369,6 +374,8 @@ or client adapters drop them, so the context never reaches the model. MAF's `Tex
 
 It ships in `Microsoft.Agents.AI`, already a transitive dependency, and provides the on-demand tool mode the spec
 requires.
+
+**From the customer support app (2026-12-23):** the app wrote its own `search_help` tool over `SearchAsync`, because the provider only injects results before each call. That is where the citation problem of L-099 came from: what the model sees of a result was the app's to get wrong.
 
 ### R-036: RAG filters cannot change per request
 
@@ -781,6 +788,12 @@ Full runs on the Windows development machine (64 logical CPUs, 256 GB) failed wi
 
 **Resolved 2026-12-23 (L-100):** three filter options, named as in Agent Framework's own memory provider.
 
+### R-086: Recalled memories have no score and no minimum score
+
+**Severity:** minor
+
+The framework hook always adds the `MaxResults` nearest memories, however far away they are, and leaves out their scores (`SearchAsync` returns them). In the customer support app every question therefore brings along unrelated things the customer once said, and the app cannot show why a memory was recalled. **Suggested:** an optional minimum score, and the score in each entry's `AdditionalProperties`. Left over from R-030.
+
 ### R-073: The real-server tests create and drop a database per test and contend on the shared container
 
 **Severity:** minor
@@ -826,11 +839,15 @@ fixture. **Open:** whether CI is green is only provable on CI; Evergreen's `#77`
 
 Memory stores every eligible message verbatim. Upstream #62 (ABX-104) proposed a `BeforeStore` callback (skip or transform a message) and a `MaxContentLength` limit; the 2026-12-17 assessment found problems: a transformed message is not re-checked for eligibility (a transform that returns a `tool`-role message stores a document that makes every later recall hitting it throw `MongoDBMappingException`), a transform that drops `MessageId` or is not deterministic breaks retry idempotency (R-031), and `MaxContentLength` makes one long message fail the whole turn's batch (silently under fail-open) and counts characters, the wrong unit for an embedding limit. MAF's base store filters (which we do not expose) already cover the "skip" half. **Open:** expose the MAF base store filters, a corrected `BeforeStore` (eligibility re-checked, `MessageId` preserved, determinism documented), or both. With R-030.
 
+**Partly resolved 2026-12-23 (R-085, L-100):** the base class's filters are options now. Reshaping a message before it is stored is still open.
+
 ### R-076: Memory cannot list content or delete by source message or time window
 
 **Severity:** minor
 
 Upstream #62 proposed `ListEntriesAsync` (content inside the requested scope) and `DeleteByOriginAsync` (session, user, message id and time bounds). Assessed 2026-12-17: not taken as written. `ListEntriesAsync` has no projection (every page carries embeddings) and an application-only scope would return every user's content; `DeleteByOriginAsync` rejects an empty filter but `CreatedTo = MaxValue` with an application-only scope deletes a whole application, origin ids are trimmed while scope ids are not, sub-millisecond bounds are truncated, and a store in flight can re-insert after the delete. What is genuinely new is delete by source message id and by time window. **Open, after R-037 settles the scope vocabulary:** whether Memory should offer content export or origin deletion at all, and if so narrow methods with a minimum scope, a projection, millisecond-normalised bounds and documented race semantics; Python parity or an ADR 0009 exception.
+
+**From the customer support app (2026-12-23):** a customer should be able to see and delete what is remembered about them. Deleting works (`DeleteByIdAsync`, `ClearUserAsync`); `ListAsync` returns no text, so there is nothing to show them.
 
 ### R-077: Memory's store catches only MongoException
 
