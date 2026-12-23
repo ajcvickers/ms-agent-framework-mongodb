@@ -111,6 +111,7 @@ Optional: a line or two, only if the title isn't enough.
 | [R-082](#r-082-the-search-index-definition-cannot-choose-an-analyzer) | The Search index definition cannot choose an analyzer | minor |
 | [R-083](#r-083-index-management-reports-an-unreachable-server-as-a-raw-timeoutexception) | Index management reports an unreachable server as a raw TimeoutException | minor |
 | [R-084](#r-084-the-tests-time-out-waiting-for-search-indexes-on-a-machine-with-many-cpus) | The tests time out waiting for search indexes on a machine with many CPUs | major |
+| [R-085](#r-085-an-app-cannot-choose-which-messages-memory-stores) | An app cannot choose which messages Memory stores | major |
 
 ## Cross-cutting
 
@@ -769,6 +770,16 @@ Full runs on the Windows development machine (64 logical CPUs, 256 GB) failed wi
 **Root cause (measured 2026-12-23):** not mainly the load of other work, as first assumed. xUnit runs one test per logical CPU, so 64 at once here, against one Atlas Local container whose search service builds two indexes at a time by default, whatever the machine (`numConcurrentInitialSyncs` in its log), and one build is mostly fixed waiting. Tests queued for longer than their 30 s and 60 s timeouts. With 64 at once the full suite failed even on a nearly idle machine, also with faster index builds. Two more causes: the container started inside the first test's timeout unless `AF_TEST_PREWARM_ATLAS` was set (R-074), and `ObservedClock` showed a timer before it was registered, so a test could advance the clock too early and wait forever.
 
 **Resolved 2026-12-23 (L-098).** The pinned and the `latest` image have the same search service version, so the image was not a factor.
+
+### R-085: An app cannot choose which messages Memory stores
+
+**Severity:** major
+
+`MongoDBMemoryProvider` stores every user, assistant and system message of a turn. The base class `AIContextProvider` takes three filters (the input used for recall, and the request and response messages to store), but no constructor or option of ours passes them on.
+
+**From the customer support app with a real model (2026-12-23):** a customer asked a question about the warranty that an earlier conversation had answered. The model got its own old answer back as a memory, did not call `search_help`, and repeated the answer with the old citation. If the policy had changed in between, the customer would have been told the old one. The app wants to remember what the customer said, not what the assistant answered.
+
+**Resolved 2026-12-23 (L-100):** three filter options, named as in Agent Framework's own memory provider.
 
 ### R-073: The real-server tests create and drop a database per test and contend on the shared container
 

@@ -1,3 +1,5 @@
+using Microsoft.Extensions.AI;
+
 namespace MongoDB.AgentFramework;
 
 /// <summary>Configuration for <see cref="MongoDBMemoryProvider"/>.</summary>
@@ -54,6 +56,30 @@ public sealed class MongoDBMemoryProviderOptions
     /// <see cref="MongoDBMemoryProvider.SearchAsync"/>.
     /// </summary>
     public bool IncludeCurrentSession { get; set; }
+
+    /// <summary>
+    /// Gets or sets which of the run's messages make up the text the framework hook searches for. The default,
+    /// <see langword="null"/>, takes the caller's own messages. A filter replaces that default, so it is also given
+    /// messages from chat history and other context providers. When it returns nothing, nothing is recalled. The direct
+    /// <see cref="MongoDBMemoryProvider.SearchAsync"/> does not use it.
+    /// </summary>
+    public Func<IEnumerable<ChatMessage>, IEnumerable<ChatMessage>>? SearchInputMessageFilter { get; set; }
+
+    /// <summary>
+    /// Gets or sets which of the run's request messages the framework hook stores as memories. The default,
+    /// <see langword="null"/>, stores the caller's own messages. A filter replaces that default, so it is also given
+    /// messages from chat history and other context providers, and storing those again duplicates them. Recalled memories
+    /// are never stored, whatever it returns. The direct <see cref="MongoDBMemoryProvider.StoreAsync"/> does not use it.
+    /// </summary>
+    public Func<IEnumerable<ChatMessage>, IEnumerable<ChatMessage>>? StorageInputRequestMessageFilter { get; set; }
+
+    /// <summary>
+    /// Gets or sets which of the run's response messages the framework hook stores as memories. The default,
+    /// <see langword="null"/>, stores them all. Return none to remember only what the user said: a recalled answer can
+    /// otherwise stand in for a fresh one, so the model may repeat it instead of calling a tool or searching again. The
+    /// direct <see cref="MongoDBMemoryProvider.StoreAsync"/> does not use it.
+    /// </summary>
+    public Func<IEnumerable<ChatMessage>, IEnumerable<ChatMessage>>? StorageInputResponseMessageFilter { get; set; }
 
     /// <summary>Gets or sets whether adapter persistence failures propagate.</summary>
     public bool PersistenceFailFast { get; set; }
@@ -143,6 +169,9 @@ public sealed class MongoDBMemoryProviderOptions
             Similarity = Similarity,
             ContextPrompt = ContextPrompt,
             IncludeCurrentSession = IncludeCurrentSession,
+            SearchInputMessageFilter = SearchInputMessageFilter,
+            StorageInputRequestMessageFilter = StorageInputRequestMessageFilter,
+            StorageInputResponseMessageFilter = StorageInputResponseMessageFilter,
             PersistenceFailFast = PersistenceFailFast,
             RetrievalTimeout = RetrievalTimeout,
             PersistenceTimeout = PersistenceTimeout,

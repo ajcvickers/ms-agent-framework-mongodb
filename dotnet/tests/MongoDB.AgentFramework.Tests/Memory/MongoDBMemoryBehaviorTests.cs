@@ -520,6 +520,46 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
     }
 
     [Fact]
+    public async Task TheStorageFiltersChooseWhatIsRemembered()
+    {
+        MongoDBMemoryProvider provider = CreateProvider(scope: UserScope, options: new MongoDBMemoryProviderOptions
+        {
+            StorageInputRequestMessageFilter = static messages => messages.Where(static message => message.Text != "my card number"),
+            StorageInputResponseMessageFilter = static messages => messages.Where(static message => message.Text != "an old policy"),
+        });
+
+        await provider.InvokedAsync(
+            new AIContextProvider.InvokedContext(
+                new StubAgent(),
+                null,
+                [new ChatMessage(ChatRole.User, "my bike"), new ChatMessage(ChatRole.User, "my card number")],
+                [new ChatMessage(ChatRole.Assistant, "a nice bike"), new ChatMessage(ChatRole.Assistant, "an old policy")]),
+            default);
+
+        Assert.Equal(["a nice bike", "my bike"], (await AllDocumentsAsync()).Select(static d => d["content"].AsString).Order());
+    }
+
+    // A filter replaces the framework's own, which is what otherwise keeps recalled memories out.
+    [Fact]
+    public async Task RecalledMemoriesAreNotStoredAgainWhateverTheFilterReturns()
+    {
+        MongoDBMemoryProvider provider = CreateProvider(scope: UserScope, options: new MongoDBMemoryProviderOptions
+        {
+            StorageInputRequestMessageFilter = static messages => messages,
+        });
+        var recalled = new ChatMessage(ChatRole.User, "recalled")
+        {
+            AdditionalProperties = new AdditionalPropertiesDictionary { [MongoDBMemoryProvider.GeneratedTagKey] = true },
+        };
+
+        await provider.InvokedAsync(
+            new AIContextProvider.InvokedContext(new StubAgent(), null, [new ChatMessage(ChatRole.User, "my bike"), recalled], []),
+            default);
+
+        Assert.Equal("my bike", Assert.Single(await AllDocumentsAsync())["content"].AsString);
+    }
+
+    [Fact]
     public async Task FrameworkRetrievalFailsOpenButCancellationDoesNot()
     {
         FaultInjector injector = FaultInjector.Over(Collection).FailBefore(Aggregate, 1, OfflineException());
