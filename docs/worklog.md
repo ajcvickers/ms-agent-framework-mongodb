@@ -1547,3 +1547,11 @@ with `FakeTimeProvider`. Choices, made with the user:
 - **Which change did what (full suite, two frameworks at once, three runs each):** faster builds with 64 tests at once still failed every time; 16 tests at once with the default builds failed once, from the clock bug; both together never failed and had the shortest index waits.
 - **Not adopted:** a shorter change-stream wait in the search service (no clear gain), several containers per process, one shared index per class (R-073) and other timeouts: not needed.
 - **Verified:** repeated full runs on every framework at once, and pairs of `net11.0` runs, without a failure. The machine was less busy than in the runs that failed, so heavy load from other work is not covered by this. CI has not run it yet.
+
+### L-100 · 2026-12-23 · feat · An app can choose which messages Memory searches for and stores (R-085)
+
+- **Decision (user, 2026-12-23):** expose the base class's message filters as options, and let the support app remember only what the customer says.
+- **Change:** `SearchInputMessageFilter`, `StorageInputRequestMessageFilter` and `StorageInputResponseMessageFilter` on `MongoDBMemoryProviderOptions`, with the names, type and defaults of `ChatHistoryMemoryProviderOptions`. Unset, nothing changes.
+- **Noted:** a filter replaces the framework's default, so it also sees messages from chat history and other providers. Recalled memories are still never stored again.
+- **Verified with a real model:** the same question in two conversations. The second recalled how the customer rides, searched the help centre again and linked the article.
+- **Trade-off in the app:** it no longer remembers what the assistant told a customer. Answers stored before this change stay until they expire.

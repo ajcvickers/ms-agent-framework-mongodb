@@ -144,7 +144,10 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
         int vectorDimensions,
         Func<AgentSession?, State> stateFactory,
         ILogger<MongoDBMemoryProvider>? logger)
-        : base()
+        : base(
+            prepared.Value.Options.SearchInputMessageFilter,
+            prepared.Value.Options.StorageInputRequestMessageFilter,
+            prepared.Value.Options.StorageInputResponseMessageFilter)
     {
         _options = prepared.Value.Options;
         _indexDefinition = prepared.Value.IndexDefinition;

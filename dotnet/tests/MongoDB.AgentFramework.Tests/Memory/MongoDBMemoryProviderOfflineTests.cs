@@ -375,6 +375,45 @@ public sealed class MongoDBMemoryProviderOfflineTests
         Assert.Equal(attempts[0], attempts[2]);
     }
 
+    [Fact]
+    public async Task TheSearchFilterChoosesTheTextToSearchFor()
+    {
+        (MongoDBMemoryProvider provider, FaultInjector injector, RecordingEmbeddingGenerator embeddings) = Create(
+            rules => rules.FailBefore(Aggregate, 1, Offline()),
+            new MongoDBMemoryProviderOptions { SearchInputMessageFilter = static messages => messages.TakeLast(1) });
+
+        await provider.InvokingAsync(
+            new AIContextProvider.InvokingContext(
+                new StubAgent(),
+                null,
+                new AIContext { Messages = [new ChatMessage(ChatRole.User, "first"), new ChatMessage(ChatRole.User, "last")] }),
+            default);
+
+        Assert.Equal(["last"], Assert.Single(embeddings.Calls));
+        Assert.Equal(1, injector.CallCount(Aggregate));
+    }
+
+    [Fact]
+    public async Task FiltersThatReturnNothingNeitherSearchNorStore()
+    {
+        (MongoDBMemoryProvider provider, FaultInjector injector, RecordingEmbeddingGenerator embeddings) = Create(
+            options: new MongoDBMemoryProviderOptions
+            {
+                SearchInputMessageFilter = static _ => [],
+                StorageInputRequestMessageFilter = static _ => [],
+                StorageInputResponseMessageFilter = static _ => [],
+            });
+
+        AssertNoMemories(await provider.InvokingAsync(Invoking("query"), default));
+        await provider.InvokedAsync(
+            new AIContextProvider.InvokedContext(
+                new StubAgent(), null, [new ChatMessage(ChatRole.User, "said")], [new ChatMessage(ChatRole.Assistant, "answered")]),
+            default);
+
+        Assert.Empty(embeddings.Calls);
+        Assert.Empty(injector.Calls);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

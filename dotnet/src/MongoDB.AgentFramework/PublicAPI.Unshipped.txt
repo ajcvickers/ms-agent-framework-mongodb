@@ -365,8 +365,14 @@ MongoDB.AgentFramework.MongoDBMemoryProviderOptions.Retention.get -> System.Time
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.Retention.set -> void
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.RetrievalTimeout.get -> System.TimeSpan?
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.RetrievalTimeout.set -> void
+MongoDB.AgentFramework.MongoDBMemoryProviderOptions.SearchInputMessageFilter.get -> System.Func<System.Collections.Generic.IEnumerable<Microsoft.Extensions.AI.ChatMessage!>!, System.Collections.Generic.IEnumerable<Microsoft.Extensions.AI.ChatMessage!>!>?
+MongoDB.AgentFramework.MongoDBMemoryProviderOptions.SearchInputMessageFilter.set -> void
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.Similarity.get -> string!
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.Similarity.set -> void
+MongoDB.AgentFramework.MongoDBMemoryProviderOptions.StorageInputRequestMessageFilter.get -> System.Func<System.Collections.Generic.IEnumerable<Microsoft.Extensions.AI.ChatMessage!>!, System.Collections.Generic.IEnumerable<Microsoft.Extensions.AI.ChatMessage!>!>?
+MongoDB.AgentFramework.MongoDBMemoryProviderOptions.StorageInputRequestMessageFilter.set -> void
+MongoDB.AgentFramework.MongoDBMemoryProviderOptions.StorageInputResponseMessageFilter.get -> System.Func<System.Collections.Generic.IEnumerable<Microsoft.Extensions.AI.ChatMessage!>!, System.Collections.Generic.IEnumerable<Microsoft.Extensions.AI.ChatMessage!>!>?
+MongoDB.AgentFramework.MongoDBMemoryProviderOptions.StorageInputResponseMessageFilter.set -> void
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.Validate() -> void
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.VectorFieldName.get -> string!
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.VectorFieldName.set -> void

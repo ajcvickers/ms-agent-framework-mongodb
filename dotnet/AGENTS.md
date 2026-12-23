@@ -47,7 +47,7 @@ contract) must pass in any order, so after touching one run, for example,
 `AF_TEST_ORDER=reverse dotnet test MongoDB.AgentFramework.slnx --framework net11.0 --filter "Category=Integration"` and the same
 with `shuffle:1`.
 
-Full loop: every test on every test target framework, needs Docker, about 3 minutes on `latest` (2 m 42 s measured 2026-12-15, with the three test targets running in parallel; about 5 minutes on a 64-CPU Windows machine, 2026-12-23, with `net472` too).
+Full loop: every test on every test target framework, needs Docker, about 3 minutes on `latest` (2 m 42 s measured 2026-12-15, with the three test targets running in parallel; about 4 minutes on a quiet 64-CPU Windows machine and 5 on a busy one, 2026-12-23, with `net472` too).
 
 ```bash
 dotnet test MongoDB.AgentFramework.slnx
@@ -186,8 +186,8 @@ Atlas, where they may need to be longer.
 
 `net472` runtime tests, Windows only and manual: `scripts/run-net472-tests.ps1` runs the `net472` tests. CI's Windows job
 runs only `Category!=Integration` and has no Docker. It needs Docker Desktop in Linux-container mode, or `-MongoUri`;
-otherwise leave `MONGODB_URI` unset. It has not been run yet (PowerShell is not installed on the dev machine), so treat the
-first Windows run as its test.
+otherwise leave `MONGODB_URI` unset. On Windows a plain
+`dotnet test MongoDB.AgentFramework.slnx` runs them as well.
 
 Coverage (coverlet; writes one `coverage.cobertura.xml` per test project and target framework):
 
