@@ -252,9 +252,7 @@ public sealed class MongoDBRAGSearchIndexValidationTests : RAGRealServerTestBase
         injector.FailBefore(
             List,
             1,
-            new MongoConnectionException(
-                new ConnectionId(new ServerId(new ClusterId(), new DnsEndPoint("localhost", 27017))),
-                "offline"));
+            ServerErrors.CommandFailed(999, "InternalError", "boom"));
         MongoDBRAGProvider provider = CreateSearchProvider(injector.Collection);
 
         await Assert.ThrowsAsync<MongoDBCapabilityException>(() => provider.ValidateSearchIndexAsync());

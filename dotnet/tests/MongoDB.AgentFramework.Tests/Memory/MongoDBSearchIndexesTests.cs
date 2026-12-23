@@ -321,6 +321,55 @@ public sealed class MongoDBSearchIndexesTests
             () => MongoDBSearchIndexes.FindAsync(manager, "idx", MapNeverCalled, default));
     }
 
+    // An outage says nothing about the index or the deployment, so the callers' own mapping never sees it.
+    [Theory]
+    [MemberData(nameof(Outages))]
+    public async Task EveryCallReportsAnUnreachableServerAsAConnectionFailure(string method, string kind)
+    {
+        Exception outage = kind == "lost" ? Offline() : new TimeoutException("no server selected");
+        FaultInjector injector = method == "Database.CreateCollectionAsync"
+            ? InjectorFailing("CreateOneAsync", Command(26, "NamespaceNotFound", "x")).FailBefore(method, 1, outage)
+            : FaultInjector.Over(LazyCollection.Create()).FailBefore(method, 1, outage);
+        IMongoSearchIndexManager manager = injector.Collection.SearchIndexes;
+        Func<Task>[] calls = method switch
+        {
+            "SearchIndexes.ListAsync" =>
+            [
+                () => MongoDBSearchIndexes.FindAsync(manager, "idx", MapNeverCalled, default),
+                () => MongoDBSearchIndexes.ListAllAsync(manager, MapNeverCalled, default),
+            ],
+            "SearchIndexes.DropOneAsync" => [() => MongoDBSearchIndexes.DropAsync(manager, "idx", MapNeverCalled, default)],
+            "SearchIndexes.UpdateAsync" =>
+                [() => MongoDBSearchIndexes.UpdateAsync(manager, "idx", new BsonDocument(), MapNeverCalled, default)],
+            _ => [() => MongoDBSearchIndexes.CreateAsync(injector.Collection, Model, MapNeverCalled, default)],
+        };
+        if (calls.Length == 2)
+        {
+            injector.FailBefore(method, 2, outage);
+        }
+
+        foreach (Func<Task> call in calls)
+        {
+            MongoDBConnectionException failure = await Assert.ThrowsAsync<MongoDBConnectionException>(call);
+            Assert.Same(outage, failure.InnerException);
+        }
+    }
+
+    public static TheoryData<string, string> Outages()
+    {
+        var data = new TheoryData<string, string>();
+        foreach (string kind in new[] { "lost", "unselected" })
+        {
+            data.Add("SearchIndexes.ListAsync", kind);
+            data.Add("SearchIndexes.CreateOneAsync", kind);
+            data.Add("Database.CreateCollectionAsync", kind);
+            data.Add("SearchIndexes.UpdateAsync", kind);
+            data.Add("SearchIndexes.DropOneAsync", kind);
+        }
+
+        return data;
+    }
+
     private static MongoCommandException Command(int code, string? codeName, string message) =>
         codeName is null ? ServerErrors.CommandFailed(code, message) : ServerErrors.CommandFailed(code, codeName, message);
 }

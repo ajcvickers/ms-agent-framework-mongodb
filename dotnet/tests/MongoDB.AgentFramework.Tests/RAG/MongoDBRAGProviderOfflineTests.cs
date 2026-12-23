@@ -213,7 +213,7 @@ public sealed class MongoDBRAGProviderOfflineTests
 
         MongoDBRetrievalException failure = await Assert.ThrowsAsync<MongoDBRetrievalException>(() => provider.SearchAsync("query"));
 
-        Assert.Same(offline, failure.InnerException?.InnerException);
+        Assert.Same(offline, failure.InnerException);
         await AssertSuppliesNothingAsync(provider);
     }
 

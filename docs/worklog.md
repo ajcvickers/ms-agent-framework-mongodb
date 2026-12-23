@@ -1533,3 +1533,9 @@ with `FakeTimeProvider`. Choices, made with the user:
 - **Memory store:** a document over 16 MiB is refused before the write, as in the other stores (R-049); any failure ends the retry attempt, so the next one reuses its ids. An exception that is neither a driver failure nor a timeout keeps its type and still reaches the caller.
 - **Tests:** a real client with nothing listening, for every search mode and the Memory hooks; the size limit; ids kept after any failure; a connection lost during the index listing on a real server. All red before the change. Ending the attempt only for driver failures, and not translating the capability check, each turns its tests red.
 - **Left open:** index management (R-083).
+
+### L-097 · 2026-12-23 · decision · Index setup that can't reach the server throws MongoDBConnectionException (R-083)
+
+- **Decision (user, 2026-12-23):** a new public exception, instead of the driver's `TimeoutException` or a mapped capability, retrieval or persistence error. An outage says nothing about the index or the deployment.
+- **Change:** `MongoDBSearchIndexes` recognises a failed server selection, a lost connection and a paused connection pool before any caller's own mapping, so every Memory and RAG index method behaves the same; the RAG version check does too. A search still reports an outage as `MongoDBRetrievalException` (L-096), always with the driver's exception as the inner exception.
+- **Tests:** every index method over a real client with nothing listening, and each driver call failing both ways. All red before the change.

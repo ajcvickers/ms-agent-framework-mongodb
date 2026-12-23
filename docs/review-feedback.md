@@ -644,7 +644,7 @@ On a new database `MongoDBMemoryProvider.EnsureVectorSearchIndexAsync` throws `M
 
 The Memory and RAG index managers and the RAG `Validate*` methods translate only `MongoException` (`MongoDBSearchIndexes`, `RequireServerVersionAsync`), so when no server can be reached the driver's `TimeoutException` escapes, not one of the package's exceptions. These are setup calls that should fail, so only the type is wrong. Found with R-077; read in the code, not reproduced.
 
-**Open:** which exception an outage should be here. The existing mapping calls a lost connection a missing capability, which is misleading.
+**Resolved 2026-12-23 (L-097):** a new public `MongoDBConnectionException`, also for a lost connection, which was reported as a missing capability (RAG) or as a retrieval or persistence failure (Memory). Reproduced first for every index method.
 
 ## Ingestion and samples
 
