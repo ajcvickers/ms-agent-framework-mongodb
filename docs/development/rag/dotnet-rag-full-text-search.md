@@ -125,7 +125,8 @@ Memory's `EnsureVectorSearchIndexAsync`/`ValidateVectorSearchIndexAsync` pattern
   than `FullText`, or a `$listSearchIndexes` call that itself fails (deployment/driver does not support it), throws
   `MongoDBCapabilityException` — intentionally diverging from Memory's `MongoDBRetrievalException` for the
   equivalent Vector Search inspection failure, since rag.md's capability matrix treats an uninspectable Search index
-  as a capability-detection concern rather than a generic retrieval failure.
+  as a capability-detection concern rather than a generic retrieval failure. An unreachable server is neither: it is a
+  `MongoDBConnectionException` (L-097).
 - `OperationCanceledException` always propagates unchanged, never wrapped.
 
 Tests live in `MongoDBRAGSearchIndexValidationTests`, running against real Atlas Local search indexes (with `FaultInjector` over

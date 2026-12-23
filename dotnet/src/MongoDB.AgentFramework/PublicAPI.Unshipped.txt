@@ -217,6 +217,9 @@ MongoDB.AgentFramework.MongoDBCheckpointSummary.SessionId.init -> void
 MongoDB.AgentFramework.MongoDBConcurrencyException
 MongoDB.AgentFramework.MongoDBConcurrencyException.MongoDBConcurrencyException(string! message) -> void
 MongoDB.AgentFramework.MongoDBConcurrencyException.MongoDBConcurrencyException(string! message, System.Exception! innerException) -> void
+MongoDB.AgentFramework.MongoDBConnectionException
+MongoDB.AgentFramework.MongoDBConnectionException.MongoDBConnectionException(string! message) -> void
+MongoDB.AgentFramework.MongoDBConnectionException.MongoDBConnectionException(string! message, System.Exception! innerException) -> void
 MongoDB.AgentFramework.MongoDBConfigurationException
 MongoDB.AgentFramework.MongoDBConfigurationException.MongoDBConfigurationException(string! message) -> void
 MongoDB.AgentFramework.MongoDBConfigurationException.MongoDBConfigurationException(string! message, System.Exception! innerException) -> void

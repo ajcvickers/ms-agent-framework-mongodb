@@ -12,7 +12,8 @@ namespace MongoDB.AgentFramework.Internal.IndexManagement;
 /// that can fail accepts a <c>mapException</c> delegate so each caller preserves its own established exception
 /// type for a given failure (for example Memory wraps index-inspection failures as
 /// <see cref="MongoDBRetrievalException"/>, while RAG wraps the same failure as <see cref="MongoDBCapabilityException"/>
-/// because an unsupported <c>$listSearchIndexes</c> is itself a deployment capability gap for RAG).
+/// because an unsupported <c>$listSearchIndexes</c> is itself a deployment capability gap for RAG). A
+/// connection failure is the exception: it is a <see cref="MongoDBConnectionException"/> everywhere.
 /// </summary>
 internal static class MongoDBSearchIndexes
 {
@@ -44,6 +45,10 @@ internal static class MongoDBSearchIndexes
         {
             throw;
         }
+        catch (Exception exception) when (IsConnectionFailure(exception))
+        {
+            throw ConnectionFailure(exception);
+        }
         catch (MongoException exception)
         {
             throw mapException(exception);
@@ -72,6 +77,10 @@ internal static class MongoDBSearchIndexes
         catch (OperationCanceledException)
         {
             throw;
+        }
+        catch (Exception exception) when (IsConnectionFailure(exception))
+        {
+            throw ConnectionFailure(exception);
         }
         catch (MongoException exception)
         {
@@ -129,6 +138,10 @@ internal static class MongoDBSearchIndexes
         {
             // NamespaceExists.
         }
+        catch (Exception exception) when (IsConnectionFailure(exception))
+        {
+            throw ConnectionFailure(exception);
+        }
         catch (MongoException exception)
         {
             throw mapException(exception);
@@ -159,6 +172,10 @@ internal static class MongoDBSearchIndexes
         catch (OperationCanceledException)
         {
             throw;
+        }
+        catch (Exception exception) when (IsConnectionFailure(exception))
+        {
+            throw ConnectionFailure(exception);
         }
         catch (MongoException exception)
         {
@@ -307,6 +324,10 @@ internal static class MongoDBSearchIndexes
         {
             // Already absent; dropping a missing index is a successful no-op.
         }
+        catch (Exception exception) when (IsConnectionFailure(exception))
+        {
+            throw ConnectionFailure(exception);
+        }
         catch (MongoException exception)
         {
             throw mapException(exception);
@@ -329,11 +350,27 @@ internal static class MongoDBSearchIndexes
         {
             throw;
         }
+        catch (Exception exception) when (IsConnectionFailure(exception))
+        {
+            throw ConnectionFailure(exception);
+        }
         catch (MongoException exception)
         {
             throw mapException(exception);
         }
     }
+
+    /// <summary>
+    /// Whether the driver could not reach the server or lost its connection. A failed server selection is a
+    /// <see cref="TimeoutException"/>, not a <see cref="MongoException"/>. Such a failure says nothing about the index or
+    /// the deployment, so no caller's own mapping sees it.
+    /// </summary>
+    public static bool IsConnectionFailure(Exception exception) =>
+        exception is TimeoutException or MongoConnectionException or MongoConnectionPoolPausedException;
+
+    /// <summary>The exception for a failure <see cref="IsConnectionFailure"/> recognises.</summary>
+    public static MongoDBConnectionException ConnectionFailure(Exception exception) =>
+        new("Could not connect to MongoDB, or the connection was lost; see the inner exception.", exception);
 
     /// <summary>
     /// Classifies an inspected index document's lifecycle status. A <see langword="null"/> <paramref name="index"/>

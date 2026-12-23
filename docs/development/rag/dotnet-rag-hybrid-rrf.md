@@ -161,7 +161,7 @@ CancellationToken)` seam, mirroring `ValidateSearchIndexAsync`'s
 Tests live in `MongoDBRAGHybridCapabilityValidationTests`, running against real Atlas Local indexes, with `FaultInjector`
 replacing the `buildInfo` reply of `Database.RunCommandAsync` where the test needs an old or unparsable server version
 (the Atlas Local image's own version is real), and reusing `FakeTimeProvider`. They cover: server version below 8, exactly 8, an
-unparsable version string, a `buildInfo` failure wrapped as `MongoDBCapabilityException`, cancellation propagation,
+unparsable version string, a `buildInfo` command failure wrapped as `MongoDBCapabilityException`, cancellation propagation,
 missing vector index, missing search index, wrong vector index type, mismatched vector dimension, vector index
 missing the configured field, not-ready vector/search index rejection (and allowance when `requireReady: false`),
 success with both valid indexes, mode gating (no network calls for a non-`HybridRrf` configuration), cache
@@ -282,7 +282,7 @@ Tests live under `dotnet/tests/MongoDB.AgentFramework.Tests/RAG/` and were writt
   recognized `$rankFusion`-unsupported command error), so context-adapter fail-open behavior for Hybrid capability
   failures is now covered again via `MongoDBRAGHybridSearchFaultTests`' capability-validation tests. A connection lost
   during the check a search runs is not a capability finding: `SearchAsync` reports it as `MongoDBRetrievalException`, so
-  the adapter fails open (L-096). `ValidateHybridSearchCapabilityAsync` itself still reports `MongoDBCapabilityException`.
+  the adapter fails open (L-096). `ValidateHybridSearchCapabilityAsync` itself reports `MongoDBConnectionException` (L-097).
 - `MongoDBRAGContractTests` — a new
   `MandatoryFilterIsCompletelyAndIndependentlyTranslatedIntoBothHybridInputBranches` test asserting a multi-branch
   AND/OR/IN/range `MandatoryFilter` translates completely and independently into both `$vectorSearch.filter` and

@@ -306,7 +306,7 @@ public sealed class MongoDBRAGDiagnoseEmptySearchTests : RAGRealServerTestBase
     public async Task OtherInspectionFailuresAreSwallowedToo(string kind)
     {
         // A non-privilege server failure maps to MongoDBCapabilityException; a driver TimeoutException (no server could
-        // be selected) is not a MongoException at all.
+        // be selected) is not a MongoException at all, and maps to MongoDBConnectionException.
         Exception failure = kind == "command"
             ? ServerErrors.CommandFailed(11600, "InterruptedAtShutdown", "interrupted")
             : new TimeoutException("simulated server selection timeout");
@@ -321,7 +321,7 @@ public sealed class MongoDBRAGDiagnoseEmptySearchTests : RAGRealServerTestBase
         Assert.Empty(Warnings(logger));
         RecordedLogEntry debug = Assert.Single(logger.Entries, entry => entry.Level == LogLevel.Debug);
         Assert.Contains("could not inspect", debug.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains(kind == "command" ? "MongoDBCapabilityException (code 11600)" : "TimeoutException", debug.Message);
+        Assert.Contains(kind == "command" ? "MongoDBCapabilityException (code 11600)" : "MongoDBConnectionException", debug.Message);
         AssertNoIndexName(logger);
     }
 

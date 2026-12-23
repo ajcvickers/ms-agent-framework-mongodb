@@ -91,9 +91,7 @@ public sealed class MongoDBRAGHybridCapabilityValidationTests : RAGRealServerTes
         injector.FailBefore(
             BuildInfo,
             1,
-            new MongoConnectionException(
-                new ConnectionId(new ServerId(new ClusterId(), new DnsEndPoint("localhost", 27017))),
-                "offline"));
+            ServerErrors.CommandFailed(999, "InternalError", "boom"));
         MongoDBRAGProvider provider = CreateHybridProvider(injector.Collection);
 
         await Assert.ThrowsAsync<MongoDBCapabilityException>(() => provider.ValidateHybridSearchCapabilityAsync());
@@ -114,7 +112,7 @@ public sealed class MongoDBRAGHybridCapabilityValidationTests : RAGRealServerTes
 
         MongoDBRetrievalException failure = await Assert.ThrowsAsync<MongoDBRetrievalException>(() => provider.SearchAsync("query"));
 
-        Assert.Same(offline, failure.InnerException?.InnerException);
+        Assert.Same(offline, failure.InnerException);
         Assert.Equal(1, injector.CallCount(BuildInfo));
     }
 

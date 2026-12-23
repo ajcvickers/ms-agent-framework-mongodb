@@ -800,7 +800,7 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
     /// <summary>
     /// Reports a deployment that can't be reached as a retrieval failure wherever in the search it shows. A failed server
     /// selection is a <see cref="TimeoutException"/>, not a <see cref="MongoException"/>, and the capability checks that
-    /// run before a Hybrid or reranking search report a lost connection as a missing capability.
+    /// run before a Hybrid or reranking search report a <see cref="MongoDBConnectionException"/>.
     /// </summary>
     private async Task<IReadOnlyList<MongoDBRAGResult>> SearchOrReportOutageAsync(
         string query,
@@ -810,10 +810,11 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
         {
             return await SearchCoreAsync(query, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception exception) when (
-            exception is TimeoutException or MongoDBCapabilityException { InnerException: MongoConnectionException })
+        catch (Exception exception) when (exception is TimeoutException or MongoDBConnectionException)
         {
-            throw new MongoDBRetrievalException("MongoDB RAG retrieval failed.", exception);
+            throw new MongoDBRetrievalException(
+                "MongoDB RAG retrieval failed.",
+                exception is MongoDBConnectionException { InnerException: { } cause } ? cause : exception);
         }
     }
 
@@ -1229,6 +1230,10 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
         catch (OperationCanceledException)
         {
             throw;
+        }
+        catch (Exception exception) when (MongoDBSearchIndexes.IsConnectionFailure(exception))
+        {
+            throw MongoDBSearchIndexes.ConnectionFailure(exception);
         }
         catch (MongoException exception)
         {

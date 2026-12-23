@@ -223,7 +223,7 @@ public sealed class MongoDBMemoryDiagnoseEmptySearchTests : MemoryRealServerTest
     {
         await PrepareAsync();
         // A non-privilege server failure maps to MongoDBRetrievalException; a driver TimeoutException (no server could
-        // be selected) is not a MongoException at all.
+        // be selected) is not a MongoException at all, and maps to MongoDBConnectionException.
         Exception failure = kind == "command"
             ? ServerErrors.CommandFailed(11600, "InterruptedAtShutdown", "interrupted")
             : new TimeoutException("simulated server selection timeout");
@@ -237,7 +237,7 @@ public sealed class MongoDBMemoryDiagnoseEmptySearchTests : MemoryRealServerTest
         Assert.Empty(Warnings(logger));
         RecordedLogEntry debug = Assert.Single(logger.Entries, entry => entry.Level == LogLevel.Debug);
         Assert.Contains("could not inspect", debug.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains(kind == "command" ? "MongoDBRetrievalException (code 11600)" : "TimeoutException", debug.Message);
+        Assert.Contains(kind == "command" ? "MongoDBRetrievalException (code 11600)" : "MongoDBConnectionException", debug.Message);
         AssertNoIndexName(logger);
     }
 
