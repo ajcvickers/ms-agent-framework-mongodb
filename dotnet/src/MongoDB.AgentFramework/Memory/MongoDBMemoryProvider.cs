@@ -24,6 +24,10 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
         new(["user", "assistant", "system"], StringComparer.Ordinal);
     private static readonly IReadOnlyList<string> ProviderStateKeys =
         ["mongodb_memory_pending_batches"];
+
+    /// <summary>Marks the message that carries recalled memories, so it is never stored as a memory itself.</summary>
+    internal const string GeneratedTagKey = "_memory_generated";
+
     private const int RetryStateVersion = 1;
     private const int ProblemNone = 0;
     private const int ProblemMissing = 1;
@@ -464,11 +468,12 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
         int? maxResults = null,
         bool? exact = null,
         CancellationToken cancellationToken = default) =>
-        SearchCoreAsync(query, scope, maxResults, exact, cancellationToken);
+        SearchCoreAsync(query, scope, excludedSessionId: null, maxResults, exact, cancellationToken);
 
     private Task<IReadOnlyList<MongoDBMemorySearchResult>> SearchCoreAsync(
         string query,
         MongoDBMemoryScope scope,
+        string? excludedSessionId,
         int? maxResults,
         bool? exact,
         CancellationToken cancellationToken)
@@ -493,7 +498,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
             MongoDBTelemetryOperation.Retrieve,
             mode,
             () => WithDeadlineAsync(
-                token => SearchCoreInnerAsync(query, scope, limit, useExact, token),
+                token => SearchCoreInnerAsync(query, scope, excludedSessionId, limit, useExact, token),
                 _options.RetrievalTimeout,
                 "MongoDB Memory retrieval deadline exceeded.",
                 cancellationToken),
@@ -507,18 +512,26 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
     private async Task<IReadOnlyList<MongoDBMemorySearchResult>> SearchCoreInnerAsync(
         string query,
         MongoDBMemoryScope scope,
+        string? excludedSessionId,
         int limit,
         bool useExact,
         CancellationToken cancellationToken)
     {
         float[] vector = (await EmbedAsync([query], cancellationToken).ConfigureAwait(false))[0];
+        BsonDocument filter = ScopeDocument(scope);
+        if (excludedSessionId is not null)
+        {
+            // Also matches a memory without a session, which belongs to no conversation.
+            filter.Add("session_id", new BsonDocument("$ne", excludedSessionId));
+        }
+
         var vectorSearch = new BsonDocument
         {
             { "index", _options.IndexName },
             { "path", _options.VectorFieldName },
             { "queryVector", new BsonArray(vector) },
             { "limit", limit },
-            { "filter", ScopeDocument(scope) },
+            { "filter", filter },
         };
         if (useExact)
         {
@@ -535,7 +548,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
             new("$project", new BsonDocument
             {
                 { "_id", 1 }, { "role", 1 }, { "message_id", 1 },
-                { "author_name", 1 }, { "session_id", 1 }, { "content", 1 },
+                { "author_name", 1 }, { "session_id", 1 }, { "content", 1 }, { "created_at", 1 },
                 { "score", new BsonDocument("$meta", "vectorSearchScore") },
             }),
         ];
@@ -869,17 +882,22 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
             return new AIContext();
         }
 
+        // Chat history already replays the current conversation. A search scope that names a session is searched as given.
+        string? excludedSessionId = _options.IncludeCurrentSession || state.SearchScope.SessionId is not null
+            ? null
+            : state.StorageScope.SessionId;
         try
         {
-            IReadOnlyList<MongoDBMemorySearchResult> results = await SearchAsync(
+            IReadOnlyList<MongoDBMemorySearchResult> results = await SearchCoreAsync(
                 query,
                 state.SearchScope,
-                cancellationToken: cancellationToken).ConfigureAwait(false);
-            return new AIContext
-            {
-                Instructions = results.Count == 0 ? null : _options.ContextPrompt,
-                Messages = results.Select(static result => result.Message),
-            };
+                excludedSessionId,
+                maxResults: null,
+                exact: null,
+                cancellationToken).ConfigureAwait(false);
+            return results.Count == 0
+                ? new AIContext()
+                : new AIContext { Messages = [MapContextMessage(results)] };
         }
         catch (OperationCanceledException)
         {
@@ -901,6 +919,52 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
             return new AIContext();
         }
     }
+
+    /// <summary>
+    /// One labelled user message for all recalled memories. The framework puts it after the caller's input, so a recalled
+    /// answer that kept its assistant role would be the last thing the model reads, and a recalled system message would be
+    /// an instruction.
+    /// </summary>
+    private ChatMessage MapContextMessage(IReadOnlyList<MongoDBMemorySearchResult> results) =>
+        new(ChatRole.User, [new TextContent(_options.ContextPrompt), .. results.Select(MapContextContent)])
+        {
+            AdditionalProperties = new AdditionalPropertiesDictionary { [GeneratedTagKey] = true },
+        };
+
+    private static AIContent MapContextContent(MongoDBMemorySearchResult result)
+    {
+        ChatMessage message = result.Message;
+        var text = new StringBuilder("\n- ");
+        if (message.CreatedAt is { } createdAt)
+        {
+            text.Append('[').Append(createdAt.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).Append("] ");
+        }
+
+        text.Append(message.Role.Value);
+        if (message.AuthorName is { } author)
+        {
+            text.Append(" (").Append(IndentLines(author)).Append(')');
+        }
+
+        text.Append(": ").Append(IndentLines(message.Text));
+
+        var properties = new AdditionalPropertiesDictionary { ["_memory_id"] = result.MemoryId };
+        if (result.SessionId is not null)
+        {
+            properties["_memory_session_id"] = result.SessionId;
+        }
+
+        if (message.MessageId is not null)
+        {
+            properties["_memory_source_message_id"] = message.MessageId;
+        }
+
+        return new TextContent(text.ToString()) { AdditionalProperties = properties };
+    }
+
+    /// <summary>Indents every line after the first, so stored text cannot pass for another entry of the list.</summary>
+    private static string IndentLines(string text) =>
+        string.Join("\n  ", text.Split(["\r\n", "\n", "\r"], StringSplitOptions.None));
 
     /// <inheritdoc />
     protected override async ValueTask StoreAIContextAsync(
@@ -1077,6 +1141,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
 
     private static bool IsProviderAttributed(ChatMessage message) =>
         message.AdditionalProperties?.ContainsKey("_memory_id") is true ||
+        message.AdditionalProperties?.ContainsKey(GeneratedTagKey) is true ||
         message.AdditionalProperties?.ContainsKey("source_id") is true ||
         message.AdditionalProperties?.ContainsKey(MongoDBRAGContextProvider.GeneratedTagKey) is true;
 
@@ -1137,6 +1202,9 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
         {
             MessageId = OptionalString(document, "message_id"),
             AuthorName = OptionalString(document, "author_name"),
+            CreatedAt = document.TryGetValue("created_at", out BsonValue? createdAt) && createdAt.IsValidDateTime
+                ? new DateTimeOffset(createdAt.ToUniversalTime())
+                : null,
             AdditionalProperties = new AdditionalPropertiesDictionary
             {
                 ["_memory_id"] = id,

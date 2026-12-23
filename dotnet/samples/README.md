@@ -7,7 +7,7 @@ These projects complement the existing quickstarts under `dotnet/samples`. Each 
 | `MemoryQuickstart` | semantic Memory | one scoped Memory message and explicit index ensure | retains its message, collection, and index |
 | `OnDemandRetrievalTool` | query-text-only AI tool over application-owned retrieval policy | none | none |
 | `WorkflowRetrieval` | deterministic direct retrieval inside an Agent Framework workflow step | none | none |
-| `MemoryAndRAG` | one agent combining conversational Memory and authoritative RAG | scoped Memory writes only | clears only the configured Memory session unless `--keep` |
+| `MemoryAndRAG` | one agent combining conversational Memory and authoritative RAG | scoped Memory writes only | clears only the configured Memory session and its `-earlier` seed session unless `--keep` |
 | `StructuredMetadataRetrieval` | typed structured-output plan translated to `MongoDBRAGFilter` | none | none |
 | `MongoDBDocumentLoader` | bounded MongoDB source paging into an ingestion-neutral document | none | none |
 | `IncrementalIngestionQuickstart` | incremental chunk ingestion | scoped chunk writes | deletes sample chunks unless `--keep-data`; always drops its temporary index |

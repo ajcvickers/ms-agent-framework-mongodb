@@ -345,6 +345,8 @@ MongoDB.AgentFramework.MongoDBMemoryProviderOptions.DiagnoseEmptySearch.get -> b
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.DiagnoseEmptySearch.set -> void
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.Exact.get -> bool
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.Exact.set -> void
+MongoDB.AgentFramework.MongoDBMemoryProviderOptions.IncludeCurrentSession.get -> bool
+MongoDB.AgentFramework.MongoDBMemoryProviderOptions.IncludeCurrentSession.set -> void
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.IndexName.get -> string!
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.IndexName.set -> void
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.MaxResults.get -> int

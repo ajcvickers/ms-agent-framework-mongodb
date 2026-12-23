@@ -48,6 +48,10 @@ await memory.EnsureVectorSearchIndexAsync(waitUntilReady: true);
 
 The state factory may return different `SearchScope` and `StorageScope`
 instances. Search crosses sessions unless its scope includes `SessionId`.
+When `StorageScope` has a `SessionId`, recall leaves out that session, because
+chat history already replays it (set `IncludeCurrentSession` to keep it).
+The model gets the recalled memories as one user message that starts with
+`ContextPrompt`; each entry has its date and original role.
 Mandatory application, agent, user, and optional session fields are placed
 inside `$vectorSearch.filter`.
 

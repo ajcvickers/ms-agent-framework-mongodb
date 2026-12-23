@@ -16,6 +16,9 @@ var retrievalScope = new MongoDBMemoryScope(
     userId: settings.MemoryUserId);
 MongoDBMemoryScope storageScope = retrievalScope.WithSession(settings.MemorySessionId);
 
+// The provider leaves out memories of the current session, so the seeded one belongs to an earlier session.
+string earlierSessionId = $"{settings.MemorySessionId}-earlier";
+
 await using var memoryProvider = new MongoDBMemoryProvider(
     settings.ConnectionString,
     settings.DatabaseName,
@@ -79,8 +82,9 @@ try
                 ChatRole.User,
                 "A prior conversation established that approvals require tenant-scoped access controls.")
         ],
-        storageScope);
+        retrievalScope.WithSession(earlierSessionId));
     Console.WriteLine($"Seeded {seeded} scoped memory message(s).");
+    await WaitUntilSearchableAsync(memoryProvider, retrievalScope.WithSession(earlierSessionId));
 
     AgentResponse response = await agent.RunAsync(
         "What do prior context and authoritative sources say about access?",
@@ -94,8 +98,26 @@ finally
 {
     if (!command.KeepMemory)
     {
-        cleaned = await memoryProvider.ClearSessionAsync(settings.MemorySessionId, retrievalScope);
-        Console.WriteLine($"Cleared {cleaned} memory record(s) from session '{settings.MemorySessionId}'.");
+        cleaned = await memoryProvider.ClearSessionAsync(settings.MemorySessionId, retrievalScope)
+            + await memoryProvider.ClearSessionAsync(earlierSessionId, retrievalScope);
+        Console.WriteLine($"Cleared {cleaned} memory record(s) from sessions '{settings.MemorySessionId}' and '{earlierSessionId}'.");
+    }
+}
+
+// A stored memory becomes searchable a moment later, when the search index has picked it up.
+static async Task WaitUntilSearchableAsync(MongoDBMemoryProvider memory, MongoDBMemoryScope scope)
+{
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+    try
+    {
+        while ((await memory.SearchAsync("access", scope, exact: true, cancellationToken: timeout.Token)).Count == 0)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(500), timeout.Token);
+        }
+    }
+    catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+    {
+        throw new TimeoutException("The seeded memory did not become searchable within 30 seconds.");
     }
 }
 
@@ -254,9 +276,12 @@ internal sealed class FixtureAgent : AIAgent
 
     private static string FormatMemoryContext(IEnumerable<ChatMessage>? messages)
     {
+        // The recalled memories arrive as one User message with a text part per memory.
         List<string> recalled = (messages ?? [])
-            .Select(static message => message.Text)
-            .Where(static text => !string.IsNullOrWhiteSpace(text))
+            .SelectMany(static message => message.Contents)
+            .OfType<TextContent>()
+            .Where(static memory => memory.AdditionalProperties?.ContainsKey("_memory_id") is true)
+            .Select(static memory => memory.Text.Trim())
             .ToList();
         return recalled.Count == 0
             ? "no conversational memory"
