@@ -355,6 +355,50 @@ public sealed class MongoDBMemoryProviderOfflineTests
     }
 
     [Fact]
+    public async Task AStoreThatFailsInAnyOtherWayKeepsItsIdsToo()
+    {
+        var attempts = new List<string[]>();
+        (MongoDBMemoryProvider provider, _, _) = Create(rules: rules =>
+        {
+            rules.OnCall(Insert, 1, args => { attempts.Add(IdsOf(args)); throw new TimeoutException(); });
+            rules.OnCall(Insert, 2, args => { attempts.Add(IdsOf(args)); throw new InvalidOperationException("unexpected"); });
+            rules.OnCall(Insert, 3, args => { attempts.Add(IdsOf(args)); throw Offline(); });
+        });
+        ChatMessage[] messages = [new(ChatRole.User, "same")];
+
+        await Assert.ThrowsAsync<MongoDBPersistenceException>(() => provider.StoreAsync(messages, Scope));
+        // Not a failure of the write as such, so it keeps its own type; the attempt has still ended.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => provider.StoreAsync(messages, Scope));
+        await Assert.ThrowsAsync<MongoDBPersistenceException>(() => provider.StoreAsync(messages, Scope));
+
+        Assert.Equal(attempts[0], attempts[1]);
+        Assert.Equal(attempts[0], attempts[2]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AMessageOverTheDocumentSizeLimitIsAPersistenceFailureBeforeAnyWrite(bool throughTheFramework)
+    {
+        (MongoDBMemoryProvider provider, FaultInjector injector, _) = Create();
+        string text = new('a', 16 * 1024 * 1024);
+
+        if (throughTheFramework)
+        {
+            await provider.InvokedAsync(Invoked(null, text), default);
+        }
+        else
+        {
+            MongoDBPersistenceException failure = await Assert.ThrowsAsync<MongoDBPersistenceException>(
+                () => provider.StoreAsync([new ChatMessage(ChatRole.User, "short"), new ChatMessage(ChatRole.User, text)], Scope));
+            Assert.Contains("16,777,216 bytes", failure.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("aaaa", failure.Message, StringComparison.Ordinal);
+        }
+
+        Assert.Empty(injector.Calls);
+    }
+
+    [Fact]
     public async Task ACancelledStoreKeepsItsIdsForTheNextAttemptToo()
     {
         var attempts = new List<string[]>();
@@ -583,6 +627,56 @@ public sealed class MongoDBMemoryProviderOfflineTests
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             async () => await provider.InvokedAsync(Invoked(null), default));
+    }
+
+    // ---- No server: the driver reports a failed server selection as a TimeoutException, which is no MongoException ----
+
+    [Fact]
+    public async Task InvokingWithAnUnreachableServerRecallsNothing()
+    {
+        (MongoDBMemoryProvider provider, FaultInjector injector, _) = Create();
+
+        AIContext context = await provider.InvokingAsync(Invoking("blue"), default);
+
+        AssertNoMemories(context);
+        Assert.Equal(1, injector.CallCount(Aggregate));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InvokedTreatsAnUnreachableServerAccordingToThePersistencePolicy(bool failFast)
+    {
+        (MongoDBMemoryProvider provider, FaultInjector injector, _) =
+            Create(options: new MongoDBMemoryProviderOptions { PersistenceFailFast = failFast });
+
+        if (failFast)
+        {
+            MongoDBPersistenceException failure = await Assert.ThrowsAsync<MongoDBPersistenceException>(
+                async () => await provider.InvokedAsync(Invoked(null), default));
+            Assert.IsType<TimeoutException>(failure.InnerException);
+        }
+        else
+        {
+            await provider.InvokedAsync(Invoked(null), default);
+        }
+
+        Assert.Equal(1, injector.CallCount(Insert));
+    }
+
+    [Fact]
+    public async Task TheDirectApiReportsAnUnreachableServerAsItsOwnFailure()
+    {
+        (MongoDBMemoryProvider provider, _, _) = Create();
+
+        Exception[] failures =
+        [
+            await Assert.ThrowsAsync<MongoDBRetrievalException>(() => provider.SearchAsync("blue", Scope)),
+            await Assert.ThrowsAsync<MongoDBRetrievalException>(() => provider.ListAsync(Scope)),
+            await Assert.ThrowsAsync<MongoDBPersistenceException>(() => provider.DeleteByIdAsync("m1", Scope)),
+        ];
+
+        Assert.All(failures, static failure => Assert.IsType<TimeoutException>(failure.InnerException));
     }
 
     // ---- Index inspection errors ----

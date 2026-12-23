@@ -432,17 +432,22 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
 
         try
         {
+            // The driver would refuse such a document with a FormatException, possibly after sending part of the batch.
+            foreach (BsonDocument document in documents)
+            {
+                int size = BsonDocumentLimits.Measure(document);
+                if (size > BsonDocumentLimits.MaxDocumentBytes)
+                {
+                    throw BsonDocumentLimits.Oversized("A Memory message", size);
+                }
+            }
+
             await _collection.InsertManyAsync(
                 documents,
                 new InsertManyOptions { IsOrdered = false },
                 cancellationToken).ConfigureAwait(false);
             FinishRetryAttempt(retryAttempt, sessionState, succeeded: true);
             return documents.Length;
-        }
-        catch (OperationCanceledException)
-        {
-            FinishRetryAttempt(retryAttempt, sessionState, succeeded: false);
-            throw;
         }
         catch (MongoBulkWriteException<BsonDocument> exception)
             when (exception.WriteErrors.Count > 0 &&
@@ -452,12 +457,16 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
             FinishRetryAttempt(retryAttempt, sessionState, succeeded: true);
             return documents.Length - exception.WriteErrors.Count;
         }
-        catch (MongoException exception)
+        catch (Exception exception)
         {
+            // Whatever ended the attempt, the next one must reuse its ids: the write may have reached the server.
             FinishRetryAttempt(retryAttempt, sessionState, succeeded: false);
-            throw new MongoDBPersistenceException(
-                "MongoDB Memory persistence failed.",
-                exception);
+            if (exception is MongoException or TimeoutException)
+            {
+                throw new MongoDBPersistenceException("MongoDB Memory persistence failed.", exception);
+            }
+
+            throw;
         }
     }
 
@@ -568,7 +577,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
         {
             throw;
         }
-        catch (MongoException exception)
+        catch (Exception exception) when (exception is MongoException or TimeoutException)
         {
             throw new MongoDBRetrievalException(
                 "MongoDB Memory retrieval failed.",
@@ -752,7 +761,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
         {
             throw;
         }
-        catch (MongoException exception)
+        catch (Exception exception) when (exception is MongoException or TimeoutException)
         {
             throw new MongoDBRetrievalException(
                 "MongoDB Memory metadata listing failed.",
@@ -1096,7 +1105,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
         {
             throw;
         }
-        catch (MongoException exception)
+        catch (Exception exception) when (exception is MongoException or TimeoutException)
         {
             throw new MongoDBPersistenceException(
                 "MongoDB Memory deletion failed.",

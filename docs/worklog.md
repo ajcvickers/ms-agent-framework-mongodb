@@ -1526,3 +1526,10 @@ with `FakeTimeProvider`. Choices, made with the user:
 - **Tests (real server):** the message shape, identity properties, stored line breaks, no re-storing, the current session in and out, a search limited to one session, the direct API. Removing the exclusion, ignoring a session in the search scope, and removing the marker each turns its test red.
 - **Sample:** `MemoryAndRAG` seeded its memory in the session it then ran as, which is now left out. It seeds an earlier session, waits until that memory is searchable, and checks only recalled memories (its check counted the input, so it could not fail). Run against Atlas Local.
 - **Not done:** a score threshold.
+
+### L-096 · 2026-12-23 · fix · An unreachable server no longer fails an agent run in Memory and RAG (R-077)
+
+- **Change:** the driver's `TimeoutException` (no server could be selected) is translated like a `MongoException` when Memory searches, stores, lists or deletes and when RAG searches. For a Hybrid or reranking search that includes the capability check that runs first, and a connection lost during that check; the public `Validate*` methods are unchanged. This is what ADR 0010 already says.
+- **Memory store:** a document over 16 MiB is refused before the write, as in the other stores (R-049); any failure ends the retry attempt, so the next one reuses its ids. An exception that is neither a driver failure nor a timeout keeps its type and still reaches the caller.
+- **Tests:** a real client with nothing listening, for every search mode and the Memory hooks; the size limit; ids kept after any failure; a connection lost during the index listing on a real server. All red before the change. Ending the attempt only for driver failures, and not translating the capability check, each turns its tests red.
+- **Left open:** index management (R-083).

@@ -102,6 +102,22 @@ public sealed class MongoDBRAGHybridCapabilityValidationTests : RAGRealServerTes
         Assert.Equal(0, injector.CallCount(List));
     }
 
+    [Fact]
+    public async Task ASearchThatLosesItsConnectionWhileListingIndexesIsARetrievalFailure()
+    {
+        // The search runs the same check, but an outage says nothing about what the deployment can do.
+        var offline = new MongoConnectionException(
+            new ConnectionId(new ServerId(new ClusterId(), new DnsEndPoint("localhost", 27017))),
+            "offline");
+        FaultInjector injector = FaultInjector.Over(Collection).FailBefore(List, 1, offline);
+        MongoDBRAGProvider provider = CreateHybridProvider(injector.Collection);
+
+        MongoDBRetrievalException failure = await Assert.ThrowsAsync<MongoDBRetrievalException>(() => provider.SearchAsync("query"));
+
+        Assert.Same(offline, failure.InnerException?.InnerException);
+        Assert.Equal(1, injector.CallCount(BuildInfo));
+    }
+
     [Fact(Timeout = 30_000)]
     public async Task ValidatePropagatesCancellationFromBuildInfoRatherThanWrappingIt()
     {

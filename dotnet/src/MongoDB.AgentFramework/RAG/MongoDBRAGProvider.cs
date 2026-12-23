@@ -777,7 +777,7 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
             MongoDBTelemetryOperation.Retrieve,
             mode,
             () => WithDeadlineAsync(
-                token => SearchCoreAsync(query, token),
+                token => SearchOrReportOutageAsync(query, token),
                 _options.RetrievalTimeout,
                 "MongoDB RAG retrieval deadline exceeded.",
                 cancellationToken),
@@ -795,6 +795,26 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
     {
         int max = Math.Max(vectorCandidateLimit ?? 0, textCandidateLimit ?? 0);
         return max > 0 ? max : null;
+    }
+
+    /// <summary>
+    /// Reports a deployment that can't be reached as a retrieval failure wherever in the search it shows. A failed server
+    /// selection is a <see cref="TimeoutException"/>, not a <see cref="MongoException"/>, and the capability checks that
+    /// run before a Hybrid or reranking search report a lost connection as a missing capability.
+    /// </summary>
+    private async Task<IReadOnlyList<MongoDBRAGResult>> SearchOrReportOutageAsync(
+        string query,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await SearchCoreAsync(query, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (
+            exception is TimeoutException or MongoDBCapabilityException { InnerException: MongoConnectionException })
+        {
+            throw new MongoDBRetrievalException("MongoDB RAG retrieval failed.", exception);
+        }
     }
 
     private async Task<IReadOnlyList<MongoDBRAGResult>> SearchCoreAsync(

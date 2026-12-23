@@ -109,6 +109,7 @@ Optional: a line or two, only if the title isn't enough.
 | [R-080](#r-080-every-history-clear-scanned-the-collection-for-legacy-reservations) | Every History clear scanned the collection for legacy reservations | minor |
 | [R-081](#r-081-ensuring-a-search-index-fails-when-the-collection-does-not-exist) | Ensuring a search index fails when the collection does not exist | major |
 | [R-082](#r-082-the-search-index-definition-cannot-choose-an-analyzer) | The Search index definition cannot choose an analyzer | minor |
+| [R-083](#r-083-index-management-reports-an-unreachable-server-as-a-raw-timeoutexception) | Index management reports an unreachable server as a raw TimeoutException | minor |
 
 ## Cross-cutting
 
@@ -637,6 +638,14 @@ On a new database `MongoDBMemoryProvider.EnsureVectorSearchIndexAsync` throws `M
 
 **Suggested:** an optional analyzer name on the definition, compared by validation like the rest.
 
+### R-083: Index management reports an unreachable server as a raw TimeoutException
+
+**Severity:** minor
+
+The Memory and RAG index managers and the RAG `Validate*` methods translate only `MongoException` (`MongoDBSearchIndexes`, `RequireServerVersionAsync`), so when no server can be reached the driver's `TimeoutException` escapes, not one of the package's exceptions. These are setup calls that should fail, so only the type is wrong. Found with R-077; read in the code, not reproduced.
+
+**Open:** which exception an outage should be here. The existing mapping calls a lost connection a missing capability, which is misleading.
+
 ## Ingestion and samples
 
 _Not yet reviewed._
@@ -805,7 +814,11 @@ Upstream #62 proposed `ListEntriesAsync` (content inside the requested scope) an
 
 **Severity:** minor
 
-`StoreCoreInnerAsync` (`Memory/MongoDBMemoryProvider.cs`) catches only `MongoException`, so a `FormatException` from an oversized document (or any other non-Mongo failure of `InsertManyAsync`) escapes `StoreAIContextAsync`'s fail-open catches and never calls `FinishRetryAttempt`, leaving the retry attempt in flight. Low severity: a real embedder normally rejects text that large first. Found by the upstream #62 assessment (2026-12-17); not fixed.
+`StoreCoreInnerAsync` (`Memory/MongoDBMemoryProvider.cs`) catches only `MongoException`, so a `FormatException` from an oversized document (or any other non-Mongo failure of `InsertManyAsync`) escapes `StoreAIContextAsync`'s fail-open catches and never calls `FinishRetryAttempt`, leaving the retry attempt in flight. Low severity: a real embedder normally rejects text that large first. Found by the upstream #62 assessment (2026-12-17).
+
+**Worse than logged (2026-12-23):** the driver reports an unreachable server as `TimeoutException`, which is no `MongoException`, so an outage failed the agent run in Memory (recall and store) and in RAG (every search mode), where ADR 0010 promises to go on without context.
+
+**Resolved 2026-12-23 (L-096)** for searching, storing, listing and deleting. Index management and the RAG `Validate*` methods still let the driver's `TimeoutException` through (read in the code, not reproduced): see R-083.
 
 ### R-078: The model sees neither a RAG source's name nor its URL
 

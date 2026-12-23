@@ -1,5 +1,15 @@
+using Microsoft.Agents.AI;
+using Microsoft.Extensions.AI;
 using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.AgentFramework.Tests.Memory;
+using MongoDB.Bson;
+using MongoDB.Driver;
+using MongoDB.Driver.Core.Clusters;
+using MongoDB.Driver.Core.Connections;
+using MongoDB.Driver.Core.Servers;
+using System.Net;
+
+#pragma warning disable MAAI001
 
 namespace MongoDB.AgentFramework.Tests.RAG;
 
@@ -172,6 +182,53 @@ public sealed class MongoDBRAGProviderOfflineTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => HangGuard.WaitAsync(search, "the search", TimeSpan.FromSeconds(10)));
 
         Assert.Empty(injector.Calls);
+    }
+
+    // The driver reports a failed server selection as a TimeoutException, which is no MongoException. Hybrid search meets
+    // it in its capability check, before the search itself.
+    [Theory]
+    [InlineData(MongoDBSearchMode.VectorAnn)]
+    [InlineData(MongoDBSearchMode.VectorEnn)]
+    [InlineData(MongoDBSearchMode.FullText)]
+    [InlineData(MongoDBSearchMode.HybridRrf)]
+    public async Task AnUnreachableServerIsARetrievalFailureAndTheAgentRunGoesOnWithoutContext(MongoDBSearchMode mode)
+    {
+        await using MongoDBRAGProvider provider = CreateProvider(LazyCollection.Create(), mode);
+
+        MongoDBRetrievalException failure = await Assert.ThrowsAsync<MongoDBRetrievalException>(() => provider.SearchAsync("query"));
+
+        Assert.IsType<TimeoutException>(failure.InnerException);
+        await AssertSuppliesNothingAsync(provider);
+    }
+
+    [Fact]
+    public async Task AConnectionLostDuringTheVersionCheckOfAHybridSearchIsARetrievalFailureToo()
+    {
+        var offline = new MongoConnectionException(
+            new ConnectionId(new ServerId(new ClusterId(), new DnsEndPoint("localhost", 27017))), "offline");
+        FaultInjector injector = FaultInjector.Over(LazyCollection.Create())
+            .FailBefore("Database.RunCommandAsync", 1, offline)
+            .FailBefore("Database.RunCommandAsync", 2, offline);
+        await using MongoDBRAGProvider provider = CreateProvider(injector.Collection, MongoDBSearchMode.HybridRrf);
+
+        MongoDBRetrievalException failure = await Assert.ThrowsAsync<MongoDBRetrievalException>(() => provider.SearchAsync("query"));
+
+        Assert.Same(offline, failure.InnerException?.InnerException);
+        await AssertSuppliesNothingAsync(provider);
+    }
+
+    private static MongoDBRAGProvider CreateProvider(IMongoCollection<BsonDocument> collection, MongoDBSearchMode mode) =>
+        new(collection, new RecordingEmbeddingGenerator(), 3, new MongoDBRAGProviderOptions { SearchMode = mode });
+
+    private static async Task AssertSuppliesNothingAsync(MongoDBRAGProvider provider)
+    {
+        AIContext context = await new MongoDBRAGContextProvider(provider).InvokingAsync(
+            new AIContextProvider.InvokingContext(
+                new StubAgent(), null, new AIContext { Messages = [new ChatMessage(ChatRole.User, "query")] }),
+            default);
+
+        Assert.Null(context.Instructions);
+        Assert.Equal("query", Assert.Single(context.Messages!).Text);
     }
 
     private static async Task WaitForTimerAsync(ObservedClock clock, TimeSpan dueTime)

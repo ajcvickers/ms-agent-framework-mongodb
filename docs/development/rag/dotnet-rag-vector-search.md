@@ -142,7 +142,8 @@ When `NumCandidates` is not explicitly configured for `VectorAnn`, `MongoDBRAGPr
   `MongoDBEmbeddingException` through the shared `Internal.EmbeddingValidator`, reused unchanged from Memory.
   `MongoDBEmbeddingException` inherits `MongoDBRetrievalException`, which the fail-open catch list treats uniformly.
 - `MongoException` thrown by `AggregateAsync` is translated to `MongoDBRetrievalException`, preserving the driver
-  exception as `InnerException`.
+  exception as `InnerException`. So is the `TimeoutException` the driver throws when no server can be reached, in every
+  search mode (L-096).
 - `OperationCanceledException` and `MongoDBMappingException` always propagate unchanged — cancellation and mapping
   defects are never fail-open conditions.
 - `SearchAsync` wraps `SearchCoreAsync` in the same `WithDeadlineAsync` helper Memory uses: when
