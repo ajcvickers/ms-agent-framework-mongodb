@@ -510,10 +510,7 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
                 [new ChatMessage(ChatRole.Assistant, "new response")]),
             default);
 
-        Assert.Contains("Relevant memories", supplied.Instructions);
-        Assert.Contains(
-            supplied.Messages!,
-            message => message.Text == "earlier blue");
+        Assert.Contains("earlier blue", supplied.Messages!.Last().Text, StringComparison.Ordinal);
         // The earlier memory plus the two messages InvokedAsync stored, all in the real collection.
         List<BsonDocument> stored = await AllDocumentsAsync();
         Assert.Equal(3, stored.Count);
@@ -538,7 +535,7 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
         Assert.Equal(1, injector.CallCount(Aggregate));
         Assert.DoesNotContain(
             context.Messages ?? [],
-            message => message.AdditionalProperties?.ContainsKey("_memory_id") is true);
+            message => message.AdditionalProperties?.ContainsKey(MongoDBMemoryProvider.GeneratedTagKey) is true);
 
         // Cancellation is not a retrieval failure: it propagates instead of being swallowed. The token is cancelled
         // while the aggregation is in flight, so it is the provider's own handling that is asserted (a token cancelled
@@ -816,7 +813,7 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
                     null,
                     new AIContext { Messages = [new ChatMessage(ChatRole.User, "blue")] }),
                 default);
-            if (context.Instructions is not null || DateTime.UtcNow >= deadline)
+            if (context.Messages!.Count() > 1 || DateTime.UtcNow >= deadline)
             {
                 return context;
             }

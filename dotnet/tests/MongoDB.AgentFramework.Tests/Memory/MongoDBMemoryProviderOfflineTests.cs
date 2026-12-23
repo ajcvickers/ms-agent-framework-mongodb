@@ -60,7 +60,7 @@ public sealed class MongoDBMemoryProviderOfflineTests
         Assert.Null(context.Instructions);
         Assert.DoesNotContain(
             context.Messages ?? [],
-            message => message.AdditionalProperties?.ContainsKey("_memory_id") is true);
+            message => message.AdditionalProperties?.ContainsKey(MongoDBMemoryProvider.GeneratedTagKey) is true);
     }
 
     private static MongoConnectionException Offline() =>
@@ -83,6 +83,7 @@ public sealed class MongoDBMemoryProviderOfflineTests
     [Theory]
     [InlineData("blank")]
     [InlineData("tool")]
+    [InlineData("generated")]
     [InlineData("attributed")]
     public async Task StoreSkipsIneligibleMessagesWithoutEmbeddingOrWriting(string kind)
     {
@@ -91,6 +92,10 @@ public sealed class MongoDBMemoryProviderOfflineTests
         {
             "blank" => new ChatMessage(ChatRole.User, "   "),
             "tool" => new ChatMessage(ChatRole.Tool, "a result"),
+            "generated" => new ChatMessage(ChatRole.User, "recalled")
+            {
+                AdditionalProperties = new AdditionalPropertiesDictionary { [MongoDBMemoryProvider.GeneratedTagKey] = true },
+            },
             _ => new ChatMessage(ChatRole.Assistant, "recalled")
             {
                 AdditionalProperties = new AdditionalPropertiesDictionary { ["_memory_id"] = "m1" },

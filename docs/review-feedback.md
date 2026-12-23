@@ -227,6 +227,8 @@ context.
 
 **From the customer support app (2026-12-23), seen in the requests sent to the model:** recalled messages arrive after the user's new message, with their original roles, and include turns of the current conversation that History has already replayed. For "Please refund SW-1002" the last message the model got was an old assistant reply, not the request. The app needs this first.
 
+**Resolved 2026-12-23 (L-095):** one labelled user message, without the current conversation by default. Not done: a score threshold.
+
 ### R-031: Memory ids are random
 
 **Severity:** minor
