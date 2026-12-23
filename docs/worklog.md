@@ -1555,3 +1555,7 @@ with `FakeTimeProvider`. Choices, made with the user:
 - **Noted:** a filter replaces the framework's default, so it also sees messages from chat history and other providers. Recalled memories are still never stored again.
 - **Verified with a real model:** the same question in two conversations. The second recalled how the customer rides, searched the help centre again and linked the article.
 - **Trade-off in the app:** it no longer remembers what the assistant told a customer. Answers stored before this change stay until they expire.
+
+### L-101 · 2026-12-23 · note · What the support app asks of the library
+
+- Notes from the app added to R-034, R-035, R-052, R-075 and R-076; R-086 opened. No code changed.
