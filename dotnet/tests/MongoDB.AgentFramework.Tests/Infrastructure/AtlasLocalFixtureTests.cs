@@ -23,13 +23,34 @@ public sealed class AtlasLocalFixtureTests
     [InlineData(" true ", true)]
     [InlineData("0", false)]
     [InlineData("false", false)]
-    [InlineData("", false)]
-    [InlineData("   ", false)]
-    [InlineData(null, false)]
-    [InlineData("yes", false)]
-    [InlineData("2", false)]
-    public void PrewarmIsRequestedOnlyByOneOrTrue(string? value, bool requested) =>
-        Assert.Equal(requested, AtlasLocalFixture.IsPrewarmRequested(value));
+    [InlineData(" FALSE ", false)]
+    public void PrewarmCanBeForcedOnOrOff(string? value, bool prewarm)
+    {
+        Assert.Equal(prewarm, AtlasLocalFixture.ShouldPrewarm(value, integrationTestsSelected: false));
+        Assert.Equal(prewarm, AtlasLocalFixture.ShouldPrewarm(value, integrationTestsSelected: true));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("yes")]
+    [InlineData("2")]
+    public void OtherwiseTheContainerIsPrewarmedOnlyForIntegrationTests(string? value)
+    {
+        Assert.False(AtlasLocalFixture.ShouldPrewarm(value, integrationTestsSelected: false));
+        Assert.True(AtlasLocalFixture.ShouldPrewarm(value, integrationTestsSelected: true));
+    }
+
+    [Theory]
+    [InlineData(null, 64, 16)]
+    [InlineData(0, 64, 16)]
+    [InlineData(null, 16, 16)]
+    [InlineData(null, 4, 4)]
+    [InlineData(40, 64, 40)]
+    [InlineData(-1, 64, -1)]
+    public void ParallelismIsCappedUnlessTheRunSetsIt(int? requested, int processors, int expected) =>
+        Assert.Equal(expected, TestRunSetup.MaxParallelThreads(requested, processors));
 
     [Theory]
     [InlineData("0", false)]
@@ -72,12 +93,25 @@ public sealed class AtlasLocalWarmUpTests
         Assert.NotNull(AtlasLocalFixture.WarmUpMilliseconds);
     }
 
+    // The search service ignores a setting it does not know, so a renamed setting would only show as slow index builds.
+    [Fact]
+    public async Task TheSearchServiceAcceptsTheIndexBuildSetting()
+    {
+        await AtlasLocalFixture.EnsureStartedAsync();
+
+        if (!MongoTestEnvironment.IsExternalDeployment)
+        {
+            Assert.False(AtlasLocalFixture.IndexBuildsAtOnceDefaulted);
+        }
+    }
+
     // Proves the prewarm switch starts the container in the assembly fixture, before any test: a lazy start from the
     // first test would also warm up, so only the fixture's own record of a completed start tells the two apart.
     [Fact]
     public async Task PrewarmStartsTheContainerBeforeAnyTestRuns()
     {
-        bool prewarm = AtlasLocalFixture.IsPrewarmRequested(Environment.GetEnvironmentVariable(AtlasLocalFixture.PrewarmVariable));
+        bool prewarm = AtlasLocalFixture.ShouldPrewarm(
+            Environment.GetEnvironmentVariable(AtlasLocalFixture.PrewarmVariable), integrationTestsSelected: true);
         if (prewarm && !MongoTestEnvironment.IsExternalDeployment)
         {
             Assert.True(AtlasLocalFixture.StartedByPrewarm);

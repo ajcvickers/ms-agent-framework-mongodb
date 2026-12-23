@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.RegularExpressions;
 using DotNet.Testcontainers.Builders;
+using DotNet.Testcontainers.Configurations;
 using DotNet.Testcontainers.Containers;
 using DotNet.Testcontainers.Images;
 using Docker.DotNet.Models;
@@ -18,18 +19,20 @@ namespace MongoDB.AgentFramework.Tests.Infrastructure;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The container starts on first use, not when the assembly fixture is created: xUnit creates assembly fixtures
-/// before any test runs, even when a filter such as <c>Category!=Integration</c> selects no integration test, and
-/// unit-only runs must not need Docker or pay for a container start. Integration tests call
+/// The container starts in <see cref="InitializeAsync"/>, before any test runs, when the run includes an integration
+/// test (<see cref="TestRunSetup"/> knows): xUnit's per-test <c>Timeout</c> includes the test's <c>InitializeAsync</c>, so
+/// a cold start (image pull plus container start, about a minute on CI) inside the first test would be counted against
+/// that test's 30 s or 60 s timeout. Unit-only runs must not need Docker or pay for a container start, so they start
+/// nothing. <see cref="PrewarmVariable"/> forces either: <c>1</c> always starts it there, <c>0</c> leaves it to the first
+/// test that needs it. Integration tests call
 /// <see cref="EnsureStartedAsync"/> (in their <c>InitializeAsync</c>) before reading <see cref="MongoTestEnvironment.Uri"/>.
 /// A failed start is cached, so every integration test fails fast with the same exception.
 /// </para>
 /// <para>
-/// With <see cref="PrewarmVariable"/> set to <c>1</c> or <c>true</c> (CI sets it for its integration runs), the
-/// fixture starts the container in <see cref="InitializeAsync"/> instead, before any test runs: xUnit's per-test
-/// <c>Timeout</c> includes the test's <c>InitializeAsync</c>, so a cold start (image pull plus container start, about a
-/// minute on CI) inside the first test is counted against that test's 30 s or 60 s timeout. Unit-only runs leave it unset
-/// and stay Docker-free.
+/// The search service (mongot) builds two indexes at a time unless told otherwise, whatever the machine, and most of a
+/// build is waiting; so many tests creating an index at once queued for it (R-084). A start script placed before the
+/// image's own on its PATH raises that to <see cref="IndexBuildsAtOnce"/>. It works on the 9.x images; the 8.x ones
+/// start mongot without a config file and are left as they are.
 /// </para>
 /// <para>
 /// Once its own container is up, the fixture warms the search service (mongot) with a throwaway vector index, so the
@@ -37,20 +40,38 @@ namespace MongoDB.AgentFramework.Tests.Infrastructure;
 /// <see cref="WarmUpVariable"/>=<c>0</c> skips that.
 /// </para>
 /// <para>
-/// This file and <see cref="MongoTestEnvironment"/> are also compiled into IngestionSamples.Tests (linked in its
-/// project file), so each test assembly has its own fixture and its own container. Keep this file self-contained
-/// (MongoDB.Driver and Testcontainers only).
+/// This file, <see cref="MongoTestEnvironment"/> and <see cref="TestRunSetup"/> are also compiled into
+/// IngestionSamples.Tests (linked in its project file), so each test assembly has its own fixture and its own container.
+/// Keep them self-contained (MongoDB.Driver, Testcontainers and xUnit only).
 /// </para>
 /// </remarks>
 public sealed class AtlasLocalFixture : IAsyncLifetime
 {
     private const string LoopbackAddress = "127.0.0.1";
 
-    /// <summary>Starts the container before any test runs when <c>1</c> or <c>true</c>; see <see cref="IsPrewarmRequested"/>.</summary>
+    /// <summary>Forces or prevents starting the container before any test runs; see <see cref="ShouldPrewarm"/>.</summary>
     internal const string PrewarmVariable = "AF_TEST_PREWARM_ATLAS";
 
     /// <summary><c>0</c> or <c>false</c> skips the mongot warm-up; see <see cref="IsWarmUpRequested"/>.</summary>
     internal const string WarmUpVariable = "AF_TEST_WARMUP_ATLAS";
+
+    private const int IndexBuildsAtOnce = 16;
+
+    private static readonly byte[] s_searchStartScript = System.Text.Encoding.ASCII.GetBytes(
+        $$"""
+        #!/bin/sh
+        config=
+        previous=
+        for argument in "$@"; do
+          [ "$previous" = --config ] && config=$argument
+          previous=$argument
+        done
+        if [ -w "$config" ] && ! grep -q '^advancedConfigs:' "$config"; then
+          printf 'advancedConfigs:\n  replication:\n    mongodb:\n      numConcurrentInitialSyncs: {{IndexBuildsAtOnce}}\n' >> "$config"
+        fi
+        exec /opt/mongot/mongot "$@"
+
+        """.Replace("\r\n", "\n"));
 
     // The EF Core provider's test server uses the same bound for acquiring its container.
     private static readonly TimeSpan s_prewarmTimeout = TimeSpan.FromMinutes(5);
@@ -69,6 +90,12 @@ public sealed class AtlasLocalFixture : IAsyncLifetime
     /// warm-up finished (not started yet, skipped with <see cref="WarmUpVariable"/>, failed, or an external deployment).
     /// </summary>
     internal static long? WarmUpMilliseconds { get; private set; }
+
+    /// <summary>
+    /// Whether the search service of this process's own container logged that it uses its default for the number of index
+    /// builds at once, so the start script did not work; null before the start or on an external deployment.
+    /// </summary>
+    internal static bool? IndexBuildsAtOnceDefaulted { get; private set; }
 
     /// <summary>
     /// Set only by the assembly fixture's <see cref="InitializeAsync"/>: true when the start had already completed when it
@@ -97,7 +124,7 @@ public sealed class AtlasLocalFixture : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        if (!IsPrewarmRequested(Environment.GetEnvironmentVariable(PrewarmVariable)))
+        if (!ShouldPrewarm(Environment.GetEnvironmentVariable(PrewarmVariable), TestRunSetup.IntegrationTestsSelected))
         {
             StartedByPrewarm = false;
             return;
@@ -129,8 +156,8 @@ public sealed class AtlasLocalFixture : IAsyncLifetime
 
             throw new TimeoutException(
                 $"Atlas Local ({MongoTestEnvironment.AtlasLocalImage}) did not start within " +
-                $"{s_prewarmTimeout.TotalMinutes:0} minutes ({PrewarmVariable} is set, so the fixture starts it before " +
-                "any test runs).",
+                $"{s_prewarmTimeout.TotalMinutes:0} minutes (the fixture starts it before any test runs; " +
+                $"{PrewarmVariable}=0 leaves it to the first test that needs it).",
                 exception);
         }
 
@@ -142,12 +169,17 @@ public sealed class AtlasLocalFixture : IAsyncLifetime
     }
 
     /// <summary>
-    /// True for <c>1</c> or <c>true</c> (any case, surrounding whitespace ignored, as <see cref="MongoTestEnvironment"/>
-    /// does for the image); anything else, empty or unset leaves the start lazy.
+    /// True for <c>1</c> or <c>true</c>, false for <c>0</c> or <c>false</c> (any case, surrounding whitespace ignored, as
+    /// <see cref="MongoTestEnvironment"/> does for the image); anything else, empty or unset prewarms when the run includes
+    /// integration tests.
     /// </summary>
-    internal static bool IsPrewarmRequested(string? value) =>
-        value?.Trim() is { } trimmed &&
-        (trimmed == "1" || string.Equals(trimmed, "true", StringComparison.OrdinalIgnoreCase));
+    internal static bool ShouldPrewarm(string? value, bool integrationTestsSelected) =>
+        value?.Trim().ToUpperInvariant() switch
+        {
+            "1" or "TRUE" => true,
+            "0" or "FALSE" => false,
+            _ => integrationTestsSelected,
+        };
 
     /// <summary>
     /// False for <c>0</c> or <c>false</c> (any case, surrounding whitespace ignored); anything else, empty or unset warms up.
@@ -256,6 +288,8 @@ public sealed class AtlasLocalFixture : IAsyncLifetime
 
         MongoTestEnvironment.Uri =
             $"mongodb://{LoopbackAddress}:{s_container.GetMappedPublicPort(27017)}/?directConnection=true";
+        (string output, _) = await s_container.GetLogsAsync(ct: cancellationToken).ConfigureAwait(false);
+        IndexBuildsAtOnceDefaulted = output.Contains("numConcurrentInitialSyncs not configured");
         await LogServerBuildAsync(image).ConfigureAwait(false);
         await WarmUpAsync(warmUpBound).ConfigureAwait(false);
     }
@@ -368,6 +402,11 @@ public sealed class AtlasLocalFixture : IAsyncLifetime
         new ContainerBuilder(image)
             .WithImagePullPolicy(pullAlways ? PullPolicy.Always : PullPolicy.Missing)
             .WithPortBinding(27017, assignRandomHostPort: true)
+            .WithResourceMapping(
+                s_searchStartScript,
+                FilePath.Of("/usr/local/bin/mongot"),
+                fileMode: UnixFileModes.UserRead | UnixFileModes.UserWrite | UnixFileModes.UserExecute |
+                    UnixFileModes.GroupRead | UnixFileModes.GroupExecute | UnixFileModes.OtherRead | UnixFileModes.OtherExecute)
             .WithCreateParameterModifier(parameters =>
             {
                 parameters.HostConfig ??= new HostConfig();
