@@ -110,6 +110,19 @@ public sealed class MongoDBRAGVectorSearchTests : RAGRealServerTestBase
         Assert.False(vectorSearch.Contains("exact"));
     }
 
+    [Theory(Timeout = 60_000)]
+    [InlineData(2, 100)]
+    [InlineData(10, 200)]
+    public async Task AnnStageDerivesTheCandidatesFromTopK(int topK, int expected)
+    {
+        MongoDBRAGProviderOptions options = Options(MongoDBSearchMode.VectorAnn);
+        options.TopK = topK;
+
+        (_, IReadOnlyList<BsonDocument> stages) = await SearchRecordedAsync(options, Chunk("chunk-1"));
+
+        Assert.Equal(expected, stages[0]["$vectorSearch"]["numCandidates"].AsInt32);
+    }
+
     [Fact(Timeout = 60_000)]
     public async Task EnnStageOmitsNumCandidatesAndSetsExactTrue()
     {

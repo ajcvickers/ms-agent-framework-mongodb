@@ -1,3 +1,5 @@
+using MongoDB.AgentFramework.Internal;
+
 namespace MongoDB.AgentFramework;
 
 /// <summary>Configuration for MongoDB RAG direct search, with mode-specific defaults and validation.</summary>
@@ -7,7 +9,7 @@ public sealed class MongoDBRAGProviderOptions
     public const int MaxTopK = 1000;
 
     /// <summary>The maximum accepted ANN candidate count.</summary>
-    public const int MaxNumCandidates = 10_000;
+    public const int MaxNumCandidates = AnnCandidates.Max;
 
     /// <summary>The maximum number of full-text search field paths.</summary>
     public const int MaxSearchTextFieldNames = 20;
@@ -64,7 +66,8 @@ public sealed class MongoDBRAGProviderOptions
 
     /// <summary>
     /// Gets or sets ANN candidates for <see cref="MongoDBSearchMode.VectorAnn"/> and the vector input of
-    /// <see cref="MongoDBSearchMode.HybridRrf"/>. Must be null for <see cref="MongoDBSearchMode.VectorEnn"/> and
+    /// <see cref="MongoDBSearchMode.HybridRrf"/>. The default, <see langword="null"/>, considers 20 for each document the
+    /// vector search itself returns, and at least 100. Must be null for <see cref="MongoDBSearchMode.VectorEnn"/> and
     /// <see cref="MongoDBSearchMode.FullText"/>.
     /// </summary>
     public int? NumCandidates { get; set; }
@@ -78,8 +81,8 @@ public sealed class MongoDBRAGProviderOptions
     /// <summary>
     /// Gets or sets the <see cref="MongoDBSearchMode.HybridRrf"/> vector-input candidate limit: the
     /// <c>$vectorSearch</c> stage's own <c>limit</c> inside the rank-fusion vector pipeline, bounding candidates
-    /// handed to <c>$rankFusion</c> and distinct from the final <see cref="TopK"/>. Defaults using the same
-    /// over-fetch heuristic as <see cref="NumCandidates"/> when unset. Must be null for every mode other than
+    /// handed to <c>$rankFusion</c> and distinct from the final <see cref="TopK"/>. Defaults to 10 for each final
+    /// result, and at least 100. Must be null for every mode other than
     /// <see cref="MongoDBSearchMode.HybridRrf"/>.
     /// </summary>
     public int? VectorCandidateLimit { get; set; }
@@ -87,8 +90,8 @@ public sealed class MongoDBRAGProviderOptions
     /// <summary>
     /// Gets or sets the <see cref="MongoDBSearchMode.HybridRrf"/> text-input candidate limit: the <c>$limit</c>
     /// stage after <c>$search</c> inside the rank-fusion text pipeline, bounding candidates handed to
-    /// <c>$rankFusion</c> and distinct from the final <see cref="TopK"/>. Defaults using the same over-fetch
-    /// heuristic as <see cref="VectorCandidateLimit"/> when unset. Must be null for every mode other than
+    /// <c>$rankFusion</c> and distinct from the final <see cref="TopK"/>. Defaults to the same number as
+    /// <see cref="VectorCandidateLimit"/>. Must be null for every mode other than
     /// <see cref="MongoDBSearchMode.HybridRrf"/>.
     /// </summary>
     public int? TextCandidateLimit { get; set; }
@@ -119,7 +122,7 @@ public sealed class MongoDBRAGProviderOptions
     /// candidate count before reranking, which the retrieval stage over-fetches to before <c>$rerank</c> returns
     /// them re-sorted, after which the pipeline narrows to <see cref="TopK"/>. Defaults to
     /// <see cref="TopK"/> (over-fetch retrieval inputs instead so the reranker still sees
-    /// <see cref="DefaultNumCandidates"/>-scale candidate pools in Hybrid RRF); when set explicitly it must be
+    /// <see cref="DefaultHybridLimit"/>-scale candidate pools in Hybrid RRF); when set explicitly it must be
     /// between <see cref="TopK"/> and <see cref="MaxRerankCandidates"/>. Must be null when
     /// <see cref="EnableReranking"/> is <see langword="false"/>.
     /// </summary>
@@ -411,8 +414,8 @@ public sealed class MongoDBRAGProviderOptions
     /// </summary>
     private void ValidateVectorCandidateRelationship()
     {
-        int effectiveNumCandidates = NumCandidates ?? DefaultNumCandidates(TopK);
-        int effectiveVectorCandidateLimit = VectorCandidateLimit ?? DefaultNumCandidates(TopK);
+        int effectiveVectorCandidateLimit = VectorCandidateLimit ?? DefaultHybridLimit(TopK);
+        int effectiveNumCandidates = NumCandidates ?? AnnCandidates.Default(effectiveVectorCandidateLimit);
         if (effectiveNumCandidates < effectiveVectorCandidateLimit)
         {
             throw new MongoDBConfigurationException(
@@ -422,11 +425,10 @@ public sealed class MongoDBRAGProviderOptions
     }
 
     /// <summary>
-    /// The same ANN over-fetch heuristic used for <see cref="NumCandidates"/>, <see cref="VectorCandidateLimit"/>,
-    /// and <see cref="TextCandidateLimit"/> defaults; shared with <c>MongoDBRAGProvider</c> so the heuristic is
-    /// defined exactly once.
+    /// The default <see cref="VectorCandidateLimit"/> and <see cref="TextCandidateLimit"/>: how many documents each input
+    /// hands to fusion.
     /// </summary>
-    internal static int DefaultNumCandidates(int topK) =>
+    internal static int DefaultHybridLimit(int topK) =>
         Math.Min(MaxNumCandidates, Math.Max(topK * 10, 100));
 
     /// <summary>

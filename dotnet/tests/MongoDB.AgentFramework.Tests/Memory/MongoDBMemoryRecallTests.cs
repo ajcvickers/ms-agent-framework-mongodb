@@ -24,7 +24,6 @@ public sealed class MongoDBMemoryRecallTests : MemoryRealServerTestBase
         [
             new ChatMessage(ChatRole.User, "blue question") { MessageId = "m1", AuthorName = "alice" },
             new ChatMessage(ChatRole.Assistant, "blue answer") { MessageId = "m2" },
-            new ChatMessage(ChatRole.System, "blue rule") { MessageId = "m3" },
         ]));
 
         AIContext context = await InvokeAsync(provider, "blue now");
@@ -41,7 +40,7 @@ public sealed class MongoDBMemoryRecallTests : MemoryRealServerTestBase
         string[] lines = recalled.Text.Split('\n');
         Assert.Equal(new MongoDBMemoryProviderOptions().ContextPrompt, lines[0]);
         Assert.Equal(
-            [$"- [{today}] assistant: blue answer", $"- [{today}] system: blue rule", $"- [{today}] user (alice): blue question"],
+            [$"- [{today}] assistant: blue answer", $"- [{today}] user (alice): blue question"],
             lines.Skip(1).Order(StringComparer.Ordinal));
     }
 
@@ -59,6 +58,41 @@ public sealed class MongoDBMemoryRecallTests : MemoryRealServerTestBase
         Assert.Equal(Assert.Single(await AllDocumentsAsync())["_id"].AsString, memory.AdditionalProperties!["_memory_id"]);
         Assert.Equal("earlier", memory.AdditionalProperties["_memory_session_id"]);
         Assert.Equal("m1", memory.AdditionalProperties["_memory_source_message_id"]);
+        // The same text: as close as it gets.
+        Assert.Equal(1.0, Assert.IsType<double>(memory.AdditionalProperties["_memory_score"]), 3);
+    }
+
+    // The stand-in model gives "blue" texts one direction and all others another: cosine scores 1 and 0.5.
+    [Theory]
+    [InlineData(null, new[] { "blue near", "green far" })]
+    [InlineData(0.5, new[] { "blue near", "green far" })]
+    [InlineData(0.75, new[] { "blue near" })]
+    public async Task OnlyMemoriesWithTheMinimumScoreAreRecalled(double? minScore, string[] expected)
+    {
+        MongoDBMemoryProvider provider = await CreateSearchableProviderAsync(
+            new(Customer),
+            options => options.MinScore = minScore,
+            (Customer, [new ChatMessage(ChatRole.User, "blue near"), new ChatMessage(ChatRole.User, "green far")]));
+
+        Assert.Equal(expected, RecalledTexts(await InvokeAsync(provider, "blue now")));
+
+        // The direct search leaves the choice to its caller, who gets every score.
+        IReadOnlyList<MongoDBMemorySearchResult> direct = await provider.SearchAsync("blue", Customer);
+        Assert.Equal(["blue near", "green far"], direct.Select(result => result.Message.Text));
+        Assert.Equal([1.0, 0.5], direct.Select(result => Math.Round(result.Score, 3)));
+    }
+
+    [Fact]
+    public async Task NothingIsAddedWhenNoMemoryHasTheMinimumScore()
+    {
+        MongoDBMemoryProvider provider = await CreateSearchableProviderAsync(
+            new(Customer),
+            options => options.MinScore = 0.75,
+            (Customer, [new ChatMessage(ChatRole.User, "green far")]));
+
+        AIContext context = await InvokeAsync(provider, "blue now");
+
+        Assert.Equal("blue now", Assert.Single(context.Messages!).Text);
     }
 
     [Fact]
@@ -99,7 +133,7 @@ public sealed class MongoDBMemoryRecallTests : MemoryRealServerTestBase
     {
         MongoDBMemoryProvider provider = await CreateSearchableProviderAsync(
             new(Customer.WithSession("current"), Customer),
-            includeCurrentSession,
+            options => options.IncludeCurrentSession = includeCurrentSession,
             (Customer.WithSession("current"), [new ChatMessage(ChatRole.User, "blue current")]),
             (Customer.WithSession("earlier"), [new ChatMessage(ChatRole.User, "blue earlier")]),
             (Customer, [new ChatMessage(ChatRole.User, "blue unattached")]));
@@ -140,24 +174,17 @@ public sealed class MongoDBMemoryRecallTests : MemoryRealServerTestBase
 
     private Task<MongoDBMemoryProvider> CreateSearchableProviderAsync(
         MongoDBMemoryProvider.State state, params (MongoDBMemoryScope Scope, ChatMessage[] Messages)[] memories) =>
-        CreateSearchableProviderAsync(state, includeCurrentSession: false, memories);
+        CreateSearchableProviderAsync(state, configure: static _ => { }, memories);
 
     /// <summary>Stores the memories and waits until every one of them is searchable, so an absent one was left out.</summary>
     private async Task<MongoDBMemoryProvider> CreateSearchableProviderAsync(
         MongoDBMemoryProvider.State state,
-        bool includeCurrentSession,
+        Action<MongoDBMemoryProviderOptions> configure,
         params (MongoDBMemoryScope Scope, ChatMessage[] Messages)[] memories)
     {
-        var provider = new MongoDBMemoryProvider(
-            Collection,
-            new RecordingEmbeddingGenerator(),
-            Dimensions,
-            new MongoDBMemoryProviderOptions
-            {
-                StateFactory = _ => state,
-                MaxResults = 10,
-                IncludeCurrentSession = includeCurrentSession,
-            });
+        var options = new MongoDBMemoryProviderOptions { StateFactory = _ => state, MaxResults = 10 };
+        configure(options);
+        var provider = new MongoDBMemoryProvider(Collection, new RecordingEmbeddingGenerator(), Dimensions, options);
         await EnsureQueryableIndexAsync(provider);
         foreach ((MongoDBMemoryScope scope, ChatMessage[] messages) in memories)
         {

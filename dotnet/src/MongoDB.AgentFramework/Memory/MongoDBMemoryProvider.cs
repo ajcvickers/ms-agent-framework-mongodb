@@ -20,8 +20,9 @@ namespace MongoDB.AgentFramework;
 /// </summary>
 public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
 {
+    // Not system: that is the application's instruction, not something anyone said, and recalled it could steer a later run.
     private static readonly HashSet<string> AllowedRoles =
-        new(["user", "assistant", "system"], StringComparer.Ordinal);
+        new(["user", "assistant"], StringComparer.Ordinal);
     private static readonly IReadOnlyList<string> ProviderStateKeys =
         ["mongodb_memory_pending_batches"];
 
@@ -79,6 +80,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
             MongoDBMemoryScope? searchScope = null)
         {
             StorageScope = storageScope ?? throw new ArgumentNullException(nameof(storageScope));
+            storageScope.RequireStorable();
             SearchScope = searchScope ?? storageScope;
         }
 
@@ -377,6 +379,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(messages);
         ArgumentNullException.ThrowIfNull(scope);
+        scope.RequireStorable();
         ChatMessage[] eligible = messages.Where(IsEligible).ToArray();
         if (eligible.Length == 0)
         {
@@ -504,7 +507,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
         string mode = useExact ? MongoDBTelemetryMode.Enn : MongoDBTelemetryMode.Ann;
         string? candidateBucket = useExact
             ? null
-            : MongoDBCandidateBucket.Bucket(Math.Max(_options.NumCandidates, limit));
+            : MongoDBCandidateBucket.Bucket(NumCandidates(limit));
 
         return MongoDBTelemetry.TrackAsync(
             _logger,
@@ -522,6 +525,8 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
                 candidateBucket),
             cancellationToken);
     }
+
+    private int NumCandidates(int limit) => Math.Max(_options.NumCandidates ?? AnnCandidates.Default(limit), limit);
 
     private async Task<IReadOnlyList<MongoDBMemorySearchResult>> SearchCoreInnerAsync(
         string query,
@@ -553,12 +558,14 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
         }
         else
         {
-            vectorSearch.Add("numCandidates", Math.Max(_options.NumCandidates, limit));
+            vectorSearch.Add("numCandidates", NumCandidates(limit));
         }
 
         BsonDocument[] stages =
         [
             new("$vectorSearch", vectorSearch),
+            // This package stores none, but the Python one does. The index has no role field to filter on.
+            new("$match", new BsonDocument("role", new BsonDocument("$ne", "system"))),
             new("$project", new BsonDocument
             {
                 { "_id", 1 }, { "role", 1 }, { "message_id", 1 },
@@ -694,7 +701,10 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
                 MongoDBMemoryProviderOptions.RequireText(sessionId, nameof(sessionId)))),
             cancellationToken);
 
-    /// <summary>Clears a user while retaining its application or agent authorization boundary.</summary>
+    /// <summary>
+    /// Clears a user while retaining its application or agent authorization boundary. A scope without an agent leaves the
+    /// memories that single agents keep: to delete everything about the user, set <see cref="MongoDBMemoryScope.AnyAgent"/>.
+    /// </summary>
     public Task<long> ClearUserAsync(
         MongoDBMemoryScope scope,
         CancellationToken cancellationToken = default)
@@ -925,10 +935,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
         }
 
         var user = new MongoDBMemoryScope(
-            _options.ApplicationId, _options.AgentId, identity.UserId, tenantId: identity.TenantId)
-        {
-            MissingMatchesOnlyMissing = true,
-        };
+            _options.ApplicationId, _options.AgentId, identity.UserId, tenantId: identity.TenantId);
         return new State(user.WithSession(identity.SessionId), user);
     }
 
@@ -961,6 +968,11 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
                 maxResults: null,
                 exact: null,
                 cancellationToken).ConfigureAwait(false);
+            if (_options.MinScore is { } minScore)
+            {
+                results = [.. results.Where(result => result.Score >= minScore)];
+            }
+
             return results.Count == 0
                 ? new AIContext()
                 : new AIContext { Messages = [MapContextMessage(results)] };
@@ -1014,7 +1026,11 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
 
         text.Append(": ").Append(IndentLines(message.Text));
 
-        var properties = new AdditionalPropertiesDictionary { ["_memory_id"] = result.MemoryId };
+        var properties = new AdditionalPropertiesDictionary
+        {
+            ["_memory_id"] = result.MemoryId,
+            ["_memory_score"] = result.Score,
+        };
         if (result.SessionId is not null)
         {
             properties["_memory_session_id"] = result.SessionId;
@@ -1214,27 +1230,11 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
     private static BsonDocument ScopeDocument(MongoDBMemoryScope scope)
     {
         ArgumentNullException.ThrowIfNull(scope);
-        var document = new BsonDocument();
-        AddScope(document, scope.ToFields());
-        if (scope.MissingMatchesOnlyMissing)
-        {
-            foreach (string name in (string[])["tenant_id", "agent_id"])
-            {
-                if (!document.Contains(name))
-                {
-                    document.Add(name, new BsonDocument("$exists", false));
-                }
-            }
-        }
-
-        return document;
+        return scope.ToFilter();
     }
 
-    private static FilterDefinition<BsonDocument> ScopeFilter(MongoDBMemoryScope scope)
-    {
-        BsonDocument document = ScopeDocument(scope);
-        return new BsonDocumentFilterDefinition<BsonDocument>(document);
-    }
+    private static FilterDefinition<BsonDocument> ScopeFilter(MongoDBMemoryScope scope) =>
+        new BsonDocumentFilterDefinition<BsonDocument>(ScopeDocument(scope));
 
     private static void AddScope(
         BsonDocument document,

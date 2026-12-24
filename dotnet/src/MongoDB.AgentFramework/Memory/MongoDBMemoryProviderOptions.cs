@@ -55,8 +55,20 @@ public sealed class MongoDBMemoryProviderOptions
     /// <summary>Gets or sets the maximum returned memories, from 1 through 100.</summary>
     public int MaxResults { get; set; } = 3;
 
-    /// <summary>Gets or sets ANN candidates, from 1 through 10,000.</summary>
-    public int NumCandidates { get; set; } = 30;
+    /// <summary>
+    /// Gets or sets ANN candidates, from 1 through 10,000. The default, <see langword="null"/>, considers 20 for each
+    /// memory asked for, and at least 100.
+    /// </summary>
+    public int? NumCandidates { get; set; }
+
+    /// <summary>
+    /// Gets or sets the score, from 0 through 1, a memory needs for the framework hook to recall it. The default,
+    /// <see langword="null"/>, recalls the <see cref="MaxResults"/> closest ones, however far from the question they are.
+    /// What a good value is depends on the embedding model and on <see cref="Similarity"/>: look at the
+    /// <c>_memory_score</c> of what was recalled, or at the scores of the direct
+    /// <see cref="MongoDBMemoryProvider.SearchAsync"/>, which this does not affect.
+    /// </summary>
+    public double? MinScore { get; set; }
 
     /// <summary>Gets or sets whether searches use exact nearest neighbors by default.</summary>
     public bool Exact { get; set; }
@@ -171,6 +183,11 @@ public sealed class MongoDBMemoryProviderOptions
             throw new MongoDBConfigurationException("NumCandidates must be between 1 and 10000.");
         }
 
+        if (MinScore is { } minScore && !(minScore is >= 0 and <= 1))
+        {
+            throw new MongoDBConfigurationException("MinScore must be between 0 and 1.");
+        }
+
         if (!Exact && NumCandidates < MaxResults)
         {
             throw new MongoDBConfigurationException(
@@ -214,6 +231,7 @@ public sealed class MongoDBMemoryProviderOptions
             VectorFieldName = VectorFieldName,
             MaxResults = MaxResults,
             NumCandidates = NumCandidates,
+            MinScore = MinScore,
             Exact = Exact,
             Similarity = Similarity,
             ContextPrompt = ContextPrompt,
