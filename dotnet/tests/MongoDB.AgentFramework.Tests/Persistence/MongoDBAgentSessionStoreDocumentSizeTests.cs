@@ -52,13 +52,13 @@ public sealed class MongoDBAgentSessionStoreDocumentSizeTests : IAsyncLifetime
 
         // The size of a small snapshot's document as the server stores it. Only the JSON payload differs between it and
         // the documents below, by exactly the difference in text length.
-        await plain.CreateAsync(ProbeSession, Snapshot("a"), agent);
+        await plain.CreateAsync(new(ProbeSession), Snapshot("a"), agent);
         long smallSize = await StoredSizeAsync(ProbeSession);
         int atLimitText = checked(1 + (int)(Limit - smallSize));
         Assert.Equal(Limit, smallSize + JsonLength(atLimitText) - JsonLength(1));
         if (write == "update")
         {
-            await plain.CreateAsync(LimitSession, Snapshot("a"), agent);
+            await plain.CreateAsync(new(LimitSession), Snapshot("a"), agent);
         }
 
         byte[]? before = await StoredBytesAsync(LimitSession);
@@ -99,7 +99,7 @@ public sealed class MongoDBAgentSessionStoreDocumentSizeTests : IAsyncLifetime
         var agent = new FakeSessionAgent();
         if (write == "update")
         {
-            await CreateStore().CreateAsync(LimitSession, Snapshot("a"), agent);
+            await CreateStore().CreateAsync(new(LimitSession), Snapshot("a"), agent);
         }
 
         byte[]? before = await StoredBytesAsync(LimitSession);
@@ -120,7 +120,7 @@ public sealed class MongoDBAgentSessionStoreDocumentSizeTests : IAsyncLifetime
     {
         var agent = new FakeSessionAgent();
         MongoDBAgentSessionStore store = CreateStore();
-        await store.CreateAsync(LimitSession, Snapshot("a"), agent);
+        await store.CreateAsync(new(LimitSession), Snapshot("a"), agent);
 
         // A field this store doesn't write (added by hand, or by another version): the stored document is 1 MiB larger
         // than the store's own shape, so a snapshot that fits that shape passes the check and results in a document the
@@ -132,7 +132,7 @@ public sealed class MongoDBAgentSessionStoreDocumentSizeTests : IAsyncLifetime
         byte[]? before = await StoredBytesAsync(LimitSession);
 
         MongoDBPersistenceException rejected = await Assert.ThrowsAsync<MongoDBPersistenceException>(
-            () => store.SetAsync(LimitSession, Snapshot(new string('a', Limit - (512 * 1024))), agent, expectedVersion: "1"));
+            () => store.SetAsync(new(LimitSession), Snapshot(new string('a', Limit - (512 * 1024))), agent, expectedVersion: "1"));
 
         MongoCommandException refused = Assert.IsAssignableFrom<MongoCommandException>(rejected.InnerException);
         Assert.Equal("BSONObjectTooLarge", refused.CodeName);
@@ -159,7 +159,7 @@ public sealed class MongoDBAgentSessionStoreDocumentSizeTests : IAsyncLifetime
         MongoDBAgentSessionStore store = CreateStore(collection: injector.Collection);
 
         MongoDBPersistenceException rejected = await Assert.ThrowsAsync<MongoDBPersistenceException>(
-            () => store.CreateAsync(LimitSession, Snapshot("small"), new FakeSessionAgent()));
+            () => store.CreateAsync(new(LimitSession), Snapshot("small"), new FakeSessionAgent()));
 
         Assert.IsType<FormatException>(rejected.InnerException);
         Assert.Contains(Limit.ToString("N0", CultureInfo.InvariantCulture), rejected.Message, StringComparison.Ordinal);
@@ -186,9 +186,9 @@ public sealed class MongoDBAgentSessionStoreDocumentSizeTests : IAsyncLifetime
     private static Task<MongoDBAgentSessionRecord> WriteAsync(MongoDBAgentSessionStore store, string write, AgentSession snapshot) =>
         write switch
         {
-            "create" => store.CreateAsync(LimitSession, snapshot, new FakeSessionAgent()),
-            "upsert" => store.SetAsync(LimitSession, snapshot, new FakeSessionAgent()),
-            "update" => store.SetAsync(LimitSession, snapshot, new FakeSessionAgent(), expectedVersion: "1"),
+            "create" => store.CreateAsync(new(LimitSession), snapshot, new FakeSessionAgent()),
+            "upsert" => store.SetAsync(new(LimitSession), snapshot, new FakeSessionAgent()),
+            "update" => store.SetAsync(new(LimitSession), snapshot, new FakeSessionAgent(), expectedVersion: "1"),
             _ => throw new ArgumentOutOfRangeException(nameof(write), write, "Unknown write."),
         };
 

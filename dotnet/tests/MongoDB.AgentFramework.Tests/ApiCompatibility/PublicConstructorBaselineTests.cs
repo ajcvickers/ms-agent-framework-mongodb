@@ -156,29 +156,23 @@ public sealed class PublicConstructorBaselineTests
         ]);
     }
 
-    /// <summary>
-    /// Audit-only: <see cref="MongoDBMemoryProvider"/>'s public constructors already carried an optional
-    /// <see cref="ILogger{TCategoryName}"/> parameter before this branch's observability work began (verified via
-    /// <c>git show 3d908a0:...</c>), so no compatibility fix was needed here -- this guards against a future
-    /// regression reintroducing the same class of break some other way.
-    /// </summary>
+    /// <summary>The shapes since ADR 0019, which moved the state factory into the options before the first release.</summary>
     [Fact]
-    public void MemoryProviderExposesItsOriginalFourConstructorShapes()
+    public void MemoryProviderExposesFourConstructorShapes()
     {
         Type collection = typeof(IMongoCollection<BsonDocument>);
         Type database = typeof(IMongoDatabase);
         Type client = typeof(IMongoClient);
         Type embeddingGenerator = typeof(IEmbeddingGenerator<string, Embedding<float>>);
-        Type stateFactory = typeof(Func<AgentSession?, MongoDBMemoryProvider.State>);
         Type options = typeof(MongoDBMemoryProviderOptions);
         Type logger = typeof(ILogger<MongoDBMemoryProvider>);
 
         AssertExactSignatures(typeof(MongoDBMemoryProvider),
         [
-            [database, typeof(string), embeddingGenerator, typeof(int), stateFactory, options, logger],
-            [collection, embeddingGenerator, typeof(int), stateFactory, options, logger],
-            [client, typeof(string), typeof(string), embeddingGenerator, typeof(int), stateFactory, options, logger],
-            [typeof(string), typeof(string), typeof(string), embeddingGenerator, typeof(int), stateFactory, options, logger],
+            [database, typeof(string), embeddingGenerator, typeof(int), options, logger],
+            [collection, embeddingGenerator, typeof(int), options, logger],
+            [client, typeof(string), typeof(string), embeddingGenerator, typeof(int), options, logger],
+            [typeof(string), typeof(string), typeof(string), embeddingGenerator, typeof(int), options, logger],
         ]);
     }
 

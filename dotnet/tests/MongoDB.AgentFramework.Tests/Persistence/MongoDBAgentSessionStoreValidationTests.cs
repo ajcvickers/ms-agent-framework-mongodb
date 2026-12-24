@@ -23,19 +23,50 @@ public sealed class MongoDBAgentSessionStoreValidationTests
     [Fact]
     public async Task ListAsyncRejectsOutOfRangeLimit()
     {
-        await Assert.ThrowsAsync<MongoDBConfigurationException>(() => _store.ListAsync(0));
-        await Assert.ThrowsAsync<MongoDBConfigurationException>(() => _store.ListAsync(10_001));
+        await Assert.ThrowsAsync<MongoDBConfigurationException>(() => _store.ListAsync(null, limit: 0));
+        await Assert.ThrowsAsync<MongoDBConfigurationException>(() => _store.ListAsync(null, limit: 10_001));
     }
 
     [Theory]
     [InlineData("")]
     [InlineData(" ")]
-    [InlineData("\t")]
-    [InlineData(null)]
-    public async Task WhitespaceOnlyOrNullSessionIdIsRejected(string? sessionId)
+    public async Task ListAsyncRejectsABlankUserOrTenant(string blank)
     {
-        await Assert.ThrowsAsync<MongoDBConfigurationException>(() =>
-            _store.CreateAsync(sessionId!, new TestSession(), new FakeSessionAgent()));
+        // A blank value is a mistake, not "no user": it must not list the sessions stored without one.
+        MongoDBConfigurationException user =
+            await Assert.ThrowsAsync<MongoDBConfigurationException>(() => _store.ListAsync(blank));
+        MongoDBConfigurationException tenant =
+            await Assert.ThrowsAsync<MongoDBConfigurationException>(() => _store.ListAsync("user", blank));
+
+        Assert.Contains("userId", user.Message, StringComparison.Ordinal);
+        Assert.Contains("tenantId", tenant.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("session-1")] // Not base64.
+    [InlineData("bm8tc2VwYXJhdG9y")] // "no-separator"
+    [InlineData("eDpzZXNzaW9u")] // "x:session"
+    [InlineData("MTIzOg==")] // "123:"
+    [InlineData("MTr/")] // "1:" and an id that is not UTF-8.
+    public async Task ListAsyncRejectsATokenItDidNotReturn(string token)
+    {
+        MongoDBConfigurationException exception = await Assert.ThrowsAsync<MongoDBConfigurationException>(() =>
+            _store.ListAsync("user", continuationToken: token));
+
+        Assert.Contains("continuationToken", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ANullIdentityIsRejected()
+    {
+        var agent = new FakeSessionAgent();
+
+        await Assert.ThrowsAsync<ArgumentNullException>("identity", () => _store.GetAsync(null!, agent));
+        await Assert.ThrowsAsync<ArgumentNullException>(
+            "identity", () => _store.CreateAsync(null!, new TestSession(), agent));
+        await Assert.ThrowsAsync<ArgumentNullException>(
+            "identity", () => _store.SetAsync(null!, new TestSession(), agent));
+        await Assert.ThrowsAsync<ArgumentNullException>("identity", () => _store.DeleteAsync(null!));
     }
 
     // An already-cancelled token is honoured by the driver itself, so this only proves the store doesn't swallow
@@ -47,14 +78,14 @@ public sealed class MongoDBAgentSessionStoreValidationTests
         cts.Cancel();
 
         await Assert.ThrowsAsync<OperationCanceledException>(() =>
-            _store.GetAsync("session-15", new FakeSessionAgent(), cancellationToken: cts.Token));
+            _store.GetAsync(new("session-15"), new FakeSessionAgent(), cancellationToken: cts.Token));
     }
 
     [Fact]
     public async Task InvalidExpectedVersionTokenIsRejected()
     {
         await Assert.ThrowsAsync<MongoDBConfigurationException>(() =>
-            _store.SetAsync("session-16", new TestSession(), new FakeSessionAgent(), expectedVersion: "not-a-number"));
+            _store.SetAsync(new("session-16"), new TestSession(), new FakeSessionAgent(), expectedVersion: "not-a-number"));
     }
 
     [Fact]
@@ -63,9 +94,9 @@ public sealed class MongoDBAgentSessionStoreValidationTests
         var agent = new NonObjectSessionAgent();
 
         await Assert.ThrowsAsync<MongoDBMappingException>(() =>
-            _store.CreateAsync("session-17", new TestSession(), agent));
+            _store.CreateAsync(new("session-17"), new TestSession(), agent));
         await Assert.ThrowsAsync<MongoDBMappingException>(() =>
-            _store.SetAsync("session-17", new TestSession(), agent));
+            _store.SetAsync(new("session-17"), new TestSession(), agent));
     }
 
     /// <summary>An agent whose session serializer returns a JSON string instead of an object.</summary>

@@ -19,18 +19,14 @@ public sealed class MongoDBMemoryIntegrationTests : MemoryRealServerTestBase
             CollectionName,
             new RecordingEmbeddingGenerator(),
             Dimensions,
-            _ => new MongoDBMemoryProvider.State(
-                new MongoDBMemoryScope("integration-memory", userId: "user-a")),
-            new MongoDBMemoryProviderOptions { NumCandidates = 10 });
+            new MongoDBMemoryProviderOptions { ApplicationId = "integration-memory", NumCandidates = 10 });
         var other = new MongoDBMemoryProvider(
             Db.Client,
             Db.Name,
             CollectionName,
             new RecordingEmbeddingGenerator(),
             Dimensions,
-            _ => new MongoDBMemoryProvider.State(
-                new MongoDBMemoryScope("integration-memory", userId: "user-b")),
-            new MongoDBMemoryProviderOptions { NumCandidates = 10 });
+            new MongoDBMemoryProviderOptions { ApplicationId = "integration-memory", NumCandidates = 10 });
         try
         {
             await provider.StoreAsync(

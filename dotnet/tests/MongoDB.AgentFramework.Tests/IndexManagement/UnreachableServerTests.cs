@@ -67,7 +67,7 @@ public sealed class UnreachableServerTests
     private static MongoDBMemoryIndexManager Memory(IMongoCollection<BsonDocument> collection) => new(collection, Vector);
 
     private static MongoDBMemoryProvider MemoryProvider(IMongoCollection<BsonDocument> collection) =>
-        new(collection, new RecordingEmbeddingGenerator(), 3, _ => throw new InvalidOperationException("no agent runs here"));
+        new(collection, new RecordingEmbeddingGenerator(), 3, new MongoDBMemoryProviderOptions { ApplicationId = "app" });
 
     private static MongoDBRAGIndexManager Rag(IMongoCollection<BsonDocument> collection) => new(collection, Vector, Search);
 

@@ -40,12 +40,17 @@ public sealed class MongoDBMemoryProviderOfflineTests
         FaultInjector injector = FaultInjector.Over(LazyCollection.Create());
         rules?.Invoke(injector);
         embeddings ??= new RecordingEmbeddingGenerator();
+        options ??= new MongoDBMemoryProviderOptions { NumCandidates = 10 };
+        if (options.ApplicationId is null)
+        {
+            options.StateFactory ??= _ => new MongoDBMemoryProvider.State(Scope);
+        }
+
         var provider = new MongoDBMemoryProvider(
             injector.Collection,
             embeddings,
             dimensions,
-            _ => new MongoDBMemoryProvider.State(Scope),
-            options ?? new MongoDBMemoryProviderOptions { NumCandidates = 10 });
+            options);
         if (clock is not null)
         {
             provider.TimeProvider = clock;
@@ -79,6 +84,36 @@ public sealed class MongoDBMemoryProviderOfflineTests
         new(new StubAgent(), null, new AIContext { Messages = [new ChatMessage(ChatRole.User, text)] });
 
     // ---- Which messages are stored ----
+
+    [Fact]
+    public async Task ARunWithoutAUserFailsBeforeAnyModelOrMongoDbCall()
+    {
+        (MongoDBMemoryProvider provider, FaultInjector injector, RecordingEmbeddingGenerator embeddings) =
+            Create(options: new MongoDBMemoryProviderOptions { ApplicationId = "app" });
+        var noUser = new TestSession();
+        noUser.SetMongoDBIdentity(new("session", tenantId: "tenant"));
+
+        foreach ((AgentSession? session, string advice) in new (AgentSession?, string)[]
+                 { (null, "SetMongoDBIdentity"), (new TestSession(), "SetMongoDBIdentity"), (noUser, "userId") })
+        {
+            MongoDBConfigurationException search = await Assert.ThrowsAsync<MongoDBConfigurationException>(async () =>
+                await provider.InvokingAsync(
+                    new AIContextProvider.InvokingContext(
+                        new StubAgent(), session, new AIContext { Messages = [new ChatMessage(ChatRole.User, "hi")] }),
+                    default));
+            MongoDBConfigurationException store = await Assert.ThrowsAsync<MongoDBConfigurationException>(async () =>
+                await provider.InvokedAsync(
+                    new AIContextProvider.InvokedContext(
+                        new StubAgent(), session, [new ChatMessage(ChatRole.User, "hi")], []),
+                    default));
+
+            Assert.Contains(advice, search.Message, StringComparison.Ordinal);
+            Assert.Contains(advice, store.Message, StringComparison.Ordinal);
+        }
+
+        Assert.Empty(injector.Calls);
+        Assert.Empty(embeddings.Calls);
+    }
 
     [Theory]
     [InlineData("blank")]

@@ -28,9 +28,7 @@ public sealed class MongoDBChatHistoryIdlessIdentityTests : HistoryRealServerTes
 
     private sealed class Session : AgentSession
     {
-        public Session()
-        {
-        }
+        public Session() => this.SetMongoDBIdentity(new("session"));
 
         public Session(AgentSessionStateBag stateBag)
             : base(stateBag)
@@ -72,7 +70,7 @@ public sealed class MongoDBChatHistoryIdlessIdentityTests : HistoryRealServerTes
         List<BsonDocument> stored = await MessageDocumentsAsync();
         Assert.Equal(3, stored.Count);
         Assert.Equal(3, StableIds(stored).Distinct().Count());
-        Assert.Equal(["ok", "ok", "ok"], (await provider.GetMessagesAsync("session")).Select(m => m.Text));
+        Assert.Equal(["ok", "ok", "ok"], (await provider.GetMessagesAsync(new("session"))).Select(m => m.Text));
     }
 
     [Fact]
@@ -87,7 +85,7 @@ public sealed class MongoDBChatHistoryIdlessIdentityTests : HistoryRealServerTes
                 Agent, session, [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }], []),
             default);
 
-        Assert.Equal(0, session.StateBag.Count);
+        Assert.Equal(1, session.StateBag.Count);
     }
 
     [Fact]
@@ -99,7 +97,7 @@ public sealed class MongoDBChatHistoryIdlessIdentityTests : HistoryRealServerTes
 
         await provider.InvokedAsync(Invoked(session, "ok"), default);
 
-        Assert.Equal(1, session.StateBag.Count);
+        Assert.Equal(2, session.StateBag.Count);
         System.Text.Json.JsonElement state = session.StateBag.Serialize().GetProperty(provider.StateKeys.Single());
         Assert.False(string.IsNullOrEmpty(state.GetProperty("lineage").GetString()));
         Assert.Equal(1L, state.GetProperty("next").GetInt64());
@@ -134,7 +132,7 @@ public sealed class MongoDBChatHistoryIdlessIdentityTests : HistoryRealServerTes
         await retry.InvokedAsync(Invoked(restored, "ok"), default);
 
         List<BsonDocument> stored = await MessageDocumentsAsync();
-        Assert.Equal(["warm", "ok"], (await retry.GetMessagesAsync("session")).Select(m => m.Text));
+        Assert.Equal(["warm", "ok"], (await retry.GetMessagesAsync(new("session"))).Select(m => m.Text));
         Assert.Equal(2, stored.Count);
         Assert.Equal(2, StableIds(stored).Distinct().Count());
     }
@@ -157,7 +155,7 @@ public sealed class MongoDBChatHistoryIdlessIdentityTests : HistoryRealServerTes
         await provider.InvokedAsync(Invoked(session, "A"), default); // the retry of the batch whose reply was lost
 
         List<BsonDocument> stored = await MessageDocumentsAsync();
-        Assert.Equal(["A", "B"], (await provider.GetMessagesAsync("session")).Select(m => m.Text));
+        Assert.Equal(["A", "B"], (await provider.GetMessagesAsync(new("session"))).Select(m => m.Text));
         Assert.Equal(2, stored.Count);
     }
 
@@ -269,13 +267,14 @@ public sealed class MongoDBChatHistoryIdlessIdentityTests : HistoryRealServerTes
                 RequirePerServiceCallChatHistoryPersistence = perServiceCall,
             });
         AgentSession session = await agent.CreateSessionAsync();
+        session.SetMongoDBIdentity(new("session"));
 
         await agent.RunAsync("ok", session);
         await agent.RunAsync("ok", session);
 
         Assert.Equal(
             ["ok", "one", "ok", "one"],
-            (await provider.GetMessagesAsync("session")).Select(m => m.Text));
+            (await provider.GetMessagesAsync(new("session"))).Select(m => m.Text));
         string[] ids = StableIds(await MessageDocumentsAsync());
         Assert.Equal(4, ids.Distinct().Count());
         Assert.All(ids, id => Assert.Matches(@"^~pos:[0-9a-f]{32}:\d+$", id));
@@ -314,7 +313,7 @@ public sealed class MongoDBChatHistoryIdlessIdentityTests : HistoryRealServerTes
 
         Assert.Equal(
             ["warm", "w", "hi", "hello", "hi", "hello there", "q1", "a1", "q2", "a2"],
-            (await retry.GetMessagesAsync("session")).Select(m => m.Text));
+            (await retry.GetMessagesAsync(new("session"))).Select(m => m.Text));
         string[] storedIds = StableIds(await MessageDocumentsAsync());
         Assert.Equal(
             [
@@ -354,7 +353,7 @@ public sealed class MongoDBChatHistoryIdlessIdentityTests : HistoryRealServerTes
         Assert.Equal(3L, Next(restored));
         Assert.Equal(
             ["warm", "w", "hi", "hello", "hi", "hello", "and more"],
-            (await retry.GetMessagesAsync("session")).Select(m => m.Text));
+            (await retry.GetMessagesAsync(new("session"))).Select(m => m.Text));
         Assert.Equal(
             [PositionMessageId(rotated, 0), PositionMessageId(rotated, 1), PositionMessageId(rotated, 2)],
             StableIds(await MessageDocumentsAsync()).Skip(4));
@@ -383,7 +382,7 @@ public sealed class MongoDBChatHistoryIdlessIdentityTests : HistoryRealServerTes
         Assert.Equal(3, new[] { Lineage(a), Lineage(b), Lineage(c) }.Distinct().Count());
         Assert.Equal(
             ["warm", "w", "from tab A", "ra", "from tab B", "rb", "from tab C", "rc"],
-            (await provider.GetMessagesAsync("session")).Select(m => m.Text));
+            (await provider.GetMessagesAsync(new("session"))).Select(m => m.Text));
         string[] storedIds = StableIds(await MessageDocumentsAsync());
         Assert.Equal(
             [
@@ -414,7 +413,7 @@ public sealed class MongoDBChatHistoryIdlessIdentityTests : HistoryRealServerTes
         await provider.InvokedAsync(Invoked(session, "A"), default); // the retry of the lost reply
 
         Assert.NotEqual(lineage, rotated);
-        Assert.Equal(["warm", "A", "X", "C"], (await provider.GetMessagesAsync("session")).Select(m => m.Text));
+        Assert.Equal(["warm", "A", "X", "C"], (await provider.GetMessagesAsync(new("session"))).Select(m => m.Text));
         string[] storedIds = StableIds(await MessageDocumentsAsync());
         Assert.Equal(
             [
@@ -446,7 +445,7 @@ public sealed class MongoDBChatHistoryIdlessIdentityTests : HistoryRealServerTes
 
         Assert.Contains("partly stored", failure.Message, StringComparison.Ordinal);
         Assert.Equal(lineage, Lineage(session));
-        Assert.Equal(["warm", "a"], (await provider.GetMessagesAsync("session")).Select(m => m.Text));
+        Assert.Equal(["warm", "a"], (await provider.GetMessagesAsync(new("session"))).Select(m => m.Text));
     }
 
     private async Task LoseTheCommitReplyAsync(ChatHistoryProvider.InvokedContext context)

@@ -26,7 +26,7 @@ public sealed class MongoDBChatHistoryTransactionEdgeCaseUnitTests : HistoryReal
         var injector = FaultInjector.Over(Collection).OnCall("FindOneAndUpdateAsync", 1, args =>
             Collection.InsertOneAsync(new BsonDocument { { "_id", CounterIdOf(args) }, { "_kind", "blocker" } }));
         await using var provider = new MongoDBChatHistoryProvider(injector.Collection, Options());
-        var session = new MongoDBChatHistoryTransactionEdgeCaseTests.EdgeCaseSession();
+        var session = new MongoDBChatHistoryTransactionEdgeCaseTests.EdgeCaseSession("session");
 
         MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(
             () => provider.InvokedAsync(Invoked(session), default).AsTask());
@@ -48,7 +48,7 @@ public sealed class MongoDBChatHistoryTransactionEdgeCaseUnitTests : HistoryReal
 
         await Collection.DeleteOneAsync(Builders<BsonDocument>.Filter.Eq("_kind", "blocker"));
         await provider.InvokedAsync(Invoked(session), default);
-        Assert.Equal(1, session.StateBag.Count);
+        Assert.Equal(2, session.StateBag.Count);
         Assert.Empty(session.StateBag.Serialize().GetProperty(provider.StateKeys.Single()).GetProperty("batches")
             .EnumerateObject());
         Assert.Equal(
@@ -71,7 +71,7 @@ public sealed class MongoDBChatHistoryTransactionEdgeCaseUnitTests : HistoryReal
             new(ChatRole.User, "a") { MessageId = "a" },
             new(ChatRole.Assistant, "b") { MessageId = "b" },
         ];
-        await provider.SaveMessagesAsync("session", batch);
+        await provider.SaveMessagesAsync(new("session"), batch);
         await Collection.UpdateOneAsync(
             Builders<BsonDocument>.Filter.Eq("_kind", "message") & Builders<BsonDocument>.Filter.Eq("message_id", "b"),
             Builders<BsonDocument>.Update.Set(
@@ -82,7 +82,7 @@ public sealed class MongoDBChatHistoryTransactionEdgeCaseUnitTests : HistoryReal
         recorder.Clear();
 
         MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(
-            () => provider.SaveMessagesAsync("session", batch));
+            () => provider.SaveMessagesAsync(new("session"), batch));
 
         Assert.Contains("incompatible stored data", exception.Message, StringComparison.Ordinal);
         // Rejected by the pre-check's read: no transaction was started.

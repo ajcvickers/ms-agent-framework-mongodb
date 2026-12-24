@@ -33,17 +33,13 @@ public sealed class MongoDBAgentSessionStoreIntegrationTests : IAsyncLifetime
     {
         IMongoCollection<MongoDB.Bson.BsonDocument> collection = _db.Collection("agent_sessions");
 
-        static MongoDBAgentSessionStoreOptions Options(string tenantId) =>
-            new()
-            {
-                TenantId = tenantId,
-                ApplicationId = "integration-persistence",
-                AgentId = "persistence-agent",
-                DefaultExpiration = TimeSpan.FromDays(1),
-            };
-
-        var store = new MongoDBAgentSessionStore(collection, Options("tenant-a"));
-        var otherTenant = new MongoDBAgentSessionStore(collection, Options("tenant-b"));
+        var store = new MongoDBAgentSessionStore(collection, new MongoDBAgentSessionStoreOptions
+        {
+            ApplicationId = "integration-persistence",
+            AgentId = "persistence-agent",
+            DefaultExpiration = TimeSpan.FromDays(1),
+        });
+        var identity = new MongoDBSessionIdentity("session-a", "user-a", "tenant-a");
         var agent = new IntegrationFakeAgent();
         try
         {
@@ -54,25 +50,25 @@ public sealed class MongoDBAgentSessionStoreIntegrationTests : IAsyncLifetime
             bag.SetValue("greeting", "hello");
             bag.SetValue("unknown_future_field", (object)JsonDocument.Parse("""{"a":1}""").RootElement);
             MongoDBAgentSessionRecord created = await store.CreateAsync(
-                "session-a",
+                identity,
                 new IntegrationTestSession(bag),
                 agent);
 
-            MongoDBAgentSessionRecord? crossTenant = await otherTenant.GetAsync("session-a", agent);
+            MongoDBAgentSessionRecord? crossTenant = await store.GetAsync(new("session-a", "user-a", "tenant-b"), agent);
             Assert.Null(crossTenant);
 
             // Retrying an identical CreateAsync call after real elapsed time should converge (not conflict) on
             // the originally persisted default expiry, without extending it.
             await Task.Delay(TimeSpan.FromMilliseconds(50));
             MongoDBAgentSessionRecord createRetried = await store.CreateAsync(
-                "session-a",
+                identity,
                 new IntegrationTestSession(bag),
                 agent);
             Assert.Equal(created.Version, createRetried.Version);
             Assert.Equal(created.ExpiresAt, createRetried.ExpiresAt);
 
             MongoDBAgentSessionRecord updated = await store.SetAsync(
-                "session-a",
+                identity,
                 new IntegrationTestSession(bag),
                 agent,
                 expectedVersion: created.Version);
@@ -83,28 +79,27 @@ public sealed class MongoDBAgentSessionStoreIntegrationTests : IAsyncLifetime
             // first successful attempt already persisted; the retry must not extend it.
             await Task.Delay(TimeSpan.FromMilliseconds(50));
             MongoDBAgentSessionRecord retried = await store.SetAsync(
-                "session-a",
+                identity,
                 new IntegrationTestSession(bag),
                 agent,
                 expectedVersion: created.Version);
             Assert.Equal(updated.Version, retried.Version);
             Assert.Equal(updated.ExpiresAt, retried.ExpiresAt);
 
-            MongoDBAgentSessionRecord? reloaded = await store.GetAsync("session-a", agent);
+            MongoDBAgentSessionRecord? reloaded = await store.GetAsync(identity, agent);
             Assert.NotNull(reloaded);
             Assert.Equal("hello", reloaded!.Session.StateBag.GetValue<string>("greeting"));
             Assert.NotNull(reloaded.ExpiresAt);
 
-            MongoDBAgentSessionPage page = await store.ListAsync(10);
+            MongoDBAgentSessionPage page = await store.ListAsync("user-a", "tenant-a");
             Assert.Contains(page.Items, item => item.SessionId == "session-a");
 
-            Assert.True(await store.DeleteAsync("session-a"));
-            Assert.Null(await store.GetAsync("session-a", agent));
+            Assert.True(await store.DeleteAsync(identity));
+            Assert.Null(await store.GetAsync(identity, agent));
         }
         finally
         {
             await store.DisposeAsync();
-            await otherTenant.DisposeAsync();
         }
     }
 

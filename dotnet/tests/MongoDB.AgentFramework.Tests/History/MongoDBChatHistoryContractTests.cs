@@ -22,14 +22,16 @@ public sealed class MongoDBChatHistoryContractTests : HistoryRealServerTestBase
             MongoDBChatHistoryProvider.FrameworkSerializationVersion,
             root.GetProperty("framework_version").GetInt32());
         Assert.Equal(JsonValueKind.Null, scope.GetProperty("user_id").ValueKind);
+        var identity = new MongoDBSessionIdentity(
+            scope.GetProperty("session_id").GetString()!,
+            scope.GetProperty("user_id").GetString(),
+            scope.GetProperty("tenant_id").GetString());
         await PrepareAsync();
         await using MongoDBChatHistoryProvider provider = CreateProvider(
             options: new MongoDBChatHistoryProviderOptions
             {
-                TenantId = scope.GetProperty("tenant_id").GetString(),
                 ApplicationId = scope.GetProperty("application_id").GetString()!,
                 AgentId = scope.GetProperty("agent_id").GetString()!,
-                SessionId = scope.GetProperty("session_id").GetString()!,
                 MaxMessages = root.GetProperty("max_messages").GetInt32(),
             });
         ChatMessage[] messages = root.GetProperty("messages").EnumerateArray().Select(item =>
@@ -40,10 +42,9 @@ public sealed class MongoDBChatHistoryContractTests : HistoryRealServerTestBase
                 MessageId = item.GetProperty("message_id").GetString(),
             }).ToArray();
 
-        await provider.SaveMessagesAsync(scope.GetProperty("session_id").GetString()!, messages);
-        await provider.SaveMessagesAsync(scope.GetProperty("session_id").GetString()!, messages);
-        IReadOnlyList<ChatMessage> restored = await provider.GetMessagesAsync(
-            scope.GetProperty("session_id").GetString()!);
+        await provider.SaveMessagesAsync(identity, messages);
+        await provider.SaveMessagesAsync(identity, messages);
+        IReadOnlyList<ChatMessage> restored = await provider.GetMessagesAsync(identity);
 
         Assert.Equal(
             root.GetProperty("expected_latest_chronological_ids")

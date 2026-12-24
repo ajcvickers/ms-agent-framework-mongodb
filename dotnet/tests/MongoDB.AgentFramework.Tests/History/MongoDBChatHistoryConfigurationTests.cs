@@ -11,20 +11,17 @@ public sealed class MongoDBChatHistoryConfigurationTests
     }
 
     [Theory]
-    [InlineData("", "agent", "session", "ApplicationId")]
-    [InlineData("app", "", "session", "AgentId")]
-    [InlineData("app", "agent", "", "SessionId")]
+    [InlineData("", "agent", "ApplicationId")]
+    [InlineData("app", "", "AgentId")]
     public void OptionsRejectIncompleteAuthorizationScope(
         string applicationId,
         string agentId,
-        string sessionId,
         string expectedName)
     {
         var options = new MongoDBChatHistoryProviderOptions
         {
             ApplicationId = applicationId,
             AgentId = agentId,
-            SessionId = sessionId,
         };
 
         MongoDBConfigurationException exception = Assert.Throws<MongoDBConfigurationException>(
@@ -49,6 +46,5 @@ public sealed class MongoDBChatHistoryConfigurationTests
         {
             ApplicationId = "app",
             AgentId = "agent",
-            SessionId = "session",
         };
 }

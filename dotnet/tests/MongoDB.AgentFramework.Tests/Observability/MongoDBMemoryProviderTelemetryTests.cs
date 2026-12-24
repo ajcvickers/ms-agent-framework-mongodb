@@ -272,8 +272,11 @@ public sealed class MongoDBMemoryProviderTelemetryTests : MemoryRealServerTestBa
             collection ?? Collection,
             new RecordingEmbeddingGenerator(),
             Dimensions,
-            _ => new MongoDBMemoryProvider.State(new MongoDBMemoryScope("app", userId: "u")),
-            options: new MongoDBMemoryProviderOptions { NumCandidates = 10 },
+            new MongoDBMemoryProviderOptions
+            {
+                StateFactory = _ => new MongoDBMemoryProvider.State(new MongoDBMemoryScope("app", userId: "u")),
+                NumCandidates = 10,
+            },
             logger: logger);
 
     private static MongoConnectionException OfflineException(string message) =>

@@ -21,6 +21,29 @@ API surface, package metadata, and symbols/SourceLink are implemented.
 The package targets `net11.0`, `net10.0`, `net8.0` and `net472` (.NET Framework 4.7.2 and later). There is no
 .NET Standard target: `MongoDB.Driver` 3.x does not ship one that this package could use.
 
+## Whose conversation is it?
+
+One agent with one set of providers serves every user. Say whose conversation a run belongs to by setting an identity on
+its session:
+
+```csharp
+AgentSession session = await agent.CreateSessionAsync();
+session.SetMongoDBIdentity(new MongoDBSessionIdentity("conversation-42", userId: "user-123", tenantId: "contoso"));
+
+await agent.RunAsync("Hello", session);
+```
+
+Chat History and Memory read it from there. The user and the tenant are optional for Chat History; Memory needs a user.
+A run without an identity fails with `MongoDBConfigurationException`: nothing is guessed.
+
+Take the values from the authenticated caller, never from the model or the message. The identity is stored with the
+session, so after restoring a session yourself, set it again. The [Session Store](#session-store) does that for you: a
+session it returns has the identity you asked for, whatever was stored.
+
+Agent Framework creates the sessions of agents that run inside a workflow. There is no place to set an identity on
+those, so Chat History can't be used there yet, and Memory only with a `StateFactory` that doesn't need one. The same
+goes for an agent used as a tool (`AsAIFunction`), unless you pass it a session that has an identity.
+
 ## Semantic Memory
 
 `MongoDBMemoryProvider : AIContextProvider` recalls scoped conversation
@@ -33,12 +56,9 @@ var memory = new MongoDBMemoryProvider(
     "memories",
     embeddingGenerator,
     vectorDimensions: 1536,
-    _ => new MongoDBMemoryProvider.State(
-        new MongoDBMemoryScope(
-            applicationId: "my-app",
-            userId: "user-123")),
     new MongoDBMemoryProviderOptions
     {
+        ApplicationId = "my-app",
         MaxResults = 3,
         NumCandidates = 30,
     });
@@ -46,14 +66,18 @@ var memory = new MongoDBMemoryProvider(
 await memory.EnsureVectorSearchIndexAsync(waitUntilReady: true);
 ```
 
-The state factory may return different `SearchScope` and `StorageScope`
-instances. Search crosses sessions unless its scope includes `SessionId`.
-When `StorageScope` has a `SessionId`, recall leaves out that session, because
-chat history already replays it (set `IncludeCurrentSession` to keep it).
+A run searches what its user said in any conversation, and stores under the current one. The user comes from the
+[session's identity](#whose-conversation-is-it). Recall leaves out the current conversation, because chat history already
+replays it (set `IncludeCurrentSession` to keep it). Set `AgentId` to keep an agent's memories to itself; the
+agents of an application that leave it unset share theirs.
+
+For other scopes, such as memories shared by a team, set `StateFactory` instead of `ApplicationId`. It returns a storage
+scope and, if different, a search scope for each run.
+
 The model gets the recalled memories as one user message that starts with
 `ContextPrompt`; each entry has its date and original role.
-Mandatory application, agent, user, and optional session fields are placed
-inside `$vectorSearch.filter`.
+The scope's tenant, application, agent, user and session are placed inside
+`$vectorSearch.filter`. An identity without a tenant recalls only memories stored without one.
 
 ### Direct APIs
 
@@ -61,7 +85,8 @@ inside `$vectorSearch.filter`.
   message.
 - `SearchAsync` supports ANN by default and ENN with `exact: true`.
 - `DeleteByIdAsync`, `ClearSessionAsync`, `ClearUserAsync`, and `ListAsync`
-  always require a durable authorization scope.
+  always require a durable authorization scope. A value left out of a `MongoDBMemoryScope` does not restrict anything:
+  without a tenant, it reaches the memories of every tenant.
 - `EnsureVectorSearchIndexAsync` is the only provisioning path;
   `ValidateVectorSearchIndexAsync` is read-only.
 
@@ -118,9 +143,9 @@ See [Status](#status) above for packaging readiness and publishing blockers.
 ## Exact Chat History
 
 `MongoDBChatHistoryProvider : ChatHistoryProvider` stores lossless, ordered
-`ChatMessage` payloads for one immutable application/agent/session authorization
-scope. It uses Agent Framework's public JSON serialization and delegates lifecycle
-filtering, merging, and source attribution to the framework base provider.
+`ChatMessage` payloads. Each conversation is kept apart by application, agent,
+tenant, user and session. It uses Agent Framework's public JSON serialization and
+delegates lifecycle filtering, merging, and source attribution to the framework base provider.
 
 ```csharp
 await using var history = new MongoDBChatHistoryProvider(
@@ -129,16 +154,18 @@ await using var history = new MongoDBChatHistoryProvider(
     {
         ApplicationId = "my-app",
         AgentId = "assistant",
-        SessionId = "session-123",
         MaxMessages = 100,
     });
 
 await history.EnsureIndexesAsync();
+
+// An agent run takes the conversation from its session. The methods called directly take it as an argument.
+var conversation = new MongoDBSessionIdentity("conversation-42", userId: "user-123");
 await history.SaveMessagesAsync(
-    "session-123",
+    conversation,
     [new ChatMessage(ChatRole.User, "Hello") { MessageId = "message-1" }]);
 IReadOnlyList<ChatMessage> messages =
-    await history.GetMessagesAsync("session-123");
+    await history.GetMessagesAsync(conversation);
 ```
 
 By default the provider stores only messages whose source type is `External`: messages injected by context
@@ -153,8 +180,7 @@ works). A plain standalone `mongod` fails with `MongoDBCapabilityException`. The
 replica set that cannot reach a majority they wait until `PersistenceTimeout` (set one).
 
 `EnsureIndexesAsync` is the only mutating provisioning operation. Runtime history
-does not use MongoDB Search or the Memory collection. `ClearMessagesAsync` rejects
-any session other than the configured authorization scope. Unknown stored versions
+does not use MongoDB Search or the Memory collection. Unknown stored versions
 fail with migration guidance. History schema version 4 stores each message as the serializer's exact JSON bytes
 (BSON Binary), so numbers read back exactly, and identifies it by its id and content
 (version 3 introduced the exact bytes); version 2 added canonical scope discrimination.
@@ -225,9 +251,11 @@ await using var store = new MongoDBAgentSessionStore(
 
 await store.EnsureIndexesAsync();
 
-MongoDBAgentSessionRecord created = await store.CreateAsync("session-123", session, agent);
+var identity = new MongoDBSessionIdentity("conversation-42", userId: "user-123");
+MongoDBAgentSessionRecord created = await store.CreateAsync(identity, session, agent);
 
-MongoDBAgentSessionRecord? loaded = await store.GetAsync("session-123", agent);
+// The loaded session has this identity, so it is ready to run.
+MongoDBAgentSessionRecord? loaded = await store.GetAsync(identity, agent);
 
 // Optimistic compare-and-swap: throws MongoDBConcurrencyException on a real
 // conflict; a retried, already-applied write converges instead of throwing
@@ -235,9 +263,12 @@ MongoDBAgentSessionRecord? loaded = await store.GetAsync("session-123", agent);
 // expiresAt is omitted and DefaultExpiration is configured -- a still-future
 // persisted expiry that is not extended).
 MongoDBAgentSessionRecord updated = await store.SetAsync(
-    "session-123", session, agent, expectedVersion: loaded!.Version);
+    identity, session, agent, expectedVersion: loaded!.Version);
 
-await store.DeleteAsync("session-123", expectedVersion: updated.Version);
+// This user's sessions, the most recently saved first.
+MongoDBAgentSessionPage recent = await store.ListAsync("user-123", limit: 20);
+
+await store.DeleteAsync(identity, expectedVersion: updated.Version);
 ```
 
 Every stored document is a single versioned snapshot (not a message log): a
@@ -261,8 +292,9 @@ it -- only a genuine content change gets a freshly computed default expiry.
 `session_id` is opaque and never trimmed -- only null/empty/whitespace-only
 values are rejected, so leading/trailing-space session IDs remain distinct and
 independently reachable. `EnsureIndexesAsync` is the only mutating
-provisioning operation; `ValidateIndexesAsync` is read-only. `ListAsync`
-excludes sessions whose `expires_at` has already passed.
+provisioning operation; `ValidateIndexesAsync` is read-only. `ListAsync` lists one user's sessions, the most recently
+saved first, and excludes those whose `expires_at` has already passed. Without a user it lists the sessions stored
+without one, never everyone's.
 
 Every `CreateAsync`/`SetAsync`/`DeleteAsync` mutation filter also requires the
 stored document's `schema_version`/`framework_version` to match this build's
@@ -580,7 +612,7 @@ var definition = new MongoDBVectorSearchIndexDefinition(
     indexName: "agent_framework_memory",
     vectorFieldName: "content_embedding",
     vectorDimensions: 1536,
-    filterFieldPaths: ["application_id", "agent_id", "user_id", "session_id"]);
+    filterFieldPaths: ["tenant_id", "application_id", "agent_id", "user_id", "session_id"]);
 
 // Provisioner: run under a distinct, more privileged identity than the runtime provider connects with.
 await using var provisioner = new MongoDBMemoryIndexManager(client, "my_database", "memories", definition);

@@ -19,8 +19,7 @@ public sealed class MongoDBMemoryIndexAndOwnershipTests
             client.GetDatabase("database").GetCollection<BsonDocument>("memories"),
             embeddings,
             3,
-            _ => new MongoDBMemoryProvider.State(
-                new MongoDBMemoryScope(userId: "user")));
+            new MongoDBMemoryProviderOptions { ApplicationId = "app" });
 
         await provider.DisposeAsync();
         await provider.DisposeAsync();
@@ -40,9 +39,7 @@ public sealed class MongoDBMemoryIndexAndOwnershipTests
             "memories",
             new RecordingEmbeddingGenerator(),
             3,
-            _ => new MongoDBMemoryProvider.State(
-                new MongoDBMemoryScope(userId: "user")),
-            options: null,
+            new MongoDBMemoryProviderOptions { ApplicationId = "app" },
             logger: null,
             clientFactory: connectionString => created = new MongoClient(connectionString));
 

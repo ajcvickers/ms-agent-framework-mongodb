@@ -14,10 +14,13 @@ without overriding those specifications.
 `dotnet/src/MongoDB.AgentFramework/History/MongoDBChatHistoryProvider.cs` derives
 from `Microsoft.Agents.AI.ChatHistoryProvider`. Its direct APIs are
 `GetMessagesAsync`, `SaveMessagesAsync`, `ClearMessagesAsync`,
-`EnsureIndexesAsync`, and `ValidateIndexesAsync`. The options record fixes the
-tenant (optional), application, agent, and session scope at construction.
-Application, agent, and session are required; a session ID alone is not an
-authorization boundary.
+`EnsureIndexesAsync`, and `ValidateIndexesAsync`. The options fix the application and
+agent. The session, user (optional) and tenant (optional) are a `MongoDBSessionIdentity`:
+the framework hooks read it from the run's session (`session.SetMongoDBIdentity`), and the
+direct APIs take it as an argument, so one provider serves every conversation
+([ADR 0019](../../decisions/0019-take-identity-from-the-session.md)). A run whose session
+has no identity fails with `MongoDBConfigurationException` before any server call. The
+session ID is used exactly as given; the user and tenant are trimmed.
 
 Injected clients, databases, and collections remain caller-owned. The
 connection-string constructor creates one owned `MongoClient`, disposed exactly
@@ -46,8 +49,8 @@ Every message document contains `_kind: "message"`, `schema_version: 4`,
 stable storage identity, optional framework message identity, role, UTC timestamps,
 and a `message` payload that is the serializer's exact UTF-8 JSON as BSON Binary (L-035). The canonical scope stores a versioned
 `scope_discriminator`, every scope dimension, explicit BSON nulls for absent
-`tenant_id` and `user_id`, and `session_id`. Therefore a tenantless provider cannot
-match a tenant-scoped document or a legacy document that omitted dimensions.
+`tenant_id` and `user_id`, and `session_id`. Therefore an identity without a tenant or user cannot
+match a document that has one or a legacy document that omitted dimensions.
 `System.Text.Json` uses
 `AgentAbstractionsJsonUtilities.DefaultOptions`, the public Agent Framework JSON
 configuration for `ChatMessage` polymorphism and additional properties. BSON is
@@ -205,7 +208,7 @@ as before. A second collision under the new lineage fails with `MongoDBPersisten
 
 Framework lifecycle storage keeps this state in `AgentSession.StateBag`, and a serialized session carries the lineage and
 `Next` once an ID-less message has been saved (they stay in the state after the save, not only while a retry is
-pending). Direct storage (`SaveMessagesAsync(sessionId, messages)`) has no session, so it keeps the state in the
+pending). Direct storage (`SaveMessagesAsync(identity, messages)`) has no session, so it keeps the state in the
 provider instance: retry safety in process only, nothing across processes. Confirmed success or compatible duplicate
 convergence retires the attempt, so a later identical turn reserves a new position. The retry state is version 3 (version 2
 carried a map of random IDs; a `Token` written by an earlier pre-release build is ignored when state is loaded, and this
@@ -241,7 +244,7 @@ Representative message:
   "tenant_id": null,
   "application_id": "app",
   "agent_id": "agent",
-  "user_id": null,
+  "user_id": "optional, null when absent",
   "session_id": "session",
   "sequence": 42,
   "stable_message_id": "message-42#<sha256 of the payload bytes>",

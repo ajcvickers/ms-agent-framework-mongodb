@@ -1,3 +1,4 @@
+using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 
 namespace MongoDB.AgentFramework;
@@ -12,6 +13,7 @@ public sealed class MongoDBMemoryProviderOptions
             "role",
             "message_id",
             "author_name",
+            "tenant_id",
             "application_id",
             "agent_id",
             "user_id",
@@ -21,6 +23,28 @@ public sealed class MongoDBMemoryProviderOptions
             "expires_at",
         ],
         StringComparer.Ordinal);
+
+    /// <summary>
+    /// Gets or sets the application the memories belong to. Required, unless <see cref="StateFactory"/> is set.
+    /// </summary>
+    /// <remarks>
+    /// The rest comes from the <see cref="MongoDBSessionIdentity"/> on the run's session, which must name a user. A run
+    /// searches what that user said in any of their conversations, and stores what is said under the current one.
+    /// </remarks>
+    public string? ApplicationId { get; set; }
+
+    /// <summary>
+    /// Gets or sets the agent the memories belong to. The default, <see langword="null"/>, shares a user's memories among
+    /// all agents of the application that also leave it unset.
+    /// </summary>
+    public string? AgentId { get; set; }
+
+    /// <summary>
+    /// Gets or sets a function that chooses the scopes of each run, for an application that needs other ones: memories
+    /// shared by a team, say. It replaces <see cref="ApplicationId"/>, <see cref="AgentId"/> and the session's identity,
+    /// so it decides whose memories are read and written: use values from the authenticated caller.
+    /// </summary>
+    public Func<AgentSession?, MongoDBMemoryProvider.State>? StateFactory { get; set; }
 
     /// <summary>Gets or sets the Vector Search index name.</summary>
     public string IndexName { get; set; } = "agent_framework_memory";
@@ -107,6 +131,26 @@ public sealed class MongoDBMemoryProviderOptions
     /// <summary>Validates all options without contacting MongoDB.</summary>
     public void Validate()
     {
+        if (StateFactory is null)
+        {
+            if (ApplicationId is null)
+            {
+                throw new MongoDBConfigurationException(
+                    "Set ApplicationId, or StateFactory to choose the scopes of each run yourself.");
+            }
+
+            RequireText(ApplicationId, nameof(ApplicationId));
+            if (AgentId is not null)
+            {
+                RequireText(AgentId, nameof(AgentId));
+            }
+        }
+        else if (ApplicationId is not null || AgentId is not null)
+        {
+            throw new MongoDBConfigurationException(
+                "StateFactory chooses the scopes, so ApplicationId and AgentId would be ignored. Set one or the other.");
+        }
+
         RequireText(IndexName, nameof(IndexName));
         RequireText(ContextPrompt, nameof(ContextPrompt));
         Internal.FieldPath.Validate(VectorFieldName, nameof(VectorFieldName));
@@ -161,6 +205,9 @@ public sealed class MongoDBMemoryProviderOptions
         Validate();
         return new MongoDBMemoryProviderOptions
         {
+            ApplicationId = ApplicationId?.Trim(),
+            AgentId = AgentId?.Trim(),
+            StateFactory = StateFactory,
             IndexName = IndexName,
             VectorFieldName = VectorFieldName,
             MaxResults = MaxResults,

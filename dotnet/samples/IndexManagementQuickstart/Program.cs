@@ -25,7 +25,7 @@ var memoryDefinition = new MongoDBVectorSearchIndexDefinition(
     vectorFieldName: "content_embedding",
     vectorDimensions: 3,
     similarity: "cosine",
-    filterFieldPaths: ["application_id", "agent_id", "user_id", "session_id"]);
+    filterFieldPaths: ["tenant_id", "application_id", "agent_id", "user_id", "session_id"]);
 
 var ragVectorDefinition = new MongoDBVectorSearchIndexDefinition(
     indexName: "agent_framework_rag_vector",

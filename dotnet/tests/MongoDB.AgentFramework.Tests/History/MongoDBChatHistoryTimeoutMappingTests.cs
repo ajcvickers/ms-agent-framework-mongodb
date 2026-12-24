@@ -18,7 +18,7 @@ public sealed class MongoDBChatHistoryTimeoutMappingTests : HistoryRealServerTes
         await PrepareAsync();
         await using (MongoDBChatHistoryProvider seeder = CreateProvider())
         {
-            await seeder.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "seed") { MessageId = "seed" }]);
+            await seeder.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "seed") { MessageId = "seed" }]);
         }
 
         // Each operation's first call is a read: the retrieval itself, the save's pre-check, the clear's batch read.
@@ -26,7 +26,7 @@ public sealed class MongoDBChatHistoryTimeoutMappingTests : HistoryRealServerTes
         await using (MongoDBChatHistoryProvider provider = CreateProvider(retrieval.Collection))
         {
             MongoDBRetrievalException exception = await Assert.ThrowsAsync<MongoDBRetrievalException>(
-                () => provider.GetMessagesAsync("session"));
+                () => provider.GetMessagesAsync(new("session")));
             Assert.IsType<TimeoutException>(exception.InnerException);
         }
 
@@ -36,7 +36,7 @@ public sealed class MongoDBChatHistoryTimeoutMappingTests : HistoryRealServerTes
         await using (MongoDBChatHistoryProvider provider = CreateProvider(save.Collection))
         {
             MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(
-                () => provider.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "x") { MessageId = "x" }]));
+                () => provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "x") { MessageId = "x" }]));
             Assert.IsType<TimeoutException>(exception.InnerException);
         }
 
@@ -46,7 +46,7 @@ public sealed class MongoDBChatHistoryTimeoutMappingTests : HistoryRealServerTes
         await using (MongoDBChatHistoryProvider provider = CreateProvider(clear.Collection))
         {
             MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(
-                () => provider.ClearMessagesAsync("session"));
+                () => provider.ClearMessagesAsync(new("session")));
             Assert.IsType<TimeoutException>(exception.InnerException);
         }
 
@@ -112,5 +112,5 @@ public sealed class MongoDBChatHistoryIndexCallFailureTests
     }
 
     private static MongoDBChatHistoryProviderOptions Options() =>
-        new() { ApplicationId = "app", AgentId = "agent", SessionId = "session" };
+        new() { ApplicationId = "app", AgentId = "agent" };
 }

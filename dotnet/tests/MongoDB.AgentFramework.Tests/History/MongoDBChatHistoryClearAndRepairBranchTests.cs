@@ -20,7 +20,7 @@ public sealed class MongoDBChatHistoryClearAndRepairBranchTests : HistoryRealSer
         await PrepareAsync();
         await using (MongoDBChatHistoryProvider setup = CreateProvider())
         {
-            await setup.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "x") { MessageId = "x" }]);
+            await setup.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "x") { MessageId = "x" }]);
         }
 
         var recorder = new CommandRecorder { DatabaseName = Db.Name };
@@ -32,7 +32,7 @@ public sealed class MongoDBChatHistoryClearAndRepairBranchTests : HistoryRealSer
         await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
         MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(
-            () => provider.ClearMessagesAsync("session"));
+            () => provider.ClearMessagesAsync(new("session")));
 
         Assert.Contains("not acknowledged", exception.Message, StringComparison.Ordinal);
         Assert.Null(exception.InnerException);
@@ -58,7 +58,7 @@ public sealed class MongoDBChatHistoryClearAndRepairBranchTests : HistoryRealSer
         await PrepareAsync();
         await using (MongoDBChatHistoryProvider setup = CreateProvider())
         {
-            await setup.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
+            await setup.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
         }
 
         MongoException duplicate = shape == "command" ? await CommandDuplicateAsync() : await WriteDuplicateAsync();
@@ -71,7 +71,7 @@ public sealed class MongoDBChatHistoryClearAndRepairBranchTests : HistoryRealSer
         await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
         MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(
-            () => provider.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "b") { MessageId = "b" }]));
+            () => provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "b") { MessageId = "b" }]));
 
         Assert.True(exception.Message.Contains("raising the counter did not help", StringComparison.Ordinal), exception.Message);
         Assert.Same(duplicate, exception.InnerException);
@@ -139,7 +139,7 @@ public sealed class MongoDBChatHistoryCancelAbortTests : HistoryRealServerTestBa
         await PrepareAsync();
         await using (MongoDBChatHistoryProvider seed = CreateProvider())
         {
-            await seed.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "seed") { MessageId = "seed" }]);
+            await seed.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "seed") { MessageId = "seed" }]);
         }
 
         var recorder = new CommandRecorder { DatabaseName = Db.Name };
@@ -179,8 +179,8 @@ public sealed class MongoDBChatHistoryCancelAbortTests : HistoryRealServerTestBa
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => operation == "save"
-                ? provider.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "x") { MessageId = "x" }], cancellation.Token)
-                : provider.ClearMessagesAsync("session", cancellation.Token));
+                ? provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "x") { MessageId = "x" }], cancellation.Token)
+                : provider.ClearMessagesAsync(new("session"), cancellation.Token));
 
         Assert.Equal(expectedCalls, injector.Calls);
         Assert.False(SentReservationQuery(recorder));
@@ -207,7 +207,7 @@ public sealed class MongoDBChatHistoryCancelAbortTests : HistoryRealServerTestBa
         await PrepareAsync();
         await using (MongoDBChatHistoryProvider seed = CreateProvider())
         {
-            await seed.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "seed") { MessageId = "seed" }]);
+            await seed.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "seed") { MessageId = "seed" }]);
         }
 
         var recorder = new CommandRecorder { DatabaseName = Db.Name };
@@ -237,12 +237,12 @@ public sealed class MongoDBChatHistoryCancelAbortTests : HistoryRealServerTestBa
         }
 
         await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
-        var session = new MongoDBChatHistoryTransactionEdgeCaseTests.EdgeCaseSession();
+        var session = new MongoDBChatHistoryTransactionEdgeCaseTests.EdgeCaseSession("session");
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => operation == "save"
                 ? provider.InvokedAsync(Invoked(session), cancellation.Token).AsTask()
-                : provider.ClearMessagesAsync("session", cancellation.Token));
+                : provider.ClearMessagesAsync(new("session"), cancellation.Token));
 
         Assert.Equal(expectedCalls, injector.Calls);
         Assert.False(SentReservationQuery(recorder));
@@ -257,7 +257,7 @@ public sealed class MongoDBChatHistoryCancelAbortTests : HistoryRealServerTestBa
         {
             // A cancellation is retryable: the failed attempt keeps its reserved position (base 0) for the retry.
             Assert.NotNull(attemptedId);
-            Assert.Equal(1, session.StateBag.Count);
+            Assert.Equal(2, session.StateBag.Count);
             System.Text.Json.JsonElement state = session.StateBag.Serialize().GetProperty(provider.StateKeys.Single());
             Assert.Equal(1L, state.GetProperty("next").GetInt64());
             string lineage = state.GetProperty("lineage").GetString()!;
@@ -272,7 +272,7 @@ public sealed class MongoDBChatHistoryCancelAbortTests : HistoryRealServerTestBa
             Assert.Equal(2, stored.Count);
             Assert.Equal(attemptedId, stored[1]["stable_message_id"].AsString);
             // After the committed retry only the cursor stays; no batch is pending.
-            Assert.Equal(1, session.StateBag.Count);
+            Assert.Equal(2, session.StateBag.Count);
             Assert.Empty(session.StateBag.Serialize().GetProperty(provider.StateKeys.Single())
                 .GetProperty("batches").EnumerateObject());
         }

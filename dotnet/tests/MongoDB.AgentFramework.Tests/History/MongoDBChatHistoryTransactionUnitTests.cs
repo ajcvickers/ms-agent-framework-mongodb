@@ -49,10 +49,10 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
         // command, so the transaction's snapshot sees it and the insert hits a real duplicate key on _id. (Started from
         // the insert instead, the competing save would wait on the counter this transaction already holds.)
         var injector = FaultInjector.Over(RecordingCollection(recording))
-            .OnCall("FindOneAndUpdateAsync", 1, () => competitor.SaveMessagesAsync("session", batch));
+            .OnCall("FindOneAndUpdateAsync", 1, () => competitor.SaveMessagesAsync(new("session"), batch));
         await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
-        await provider.SaveMessagesAsync("session", batch);
+        await provider.SaveMessagesAsync(new("session"), batch);
 
         // The duplicate, then the read that finds the batch stored and compatible.
         Assert.Equal(["FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync", "FindAsync"], injector.Calls);
@@ -72,7 +72,7 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
         ChatMessage[] batch = [new(ChatRole.User, "x") { MessageId = "x" }];
         await using (MongoDBChatHistoryProvider setup = CreateProvider())
         {
-            await setup.SaveMessagesAsync("session", batch);
+            await setup.SaveMessagesAsync(new("session"), batch);
         }
 
         // A document that is not a message holds the batch's _id, so the insert hits a real duplicate key on _id while
@@ -84,7 +84,7 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
         await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
         MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(
-            () => provider.SaveMessagesAsync("session", batch));
+            () => provider.SaveMessagesAsync(new("session"), batch));
 
         Assert.Contains("not caused by a concurrent save", exception.Message, StringComparison.Ordinal);
         Assert.Contains("other than the sequence index", exception.Message, StringComparison.Ordinal);
@@ -106,12 +106,12 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
         using MongoClient recording = RecordingClients.Create(MongoTestEnvironment.Uri, recorder);
         await using MongoDBChatHistoryProvider provider = CreateProvider(RecordingCollection(recording));
         ChatMessage[] batch = [new(ChatRole.User, "x") { MessageId = "x" }];
-        await provider.SaveMessagesAsync("session", batch);
+        await provider.SaveMessagesAsync(new("session"), batch);
         Assert.Equal(1, Count(recorder, "commitTransaction"));
         Assert.Equal(0, Count(recorder, "abortTransaction"));
         recorder.Clear();
 
-        await provider.SaveMessagesAsync("session", batch);
+        await provider.SaveMessagesAsync(new("session"), batch);
 
         // Only the pre-check's read: no transaction was started, committed or aborted.
         Assert.Equal(["find"], recorder.Commands);
@@ -127,16 +127,16 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
         var recorder = new CommandRecorder { DatabaseName = Db.Name };
         using MongoClient recording = RecordingClients.Create(MongoTestEnvironment.Uri, recorder);
         await using MongoDBChatHistoryProvider provider = CreateProvider(RecordingCollection(recording));
-        await provider.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "x") { MessageId = "x" }]);
+        await provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "x") { MessageId = "x" }]);
         BsonDocument stale = Assert.Single(await MessageDocumentsAsync()).DeepClone().AsBsonDocument;
         stale["_id"] = "stale";
         stale["_kind"] = "reservation";
         await Collection.InsertOneAsync(stale);
 
-        Assert.Single(await provider.GetMessagesAsync("session"));
+        Assert.Single(await provider.GetMessagesAsync(new("session")));
         recorder.Clear();
         // The reservation is not counted as a cleared message, and it is not removed.
-        Assert.Equal(1, await provider.ClearMessagesAsync("session"));
+        Assert.Equal(1, await provider.ClearMessagesAsync(new("session")));
 
         Assert.Equal("stale", Assert.Single(await AllDocumentsAsync())["_id"].AsString);
         Assert.False(SentReservationQuery(recorder));
@@ -276,7 +276,7 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
         ChatMessage[] batch = Enumerable.Range(0, 10_001)
             .Select(i => new ChatMessage(ChatRole.User, "m") { MessageId = "id-" + i }).ToArray();
 
-        await provider.SaveMessagesAsync("session", batch);
+        await provider.SaveMessagesAsync(new("session"), batch);
 
         // 5,000 ids per read keeps the command far below the server's message size limit however large the batch.
         Assert.Equal(3, injector.CallCount("FindAsync"));
@@ -296,7 +296,7 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
         await PrepareAsync();
         await using (MongoDBChatHistoryProvider setup = CreateProvider())
         {
-            await setup.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
+            await setup.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
         }
 
         // The repair reads only sequences of BSON type int or long (`$type: [int, long]`), which this test relies on.
@@ -315,7 +315,7 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
         await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
         MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(
-            () => provider.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "b") { MessageId = "b" }]));
+            () => provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "b") { MessageId = "b" }]));
 
         Assert.Contains("not caused by a concurrent save", exception.Message, StringComparison.Ordinal);
         Assert.Contains("raising the counter did not help", exception.Message, StringComparison.Ordinal);
@@ -352,7 +352,7 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
         await PrepareAsync();
         await using (MongoDBChatHistoryProvider setup = CreateProvider())
         {
-            await setup.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
+            await setup.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
         }
 
         // An application's own unique index: one message per role, so the next user message is a real duplicate there.
@@ -371,7 +371,7 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
         await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
         MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(
-            () => provider.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "b") { MessageId = "b" }]));
+            () => provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "b") { MessageId = "b" }]));
 
         Assert.Contains("other than the sequence index", exception.Message, StringComparison.Ordinal);
         Assert.Contains(
@@ -401,9 +401,9 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
             await provider.EnsureIndexesAsync();
 
             MongoDBCapabilityException save = await Assert.ThrowsAsync<MongoDBCapabilityException>(
-                () => provider.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "x") { MessageId = "x" }]));
+                () => provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "x") { MessageId = "x" }]));
             MongoDBCapabilityException clear = await Assert.ThrowsAsync<MongoDBCapabilityException>(
-                () => provider.ClearMessagesAsync("session"));
+                () => provider.ClearMessagesAsync(new("session")));
 
             // Each operation's first read has connected, so the driver refuses the transaction itself.
             Assert.IsType<NotSupportedException>(save.InnerException);
@@ -421,7 +421,7 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
         await PrepareAsync();
         await using (MongoDBChatHistoryProvider setup = CreateProvider())
         {
-            await setup.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "kept") { MessageId = "kept" }]);
+            await setup.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "kept") { MessageId = "kept" }]);
         }
 
         MongoCommandException noTransactions = ServerErrors.CommandFailed(
@@ -435,9 +435,9 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
         await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
         MongoDBCapabilityException save = await Assert.ThrowsAsync<MongoDBCapabilityException>(
-            () => provider.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "x") { MessageId = "x" }]));
+            () => provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "x") { MessageId = "x" }]));
         MongoDBCapabilityException clear = await Assert.ThrowsAsync<MongoDBCapabilityException>(
-            () => provider.ClearMessagesAsync("session"));
+            () => provider.ClearMessagesAsync(new("session")));
 
         Assert.Same(noTransactions, save.InnerException);
         Assert.Same(noTransactions, clear.InnerException);
@@ -460,9 +460,7 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
 
     private sealed class TestSession : AgentSession
     {
-        public TestSession()
-        {
-        }
+        public TestSession() => this.SetMongoDBIdentity(new("session"));
 
         public TestSession(AgentSessionStateBag stateBag)
             : base(stateBag)

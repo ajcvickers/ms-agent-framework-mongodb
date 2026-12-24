@@ -28,8 +28,7 @@ public sealed class MongoDBMemoryProviderLifecycleRealServerTests : MemoryRealSe
             CollectionName,
             new RecordingEmbeddingGenerator(),
             Dimensions,
-            _ => new MongoDBMemoryProvider.State(new MongoDBMemoryScope("app", userId: "u")),
-            options: null,
+            new MongoDBMemoryProviderOptions { ApplicationId = "app" },
             logger: null,
             clientFactory: connectionString =>
             {

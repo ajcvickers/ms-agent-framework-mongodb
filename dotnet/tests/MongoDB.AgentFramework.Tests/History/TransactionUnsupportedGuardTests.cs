@@ -26,9 +26,9 @@ public sealed class TransactionUnsupportedGuardTests : HistoryRealServerTestBase
             await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
             MongoDBPersistenceException save = await Assert.ThrowsAsync<MongoDBPersistenceException>(
-                () => provider.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "x") { MessageId = "x" }]));
+                () => provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "x") { MessageId = "x" }]));
             MongoDBPersistenceException clear = await Assert.ThrowsAsync<MongoDBPersistenceException>(
-                () => provider.ClearMessagesAsync("session"));
+                () => provider.ClearMessagesAsync(new("session")));
 
             Assert.Same(injected, save.InnerException);
             Assert.Same(injected, clear.InnerException);
@@ -46,9 +46,9 @@ public sealed class TransactionUnsupportedGuardTests : HistoryRealServerTestBase
             await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
             NotSupportedException save = await Assert.ThrowsAsync<NotSupportedException>(
-                () => provider.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "x") { MessageId = "x" }]));
+                () => provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "x") { MessageId = "x" }]));
             NotSupportedException clear = await Assert.ThrowsAsync<NotSupportedException>(
-                () => provider.ClearMessagesAsync("session"));
+                () => provider.ClearMessagesAsync(new("session")));
 
             Assert.Same(injected, save);
             Assert.Same(injected, clear);
@@ -64,7 +64,7 @@ public sealed class TransactionUnsupportedGuardTests : HistoryRealServerTestBase
         await PrepareAsync();
         await using (MongoDBChatHistoryProvider setup = CreateProvider())
         {
-            await setup.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "kept") { MessageId = "kept" }]);
+            await setup.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "kept") { MessageId = "kept" }]);
         }
 
         var recorder = new CommandRecorder { DatabaseName = Db.Name };

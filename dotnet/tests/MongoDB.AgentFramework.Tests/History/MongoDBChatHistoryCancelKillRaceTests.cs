@@ -45,7 +45,7 @@ public sealed class MongoDBChatHistoryCancelKillRaceTests : IAsyncLifetime
             _db.Client.GetDatabase(database).GetCollection<BsonDocument>("chat_history"), Options()))
         {
             await setup.EnsureIndexesAsync();
-            await setup.SaveMessagesAsync(session, [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
+            await setup.SaveMessagesAsync(new(session), [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
         }
 
         MongoServerAddress server = MongoUrl.Create(MongoTestEnvironment.Uri).Server;
@@ -70,8 +70,8 @@ public sealed class MongoDBChatHistoryCancelKillRaceTests : IAsyncLifetime
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => operation == "save"
             ? provider.SaveMessagesAsync(
-                session, [new ChatMessage(ChatRole.User, "x") { MessageId = "x" }], cancellation.Token)
-            : provider.ClearMessagesAsync(session, cancellation.Token));
+                new(session), [new ChatMessage(ChatRole.User, "x") { MessageId = "x" }], cancellation.Token)
+            : provider.ClearMessagesAsync(new(session), cancellation.Token));
 
         // The held-back command reached the server long ago, and every kill the provider sends within 3 s is out.
         await Task.Delay(TimeSpan.FromSeconds(3));
@@ -90,7 +90,7 @@ public sealed class MongoDBChatHistoryCancelKillRaceTests : IAsyncLifetime
     }
 
     private static MongoDBChatHistoryProviderOptions Options() =>
-        new() { ApplicationId = "killrace", AgentId = "killrace", SessionId = "race" };
+        new() { ApplicationId = "killrace", AgentId = "killrace" };
 
     /// <summary>Forwards TCP traffic, holding back client data that contains <c>startTransaction</c>.</summary>
     private sealed class StartTransactionDelayingProxy : IDisposable

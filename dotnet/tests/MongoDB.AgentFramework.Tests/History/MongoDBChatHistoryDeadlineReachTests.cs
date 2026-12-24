@@ -30,7 +30,7 @@ public sealed class MongoDBChatHistoryDeadlineReachTests : HistoryRealServerTest
         provider.TimeProvider = clock;
         DateTimeOffset start = clock.GetUtcNow();
 
-        Task load = provider.GetMessagesAsync("session");
+        Task load = provider.GetMessagesAsync(new("session"));
         await injector.WaitUntilReachedAsync("FindAsync", 1, load);
 
         MongoDBTimeoutException exception =
@@ -53,7 +53,7 @@ public sealed class MongoDBChatHistoryDeadlineReachTests : HistoryRealServerTest
         provider.TimeProvider = new FakeTimeProvider();
         using var cancellation = new CancellationTokenSource();
 
-        Task load = provider.GetMessagesAsync("session", cancellation.Token);
+        Task load = provider.GetMessagesAsync(new("session"), cancellation.Token);
         await injector.WaitUntilReachedAsync("FindAsync", 1, load);
         cancellation.Cancel();
         await HangGuard.WaitAsync(Task.WhenAny(load), "the load to end after its token was cancelled");
@@ -140,9 +140,9 @@ public sealed class MongoDBChatHistoryDeadlineReachTests : HistoryRealServerTest
     {
         await PrepareAsync();
         Func<MongoDBChatHistoryProvider, CancellationToken, Task> save =
-            (provider, token) => provider.SaveMessagesAsync("session", [Message("d")], token);
+            (provider, token) => provider.SaveMessagesAsync(new("session"), [Message("d")], token);
         Func<MongoDBChatHistoryProvider, CancellationToken, Task> clear =
-            (provider, token) => provider.ClearMessagesAsync("session", token);
+            (provider, token) => provider.ClearMessagesAsync(new("session"), token);
         switch (call)
         {
             case HeldCall.SavePreCheck:
@@ -177,7 +177,7 @@ public sealed class MongoDBChatHistoryDeadlineReachTests : HistoryRealServerTest
                 // counter, in the transaction that was aborted).
                 await using (MongoDBChatHistoryProvider setup = CreateProvider())
                 {
-                    await setup.SaveMessagesAsync("session", [Message("a"), Message("b"), Message("c")]);
+                    await setup.SaveMessagesAsync(new("session"), [Message("a"), Message("b"), Message("c")]);
                 }
 
                 await Collection.DeleteOneAsync(new BsonDocument("_kind", "sequence"));
@@ -230,7 +230,7 @@ public sealed class MongoDBChatHistoryDeadlineReachTests : HistoryRealServerTest
     {
         await using (MongoDBChatHistoryProvider setup = CreateProvider())
         {
-            await setup.SaveMessagesAsync("session", [Message("seed")]);
+            await setup.SaveMessagesAsync(new("session"), [Message("seed")]);
         }
 
         await LargeHistory.SeedAsync(Collection, total);

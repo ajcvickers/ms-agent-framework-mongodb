@@ -195,6 +195,8 @@ R-015), so no type can be a shared singleton.
 
 **From the customer support app (2026-12-23):** one conversation needs three scopes built by hand (`MongoDBChatHistoryProviderOptions`, `MongoDBMemoryScope`, `MongoDBAgentSessionStoreOptions`), and listing a customer's conversations needs a session store built for that customer.
 
+**Resolved 2026-12-24 (L-102)** for History, Memory and the Session Store. Checkpoints keep `TenantId` and `WorkflowId` in their options: the framework passes them only a session id. Agents hosted in a workflow get sessions the application can't put an identity on.
+
 ### R-039: Add DI support
 
 **Severity:** major
@@ -261,6 +263,8 @@ The session id comes from the provider's options, so you need one provider insta
 one provider per agent, keyed by the session.
 
 **From the customer support app (2026-12-23):** the app builds a new history provider for each conversation, and has to put the customer into `SessionId` because History has no user in its scope. MAF's own `CosmosChatHistoryProvider` takes a `Func<AgentSession?, State>` instead, with conversation, tenant and user; our Memory provider already has that shape.
+
+**Resolved 2026-12-24 (L-102):** the session carries the identity, with an optional user and tenant.
 
 ### R-027: Chat History stores injected context
 
@@ -441,6 +445,8 @@ No projection, so `RetrieveIndexAsync` fetches every checkpoint payload to read 
 ### R-042: Session store needs an AIAgent on every call
 
 **Severity:** minor
+
+**Update 2026-12-24 (L-102):** one store now serves every user, but `GetAsync`, `CreateAsync` and `SetAsync` still take the agent. Decide with R-045.
 
 ### R-043: Runtime version check targets the wrong assembly
 

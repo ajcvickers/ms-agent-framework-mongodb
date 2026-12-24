@@ -27,7 +27,7 @@ public sealed class MongoDBAgentSessionStoreCancellationTelemetryTests
         cts.Cancel();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => store.GetAsync("session-7", new FakeSessionAgent(), cancellationToken: cts.Token));
+            () => store.GetAsync(new("session-7"), new FakeSessionAgent(), cancellationToken: cts.Token));
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
         Assert.Equal(MongoDBTelemetryOutcome.Cancelled, activity.GetTagItem("outcome"));

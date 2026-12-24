@@ -18,11 +18,10 @@ await using var memory = new MongoDBMemoryProvider(
     collectionName,
     embeddingGenerator,
     vectorDimensions: 3,
-    _ => new MongoDBMemoryProvider.State(
-        new MongoDBMemoryScope(
-            applicationId: "quickstart",
-            userId: "user-123")));
+    new MongoDBMemoryProviderOptions { ApplicationId = "quickstart" });
 
+// An agent run takes the user from its session: session.SetMongoDBIdentity(new("session-1", "user-123")). The methods
+// called here take a scope.
 var storageScope = new MongoDBMemoryScope(
     applicationId: "quickstart",
     userId: "user-123",

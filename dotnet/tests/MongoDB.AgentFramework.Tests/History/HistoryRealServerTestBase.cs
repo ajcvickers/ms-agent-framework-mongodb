@@ -48,7 +48,6 @@ public abstract class HistoryRealServerTestBase : IAsyncLifetime
                 {
                     ApplicationId = "app",
                     AgentId = "agent",
-                    SessionId = "session",
                     Retention = TimeSpan.FromDays(1),
                 });
             await setup.EnsureIndexesAsync();
@@ -79,8 +78,8 @@ public abstract class HistoryRealServerTestBase : IAsyncLifetime
         }
     }
 
-    protected static MongoDBChatHistoryProviderOptions Options(string sessionId = "session") =>
-        new() { ApplicationId = "app", AgentId = "agent", SessionId = sessionId };
+    protected static MongoDBChatHistoryProviderOptions Options() =>
+        new() { ApplicationId = "app", AgentId = "agent" };
 
     /// <summary>Creates the provider's indexes on the real collection (the provider never provisions them itself, ADR 0006).</summary>
     protected async Task PrepareAsync()

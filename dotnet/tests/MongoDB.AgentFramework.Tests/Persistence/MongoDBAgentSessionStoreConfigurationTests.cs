@@ -41,26 +41,6 @@ public sealed class MongoDBAgentSessionStoreConfigurationTests
         Assert.Throws<MongoDBConfigurationException>(options.Validate);
     }
 
-    [Fact]
-    public void ValidateRejectsBlankOptionalTenantAndUserId()
-    {
-        var tenantOptions = new MongoDBAgentSessionStoreOptions
-        {
-            ApplicationId = "app",
-            AgentId = "agent",
-            TenantId = " ",
-        };
-        var userOptions = new MongoDBAgentSessionStoreOptions
-        {
-            ApplicationId = "app",
-            AgentId = "agent",
-            UserId = " ",
-        };
-
-        Assert.Throws<MongoDBConfigurationException>(tenantOptions.Validate);
-        Assert.Throws<MongoDBConfigurationException>(userOptions.Validate);
-    }
-
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]
@@ -95,10 +75,8 @@ public sealed class MongoDBAgentSessionStoreConfigurationTests
     {
         var options = new MongoDBAgentSessionStoreOptions
         {
-            TenantId = " tenant ",
             ApplicationId = " app ",
             AgentId = " agent ",
-            UserId = " user ",
         };
 
         var store = new MongoDBAgentSessionStore(LazyCollection.Create(), options);

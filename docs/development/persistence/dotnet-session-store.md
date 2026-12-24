@@ -66,10 +66,14 @@ together.
 `dotnet/src/MongoDB.AgentFramework/Persistence/MongoDBAgentSessionStore.cs` is
 a plain `sealed class : IAsyncDisposable`. Its direct APIs are `GetAsync`,
 `CreateAsync`, `SetAsync`, `DeleteAsync`, `ListAsync`, `EnsureIndexesAsync`, and
-`ValidateIndexesAsync`. `MongoDBAgentSessionStoreOptions` fixes the tenant
-(optional), application (required), agent (required), and user (optional)
-scope at construction, plus optional default TTL and retrieval/persistence
-deadlines. `GetAsync`, `CreateAsync`, and `SetAsync` require the originating
+`ValidateIndexesAsync`. `MongoDBAgentSessionStoreOptions` fixes the application
+and agent, plus optional default TTL and retrieval/persistence deadlines. The
+session, user (optional) and tenant (optional) are a `MongoDBSessionIdentity`
+that every call takes, so one store serves every user
+([ADR 0019](../../decisions/0019-take-identity-from-the-session.md)). A session
+the store returns has the caller's identity set, replacing any stored one, so
+whoever wrote the stored session cannot choose whose data a run reads. The
+session passed in is not changed. `GetAsync`, `CreateAsync`, and `SetAsync` require the originating
 `AIAgent` instance because `AgentSession`'s JSON shape is agent-defined;
 `DeleteAsync` and `ListAsync` do not, because they never deserialize session
 content.
@@ -180,9 +184,14 @@ store's public methods, its storage schema, or any already-stored documents.
   throws `MongoDBConcurrencyException` rather than silently deleting (or
   silently not deleting) the wrong version. It deletes a logically expired
   document like any other, so erasure does not depend on the TTL index.
-- **`ListAsync`** never deserializes session content; it returns
-  metadata-only summaries in ascending `session_id` order with an opaque
-  continuation token, bounded to at most 10,000 items per call, and excludes
+- **`ListAsync`** lists one user's sessions, the most recently saved first
+  (`updated_at`, then `session_id`, both descending). A null user or tenant
+  lists the sessions stored without one, never everyone's. It returns
+  metadata-only summaries (the session itself is not read from the server)
+  with an opaque continuation token that holds the last session's
+  `updated_at` and id. A session saved while a caller pages moves to the
+  front, so the remaining pages may miss it. A call returns at most 10,000
+  items (50 by default) and excludes
   any session whose `expires_at` has already passed (logically expired even
   if the TTL index has not yet physically reaped it).
 
@@ -203,9 +212,8 @@ the three.
 rejects `null`/empty/whitespace-only values (there is no such thing as a
 "session" with no id at all), but any other value -- including one with
 leading or trailing whitespace -- is preserved exactly as given and forms a
-distinct, independently reachable session identity. (The canonical
-tenant/application/agent/user scope dimensions are still trimmed at
-construction, per existing behavior; only `session_id` itself is exempt.)
+distinct, independently reachable session identity. (Tenant, application,
+agent and user are trimmed; only `session_id` is exempt.)
 
 The complete framework-serialized session JSON is stored as the public
 serializer's exact UTF-8 JSON bytes (`element.GetRawText()`), wrapped
@@ -235,7 +243,7 @@ Representative document:
   "tenant_id": null,
   "application_id": "app",
   "agent_id": "agent",
-  "user_id": null,
+  "user_id": "optional, null when absent",
   "session_id": "session-42",
   "version": 3,
   "created_at": "UTC BSON date",
@@ -245,14 +253,15 @@ Representative document:
 }
 ```
 
-`EnsureIndexesAsync` explicitly creates two regular indexes only: a unique
-`session_scope_lookup` index on `scope_discriminator` + `session_id`, and a
+`EnsureIndexesAsync` explicitly creates three regular indexes only: a unique
+`session_scope_lookup` index on `scope_discriminator` + `session_id`, a
+`session_recent` index on `scope_discriminator` + `updated_at` + `session_id`, and a
 partial-filtered `session_expiration_ttl` TTL index on `expires_at`
 (`expireAfter = TimeSpan.Zero`, filtered to documents where `expires_at` is a
 BSON date so undated sessions never expire). `ValidateIndexesAsync` checks
 exact key order, unique flags, partial filters, and TTL expiry without
 mutating MongoDB. `ListAsync` filters on `scope_discriminator` first, so it
-uses `session_scope_lookup` and examines only the listed sessions instead of
+reads `session_recent` backwards and examines only the listed sessions instead of
 scanning the collection (L-082). Runtime privileges are find, insert, update, and scoped
 delete; provisioning additionally needs index-management privileges.
 

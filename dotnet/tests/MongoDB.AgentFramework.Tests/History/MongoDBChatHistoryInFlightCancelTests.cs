@@ -41,7 +41,7 @@ public sealed class MongoDBChatHistoryInFlightCancelTests : IAsyncLifetime
             interruptedApplication.GetDatabase(database).GetCollection<BsonDocument>("chat_history");
         await using var seed = new MongoDBChatHistoryProvider(real, Options());
         await seed.EnsureIndexesAsync();
-        await seed.SaveMessagesAsync("s", [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
+        await seed.SaveMessagesAsync(new("s"), [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
         using var cancellation = new CancellationTokenSource();
         // Start the cancel timer as the insert is about to be sent, so it fires while the insert is on the wire.
         var injector = FaultInjector.Over(real).OnCall(
@@ -58,7 +58,7 @@ public sealed class MongoDBChatHistoryInFlightCancelTests : IAsyncLifetime
             .ToArray();
 
         Exception? thrown = await Record.ExceptionAsync(
-            () => interrupted.SaveMessagesAsync("s", large, cancellation.Token));
+            () => interrupted.SaveMessagesAsync(new("s"), large, cancellation.Token));
 
         TestContext.Current.TestOutputHelper?.WriteLine($"outcome: {thrown?.GetType().FullName ?? "committed"}");
         // Either the save won the race (committed) or the caller sees a cancellation.
@@ -69,7 +69,7 @@ public sealed class MongoDBChatHistoryInFlightCancelTests : IAsyncLifetime
         await using var next = new MongoDBChatHistoryProvider(
             otherApplication.GetDatabase(database).GetCollection<BsonDocument>("chat_history"),
             Options() with { PersistenceTimeout = TimeSpan.FromSeconds(5) });
-        await next.SaveMessagesAsync("s", [new ChatMessage(ChatRole.User, "y") { MessageId = "y" }]);
+        await next.SaveMessagesAsync(new("s"), [new ChatMessage(ChatRole.User, "y") { MessageId = "y" }]);
     }
 
     private static MongoClient PrivateClient(string name)
@@ -80,5 +80,5 @@ public sealed class MongoDBChatHistoryInFlightCancelTests : IAsyncLifetime
     }
 
     private static MongoDBChatHistoryProviderOptions Options() =>
-        new() { ApplicationId = "inflight", AgentId = "inflight", SessionId = "s", MaxMessages = 100 };
+        new() { ApplicationId = "inflight", AgentId = "inflight", MaxMessages = 100 };
 }

@@ -48,6 +48,7 @@ public abstract class MemoryRealServerTestBase : IAsyncLifetime
         }
     }
 
+    // Fixed scopes unless the options say whose memories these are: most tests are not about that.
     // Internal: RecordingEmbeddingGenerator is internal, so this cannot be protected on a public class.
     internal MongoDBMemoryProvider CreateProvider(
         IMongoCollection<BsonDocument>? collection = null,
@@ -57,12 +58,18 @@ public abstract class MemoryRealServerTestBase : IAsyncLifetime
         TimeProvider? clock = null,
         ILogger<MongoDBMemoryProvider>? logger = null)
     {
+        options ??= new MongoDBMemoryProviderOptions { NumCandidates = 10 };
+        if (options.ApplicationId is null)
+        {
+            options.StateFactory ??=
+                _ => new MongoDBMemoryProvider.State(scope ?? new MongoDBMemoryScope("app", userId: "u"));
+        }
+
         var provider = new MongoDBMemoryProvider(
             collection ?? Collection,
             embeddings ?? new RecordingEmbeddingGenerator(),
             Dimensions,
-            _ => new MongoDBMemoryProvider.State(scope ?? new MongoDBMemoryScope("app", userId: "u")),
-            options ?? new MongoDBMemoryProviderOptions { NumCandidates = 10 },
+            options,
             logger);
         if (clock is not null)
         {

@@ -18,6 +18,15 @@ establish a public API compatibility baseline in the SemVer sense -- see
 
 ### Added
 
+- `MongoDBSessionIdentity`: the session, user and tenant of a conversation, set once with `session.SetMongoDBIdentity(...)`
+  and read by Chat History and Memory, so one agent with one set of providers serves every user. The Session Store sets it
+  on the sessions it returns. A run without one fails. It replaces `SessionId` and `TenantId` on
+  `MongoDBChatHistoryProviderOptions`, `UserId` and `TenantId` on `MongoDBAgentSessionStoreOptions`, the session ids that
+  methods took, and the state factory that `MongoDBMemoryProvider` constructors took (now
+  `MongoDBMemoryProviderOptions.StateFactory`, for scopes other than the default ones). An existing database needs its
+  indexes updated: Memory's has a new filter field, `tenant_id` (use `MongoDBMemoryIndexManager.EnsureIndexAsync`, or drop and
+  create the index; `EnsureVectorSearchIndexAsync` reports the old one as a mismatch), and the Session Store has a new index
+  (`EnsureIndexesAsync` creates it).
 - `MongoDBMemoryProvider` (`AIContextProvider`) and `MongoDBMemoryIndexManager`
   for scoped semantic conversation recall over MongoDB Vector Search.
   `MongoDBMemoryProviderOptions.DiagnoseEmptySearch` (default off) logs a warning when a search that returns nothing
@@ -47,6 +56,7 @@ establish a public API compatibility baseline in the SemVer sense -- see
 - `MongoDBRAGProvider` (VectorAnn/ENN, FullText, HybridRrf), typed
   `MongoDBRAGFilter`, `MongoDBRAGContextProvider`, and
   `MongoDBRAGIndexManager` for read-only authoritative knowledge retrieval.
+- `MongoDBAgentSessionStore` lists a user's most recently saved sessions first.
 - `MongoDBAgentSessionStore` -- a facade over
   `AIAgent.SerializeSessionAsync`/`DeserializeSessionAsync`; MAF 1.28 provides a
   public `AgentSessionStore` and adopting it is tracked as R-045. See
@@ -142,7 +152,7 @@ establish a public API compatibility baseline in the SemVer sense -- see
   processes restoring the same state and saving the same content store one message. A restored older or forked state whose
   batch has different content from the rows at its positions starts a new lineage and appends the batch (a message it shares
   with them is stored again) instead of failing; identical content stays idempotent.
-- `MongoDBAgentSessionStore.ListAsync` filters on the scope discriminator, so it uses the `session_scope_lookup` index instead of
+- `MongoDBAgentSessionStore.ListAsync` filters on the scope discriminator, so it uses an index instead of
   scanning the collection.
 - `MongoDBChatHistoryProvider.ClearMessagesAsync` no longer deletes the `_kind: "reservation"` documents that pre-release builds wrote
   before saves used transactions: deleting them scanned the whole collection on every clear. Reads and indexes ignore them; delete

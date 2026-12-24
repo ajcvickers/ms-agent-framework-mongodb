@@ -73,7 +73,10 @@ public sealed class MongoDBMemoryRetryStateValidationTests
             injector.Collection,
             new RecordingEmbeddingGenerator(),
             3,
-            _ => new MongoDBMemoryProvider.State(new MongoDBMemoryScope(userId: "user")));
+            new MongoDBMemoryProviderOptions
+            {
+                StateFactory = _ => new MongoDBMemoryProvider.State(new MongoDBMemoryScope(userId: "user")),
+            });
         return (provider, injector);
     }
 }

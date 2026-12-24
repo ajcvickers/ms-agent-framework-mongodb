@@ -47,7 +47,7 @@ public sealed class MongoDBChatHistoryCancelStrandingTests : IAsyncLifetime
             interruptedApplication.GetDatabase(database).GetCollection<BsonDocument>("chat_history");
         await using var seed = new MongoDBChatHistoryProvider(real, Options());
         await seed.EnsureIndexesAsync();
-        await seed.SaveMessagesAsync("s", [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
+        await seed.SaveMessagesAsync(new("s"), [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
         using var cancellation = new CancellationTokenSource();
         Func<Task> cancel = () =>
         {
@@ -77,15 +77,15 @@ public sealed class MongoDBChatHistoryCancelStrandingTests : IAsyncLifetime
             case "save-cancelled":
             case "save-cancelled-strict-api":
                 await Assert.ThrowsAnyAsync<OperationCanceledException>(() => interrupted.SaveMessagesAsync(
-                    "s", [new ChatMessage(ChatRole.User, "x") { MessageId = "x" }], cancellation.Token));
+                    new("s"), [new ChatMessage(ChatRole.User, "x") { MessageId = "x" }], cancellation.Token));
                 break;
             case "save-deadline":
                 await Assert.ThrowsAsync<MongoDBTimeoutException>(() => interrupted.SaveMessagesAsync(
-                    "s", [new ChatMessage(ChatRole.User, "x") { MessageId = "x" }]));
+                    new("s"), [new ChatMessage(ChatRole.User, "x") { MessageId = "x" }]));
                 break;
             default:
                 await Assert.ThrowsAnyAsync<OperationCanceledException>(
-                    () => interrupted.ClearMessagesAsync("s", cancellation.Token));
+                    () => interrupted.ClearMessagesAsync(new("s"), cancellation.Token));
                 break;
         }
 
@@ -104,10 +104,10 @@ public sealed class MongoDBChatHistoryCancelStrandingTests : IAsyncLifetime
             otherApplication.GetDatabase(database).GetCollection<BsonDocument>("chat_history"),
             Options() with { PersistenceTimeout = TimeSpan.FromSeconds(20) });
 
-        await next.SaveMessagesAsync("s", [new ChatMessage(ChatRole.User, "y") { MessageId = "y" }]);
-        Assert.Equal(2, await next.ClearMessagesAsync("s"));
+        await next.SaveMessagesAsync(new("s"), [new ChatMessage(ChatRole.User, "y") { MessageId = "y" }]);
+        Assert.Equal(2, await next.ClearMessagesAsync(new("s")));
     }
 
     private static MongoDBChatHistoryProviderOptions Options() =>
-        new() { ApplicationId = "stranding", AgentId = "stranding", SessionId = "s" };
+        new() { ApplicationId = "stranding", AgentId = "stranding" };
 }

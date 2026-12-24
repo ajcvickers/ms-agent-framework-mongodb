@@ -12,8 +12,10 @@ string database = Environment.GetEnvironmentVariable("MONGODB_DATABASE") ??
     throw new InvalidOperationException("Set MONGODB_DATABASE.");
 string collection = Environment.GetEnvironmentVariable("MONGODB_SESSION_COLLECTION") ??
     "agent_sessions";
-string sessionId = Environment.GetEnvironmentVariable("MONGODB_SESSION_ID") ??
-    "session-quickstart-session";
+// Whose session this is. In an application, the user comes from the authenticated caller.
+var identity = new MongoDBSessionIdentity(
+    Environment.GetEnvironmentVariable("MONGODB_SESSION_ID") ?? "session-quickstart-session",
+    userId: "user-123");
 
 await using var store = new MongoDBAgentSessionStore(
     uri,
@@ -40,10 +42,10 @@ var bag = new AgentSessionStateBag();
 bag.SetValue("turn_count", (object)1);
 bag.SetValue("last_message", "Hello from MongoDB Session Store.");
 
-MongoDBAgentSessionRecord created = await store.CreateAsync(sessionId, new DemoSession(bag), agent);
+MongoDBAgentSessionRecord created = await store.CreateAsync(identity, new DemoSession(bag), agent);
 Console.WriteLine($"Created session '{created.SessionId}' at version {created.Version}.");
 
-MongoDBAgentSessionRecord? loaded = await store.GetAsync(sessionId, agent);
+MongoDBAgentSessionRecord? loaded = await store.GetAsync(identity, agent);
 if (loaded is not null)
 {
     Console.WriteLine(
@@ -54,14 +56,15 @@ if (loaded is not null)
     updatedBag.SetValue("turn_count", (object)2);
     updatedBag.SetValue("last_message", "Second turn, same session.");
     MongoDBAgentSessionRecord updated = await store.SetAsync(
-        sessionId,
+        identity,
         new DemoSession(updatedBag),
         agent,
         expectedVersion: loaded.Version);
     Console.WriteLine($"Updated session '{updated.SessionId}' to version {updated.Version}.");
 }
 
-MongoDBAgentSessionPage page = await store.ListAsync(10);
+// The user's sessions, the most recently saved first.
+MongoDBAgentSessionPage page = await store.ListAsync(identity.UserId, limit: 10);
 foreach (MongoDBAgentSessionSummary summary in page.Items)
 {
     Console.WriteLine($"Listed session '{summary.SessionId}' (version {summary.Version}).");
@@ -72,7 +75,7 @@ if (string.Equals(
     "true",
     StringComparison.OrdinalIgnoreCase))
 {
-    bool deleted = await store.DeleteAsync(sessionId);
+    bool deleted = await store.DeleteAsync(identity);
     Console.WriteLine($"Deleted session: {deleted}.");
 }
 

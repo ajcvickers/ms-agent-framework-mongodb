@@ -8,7 +8,10 @@ public sealed record MongoDBAgentSessionRecord
     /// <summary>Gets the authorized opaque session identifier.</summary>
     public required string SessionId { get; init; }
 
-    /// <summary>Gets the deserialized framework agent session.</summary>
+    /// <summary>
+    /// Gets the deserialized framework agent session. Its <see cref="MongoDBSessionIdentity"/> is the one the store was
+    /// called with, whatever was stored, so it can be run as it is.
+    /// </summary>
     public required AgentSession Session { get; init; }
 
     /// <summary>
@@ -50,7 +53,9 @@ public sealed record MongoDBAgentSessionSummary
 /// <summary>One bounded, deterministically ordered page of authorized session summaries.</summary>
 public sealed record MongoDBAgentSessionPage
 {
-    /// <summary>Gets the returned session summaries in ascending <see cref="MongoDBAgentSessionSummary.SessionId"/> order.</summary>
+    /// <summary>
+    /// Gets the returned session summaries, the most recently saved (<see cref="MongoDBAgentSessionSummary.UpdatedAt"/>) first.
+    /// </summary>
     public required IReadOnlyList<MongoDBAgentSessionSummary> Items { get; init; }
 
     /// <summary>Gets the opaque continuation token for the next page, or <see langword="null"/> when this is the last page.</summary>

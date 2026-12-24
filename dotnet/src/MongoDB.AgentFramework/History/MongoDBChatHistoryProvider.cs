@@ -8,12 +8,16 @@ using MongoDB.Bson;
 using MongoDB.Driver;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Encodings.Web;
 using System.Text.Json;
 
 namespace MongoDB.AgentFramework;
 
 /// <summary>Persists and replays exact ordered Agent Framework chat history.</summary>
+/// <remarks>
+/// One provider serves every conversation: whose history a run reads and writes comes from the
+/// <see cref="MongoDBSessionIdentity"/> on its session. A run without one fails with a
+/// <see cref="MongoDBConfigurationException"/>.
+/// </remarks>
 public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisposable
 {
     /// <summary>The stored MongoDB envelope schema version.</summary>
@@ -252,10 +256,8 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
         options.Validate();
         return options with
         {
-            TenantId = options.TenantId?.Trim(),
             ApplicationId = options.ApplicationId.Trim(),
             AgentId = options.AgentId.Trim(),
-            SessionId = options.SessionId.Trim(),
         };
     }
 
@@ -265,16 +267,16 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
     /// <inheritdoc />
     public override IReadOnlyList<string> StateKeys => ProviderStateKeys;
 
-    /// <summary>Loads the latest authorized messages in chronological order.</summary>
+    /// <summary>Loads the identity's latest messages in chronological order.</summary>
     public Task<IReadOnlyList<ChatMessage>> GetMessagesAsync(
-        string sessionId,
+        MongoDBSessionIdentity identity,
         CancellationToken cancellationToken = default) =>
         MongoDBTelemetry.TrackAsync(
             _logger,
             MongoDBTelemetryFeature.History,
             MongoDBTelemetryOperation.Load,
             mode: null,
-            () => GetMessagesInnerAsync(sessionId, cancellationToken),
+            () => GetMessagesInnerAsync(identity, cancellationToken),
             static messages => new MongoDBTelemetryResult(
                 messages.Count > 0 ? MongoDBTelemetryOutcome.Success : MongoDBTelemetryOutcome.Empty,
                 messages.Count,
@@ -282,10 +284,10 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
             cancellationToken);
 
     private async Task<IReadOnlyList<ChatMessage>> GetMessagesInnerAsync(
-        string sessionId,
+        MongoDBSessionIdentity identity,
         CancellationToken cancellationToken)
     {
-        BsonDocument scope = SessionScope(sessionId);
+        BsonDocument scope = Scope(identity);
         cancellationToken.ThrowIfCancellationRequested();
         return await WithDeadlineAsync(
             async token =>
@@ -339,7 +341,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
             cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Appends an exact idempotent message batch to the authorized session.</summary>
+    /// <summary>Appends an exact idempotent message batch to the identity's session.</summary>
     /// <remarks>
     /// The batch is atomic: sequence allocation and the message inserts commit in one transaction, so a batch is all
     /// or nothing. Order is commit order, so a batch retried after a later batch committed is ordered after it.
@@ -354,13 +356,13 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
     /// stored messages, or the server or network failed (the cause is the inner exception).
     /// </exception>
     public Task SaveMessagesAsync(
-        string sessionId,
+        MongoDBSessionIdentity identity,
         IEnumerable<ChatMessage> messages,
         CancellationToken cancellationToken = default) =>
-        SaveMessagesCoreAsync(sessionId, messages, sessionState: null, cancellationToken);
+        SaveMessagesCoreAsync(identity, messages, sessionState: null, cancellationToken);
 
     private Task SaveMessagesCoreAsync(
-        string sessionId,
+        MongoDBSessionIdentity identity,
         IEnumerable<ChatMessage> messages,
         AgentSessionStateBag? sessionState,
         CancellationToken cancellationToken) =>
@@ -369,7 +371,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
             MongoDBTelemetryFeature.History,
             MongoDBTelemetryOperation.Persist,
             mode: null,
-            () => SaveMessagesCoreInnerAsync(sessionId, messages, sessionState, cancellationToken),
+            () => SaveMessagesCoreInnerAsync(identity, messages, sessionState, cancellationToken),
             static count => new MongoDBTelemetryResult(
                 count > 0 ? MongoDBTelemetryOutcome.Success : MongoDBTelemetryOutcome.Empty,
                 count,
@@ -377,13 +379,13 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
             cancellationToken);
 
     private async Task<int> SaveMessagesCoreInnerAsync(
-        string sessionId,
+        MongoDBSessionIdentity identity,
         IEnumerable<ChatMessage> messages,
         AgentSessionStateBag? sessionState,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(messages);
-        BsonDocument scope = SessionScope(sessionId);
+        BsonDocument scope = Scope(identity);
         cancellationToken.ThrowIfCancellationRequested();
         ChatMessage[] batch = messages.ToArray();
         if (batch.Length == 0)
@@ -530,7 +532,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
     }
 
     /// <summary>
-    /// Clears only the authorized session and resets its sequence allocator. While a full batch (10,000) of messages
+    /// Clears only the identity's session and resets its sequence allocator. While a full batch (10,000) of messages
     /// remains they are deleted, oldest first, in batches outside a transaction (a very large session cannot be deleted
     /// in one); the counter and the rest go in one transaction. A clear that fails part way leaves the session usable,
     /// and running it again finishes it.
@@ -539,14 +541,14 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
     /// The deployment does not support multi-document transactions (a standalone <c>mongod</c>).
     /// </exception>
     public Task<long> ClearMessagesAsync(
-        string sessionId,
+        MongoDBSessionIdentity identity,
         CancellationToken cancellationToken = default) =>
         MongoDBTelemetry.TrackAsync(
             _logger,
             MongoDBTelemetryFeature.History,
             MongoDBTelemetryOperation.Delete,
             mode: null,
-            () => ClearMessagesInnerAsync(sessionId, cancellationToken),
+            () => ClearMessagesInnerAsync(identity, cancellationToken),
             static count => new MongoDBTelemetryResult(
                 count > 0 ? MongoDBTelemetryOutcome.Success : MongoDBTelemetryOutcome.Empty,
                 (int)Math.Min(count, int.MaxValue),
@@ -554,10 +556,10 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
             cancellationToken);
 
     private async Task<long> ClearMessagesInnerAsync(
-        string sessionId,
+        MongoDBSessionIdentity identity,
         CancellationToken cancellationToken)
     {
-        BsonDocument scope = SessionScope(sessionId);
+        BsonDocument scope = Scope(identity);
         cancellationToken.ThrowIfCancellationRequested();
         return await WithDeadlineAsync(
             async token =>
@@ -888,7 +890,8 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
     protected override async ValueTask<IEnumerable<ChatMessage>> ProvideChatHistoryAsync(
         InvokingContext context,
         CancellationToken cancellationToken) =>
-        await GetMessagesAsync(_options.SessionId, cancellationToken).ConfigureAwait(false);
+        await GetMessagesAsync(context.Session.RequireMongoDBIdentity("History"), cancellationToken)
+            .ConfigureAwait(false);
 
     /// <inheritdoc />
     protected override async ValueTask StoreChatHistoryAsync(
@@ -896,7 +899,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
         CancellationToken cancellationToken)
     {
         await SaveMessagesCoreAsync(
-            _options.SessionId,
+            context.Session.RequireMongoDBIdentity("History"),
             context.RequestMessages.Concat(context.ResponseMessages ?? []),
             context.Session?.StateBag,
             cancellationToken).ConfigureAwait(false);
@@ -911,35 +914,22 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
         }
     }
 
-    private BsonDocument SessionScope(string sessionId)
+    // The field order is part of every message and counter id: ScopedId and CounterId hash the scope's JSON.
+    private BsonDocument Scope(MongoDBSessionIdentity identity)
     {
-        if (!string.Equals(sessionId?.Trim(), _options.SessionId, StringComparison.Ordinal))
-        {
-            throw new MongoDBConfigurationException(
-                "The requested SessionId does not match this provider's authorized session.");
-        }
-
-        var dimensions = new BsonDocument
-        {
-            { "tenant_id", _options.TenantId is null ? BsonNull.Value : _options.TenantId },
-            { "application_id", _options.ApplicationId },
-            { "agent_id", _options.AgentId },
-            { "user_id", BsonNull.Value },
-        };
+        ArgumentNullException.ThrowIfNull(identity);
         return new BsonDocument
         {
             {
                 "scope_discriminator",
-                CanonicalScopeDiscriminator(
-                    _options.TenantId,
-                    _options.ApplicationId,
-                    _options.AgentId)
+                ScopeDiscriminator.Create(
+                    identity.TenantId, _options.ApplicationId, _options.AgentId, identity.UserId)
             },
-            { "tenant_id", dimensions["tenant_id"] },
-            { "application_id", dimensions["application_id"] },
-            { "agent_id", dimensions["agent_id"] },
-            { "user_id", BsonNull.Value },
-            { "session_id", _options.SessionId },
+            { "tenant_id", identity.TenantId is null ? BsonNull.Value : identity.TenantId },
+            { "application_id", _options.ApplicationId },
+            { "agent_id", _options.AgentId },
+            { "user_id", identity.UserId is null ? BsonNull.Value : identity.UserId },
+            { "session_id", identity.SessionId },
         };
     }
 
@@ -1435,39 +1425,6 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
 
     private static string Hash(string value) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
-
-    private static string CanonicalScopeDiscriminator(
-        string? tenantId,
-        string applicationId,
-        string agentId)
-    {
-        using var stream = new MemoryStream();
-        using (var writer = new Utf8JsonWriter(
-            stream,
-            new JsonWriterOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
-        {
-            writer.WriteStartObject();
-            writer.WritePropertyName("dimensions");
-            writer.WriteStartObject();
-            writer.WriteString("agent_id", agentId);
-            writer.WriteString("application_id", applicationId);
-            if (tenantId is null)
-            {
-                writer.WriteNull("tenant_id");
-            }
-            else
-            {
-                writer.WriteString("tenant_id", tenantId);
-            }
-
-            writer.WriteNull("user_id");
-            writer.WriteEndObject();
-            writer.WriteNumber("version", 1);
-            writer.WriteEndObject();
-        }
-
-        return Convert.ToHexString(SHA256.HashData(stream.ToArray())).ToLowerInvariant();
-    }
 
     private RetryAttempt BeginRetryAttempt(
         string fingerprint,

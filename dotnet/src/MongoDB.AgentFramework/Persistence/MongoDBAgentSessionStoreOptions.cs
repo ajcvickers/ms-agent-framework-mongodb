@@ -1,19 +1,16 @@
 namespace MongoDB.AgentFramework;
 
-/// <summary>Immutable authorization scope and TTL/deadline options for <see cref="MongoDBAgentSessionStore"/>.</summary>
+/// <summary>
+/// Immutable authorization scope and TTL/deadline options for <see cref="MongoDBAgentSessionStore"/>. The user and tenant
+/// are not here: every call takes them.
+/// </summary>
 public sealed record MongoDBAgentSessionStoreOptions
 {
-    /// <summary>Gets the optional tenant isolation identifier.</summary>
-    public string? TenantId { get; init; }
-
     /// <summary>Gets the required application authorization identifier.</summary>
     public required string ApplicationId { get; init; }
 
     /// <summary>Gets the required agent authorization identifier.</summary>
     public required string AgentId { get; init; }
-
-    /// <summary>Gets the optional user isolation identifier.</summary>
-    public string? UserId { get; init; }
 
     /// <summary>
     /// Gets the default TTL applied when a caller does not pass an explicit <c>expiresAt</c> to
@@ -33,16 +30,6 @@ public sealed record MongoDBAgentSessionStoreOptions
     {
         RequireText(ApplicationId, nameof(ApplicationId));
         RequireText(AgentId, nameof(AgentId));
-        if (TenantId is not null)
-        {
-            RequireText(TenantId, nameof(TenantId));
-        }
-
-        if (UserId is not null)
-        {
-            RequireText(UserId, nameof(UserId));
-        }
-
         ValidateDuration(DefaultExpiration, nameof(DefaultExpiration));
         ValidateDuration(RetrievalTimeout, nameof(RetrievalTimeout));
         ValidateDuration(PersistenceTimeout, nameof(PersistenceTimeout));
