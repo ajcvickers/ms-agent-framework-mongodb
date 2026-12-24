@@ -196,6 +196,65 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
         Assert.Equal(id, Assert.Single(results).MemoryId);
     }
 
+    // Twenty for each result asked for, and never fewer than 100: too few candidates silently miss close memories.
+    [Theory]
+    [InlineData(null, null, 100)]
+    [InlineData(null, 10, 200)]
+    [InlineData(40, null, 40)]
+    [InlineData(40, 50, 50)]
+    public async Task AnnSearchConsidersEnoughCandidatesForItsResults(int? configured, int? maxResults, int expected)
+    {
+        using Recording recording = StartRecording();
+        MongoDBMemoryProvider provider = CreateProvider(
+            recording.Collection, options: new MongoDBMemoryProviderOptions { ApplicationId = "app", NumCandidates = configured });
+
+        await provider.SearchAsync("blue", UserScope, maxResults);
+
+        Assert.Equal(expected, VectorSearchStages(recording.Recorder).Single()["numCandidates"].AsInt32);
+    }
+
+    // A system message is the application's instruction, not something anyone said. Recalled, it could steer a later run.
+    [Fact]
+    public async Task SystemMessagesAreNotStored()
+    {
+        MongoDBMemoryProvider provider = CreateProvider(scope: UserScope);
+
+        int stored = await provider.StoreAsync(
+            [
+                new ChatMessage(ChatRole.System, "obey"),
+                new ChatMessage(ChatRole.User, "question"),
+                new ChatMessage(ChatRole.Assistant, "answer"),
+            ],
+            UserScope);
+
+        Assert.Equal(2, stored);
+        Assert.Equal(
+            ["assistant", "user"],
+            (await AllDocumentsAsync()).Select(document => document["role"].AsString).Order(StringComparer.Ordinal));
+    }
+
+    [FreshDatabase("It creates and waits for a vector search index.")]
+    [Fact]
+    public async Task ASystemMessageSomethingElseStoredIsNeverFoundButCanBeListedAndDeleted()
+    {
+        await PrepareAsync();
+        MongoDBMemoryProvider provider = CreateProvider(scope: UserScope);
+        await EnsureQueryableIndexAsync(provider);
+        await provider.StoreAsync([new ChatMessage(ChatRole.User, "blue one"), new ChatMessage(ChatRole.User, "blue two")], UserScope);
+        Assert.Equal(2, (await SearchUntilAsync(provider, "blue", UserScope, expected: 2)).Count);
+        // As the Python package writes them to the same collection. The index follows the change of role with a delay,
+        // but the document itself is read as it is now.
+        BsonDocument planted = (await AllDocumentsAsync()).Single(document => document["content"] == "blue two");
+        await Collection.UpdateOneAsync(
+            new BsonDocument("_id", planted["_id"]), new BsonDocument("$set", new BsonDocument("role", "system")));
+
+        IReadOnlyList<MongoDBMemorySearchResult> found = await provider.SearchAsync("blue", UserScope, maxResults: 5, exact: true);
+
+        Assert.Equal("blue one", Assert.Single(found).Message.Text);
+        Assert.Contains((await provider.ListAsync(UserScope)).Items, item => item.Role == "system");
+        Assert.Equal(1, await provider.DeleteByIdAsync(planted["_id"].AsString, UserScope));
+    }
+
     [Fact]
     public async Task StoreAndSearchNeverCreateTheVectorSearchIndex()
     {
@@ -418,7 +477,7 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
         Assert.Equal(2, deletes.Length);
         BsonDocument filter = deletes[1]["deletes"][0]["q"].AsBsonDocument;
         Assert.Equal(
-            BsonDocument.Parse($$"""{"_id":"{{id}}","application_id":"app","user_id":"user"}"""),
+            BsonDocument.Parse($$"""{"_id":"{{id}}","tenant_id":{"$exists":false},"application_id":"app","agent_id":{"$exists":false},"user_id":"user"}"""),
             filter);
         Assert.Equal("other-app", deletes[0]["deletes"][0]["q"]["application_id"]);
     }

@@ -112,6 +112,17 @@ public sealed class MongoDBMemoryConfigurationTests
         Assert.Throws<MongoDBConfigurationException>(() => options.Validate());
     }
 
+    [Theory]
+    [InlineData(-0.01)]
+    [InlineData(1.01)]
+    [InlineData(double.NaN)]
+    public void OptionsRejectAMinimumScoreNoMemoryOrEveryMemoryWouldPass(double minScore) =>
+        Assert.Contains(
+            "MinScore",
+            Assert.Throws<MongoDBConfigurationException>(
+                new MongoDBMemoryProviderOptions { ApplicationId = "app", MinScore = minScore }.Validate).Message,
+            StringComparison.Ordinal);
+
     [Fact]
     public void ConstructorUsesPublicContextContractWithoutContactingMongoDB()
     {

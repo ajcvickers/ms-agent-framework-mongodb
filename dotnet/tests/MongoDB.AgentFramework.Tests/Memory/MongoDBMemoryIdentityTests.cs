@@ -72,7 +72,12 @@ public sealed class MongoDBMemoryIdentityTests : MemoryRealServerTestBase
     private static async Task WaitUntilSearchableAsync(MongoDBMemoryProvider provider, int count) =>
         Assert.Equal(
             count,
-            (await SearchUntilAsync(provider, "blue", new MongoDBMemoryScope("app"), expected: count, maxResults: 10)).Count);
+            (await SearchUntilAsync(
+                provider,
+                "blue",
+                new MongoDBMemoryScope("app") { AnyUser = true, AnyAgent = true, AnyTenant = true },
+                expected: count,
+                maxResults: 10)).Count);
 
     private static TestSession Session(MongoDBSessionIdentity identity)
     {

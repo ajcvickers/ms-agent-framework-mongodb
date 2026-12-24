@@ -113,6 +113,26 @@ public sealed class MongoDBRAGHybridSearchTests : RAGRealServerTestBase
         Assert.Equal(25, vectorSearch["limit"].AsInt32);
     }
 
+    // Twenty candidates for each document the vector search hands to fusion, however many that is.
+    [Theory(Timeout = 90_000)]
+    [InlineData(null, 100, 2000)]
+    [InlineData(25, 25, 500)]
+    [InlineData(300, 300, 6000)]
+    [InlineData(1000, 1000, 10000)]
+    public async Task HybridSearchDerivesTheCandidatesFromTheVectorLimit(int? configured, int limit, int candidates)
+    {
+        var options = new MongoDBRAGProviderOptions
+        {
+            SearchMode = MongoDBSearchMode.HybridRrf,
+            VectorCandidateLimit = configured,
+        };
+
+        (_, IReadOnlyList<BsonDocument> stages) = await SearchRecordedAsync(options, Chunk("chunk-1"));
+
+        BsonDocument vectorSearch = stages[0]["$rankFusion"]["input"]["pipelines"]["vector"].AsBsonArray[0]["$vectorSearch"].AsBsonDocument;
+        Assert.Equal((limit, candidates), (vectorSearch["limit"].AsInt32, vectorSearch["numCandidates"].AsInt32));
+    }
+
     [Fact(Timeout = 90_000)]
     public async Task HybridSearchDoesNotIncludeANarrowingProjectStage()
     {

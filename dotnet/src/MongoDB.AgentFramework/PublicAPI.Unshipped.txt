@@ -357,8 +357,10 @@ MongoDB.AgentFramework.MongoDBMemoryProviderOptions.IndexName.get -> string!
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.IndexName.set -> void
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.MaxResults.get -> int
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.MaxResults.set -> void
+MongoDB.AgentFramework.MongoDBMemoryProviderOptions.MinScore.get -> double?
+MongoDB.AgentFramework.MongoDBMemoryProviderOptions.MinScore.set -> void
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.MongoDBMemoryProviderOptions() -> void
-MongoDB.AgentFramework.MongoDBMemoryProviderOptions.NumCandidates.get -> int
+MongoDB.AgentFramework.MongoDBMemoryProviderOptions.NumCandidates.get -> int?
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.NumCandidates.set -> void
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.PersistenceFailFast.get -> bool
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.PersistenceFailFast.set -> void
@@ -383,6 +385,12 @@ MongoDB.AgentFramework.MongoDBMemoryProviderOptions.VectorFieldName.get -> strin
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.VectorFieldName.set -> void
 MongoDB.AgentFramework.MongoDBMemoryScope
 MongoDB.AgentFramework.MongoDBMemoryScope.AgentId.get -> string?
+MongoDB.AgentFramework.MongoDBMemoryScope.AnyAgent.get -> bool
+MongoDB.AgentFramework.MongoDBMemoryScope.AnyAgent.init -> void
+MongoDB.AgentFramework.MongoDBMemoryScope.AnyTenant.get -> bool
+MongoDB.AgentFramework.MongoDBMemoryScope.AnyTenant.init -> void
+MongoDB.AgentFramework.MongoDBMemoryScope.AnyUser.get -> bool
+MongoDB.AgentFramework.MongoDBMemoryScope.AnyUser.init -> void
 MongoDB.AgentFramework.MongoDBMemoryScope.ApplicationId.get -> string?
 MongoDB.AgentFramework.MongoDBMemoryScope.MongoDBMemoryScope(string? applicationId = null, string? agentId = null, string? userId = null, string? sessionId = null, string? tenantId = null) -> void
 MongoDB.AgentFramework.MongoDBMemoryScope.SessionId.get -> string?

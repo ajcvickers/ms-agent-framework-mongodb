@@ -126,6 +126,23 @@ public sealed class MongoDBRAGRerankingTests
     }
 
     [Fact]
+    public async Task TheDefaultCandidatesFollowTheRerankCandidateCount()
+    {
+        var state = new RerankServerState { BuildInfoResult = new BsonDocument("version", "9.0.0") };
+        MongoDBRAGProvider provider = CreateProvider(state, new MongoDBRAGProviderOptions
+        {
+            SearchMode = MongoDBSearchMode.VectorAnn,
+            TopK = 5,
+            EnableReranking = true,
+            RerankCandidateCount = 50,
+        });
+
+        await provider.SearchAsync("blue widgets");
+
+        Assert.Equal(1000, state.AggregateStages[0]["$vectorSearch"]["numCandidates"].AsInt32);
+    }
+
+    [Fact]
     public async Task RerankingWidensAnnCandidatesToCoverTheRerankCandidateCount()
     {
         var state = new RerankServerState { BuildInfoResult = new BsonDocument("version", "9.0.0") };

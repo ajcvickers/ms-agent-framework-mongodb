@@ -42,7 +42,12 @@ public sealed class MongoDBMemoryContractTests : MemoryRealServerTestBase
                 Property(providerScope, "application_id"),
                 Property(providerScope, "agent_id"),
                 Property(providerScope, "user_id"),
-                sessionId);
+                sessionId)
+            {
+                // The shared cases restrict only what they name.
+                AnyAgent = Property(providerScope, "agent_id") is null,
+                AnyTenant = true,
+            };
             recorder.Clear();
 
             await provider.SearchAsync("contract query", scope);

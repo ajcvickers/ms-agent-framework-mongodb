@@ -1108,11 +1108,12 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
     {
         float[] vector = (await EmbedAsync([query], cancellationToken).ConfigureAwait(false))[0];
         bool exact = _options.SearchMode == MongoDBSearchMode.VectorEnn;
+        RAGPipelineBuilder.RerankSpec? rerankSpec = CreateRerankSpec(query);
         int? numCandidates = exact
             ? null
-            : _options.NumCandidates ?? MongoDBRAGProviderOptions.DefaultNumCandidates(_options.TopK);
+            : _options.NumCandidates ?? AnnCandidates.Default(rerankSpec?.CandidateCount ?? _options.TopK);
         BsonDocument? filter = RAGFilterTranslator.TranslateVectorFilter(_options.MandatoryFilter);
-        if (CreateRerankSpec(query) is { } rerank)
+        if (rerankSpec is { } rerank)
         {
             // The rerank candidate count, not TopK, becomes $vectorSearch.limit so the reranker re-sorts a real
             // candidate pool; numCandidates (already >= TopK by validation) must also cover the wider limit,
@@ -1168,9 +1169,9 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
     private async Task<BsonDocument[]> BuildHybridSearchStagesAsync(string query, CancellationToken cancellationToken)
     {
         float[] vector = (await EmbedAsync([query], cancellationToken).ConfigureAwait(false))[0];
-        int vectorNumCandidates = _options.NumCandidates ?? MongoDBRAGProviderOptions.DefaultNumCandidates(_options.TopK);
-        int vectorCandidateLimit = _options.VectorCandidateLimit ?? MongoDBRAGProviderOptions.DefaultNumCandidates(_options.TopK);
-        int textCandidateLimit = _options.TextCandidateLimit ?? MongoDBRAGProviderOptions.DefaultNumCandidates(_options.TopK);
+        int vectorCandidateLimit = _options.VectorCandidateLimit ?? MongoDBRAGProviderOptions.DefaultHybridLimit(_options.TopK);
+        int vectorNumCandidates = _options.NumCandidates ?? AnnCandidates.Default(vectorCandidateLimit);
+        int textCandidateLimit = _options.TextCandidateLimit ?? MongoDBRAGProviderOptions.DefaultHybridLimit(_options.TopK);
         BsonDocument? vectorFilter = RAGFilterTranslator.TranslateVectorFilter(_options.MandatoryFilter);
         BsonArray? searchFilter = RAGFilterTranslator.TranslateSearchFilter(_options.MandatoryFilter);
         if (CreateRerankSpec(query) is { } rerank)

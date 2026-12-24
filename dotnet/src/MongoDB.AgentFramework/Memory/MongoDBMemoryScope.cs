@@ -1,10 +1,13 @@
+using MongoDB.Bson;
+
 namespace MongoDB.AgentFramework;
 
 /// <summary>Immutable authorization scope for MongoDB semantic Memory.</summary>
 /// <remarks>
-/// A value that is <see langword="null"/> does not restrict anything: a scope without a tenant reaches the memories of
-/// every tenant, and one without a user those of every user. Like <see cref="MongoDBSessionIdentity"/>, a scope removes the
-/// white space around every value except the session id.
+/// A scope reaches only what it names. Without a user it matches the memories stored without one, not those of every user,
+/// and the same goes for the application, the agent and the tenant. <see cref="AnyUser"/>, <see cref="AnyAgent"/> and
+/// <see cref="AnyTenant"/> ask for more. The session is different: a scope without one covers every session. Like
+/// <see cref="MongoDBSessionIdentity"/>, a scope removes the white space around every value except the session id.
 /// </remarks>
 public sealed class MongoDBMemoryScope
 {
@@ -47,16 +50,83 @@ public sealed class MongoDBMemoryScope
     public string? TenantId { get; }
 
     /// <summary>
-    /// True to match only memories stored without a tenant, or without an agent, when this scope has none. The default scopes
-    /// set it: an application that forgets a tenant finds nothing of any tenant's instead of everything, and an agent that
-    /// shares its memories does not read those another agent keeps to itself.
+    /// Gets whether the scope covers the memories of every user, and those stored without one. It is for administration, or
+    /// memories that users share: nothing can be stored under it.
     /// </summary>
-    internal bool MissingMatchesOnlyMissing { get; init; }
+    public bool AnyUser
+    {
+        get;
+        init => field = OnlyWithout(UserId, value, nameof(AnyUser));
+    }
+
+    /// <summary>
+    /// Gets whether the scope covers the memories of every agent, and those that agents share. Set it to delete everything
+    /// about a user when some agents keep their memories to themselves. Nothing can be stored under it.
+    /// </summary>
+    public bool AnyAgent
+    {
+        get;
+        init => field = OnlyWithout(AgentId, value, nameof(AnyAgent));
+    }
+
+    /// <summary>
+    /// Gets whether the scope covers the memories of every tenant, and those stored without one. Two tenants can have a user
+    /// of the same name, and this reaches both. Nothing can be stored under it.
+    /// </summary>
+    public bool AnyTenant
+    {
+        get;
+        init => field = OnlyWithout(TenantId, value, nameof(AnyTenant));
+    }
 
     /// <summary>Creates this scope with a different session restriction.</summary>
     public MongoDBMemoryScope WithSession(string? sessionId) =>
-        new(ApplicationId, AgentId, UserId, sessionId, TenantId) { MissingMatchesOnlyMissing = MissingMatchesOnlyMissing };
+        new(ApplicationId, AgentId, UserId, sessionId, TenantId)
+        {
+            AnyUser = AnyUser,
+            AnyAgent = AnyAgent,
+            AnyTenant = AnyTenant,
+        };
 
+    /// <summary>A memory belongs to someone, so it cannot be stored under a scope that covers any of them.</summary>
+    internal void RequireStorable()
+    {
+        string? any = AnyUser ? nameof(AnyUser) : AnyAgent ? nameof(AnyAgent) : AnyTenant ? nameof(AnyTenant) : null;
+        if (any is not null)
+        {
+            throw new MongoDBConfigurationException($"Memories cannot be stored under a scope with {any}: it only searches, lists and deletes.");
+        }
+    }
+
+    /// <summary>The filter for the memories this scope reaches.</summary>
+    internal BsonDocument ToFilter()
+    {
+        var filter = new BsonDocument();
+        AddIdentity("tenant_id", TenantId, AnyTenant);
+        AddIdentity("application_id", ApplicationId, any: false);
+        AddIdentity("agent_id", AgentId, AnyAgent);
+        AddIdentity("user_id", UserId, AnyUser);
+        if (SessionId is not null)
+        {
+            filter.Add("session_id", SessionId);
+        }
+
+        return filter;
+
+        void AddIdentity(string name, string? value, bool any)
+        {
+            if (value is not null)
+            {
+                filter.Add(name, value);
+            }
+            else if (!any)
+            {
+                filter.Add(name, new BsonDocument("$exists", false));
+            }
+        }
+    }
+
+    /// <summary>The fields a memory stored under this scope has.</summary>
     internal IReadOnlyDictionary<string, string> ToFields()
     {
         var fields = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -75,6 +145,11 @@ public sealed class MongoDBMemoryScope
             fields.Add(name, value);
         }
     }
+
+    private static bool OnlyWithout(string? identity, bool any, string name) =>
+        any && identity is not null
+            ? throw new MongoDBConfigurationException($"{name} contradicts the one the scope names.")
+            : any;
 
     private static string? Normalize(string? value, string name) => NotBlank(value, name)?.Trim();
 
