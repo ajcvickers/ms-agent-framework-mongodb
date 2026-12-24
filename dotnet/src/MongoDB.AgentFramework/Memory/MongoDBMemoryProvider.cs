@@ -28,6 +28,22 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
     /// <summary>Marks the message that carries recalled memories, so it is never stored as a memory itself.</summary>
     internal const string GeneratedTagKey = "_memory_generated";
 
+    private static readonly CreateIndexModel<BsonDocument>[] IndexDefinitions =
+    [
+        // _id last: a list returns a user's memories in that order.
+        new(
+            Builders<BsonDocument>.IndexKeys.Ascending("application_id").Ascending("user_id").Ascending("_id"),
+            new CreateIndexOptions<BsonDocument> { Name = "memory_scope" }),
+        new(
+            Builders<BsonDocument>.IndexKeys.Ascending("expires_at"),
+            new CreateIndexOptions<BsonDocument>
+            {
+                Name = "memory_expiration_ttl",
+                ExpireAfter = TimeSpan.Zero,
+                PartialFilterExpression = new BsonDocument("expires_at", new BsonDocument("$type", "date")),
+            }),
+    ];
+
     private const int RetryStateVersion = 1;
     private const int ProblemNone = 0;
     private const int ProblemMissing = 1;
@@ -757,6 +773,33 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
                 exception);
         }
     }
+
+    /// <summary>
+    /// Explicitly provisions the ordinary indexes, and the collection if that is missing: one that lists and clears read
+    /// only their own scope's memories through, and the TTL index that deletes memories once
+    /// <see cref="MongoDBMemoryProviderOptions.Retention"/> has passed. Without it nothing expires. The Vector Search
+    /// index is separate: <see cref="EnsureVectorSearchIndexAsync"/>.
+    /// </summary>
+    public Task<IReadOnlyList<string>> EnsureIndexesAsync(CancellationToken cancellationToken = default) =>
+        MongoDBTelemetry.TrackAsync(
+            _logger,
+            MongoDBTelemetryFeature.Memory,
+            MongoDBTelemetryOperation.EnsureIndex,
+            mode: null,
+            () => RegularIndexes.EnsureAsync(_collection, IndexDefinitions, "Memory", cancellationToken),
+            static _ => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
+            cancellationToken);
+
+    /// <summary>Validates the ordinary indexes without mutating MongoDB.</summary>
+    public Task ValidateIndexesAsync(CancellationToken cancellationToken = default) =>
+        MongoDBTelemetry.TrackAsync(
+            _logger,
+            MongoDBTelemetryFeature.Memory,
+            MongoDBTelemetryOperation.ValidateIndex,
+            mode: null,
+            () => RegularIndexes.ValidateAsync(_collection, IndexDefinitions, "Memory", cancellationToken),
+            static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
+            cancellationToken);
 
     /// <summary>
     /// Creates the missing Vector Search index, and the collection if that is missing too, validates the index, and
