@@ -38,7 +38,7 @@ public sealed class ToolApprovalHistoryTests : IAsyncLifetime
             _db.Client.GetDatabase(_db.Name).GetCollection<BsonDocument>("chat_history");
         await using var mongo = new MongoDBChatHistoryProvider(
             collection,
-            new MongoDBChatHistoryProviderOptions { ApplicationId = "e2e", AgentId = "approval", SessionId = "s" });
+            new MongoDBChatHistoryProviderOptions { ApplicationId = "e2e", AgentId = "approval" });
         await mongo.EnsureIndexesAsync();
         var inMemory = new InMemoryChatHistoryProvider();
 
@@ -48,6 +48,7 @@ public sealed class ToolApprovalHistoryTests : IAsyncLifetime
 
         ChatClientAgent agent = CreateAgent(mongo, perServiceCall, out ScriptedChatClient client);
         AgentSession session = await agent.CreateSessionAsync();
+        session.SetMongoDBIdentity(new("s"));
         await RunApprovalFlowAsync(agent, session);
 
         // Pin the reference so an empty or truncated pair cannot compare equal: msg-1 appears with the function call.
@@ -69,7 +70,7 @@ public sealed class ToolApprovalHistoryTests : IAsyncLifetime
                 expected);
         }
 
-        Assert.Equal(expected, Describe(await mongo.GetMessagesAsync("s")));
+        Assert.Equal(expected, Describe(await mongo.GetMessagesAsync(new("s"))));
 
         // A later run replays the stored history (including the re-emitted id) without error.
         await agent.RunAsync("thanks", session);

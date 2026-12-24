@@ -51,32 +51,34 @@ public sealed class MongoDBPersistenceIndexUseTests : IAsyncLifetime
         using MongoClient recording = RecordingClients.Create(MongoTestEnvironment.Uri, recorder);
         IMongoCollection<BsonDocument> collection =
             recording.GetDatabase(_db.Name).GetCollection<BsonDocument>(SessionsCollection);
-        MongoDBAgentSessionStore own = CreateSessionStore(collection, "own");
+        MongoDBAgentSessionStore own = new(collection, Options());
         await own.EnsureIndexesAsync();
         await SeedOtherSessionsAsync(collection);
         var agent = new FakeSessionAgent();
         for (int i = 0; i < OwnSessions; i++)
         {
-            await own.CreateAsync($"s{i}", new TestSession(), agent);
+            await own.CreateAsync(new($"s{i}", tenantId: "own"), new TestSession(), agent);
         }
 
-        // The second page reads limit + 1 documents at most, but only the sessions after the token exist in scope, so its
-        // bound is the number remaining after the token (OwnSessions - (OwnSessions - 2)), a function of the seed.
+        // The second page reads the sessions left after the first, and the one the first ended with: its range starts at
+        // that session's updated_at, because others may have been saved in the same millisecond.
         const int SecondPageSessions = 2;
 
         recorder.Clear();
-        MongoDBAgentSessionPage first = await own.ListAsync(OwnSessions - 2);
+        MongoDBAgentSessionPage first = await own.ListAsync(null, "own", limit: OwnSessions - 2);
         BsonDocument firstFind = recorder.Documents.Single(d => d.Contains("find"));
         recorder.Clear();
-        MongoDBAgentSessionPage second = await own.ListAsync(OwnSessions - 2, first.ContinuationToken);
+        MongoDBAgentSessionPage second = await own.ListAsync(null, "own", limit: OwnSessions - 2, continuationToken: first.ContinuationToken);
         BsonDocument secondFind = recorder.Documents.Single(d => d.Contains("find"));
         Assert.Equal(OwnSessions - 2, first.Items.Count);
         Assert.Equal(SecondPageSessions, second.Items.Count);
 
         foreach ((string name, BsonDocument command, int examinedAtMost) in new[]
-                 { ("first page", firstFind, OwnSessions - 1), ("second page", secondFind, SecondPageSessions) })
+                 { ("first page", firstFind, OwnSessions - 1), ("second page", secondFind, SecondPageSessions + 1) })
         {
-            await AssertBoundedByIndexAsync(name, command, "session_scope_lookup", examinedAtMost);
+            await AssertBoundedByIndexAsync(name, command, "session_recent", examinedAtMost);
+            // The conversations themselves, which can be megabytes each, never leave the server for a listing.
+            Assert.Equal(new BsonDocument("session", 0), command["projection"].AsBsonDocument);
         }
     }
 
@@ -87,19 +89,19 @@ public sealed class MongoDBPersistenceIndexUseTests : IAsyncLifetime
         using MongoClient recording = RecordingClients.Create(MongoTestEnvironment.Uri, recorder);
         IMongoCollection<BsonDocument> collection =
             recording.GetDatabase(_db.Name).GetCollection<BsonDocument>(SessionsCollection);
-        MongoDBAgentSessionStore own = CreateSessionStore(collection, "own", DefaultExpiration);
+        MongoDBAgentSessionStore own = new(collection, Options(DefaultExpiration));
         await own.EnsureIndexesAsync();
         await SeedOtherSessionsAsync(collection);
         var agent = new FakeSessionAgent();
-        await own.CreateAsync("target", new TestSession(), agent);
+        await own.CreateAsync(new("target", tenantId: "own"), new TestSession(), agent);
 
         var operations = new (string Name, Func<Task> Run)[]
         {
-            ("get", () => own.GetAsync("target", agent)),
-            ("set (upsert)", () => own.SetAsync("target", new TestSession(), agent)),
-            ("set (compare and swap)", () => own.SetAsync("target", new TestSession(), agent, expectedVersion: "2")),
-            ("delete", () => own.DeleteAsync("target")),
-            ("create after delete", () => own.CreateAsync("target", new TestSession(), agent)),
+            ("get", () => own.GetAsync(new("target", tenantId: "own"), agent)),
+            ("set (upsert)", () => own.SetAsync(new("target", tenantId: "own"), new TestSession(), agent)),
+            ("set (compare and swap)", () => own.SetAsync(new("target", tenantId: "own"), new TestSession(), agent, expectedVersion: "2")),
+            ("delete", () => own.DeleteAsync(new("target", tenantId: "own"))),
+            ("create after delete", () => own.CreateAsync(new("target", tenantId: "own"), new TestSession(), agent)),
         };
         foreach ((string name, Func<Task> run) in operations)
         {
@@ -178,86 +180,73 @@ public sealed class MongoDBPersistenceIndexUseTests : IAsyncLifetime
     public async Task SessionListKeepsOrderPagingIsolationAndExpiry()
     {
         IMongoCollection<BsonDocument> collection = _db.Collection(SessionsCollection);
-        MongoDBAgentSessionStore own = CreateSessionStore(collection, "listed");
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        var own = new MongoDBAgentSessionStore(collection, Options(), () => now);
         await own.EnsureIndexesAsync();
         var agent = new FakeSessionAgent();
         foreach (string id in new[] { "d", "b", "e", "a", "c" })
         {
-            await own.CreateAsync(id, new TestSession(), agent);
+            await own.CreateAsync(new(id, tenantId: "listed"), new TestSession(), agent);
+            now += TimeSpan.FromSeconds(1);
         }
 
-        await own.CreateAsync("expired", new TestSession(), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(-1));
-        await own.CreateAsync("later", new TestSession(), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(1));
-        // The same session IDs in every neighbouring scope: another tenant, application, agent and user (the listed
-        // store has no user).
-        foreach (MongoDBAgentSessionStoreOptions neighbour in new[]
-                 {
-                     Options("listed") with { TenantId = "other" },
-                     Options("listed") with { ApplicationId = "other-app" },
-                     Options("listed") with { AgentId = "other-agent" },
-                     Options("listed") with { UserId = "other-user" },
-                 })
+        await own.CreateAsync(
+            new("expired", tenantId: "listed"), new TestSession(), agent, expiresAt: now.AddHours(-1));
+        await own.CreateAsync(new("later", tenantId: "listed"), new TestSession(), agent, expiresAt: now.AddHours(1));
+        // The same session IDs in every neighbouring scope: another tenant, user, application and agent.
+        string[] neighbours = ["a", "b", "c", "d", "e", "f", "z"];
+        var otherApplication =
+            new MongoDBAgentSessionStore(collection, Options() with { ApplicationId = "other-app" });
+        var otherAgent = new MongoDBAgentSessionStore(collection, Options() with { AgentId = "other-agent" });
+        foreach (string id in neighbours)
         {
-            var other = new MongoDBAgentSessionStore(collection, neighbour);
-            foreach (string id in new[] { "a", "b", "c", "d", "e", "f", "z" })
-            {
-                await other.CreateAsync(id, new TestSession(), agent);
-            }
+            await own.CreateAsync(new(id, tenantId: "other"), new TestSession(), agent);
+            await own.CreateAsync(new(id, "other-user", "listed"), new TestSession(), agent);
+            await otherApplication.CreateAsync(new(id, tenantId: "listed"), new TestSession(), agent);
+            await otherAgent.CreateAsync(new(id, tenantId: "listed"), new TestSession(), agent);
+            now += TimeSpan.FromSeconds(1);
         }
 
         var seen = new List<string>();
         string? token = null;
         do
         {
-            MongoDBAgentSessionPage page = await own.ListAsync(2, token);
+            MongoDBAgentSessionPage page =
+                await own.ListAsync(null, "listed", limit: 2, continuationToken: token);
             Assert.True(page.Items.Count <= 2);
             seen.AddRange(page.Items.Select(item => item.SessionId));
             token = page.ContinuationToken;
         }
         while (token is not null);
 
-        Assert.Equal(["a", "b", "c", "d", "e", "later"], seen);
-        Assert.Equal(["a", "b", "c", "d", "e", "later"], (await own.ListAsync(10)).Items.Select(item => item.SessionId));
-        Assert.Equal(["a"], (await own.ListAsync(1)).Items.Select(item => item.SessionId));
+        Assert.Equal(["later", "c", "a", "e", "b", "d"], seen);
+        Assert.Equal(seen, (await own.ListAsync(null, "listed")).Items.Select(item => item.SessionId));
+        Assert.Equal(["later"], (await own.ListAsync(null, "listed", limit: 1)).Items.Select(item => item.SessionId));
         // A neighbour that differs only in the user lists exactly its own.
-        var otherUser = new MongoDBAgentSessionStore(collection, Options("listed") with { UserId = "other-user" });
         Assert.Equal(
-            ["a", "b", "c", "d", "e", "f", "z"], (await otherUser.ListAsync(10)).Items.Select(item => item.SessionId));
-        Assert.DoesNotContain((await own.ListAsync(10)).Items, item => item.SessionId is "f" or "z");
+            Enumerable.Reverse(neighbours),
+            (await own.ListAsync("other-user", "listed")).Items.Select(item => item.SessionId));
     }
 
     private static readonly TimeSpan DefaultExpiration = TimeSpan.FromDays(1);
 
-    private async Task SeedOtherSessionsAsync(IMongoCollection<BsonDocument> collection)
+    // The same session ids as the tests' own, for other tenants and for other users of the same tenant.
+    private static async Task SeedOtherSessionsAsync(IMongoCollection<BsonDocument> collection)
     {
         var agent = new FakeSessionAgent();
-        foreach (string tenant in new[] { "t1", "t2", "t3", "t4" })
+        var store = new MongoDBAgentSessionStore(collection, Options());
+        foreach ((string? user, string tenant) in new[]
+                 { (null, "t1"), (null, "t2"), (null, "t3"), (null, "t4"), ("u1", "own"), ("u2", "own") })
         {
-            MongoDBAgentSessionStore other = CreateSessionStore(collection, tenant);
             for (int i = 0; i < 30; i++)
             {
-                await other.CreateAsync($"s{i}", new TestSession(), agent);
-            }
-        }
-
-        // The same tenant, another user (and no user): the dimensions below the discriminator also bound the scan.
-        foreach (MongoDBAgentSessionStoreOptions options in new[]
-                 { Options("own") with { UserId = "u1" }, Options("own") with { UserId = "u2" } })
-        {
-            var other = new MongoDBAgentSessionStore(collection, options);
-            for (int i = 0; i < 30; i++)
-            {
-                await other.CreateAsync($"s{i}", new TestSession(), agent);
+                await store.CreateAsync(new($"s{i}", user, tenant), new TestSession(), agent);
             }
         }
     }
 
-    private static MongoDBAgentSessionStoreOptions Options(string tenant, TimeSpan? defaultExpiration = null) =>
-        new() { TenantId = tenant, ApplicationId = "app", AgentId = "agent", DefaultExpiration = defaultExpiration };
-
-    private static MongoDBAgentSessionStore CreateSessionStore(
-        IMongoCollection<BsonDocument> collection, string tenant, TimeSpan? defaultExpiration = null) =>
-        new(collection, Options(tenant, defaultExpiration));
+    private static MongoDBAgentSessionStoreOptions Options(TimeSpan? defaultExpiration = null) =>
+        new() { ApplicationId = "app", AgentId = "agent", DefaultExpiration = defaultExpiration };
 
     private static MongoDBCheckpointStore CreateCheckpointStore(
         IMongoCollection<BsonDocument> collection, string tenant, string workflow) =>

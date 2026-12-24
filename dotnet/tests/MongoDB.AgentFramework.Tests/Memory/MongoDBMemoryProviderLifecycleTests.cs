@@ -17,6 +17,8 @@ namespace MongoDB.AgentFramework.Tests.Memory;
 /// </summary>
 public sealed class MongoDBMemoryProviderLifecycleTests
 {
+    private static MongoDBMemoryProviderOptions Options() => new() { ApplicationId = "app" };
+
     [Fact]
     public async Task InjectedResourcesRemainCallerOwned()
     {
@@ -26,7 +28,7 @@ public sealed class MongoDBMemoryProviderLifecycleTests
             client.GetDatabase("database").GetCollection<BsonDocument>("memories"),
             embeddings,
             3,
-            _ => new MongoDBMemoryProvider.State(new MongoDBMemoryScope(userId: "user")));
+            Options());
 
         await provider.DisposeAsync();
         await provider.DisposeAsync();
@@ -49,7 +51,7 @@ public sealed class MongoDBMemoryProviderLifecycleTests
             "memories",
             new RecordingEmbeddingGenerator(),
             3,
-            _ => new MongoDBMemoryProvider.State(new MongoDBMemoryScope(userId: "user")));
+            Options());
 
         Assert.True(provider.OwnsClient);
         await provider.DisposeAsync();
@@ -65,8 +67,7 @@ public sealed class MongoDBMemoryProviderLifecycleTests
             "memories",
             new RecordingEmbeddingGenerator(),
             3,
-            _ => new MongoDBMemoryProvider.State(new MongoDBMemoryScope(userId: "user")),
-            options: null,
+            Options(),
             logger: null,
             clientFactory: connectionString => created = new MongoClient(connectionString));
 
@@ -92,8 +93,7 @@ public sealed class MongoDBMemoryProviderLifecycleTests
             "memories",
             new RecordingEmbeddingGenerator(),
             3,
-            _ => new MongoDBMemoryProvider.State(new MongoDBMemoryScope(userId: "user")),
-            options: null,
+            Options(),
             logger: null,
             clientFactory: connectionString => created = new MongoClient(connectionString)));
 
@@ -116,8 +116,7 @@ public sealed class MongoDBMemoryProviderLifecycleTests
             "memories",
             new RecordingEmbeddingGenerator(),
             3,
-            _ => new MongoDBMemoryProvider.State(new MongoDBMemoryScope(userId: "user")),
-            options: null,
+            Options(),
             logger: null,
             clientFactory: connectionString =>
             {
@@ -141,8 +140,7 @@ public sealed class MongoDBMemoryProviderLifecycleTests
             "memories",
             new RecordingEmbeddingGenerator(),
             vectorDimensions: 0,
-            _ => new MongoDBMemoryProvider.State(new MongoDBMemoryScope(userId: "user")),
-            options: null,
+            Options(),
             logger: null,
             clientFactory: connectionString =>
             {
@@ -170,8 +168,7 @@ public sealed class MongoDBMemoryProviderLifecycleTests
             "memories",
             new RecordingEmbeddingGenerator(),
             3,
-            _ => new MongoDBMemoryProvider.State(new MongoDBMemoryScope(userId: "user")),
-            new MongoDBMemoryProviderOptions { NumCandidates = 1, MaxResults = 3 },
+            new MongoDBMemoryProviderOptions { ApplicationId = "app", NumCandidates = 1, MaxResults = 3 },
             logger: null,
             clientFactory: connectionString =>
             {
@@ -199,8 +196,7 @@ public sealed class MongoDBMemoryProviderLifecycleTests
             "memories",
             new RecordingEmbeddingGenerator(),
             3,
-            _ => new MongoDBMemoryProvider.State(new MongoDBMemoryScope(userId: "user")),
-            new MongoDBMemoryProviderOptions { IndexName = "bad/name" },
+            new MongoDBMemoryProviderOptions { ApplicationId = "app", IndexName = "bad/name" },
             logger: null,
             clientFactory: connectionString =>
             {
@@ -224,8 +220,7 @@ public sealed class MongoDBMemoryProviderLifecycleTests
             "memories",
             embeddingGenerator: null!,
             3,
-            _ => new MongoDBMemoryProvider.State(new MongoDBMemoryScope(userId: "user")),
-            options: null,
+            Options(),
             logger: null,
             clientFactory: connectionString =>
             {
@@ -237,7 +232,7 @@ public sealed class MongoDBMemoryProviderLifecycleTests
     }
 
     [Fact]
-    public void ConnectionStringConstructorValidatesStateFactoryBeforeCreatingAClient()
+    public void ConnectionStringConstructorRequiresOptionsBeforeCreatingAClient()
     {
         bool clientFactoryInvoked = false;
 
@@ -247,8 +242,7 @@ public sealed class MongoDBMemoryProviderLifecycleTests
             "memories",
             new RecordingEmbeddingGenerator(),
             3,
-            stateFactory: null!,
-            options: null,
+            options: null!,
             logger: null,
             clientFactory: connectionString =>
             {
@@ -266,7 +260,7 @@ public sealed class MongoDBMemoryProviderLifecycleTests
             LazyCollection.Create(),
             new RecordingEmbeddingGenerator(),
             0,
-            _ => new MongoDBMemoryProvider.State(new MongoDBMemoryScope(userId: "user"))));
+            Options()));
     }
 
     [Fact]
@@ -276,17 +270,17 @@ public sealed class MongoDBMemoryProviderLifecycleTests
             LazyCollection.Create(),
             embeddingGenerator: null!,
             3,
-            _ => new MongoDBMemoryProvider.State(new MongoDBMemoryScope(userId: "user"))));
+            Options()));
     }
 
     [Fact]
-    public void NullStateFactoryIsRejectedForTheInjectedCollectionConstructor()
+    public void NullOptionsAreRejectedForTheInjectedCollectionConstructor()
     {
         Assert.Throws<ArgumentNullException>(() => new MongoDBMemoryProvider(
             LazyCollection.Create(),
             new RecordingEmbeddingGenerator(),
             3,
-            stateFactory: null!));
+            options: null!));
     }
 
     [Fact]
@@ -296,6 +290,6 @@ public sealed class MongoDBMemoryProviderLifecycleTests
             collection: null!,
             new RecordingEmbeddingGenerator(),
             3,
-            _ => new MongoDBMemoryProvider.State(new MongoDBMemoryScope(userId: "user"))));
+            Options()));
     }
 }

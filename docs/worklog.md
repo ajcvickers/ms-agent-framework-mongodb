@@ -1559,3 +1559,14 @@ with `FakeTimeProvider`. Choices, made with the user:
 ### L-101 · 2026-12-23 · note · What the support app asks of the library
 
 - Notes from the app added to R-034, R-035, R-052, R-075 and R-076; R-086 opened. No code changed.
+
+### L-102 · 2026-12-24 · feat · One provider serves every conversation: identity comes from the session (R-015, R-037)
+
+- **Decision (user, 2026-12-24):** the application sets a `MongoDBSessionIdentity` on the session and every provider reads it; the old options are replaced; the Session Store lists newest first; `MongoDBMemoryProvider.State` takes the storage scope first, like Agent Framework's own. [ADR 0019](decisions/0019-take-identity-from-the-session.md).
+- **Change:** History, Memory and the Session Store lose their session, user and tenant options. History has a user in its scope, and Memory a tenant. The state factory moved from Memory's constructors to its options.
+- **Checked first:** `$vectorSearch` can filter on a missing field (`$exists: false`) on Atlas Local 9.0.9 and 8.3.11, so Memory without a tenant does not search other tenants' memories.
+- **App:** one history provider, one memory provider and one session store for all customers, instead of three per conversation.
+- **Memory without an agent id** reads only memories stored without one, for the same reason as the tenant. `MongoDBMemoryScope` now trims like the identity, so clearing a user reaches what the hooks stored.
+- **Not done:** checkpoints, and agents hosted in workflows or used as tools without a session, whose sessions the framework creates.
+- **Found on the way:** `tests/PackageSmokeTest/nuget.config` was not valid XML (`--` in a comment), so the package smoke test could not restore. Fixed.
+- **Existing databases:** `EnsureIndexesAsync` adds the Session Store's new index. Memory's index needs `MongoDBMemoryIndexManager.EnsureIndexAsync` (MongoDB 9.x) or to be dropped and created again: `EnsureVectorSearchIndexAsync` rejects the old one. Conversations saved under the old scopes are not found.

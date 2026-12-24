@@ -200,7 +200,7 @@ public sealed class MongoDBChatHistoryProviderLifecycleTests
         Assert.Throws<ArgumentNullException>(() => new MongoDBChatHistoryProvider(
             database.Client, "database", "messages", null!));
         Assert.Throws<MongoDBConfigurationException>(() => new MongoDBChatHistoryProvider(
-            database.Client, "database", "messages", ValidOptions() with { SessionId = " " }));
+            database.Client, "database", "messages", ValidOptions() with { AgentId = " " }));
     }
 
     // The database and client overloads leave the injected resources caller-owned and pass the logger through: an
@@ -218,10 +218,10 @@ public sealed class MongoDBChatHistoryProviderLifecycleTests
         await using var overClientNoLogger = new MongoDBChatHistoryProvider(
             database.Client, "database", "messages", ValidOptions());
 
-        await overDatabase.SaveMessagesAsync("session", []);
-        await overClient.SaveMessagesAsync("session", []);
-        await overDatabaseNoLogger.SaveMessagesAsync("session", []);
-        await overClientNoLogger.SaveMessagesAsync("session", []);
+        await overDatabase.SaveMessagesAsync(new("session"), []);
+        await overClient.SaveMessagesAsync(new("session"), []);
+        await overDatabaseNoLogger.SaveMessagesAsync(new("session"), []);
+        await overClientNoLogger.SaveMessagesAsync(new("session"), []);
 
         Assert.Single(databaseLogger.Entries);
         Assert.Single(clientLogger.Entries);
@@ -238,6 +238,5 @@ public sealed class MongoDBChatHistoryProviderLifecycleTests
         {
             ApplicationId = "app",
             AgentId = "agent",
-            SessionId = "session",
         };
 }

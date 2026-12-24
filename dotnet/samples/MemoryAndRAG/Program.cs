@@ -14,7 +14,6 @@ var embeddingGenerator = new SampleEmbeddingGenerator();
 var retrievalScope = new MongoDBMemoryScope(
     applicationId: "memory-rag-sample",
     userId: settings.MemoryUserId);
-MongoDBMemoryScope storageScope = retrievalScope.WithSession(settings.MemorySessionId);
 
 // The provider leaves out memories of the current session, so the seeded one belongs to an earlier session.
 string earlierSessionId = $"{settings.MemorySessionId}-earlier";
@@ -25,9 +24,9 @@ await using var memoryProvider = new MongoDBMemoryProvider(
     settings.MemoryCollectionName,
     embeddingGenerator,
     vectorDimensions: 3,
-    _ => new MongoDBMemoryProvider.State(retrievalScope, storageScope),
-    options: new MongoDBMemoryProviderOptions
+    new MongoDBMemoryProviderOptions
     {
+        ApplicationId = "memory-rag-sample",
         MaxResults = 3,
         NumCandidates = 30,
         PersistenceFailFast = true,
@@ -86,9 +85,12 @@ try
     Console.WriteLine($"Seeded {seeded} scoped memory message(s).");
     await WaitUntilSearchableAsync(memoryProvider, retrievalScope.WithSession(earlierSessionId));
 
+    // The Memory provider takes the user, and the session to store under, from here.
+    AgentSession session = await agent.CreateSessionAsync();
+    session.SetMongoDBIdentity(new MongoDBSessionIdentity(settings.MemorySessionId, settings.MemoryUserId));
     AgentResponse response = await agent.RunAsync(
         "What do prior context and authoritative sources say about access?",
-        session: null,
+        session,
         options: null,
         cancellationToken: default);
 

@@ -55,7 +55,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
                 """).RootElement);
 
         MongoDBAgentSessionRecord created = await store.CreateAsync(
-            "session-1",
+            new("session-1"),
             new TestSession(bag),
             agent);
 
@@ -72,7 +72,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         Assert.Contains("9007199254740993", storedJson, StringComparison.Ordinal);
         Assert.Contains("1.50000", storedJson, StringComparison.Ordinal);
 
-        MongoDBAgentSessionRecord? loaded = await store.GetAsync("session-1", agent);
+        MongoDBAgentSessionRecord? loaded = await store.GetAsync(new("session-1"), agent);
         Assert.NotNull(loaded);
         AgentSessionStateBag restored = loaded!.Session.StateBag;
         Assert.Equal(42, ((JsonElement)restored.GetValue<object>("counter")!).GetInt32());
@@ -89,16 +89,15 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     [Fact]
     public async Task TenantAndUserScopesAreIsolatedForTheSameSessionId()
     {
-        var tenantAStore = CreateStore(tenantId: "tenant-a");
-        var tenantBStore = CreateStore(tenantId: "tenant-b");
-        var otherUserStore = CreateStore(tenantId: "tenant-a", userId: "user-2");
+        var store = CreateStore();
         var agent = new FakeSessionAgent();
 
-        await tenantAStore.CreateAsync("shared-id", new TestSession(), agent);
+        await store.CreateAsync(new("shared-id", tenantId: "tenant-a"), new TestSession(), agent);
 
-        MongoDBAgentSessionRecord? crossTenant = await tenantBStore.GetAsync("shared-id", agent);
-        MongoDBAgentSessionRecord? crossUser = await otherUserStore.GetAsync("shared-id", agent);
-        MongoDBAgentSessionRecord? sameTenant = await tenantAStore.GetAsync("shared-id", agent);
+        MongoDBAgentSessionRecord? crossTenant = await store.GetAsync(new("shared-id", tenantId: "tenant-b"), agent);
+        MongoDBAgentSessionRecord? crossUser =
+            await store.GetAsync(new("shared-id", "user-2", "tenant-a"), agent);
+        MongoDBAgentSessionRecord? sameTenant = await store.GetAsync(new("shared-id", tenantId: "tenant-a"), agent);
 
         Assert.Null(crossTenant);
         Assert.Null(crossUser);
@@ -107,44 +106,81 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task StoresWithDifferentUsersOrTenantsOnOneCollectionNeverListEachOthersSessions()
+    public async Task OneStoreNeverListsTheSessionsOfAnotherUserOrTenant()
     {
-        MongoDBAgentSessionStore[] stores =
+        (string? User, string? Tenant)[] owners =
         [
-            CreateStore(tenantId: "tenant-a", userId: "user-1"),
-            CreateStore(tenantId: "tenant-a", userId: "user-2"),
-            CreateStore(tenantId: "tenant-b", userId: "user-1"),
-            CreateStore(tenantId: "tenant-a"),
-            CreateStore(userId: "user-1"),
-            CreateStore(),
+            ("user-1", "tenant-a"),
+            ("user-2", "tenant-a"),
+            ("user-1", "tenant-b"),
+            (null, "tenant-a"),
+            ("user-1", null),
+            (null, null),
         ];
+        MongoDBAgentSessionStore store = CreateStore();
         var agent = new FakeSessionAgent();
-        List<string>[] expected = stores.Select(_ => new List<string>()).ToArray();
+        List<string>[] expected = owners.Select(_ => new List<string>()).ToArray();
 
-        // Interleaved writes: every store creates some ids that every other store also uses and some of its own, so
-        // each page boundary in session_id order falls among other scopes' documents.
+        // Interleaved writes: every owner has some ids that every other owner also uses and some of its own, so each
+        // page boundary falls among other owners' documents.
         for (int round = 0; round < 4; round++)
         {
-            for (int s = 0; s < stores.Length; s++)
+            for (int o = 0; o < owners.Length; o++)
             {
-                string sessionId = round % 2 == 0 ? $"shared-{round}" : $"own-{round}-{s}";
-                await stores[s].CreateAsync(sessionId, new TestSession(), agent);
-                expected[s].Add(sessionId);
+                string sessionId = round % 2 == 0 ? $"shared-{round}" : $"own-{round}-{o}";
+                await store.CreateAsync(new(sessionId, owners[o].User, owners[o].Tenant), new TestSession(), agent);
+                expected[o].Add(sessionId);
             }
         }
 
-        Assert.Equal(stores.Length * 4, (await DocumentsAsync()).Count);
-        for (int s = 0; s < stores.Length; s++)
+        Assert.Equal(owners.Length * 4, (await DocumentsAsync()).Count);
+        for (int o = 0; o < owners.Length; o++)
         {
-            Assert.Equal(expected[s].Order(StringComparer.Ordinal), await ListAllAsync(stores[s], limit: 2));
-            for (int other = 0; other < stores.Length; other++)
+            Assert.Equal(
+                expected[o].Order(StringComparer.Ordinal),
+                (await ListAllAsync(store, limit: 2, owners[o].User, owners[o].Tenant)).Order(StringComparer.Ordinal));
+            for (int other = 0; other < owners.Length; other++)
             {
-                if (other != s)
+                if (other != o)
                 {
-                    Assert.Null(await stores[s].GetAsync($"own-1-{other}", agent));
+                    Assert.Null(await store.GetAsync(
+                        new($"own-1-{other}", owners[o].User, owners[o].Tenant), agent));
                 }
             }
         }
+    }
+
+    [Fact]
+    public async Task ALoadedSessionHasTheCallersIdentityWhateverWasStored()
+    {
+        var store = CreateStore();
+        var agent = new FakeSessionAgent();
+        var caller = new MongoDBSessionIdentity("identity", "caller", "tenant");
+        var session = new TestSession();
+        var someoneElse = new MongoDBSessionIdentity("other", "someone-else");
+        session.SetMongoDBIdentity(someoneElse);
+
+        MongoDBAgentSessionRecord created = await store.CreateAsync(caller, session, agent);
+        MongoDBAgentSessionRecord updated = await store.SetAsync(caller, session, agent);
+        MongoDBAgentSessionRecord? loaded = await store.GetAsync(caller, agent);
+
+        Assert.Equal(caller, created.Session.GetMongoDBIdentity());
+        Assert.Equal(caller, updated.Session.GetMongoDBIdentity());
+        Assert.Equal(caller, loaded!.Session.GetMongoDBIdentity());
+        // The caller's own object is not touched.
+        Assert.Equal(someoneElse, session.GetMongoDBIdentity());
+    }
+
+    [Fact]
+    public async Task ASessionStoredWithoutAnIdentityIsLoadedWithTheCallers()
+    {
+        var store = CreateStore();
+        var agent = new FakeSessionAgent();
+        await store.CreateAsync(new("identity", "caller"), new TestSession(), agent);
+
+        MongoDBAgentSessionRecord? loaded = await store.GetAsync(new("identity", "caller"), agent);
+
+        Assert.Equal(new MongoDBSessionIdentity("identity", "caller"), loaded!.Session.GetMongoDBIdentity());
     }
 
     [Fact]
@@ -156,8 +192,8 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         bag.SetValue("value", "same");
         var session = new TestSession(bag);
 
-        MongoDBAgentSessionRecord first = await store.CreateAsync("session-2", session, agent);
-        MongoDBAgentSessionRecord retry = await store.CreateAsync("session-2", new TestSession(bag), agent);
+        MongoDBAgentSessionRecord first = await store.CreateAsync(new("session-2"), session, agent);
+        MongoDBAgentSessionRecord retry = await store.CreateAsync(new("session-2"), new TestSession(bag), agent);
 
         Assert.Equal(first.Version, retry.Version);
         Assert.Single(await DocumentsAsync());
@@ -173,10 +209,10 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         var secondBag = new AgentSessionStateBag();
         secondBag.SetValue("value", "second");
 
-        await store.CreateAsync("session-3", new TestSession(firstBag), agent);
+        await store.CreateAsync(new("session-3"), new TestSession(firstBag), agent);
 
         await Assert.ThrowsAsync<MongoDBConcurrencyException>(() =>
-            store.CreateAsync("session-3", new TestSession(secondBag), agent));
+            store.CreateAsync(new("session-3"), new TestSession(secondBag), agent));
     }
 
     [Fact]
@@ -231,8 +267,8 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         var store = CreateStore();
         var agent = new FakeSessionAgent();
 
-        MongoDBAgentSessionRecord created = await store.SetAsync("session-4", new TestSession(), agent);
-        MongoDBAgentSessionRecord replaced = await store.SetAsync("session-4", new TestSession(), agent);
+        MongoDBAgentSessionRecord created = await store.SetAsync(new("session-4"), new TestSession(), agent);
+        MongoDBAgentSessionRecord replaced = await store.SetAsync(new("session-4"), new TestSession(), agent);
 
         Assert.Equal("1", created.Version);
         Assert.Equal("2", replaced.Version);
@@ -245,10 +281,10 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     {
         var store = CreateStore();
         var agent = new FakeSessionAgent();
-        MongoDBAgentSessionRecord created = await store.CreateAsync("session-5", new TestSession(), agent);
+        MongoDBAgentSessionRecord created = await store.CreateAsync(new("session-5"), new TestSession(), agent);
 
         MongoDBAgentSessionRecord updated = await store.SetAsync(
-            "session-5",
+            new("session-5"),
             new TestSession(),
             agent,
             expectedVersion: created.Version);
@@ -265,11 +301,11 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         firstUpdateBag.SetValue("value", "first-update");
         var conflictingBag = new AgentSessionStateBag();
         conflictingBag.SetValue("value", "conflicting-update");
-        await store.CreateAsync("session-6", new TestSession(), agent);
-        await store.SetAsync("session-6", new TestSession(firstUpdateBag), agent, expectedVersion: "1");
+        await store.CreateAsync(new("session-6"), new TestSession(), agent);
+        await store.SetAsync(new("session-6"), new TestSession(firstUpdateBag), agent, expectedVersion: "1");
 
         await Assert.ThrowsAsync<MongoDBConcurrencyException>(() =>
-            store.SetAsync("session-6", new TestSession(conflictingBag), agent, expectedVersion: "1"));
+            store.SetAsync(new("session-6"), new TestSession(conflictingBag), agent, expectedVersion: "1"));
 
         BsonDocument stored = Assert.Single(await DocumentsAsync());
         Assert.Equal(2L, stored["version"].AsInt64);
@@ -286,17 +322,17 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         var agent = new FakeSessionAgent();
         var bag = new AgentSessionStateBag();
         bag.SetValue("value", "converge");
-        MongoDBAgentSessionRecord created = await store.CreateAsync("session-7", new TestSession(bag), agent);
+        MongoDBAgentSessionRecord created = await store.CreateAsync(new("session-7"), new TestSession(bag), agent);
 
         MongoDBAgentSessionRecord updated = await store.SetAsync(
-            "session-7",
+            new("session-7"),
             new TestSession(bag),
             agent,
             expectedVersion: created.Version);
 
         // Simulate a retried caller resending the exact same write with the pre-update expected version.
         MongoDBAgentSessionRecord retried = await store.SetAsync(
-            "session-7",
+            new("session-7"),
             new TestSession(bag),
             agent,
             expectedVersion: created.Version);
@@ -310,7 +346,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     {
         var store = CreateStore();
 
-        bool deleted = await store.DeleteAsync("missing-session");
+        bool deleted = await store.DeleteAsync(new("missing-session"));
 
         Assert.False(deleted);
     }
@@ -320,13 +356,13 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     {
         var store = CreateStore();
         var agent = new FakeSessionAgent();
-        await store.CreateAsync("session-8", new TestSession(), agent);
+        await store.CreateAsync(new("session-8"), new TestSession(), agent);
 
-        bool deleted = await store.DeleteAsync("session-8");
+        bool deleted = await store.DeleteAsync(new("session-8"));
 
         Assert.True(deleted);
         Assert.Empty(await DocumentsAsync());
-        Assert.False(await store.DeleteAsync("session-8"));
+        Assert.False(await store.DeleteAsync(new("session-8")));
     }
 
     [Fact]
@@ -334,10 +370,10 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     {
         var store = CreateStore();
         var agent = new FakeSessionAgent();
-        await store.CreateAsync("session-9", new TestSession(), agent);
+        await store.CreateAsync(new("session-9"), new TestSession(), agent);
 
         await Assert.ThrowsAsync<MongoDBConcurrencyException>(() =>
-            store.DeleteAsync("session-9", expectedVersion: "99"));
+            store.DeleteAsync(new("session-9"), expectedVersion: "99"));
         Assert.Single(await DocumentsAsync());
     }
 
@@ -347,7 +383,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         var store = CreateStore(defaultExpiration: TimeSpan.FromMinutes(30));
         var agent = new FakeSessionAgent();
 
-        MongoDBAgentSessionRecord created = await store.CreateAsync("session-10", new TestSession(), agent);
+        MongoDBAgentSessionRecord created = await store.CreateAsync(new("session-10"), new TestSession(), agent);
 
         Assert.NotNull(created.ExpiresAt);
         Assert.True(created.ExpiresAt > DateTimeOffset.UtcNow);
@@ -361,7 +397,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         var store = CreateStore();
         var agent = new FakeSessionAgent();
 
-        MongoDBAgentSessionRecord created = await store.CreateAsync("session-11", new TestSession(), agent);
+        MongoDBAgentSessionRecord created = await store.CreateAsync(new("session-11"), new TestSession(), agent);
 
         Assert.Null(created.ExpiresAt);
         Assert.Equal(BsonNull.Value, Assert.Single(await DocumentsAsync())["expires_at"]);
@@ -377,7 +413,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
             DateTimeOffset.UtcNow.AddDays(1).ToUnixTimeMilliseconds());
 
         MongoDBAgentSessionRecord created = await store.CreateAsync(
-            "session-12",
+            new("session-12"),
             new TestSession(),
             agent,
             expiresAt: explicitExpiry);
@@ -387,22 +423,53 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ListAsyncReturnsAscendingPagesWithContinuationToken()
+    public async Task ListAsyncReturnsTheMostRecentlySavedSessionsFirst()
     {
-        var store = CreateStore();
+        var clock = new MutableClock(DateTimeOffset.Parse("2026-01-01T00:00:00Z", CultureInfo.InvariantCulture));
+        var store = CreateStore(clock: clock.Read);
         var agent = new FakeSessionAgent();
-        foreach (string id in new[] { "c", "a", "b" })
+        foreach (string id in new[] { "b", "c", "a" })
         {
-            await store.CreateAsync(id, new TestSession(), agent);
+            await store.CreateAsync(new(id), new TestSession(), agent);
+            clock.Now += TimeSpan.FromMinutes(1);
         }
 
-        MongoDBAgentSessionPage firstPage = await store.ListAsync(2);
-        MongoDBAgentSessionPage secondPage = await store.ListAsync(2, firstPage.ContinuationToken);
+        // Saving the oldest one again makes it the most recent.
+        await store.SetAsync(new("b"), new TestSession(), agent);
 
-        Assert.Equal(["a", "b"], firstPage.Items.Select(item => item.SessionId));
+        MongoDBAgentSessionPage firstPage = await store.ListAsync(null, limit: 2);
+        MongoDBAgentSessionPage secondPage =
+            await store.ListAsync(null, limit: 2, continuationToken: firstPage.ContinuationToken);
+
+        Assert.Equal(["b", "a"], firstPage.Items.Select(item => item.SessionId));
+        // A query string without a value arrives as an empty token.
+        Assert.Equal(
+            ["b", "a"],
+            (await store.ListAsync(null, limit: 2, continuationToken: "")).Items.Select(item => item.SessionId));
         Assert.NotNull(firstPage.ContinuationToken);
         Assert.Equal(["c"], secondPage.Items.Select(item => item.SessionId));
         Assert.Null(secondPage.ContinuationToken);
+    }
+
+    [Fact]
+    public async Task ListAsyncPagesThroughSessionsSavedInTheSameMillisecondWithoutLossOrRepeats()
+    {
+        var clock = new MutableClock(DateTimeOffset.Parse("2026-01-01T00:00:00Z", CultureInfo.InvariantCulture));
+        var store = CreateStore(clock: clock.Read);
+        var agent = new FakeSessionAgent();
+        await store.CreateAsync(new("z-older"), new TestSession(), agent);
+        clock.Now += TimeSpan.FromMilliseconds(1);
+        // Ids a token has to carry unharmed: the separator, whitespace and characters outside ASCII.
+        string[] tied = ["a:1", " b", "c", "d\u00e9", "e"];
+        foreach (string id in tied)
+        {
+            await store.CreateAsync(new(id), new TestSession(), agent);
+        }
+
+        foreach (int limit in new[] { 1, 2, 3, 6 })
+        {
+            Assert.Equal(["e", "d\u00e9", "c", "a:1", " b", "z-older"], await ListAllAsync(store, limit));
+        }
     }
 
     [Fact]
@@ -410,10 +477,10 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     {
         var store = CreateStore();
         var agent = new FakeSessionAgent();
-        await store.CreateAsync("session-13", new TestSession(), agent);
+        await store.CreateAsync(new("session-13"), new TestSession(), agent);
         await SetStoredFieldAsync("schema_version", 999);
 
-        await Assert.ThrowsAsync<MongoDBMappingException>(() => store.GetAsync("session-13", agent));
+        await Assert.ThrowsAsync<MongoDBMappingException>(() => store.GetAsync(new("session-13"), agent));
     }
 
     [Fact]
@@ -421,10 +488,10 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     {
         var store = CreateStore();
         var agent = new FakeSessionAgent();
-        await store.CreateAsync("session-14", new TestSession(), agent);
+        await store.CreateAsync(new("session-14"), new TestSession(), agent);
         await SetStoredFieldAsync("framework_version", 999);
 
-        await Assert.ThrowsAsync<MongoDBMappingException>(() => store.GetAsync("session-14", agent));
+        await Assert.ThrowsAsync<MongoDBMappingException>(() => store.GetAsync(new("session-14"), agent));
     }
 
     [Fact]
@@ -436,11 +503,14 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         IReadOnlyList<string> created = await store.EnsureIndexesAsync();
         await store.ValidateIndexesAsync();
 
-        Assert.Equal(["session_scope_lookup", "session_expiration_ttl"], created);
+        Assert.Equal(["session_scope_lookup", "session_recent", "session_expiration_ttl"], created);
         List<BsonDocument> indexes = await (await _db.Collection(CollectionName).Indexes.ListAsync()).ToListAsync();
         BsonDocument lookup = indexes.Single(index => index["name"] == "session_scope_lookup");
         Assert.Equal(new BsonDocument { { "scope_discriminator", 1 }, { "session_id", 1 } }, lookup["key"]);
         Assert.True(lookup["unique"].AsBoolean);
+        BsonDocument recent = indexes.Single(index => index["name"] == "session_recent");
+        Assert.Equal(
+            new BsonDocument { { "scope_discriminator", 1 }, { "updated_at", 1 }, { "session_id", 1 } }, recent["key"]);
         BsonDocument ttl = indexes.Single(index => index["name"] == "session_expiration_ttl");
         Assert.Equal(0, ttl["expireAfterSeconds"].ToInt32());
         Assert.Equal(
@@ -465,12 +535,12 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     {
         var store = CreateStore();
         var agent = new FakeSessionAgent();
-        await store.CreateAsync("session-17", new TestSession(), agent);
+        await store.CreateAsync(new("session-17"), new TestSession(), agent);
         await SetStoredFieldAsync("schema_version", 999);
         byte[] snapshot = await StoredBytesAsync();
 
         await Assert.ThrowsAsync<MongoDBMappingException>(() =>
-            store.CreateAsync("session-17", new TestSession(), agent));
+            store.CreateAsync(new("session-17"), new TestSession(), agent));
 
         Assert.Equal(snapshot, await StoredBytesAsync());
     }
@@ -480,12 +550,12 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     {
         var store = CreateStore();
         var agent = new FakeSessionAgent();
-        await store.CreateAsync("session-18", new TestSession(), agent);
+        await store.CreateAsync(new("session-18"), new TestSession(), agent);
         await SetStoredFieldAsync("schema_version", 999);
         byte[] snapshot = await StoredBytesAsync();
 
         await Assert.ThrowsAsync<MongoDBMappingException>(() =>
-            store.SetAsync("session-18", new TestSession(), agent));
+            store.SetAsync(new("session-18"), new TestSession(), agent));
 
         Assert.Equal(snapshot, await StoredBytesAsync());
     }
@@ -495,12 +565,12 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     {
         var store = CreateStore();
         var agent = new FakeSessionAgent();
-        MongoDBAgentSessionRecord created = await store.CreateAsync("session-19", new TestSession(), agent);
+        MongoDBAgentSessionRecord created = await store.CreateAsync(new("session-19"), new TestSession(), agent);
         await SetStoredFieldAsync("framework_version", 999);
         byte[] snapshot = await StoredBytesAsync();
 
         await Assert.ThrowsAsync<MongoDBMappingException>(() =>
-            store.SetAsync("session-19", new TestSession(), agent, expectedVersion: created.Version));
+            store.SetAsync(new("session-19"), new TestSession(), agent, expectedVersion: created.Version));
 
         Assert.Equal(snapshot, await StoredBytesAsync());
     }
@@ -510,17 +580,17 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     {
         var store = CreateStore();
         var agent = new FakeSessionAgent();
-        await store.CreateAsync("session-20", new TestSession(), agent);
+        await store.CreateAsync(new("session-20"), new TestSession(), agent);
         await SetStoredFieldAsync("schema_version", 999);
         byte[] snapshot = await StoredBytesAsync();
 
-        await Assert.ThrowsAsync<MongoDBMappingException>(() => store.DeleteAsync("session-20"));
+        await Assert.ThrowsAsync<MongoDBMappingException>(() => store.DeleteAsync(new("session-20")));
         Assert.Equal(snapshot, await StoredBytesAsync());
 
         // The migration check must fire before any CAS-version comparison too -- an incompatible document is
         // never safely deletable regardless of whether the caller supplied an expectedVersion.
         await Assert.ThrowsAsync<MongoDBMappingException>(() =>
-            store.DeleteAsync("session-20", expectedVersion: "1"));
+            store.DeleteAsync(new("session-20"), expectedVersion: "1"));
         Assert.Equal(snapshot, await StoredBytesAsync());
     }
 
@@ -533,13 +603,13 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         bag.SetValue("value", "same");
 
         await store.CreateAsync(
-            "session-21", new TestSession(bag), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(1));
+            new("session-21"), new TestSession(bag), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(1));
 
         // Identical content alone must not converge a retry: a different intended expiry is a genuine conflict,
         // not a duplicate retry of the same logical write.
         await Assert.ThrowsAsync<MongoDBConcurrencyException>(() =>
             store.CreateAsync(
-                "session-21", new TestSession(bag), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(2)));
+                new("session-21"), new TestSession(bag), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(2)));
     }
 
     [Fact]
@@ -549,10 +619,10 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         var agent = new FakeSessionAgent();
         var bag = new AgentSessionStateBag();
         bag.SetValue("value", "converge");
-        MongoDBAgentSessionRecord created = await store.CreateAsync("session-22", new TestSession(bag), agent);
+        MongoDBAgentSessionRecord created = await store.CreateAsync(new("session-22"), new TestSession(bag), agent);
 
         await store.SetAsync(
-            "session-22",
+            new("session-22"),
             new TestSession(bag),
             agent,
             expectedVersion: created.Version,
@@ -560,7 +630,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
 
         await Assert.ThrowsAsync<MongoDBConcurrencyException>(() =>
             store.SetAsync(
-                "session-22",
+                new("session-22"),
                 new TestSession(bag),
                 agent,
                 expectedVersion: created.Version,
@@ -577,10 +647,10 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         DateTimeOffset expiresAt = SubMillisecondExpiry();
 
         MongoDBAgentSessionRecord first = await store.CreateAsync(
-            "session-unrounded-create", new TestSession(bag), agent, expiresAt: expiresAt);
+            new("session-unrounded-create"), new TestSession(bag), agent, expiresAt: expiresAt);
         // BSON keeps milliseconds only, so the stored expiry differs from the one the retry resends.
         MongoDBAgentSessionRecord retry = await store.CreateAsync(
-            "session-unrounded-create", new TestSession(bag), agent, expiresAt: expiresAt);
+            new("session-unrounded-create"), new TestSession(bag), agent, expiresAt: expiresAt);
 
         Assert.Equal(first.Version, retry.Version);
         BsonDocument stored = Assert.Single(await DocumentsAsync());
@@ -594,13 +664,13 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         var agent = new FakeSessionAgent();
         var bag = new AgentSessionStateBag();
         bag.SetValue("value", "same");
-        MongoDBAgentSessionRecord created = await store.CreateAsync("session-unrounded-set", new TestSession(bag), agent);
+        MongoDBAgentSessionRecord created = await store.CreateAsync(new("session-unrounded-set"), new TestSession(bag), agent);
         DateTimeOffset expiresAt = SubMillisecondExpiry();
 
         MongoDBAgentSessionRecord updated = await store.SetAsync(
-            "session-unrounded-set", new TestSession(bag), agent, expectedVersion: created.Version, expiresAt: expiresAt);
+            new("session-unrounded-set"), new TestSession(bag), agent, expectedVersion: created.Version, expiresAt: expiresAt);
         MongoDBAgentSessionRecord retried = await store.SetAsync(
-            "session-unrounded-set", new TestSession(bag), agent, expectedVersion: created.Version, expiresAt: expiresAt);
+            new("session-unrounded-set"), new TestSession(bag), agent, expectedVersion: created.Version, expiresAt: expiresAt);
 
         Assert.Equal("2", updated.Version);
         Assert.Equal(updated.Version, retried.Version);
@@ -613,14 +683,14 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         var store = CreateStore();
         var agent = new FakeSessionAgent();
 
-        await store.CreateAsync(" session-23", new TestSession(), agent);
-        await store.CreateAsync("session-23 ", new TestSession(), agent);
-        await store.CreateAsync("session-23", new TestSession(), agent);
+        await store.CreateAsync(new(" session-23"), new TestSession(), agent);
+        await store.CreateAsync(new("session-23 "), new TestSession(), agent);
+        await store.CreateAsync(new("session-23"), new TestSession(), agent);
 
         Assert.Equal(3, (await DocumentsAsync()).Count);
-        MongoDBAgentSessionRecord? leading = await store.GetAsync(" session-23", agent);
-        MongoDBAgentSessionRecord? trailing = await store.GetAsync("session-23 ", agent);
-        MongoDBAgentSessionRecord? plain = await store.GetAsync("session-23", agent);
+        MongoDBAgentSessionRecord? leading = await store.GetAsync(new(" session-23"), agent);
+        MongoDBAgentSessionRecord? trailing = await store.GetAsync(new("session-23 "), agent);
+        MongoDBAgentSessionRecord? plain = await store.GetAsync(new("session-23"), agent);
 
         Assert.NotNull(leading);
         Assert.NotNull(trailing);
@@ -635,15 +705,15 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     {
         var store = CreateStore();
         var agent = new FakeSessionAgent();
-        await store.CreateAsync("session-24", new TestSession(), agent);
+        await store.CreateAsync(new("session-24"), new TestSession(), agent);
         await store.CreateAsync(
-            "session-25", new TestSession(), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(1));
+            new("session-25"), new TestSession(), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(1));
         await store.CreateAsync(
-            "session-26", new TestSession(), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(-1));
+            new("session-26"), new TestSession(), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(-1));
 
-        MongoDBAgentSessionPage page = await store.ListAsync(10);
+        MongoDBAgentSessionPage page = await store.ListAsync(null, limit: 10);
 
-        Assert.Equal(["session-24", "session-25"], page.Items.Select(item => item.SessionId));
+        Assert.Equal(["session-24", "session-25"], page.Items.Select(item => item.SessionId).Order(StringComparer.Ordinal));
         // The expired session is still stored (no TTL index here); only the listing leaves it out.
         Assert.Equal(3, (await DocumentsAsync()).Count);
     }
@@ -653,15 +723,15 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     {
         var store = CreateStore();
         var agent = new FakeSessionAgent();
-        await store.CreateAsync("get-never", new TestSession(), agent);
+        await store.CreateAsync(new("get-never"), new TestSession(), agent);
         await store.CreateAsync(
-            "get-later", new TestSession(), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(1));
+            new("get-later"), new TestSession(), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(1));
         await store.CreateAsync(
-            "get-expired", new TestSession(), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(-1));
+            new("get-expired"), new TestSession(), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(-1));
 
-        Assert.NotNull(await store.GetAsync("get-never", agent));
-        Assert.NotNull(await store.GetAsync("get-later", agent));
-        Assert.Null(await store.GetAsync("get-expired", agent));
+        Assert.NotNull(await store.GetAsync(new("get-never"), agent));
+        Assert.NotNull(await store.GetAsync(new("get-later"), agent));
+        Assert.Null(await store.GetAsync(new("get-expired"), agent));
         // The expired session is still stored (no TTL index here, so the reaper cannot race this test); only the read hides it.
         Assert.Equal(3, (await DocumentsAsync()).Count);
     }
@@ -673,20 +743,20 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         var clock = new MutableClock(expiry - TimeSpan.FromSeconds(1));
         var store = CreateStore(clock: clock.Read);
         var agent = new FakeSessionAgent();
-        await store.CreateAsync("boundary", new TestSession(), agent, expiresAt: expiry);
+        await store.CreateAsync(new("boundary"), new TestSession(), agent, expiresAt: expiry);
 
         // Before the expiry: visible to both.
-        Assert.NotNull(await store.GetAsync("boundary", agent));
-        Assert.Single((await store.ListAsync(10)).Items);
+        Assert.NotNull(await store.GetAsync(new("boundary"), agent));
+        Assert.Single((await store.ListAsync(null, limit: 10)).Items);
 
         // Exactly at the expiry: expired for both.
         clock.Now = expiry;
-        Assert.Null(await store.GetAsync("boundary", agent));
-        Assert.Empty((await store.ListAsync(10)).Items);
+        Assert.Null(await store.GetAsync(new("boundary"), agent));
+        Assert.Empty((await store.ListAsync(null, limit: 10)).Items);
 
         clock.Now = expiry + TimeSpan.FromSeconds(1);
-        Assert.Null(await store.GetAsync("boundary", agent));
-        Assert.Empty((await store.ListAsync(10)).Items);
+        Assert.Null(await store.GetAsync(new("boundary"), agent));
+        Assert.Empty((await store.ListAsync(null, limit: 10)).Items);
     }
 
     private static AgentSessionStateBag Bag(string value)
@@ -706,19 +776,19 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         var agent = new FakeSessionAgent();
         DateTimeOffset past = DateTimeOffset.UtcNow.AddHours(-1);
         MongoDBAgentSessionRecord first = await store.CreateAsync(
-            "create-over-expired", new TestSession(Bag("old")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(1));
+            new("create-over-expired"), new TestSession(Bag("old")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(1));
         MongoDBAgentSessionRecord bumped = await store.SetAsync(
-            "create-over-expired", new TestSession(Bag("old2")), agent, first.Version, past);
+            new("create-over-expired"), new TestSession(Bag("old2")), agent, first.Version, past);
         Assert.Equal("2", bumped.Version);
-        Assert.Null(await store.GetAsync("create-over-expired", agent));
+        Assert.Null(await store.GetAsync(new("create-over-expired"), agent));
         DateTimeOffset newExpiry = DateTimeOffset.UtcNow.AddHours(1);
 
         MongoDBAgentSessionRecord created = await store.CreateAsync(
-            "create-over-expired", new TestSession(Bag("new")), agent, expiresAt: newExpiry);
+            new("create-over-expired"), new TestSession(Bag("new")), agent, expiresAt: newExpiry);
 
         // Monotonic: the expired session was at version 2, so a holder of an old version can never match the new one.
         Assert.Equal("3", created.Version);
-        MongoDBAgentSessionRecord? loaded = await store.GetAsync("create-over-expired", agent);
+        MongoDBAgentSessionRecord? loaded = await store.GetAsync(new("create-over-expired"), agent);
         Assert.Equal("3", loaded?.Version);
         Assert.Equal("new", ValueOf(loaded));
         BsonDocument stored = Assert.Single(await DocumentsAsync());
@@ -732,11 +802,11 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         var store = CreateStore();
         var agent = new FakeSessionAgent();
         await store.CreateAsync(
-            "create-over-live", new TestSession(Bag("first")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(1));
+            new("create-over-live"), new TestSession(Bag("first")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(1));
 
         await Assert.ThrowsAsync<MongoDBConcurrencyException>(() => store.CreateAsync(
-            "create-over-live", new TestSession(Bag("second")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(2)));
-        Assert.Equal("first", ValueOf(await store.GetAsync("create-over-live", agent)));
+            new("create-over-live"), new TestSession(Bag("second")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(2)));
+        Assert.Equal("first", ValueOf(await store.GetAsync(new("create-over-live"), agent)));
     }
 
     [Fact]
@@ -745,15 +815,15 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         var store = CreateStore();
         var agent = new FakeSessionAgent();
         MongoDBAgentSessionRecord created = await store.CreateAsync(
-            "set-expired", new TestSession(Bag("old")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(-1));
+            new("set-expired"), new TestSession(Bag("old")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(-1));
 
         MongoDBConcurrencyException exception = await Assert.ThrowsAsync<MongoDBConcurrencyException>(() =>
             store.SetAsync(
-                "set-expired", new TestSession(Bag("new")), agent, expectedVersion: created.Version,
+                new("set-expired"), new TestSession(Bag("new")), agent, expectedVersion: created.Version,
                 expiresAt: DateTimeOffset.UtcNow.AddHours(1)));
 
         Assert.Contains("No session exists", exception.Message, StringComparison.Ordinal);
-        Assert.Null(await store.GetAsync("set-expired", agent));
+        Assert.Null(await store.GetAsync(new("set-expired"), agent));
         Assert.Equal(1L, Assert.Single(await DocumentsAsync())["version"].ToInt64());
     }
 
@@ -763,14 +833,14 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         var store = CreateStore();
         var agent = new FakeSessionAgent();
         await store.CreateAsync(
-            "set-upsert-expired", new TestSession(Bag("old")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(-1));
+            new("set-upsert-expired"), new TestSession(Bag("old")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(-1));
 
         MongoDBAgentSessionRecord set = await store.SetAsync(
-            "set-upsert-expired", new TestSession(Bag("new")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(1));
+            new("set-upsert-expired"), new TestSession(Bag("new")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(1));
 
         // The unconditional upsert is unchanged by R-018: it rewrites whatever is stored (version incremented).
         Assert.Equal("2", set.Version);
-        Assert.Equal("new", ValueOf(await store.GetAsync("set-upsert-expired", agent)));
+        Assert.Equal("new", ValueOf(await store.GetAsync(new("set-upsert-expired"), agent)));
         Assert.Single(await DocumentsAsync());
     }
 
@@ -780,10 +850,10 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         var store = CreateStore();
         var agent = new FakeSessionAgent();
         MongoDBAgentSessionRecord created = await store.CreateAsync(
-            "delete-expired", new TestSession(), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(-1));
+            new("delete-expired"), new TestSession(), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(-1));
 
         // Erasure works without a TTL index: an expired document is deleted like any other (R-018 leaves Delete as it was).
-        Assert.True(await store.DeleteAsync("delete-expired", created.Version));
+        Assert.True(await store.DeleteAsync(new("delete-expired"), created.Version));
         Assert.Empty(await DocumentsAsync());
     }
 
@@ -793,16 +863,16 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         var store = CreateStore();
         var agent = new FakeSessionAgent();
         MongoDBAgentSessionRecord old = await store.CreateAsync(
-            "aba", new TestSession(Bag("old")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(-1));
+            new("aba"), new TestSession(Bag("old")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(-1));
         MongoDBAgentSessionRecord replaced = await store.CreateAsync(
-            "aba", new TestSession(Bag("new")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(1));
+            new("aba"), new TestSession(Bag("new")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(1));
         Assert.NotEqual(old.Version, replaced.Version);
 
         await Assert.ThrowsAsync<MongoDBConcurrencyException>(() =>
-            store.SetAsync("aba", new TestSession(Bag("stale")), agent, expectedVersion: old.Version));
-        await Assert.ThrowsAsync<MongoDBConcurrencyException>(() => store.DeleteAsync("aba", old.Version));
+            store.SetAsync(new("aba"), new TestSession(Bag("stale")), agent, expectedVersion: old.Version));
+        await Assert.ThrowsAsync<MongoDBConcurrencyException>(() => store.DeleteAsync(new("aba"), old.Version));
 
-        Assert.Equal("new", ValueOf(await store.GetAsync("aba", agent)));
+        Assert.Equal("new", ValueOf(await store.GetAsync(new("aba"), agent)));
     }
 
     [Fact]
@@ -810,17 +880,17 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     {
         var agent = new FakeSessionAgent();
         await CreateStore().CreateAsync(
-            "reaped", new TestSession(Bag("old")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(-1));
+            new("reaped"), new TestSession(Bag("old")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(-1));
         // What the TTL reaper does: after the create has read the expired document, the document disappears.
         FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
             .OnCallCompleted("FindAsync", 1, async () =>
                 await _db.Collection(CollectionName).DeleteManyAsync(Builders<BsonDocument>.Filter.Empty));
 
         MongoDBAgentSessionRecord created = await CreateStore(collection: injector.Collection).CreateAsync(
-            "reaped", new TestSession(Bag("new")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(1));
+            new("reaped"), new TestSession(Bag("new")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(1));
 
         Assert.Equal("1", created.Version);
-        Assert.Equal("new", ValueOf(await CreateStore().GetAsync("reaped", agent)));
+        Assert.Equal("new", ValueOf(await CreateStore().GetAsync(new("reaped"), agent)));
     }
 
     [Fact]
@@ -828,7 +898,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     {
         var agent = new FakeSessionAgent();
         await CreateStore().CreateAsync(
-            "cas", new TestSession(Bag("old")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(-1));
+            new("cas"), new TestSession(Bag("old")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(-1));
         // After the create reads version 1, the document changes (still expired) to version 7.
         FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
             .OnCallCompleted("FindAsync", 1, async () =>
@@ -836,7 +906,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
                     Builders<BsonDocument>.Filter.Empty, Builders<BsonDocument>.Update.Set("version", 7L)));
 
         MongoDBAgentSessionRecord created = await CreateStore(collection: injector.Collection).CreateAsync(
-            "cas", new TestSession(Bag("new")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(1));
+            new("cas"), new TestSession(Bag("new")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(1));
 
         // The first swap (on version 1) matched nothing; the retry read version 7 and swapped on that.
         Assert.Equal("8", created.Version);
@@ -847,7 +917,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     {
         var agent = new FakeSessionAgent();
         await CreateStore().CreateAsync(
-            "lost-replace", new TestSession(Bag("old")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(-1));
+            new("lost-replace"), new TestSession(Bag("old")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(-1));
         // After each of the three reads the expired document changes (version 7, 8, 9; still expired), so each swap loses.
         IMongoCollection<BsonDocument> raw = _db.Collection(CollectionName);
         FaultInjector injector = FaultInjector.Over(raw);
@@ -860,7 +930,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
 
         MongoDBConcurrencyException exception = await Assert.ThrowsAsync<MongoDBConcurrencyException>(() =>
             CreateStore(collection: injector.Collection).CreateAsync(
-                "lost-replace", new TestSession(Bag("new")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(1)));
+                new("lost-replace"), new TestSession(Bag("new")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(1)));
 
         Assert.Contains("lost repeated races", exception.Message, StringComparison.Ordinal);
     }
@@ -871,7 +941,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         var agent = new FakeSessionAgent();
         DateTimeOffset expiry = DateTimeOffset.UtcNow.AddHours(1);
         await CreateStore().CreateAsync(
-            "lost-insert", new TestSession(Bag("same")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(-1));
+            new("lost-insert"), new TestSession(Bag("same")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(-1));
         IMongoCollection<BsonDocument> raw = _db.Collection(CollectionName);
         // Attempt 1 reads the expired document, which then disappears (reaper) so its swap loses. Attempts 2 and 3 read
         // nothing and their inserts each lose to an identical writer. The call must judge a fresh read, not the null.
@@ -882,10 +952,10 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
             .OnCall("InsertOneAsync", 3, async args => await raw.InsertOneAsync(((BsonDocument)args[0]!).DeepClone().AsBsonDocument));
 
         MongoDBAgentSessionRecord created = await CreateStore(collection: injector.Collection).CreateAsync(
-            "lost-insert", new TestSession(Bag("same")), agent, expiresAt: expiry);
+            new("lost-insert"), new TestSession(Bag("same")), agent, expiresAt: expiry);
 
         Assert.Equal("1", created.Version);
-        Assert.Equal("same", ValueOf(await CreateStore().GetAsync("lost-insert", agent)));
+        Assert.Equal("same", ValueOf(await CreateStore().GetAsync(new("lost-insert"), agent)));
     }
 
     [Fact]
@@ -893,14 +963,14 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     {
         var store = CreateStore();
         var agent = new FakeSessionAgent();
-        await store.CreateAsync("incompat-expired", new TestSession(), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(-1));
+        await store.CreateAsync(new("incompat-expired"), new TestSession(), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(-1));
         await SetStoredFieldAsync("schema_version", 999);
 
-        await Assert.ThrowsAsync<MongoDBMappingException>(() => store.GetAsync("incompat-expired", agent));
+        await Assert.ThrowsAsync<MongoDBMappingException>(() => store.GetAsync(new("incompat-expired"), agent));
         await Assert.ThrowsAsync<MongoDBMappingException>(() => store.CreateAsync(
-            "incompat-expired", new TestSession(), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(1)));
+            new("incompat-expired"), new TestSession(), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(1)));
         await Assert.ThrowsAsync<MongoDBMappingException>(() => store.SetAsync(
-            "incompat-expired", new TestSession(), agent, expectedVersion: "1"));
+            new("incompat-expired"), new TestSession(), agent, expectedVersion: "1"));
     }
 
     [Fact]
@@ -909,7 +979,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         var store = CreateStore();
         var agent = new FakeSessionAgent();
         await store.CreateAsync(
-            "race-expired", new TestSession(Bag("old")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(-1));
+            new("race-expired"), new TestSession(Bag("old")), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(-1));
 
         async Task<(MongoDBAgentSessionRecord? Record, Exception? Failure)> Attempt(int n)
         {
@@ -917,7 +987,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
             {
                 return (
                     await store.CreateAsync(
-                        "race-expired",
+                        new("race-expired"),
                         new TestSession(Bag($"contender-{n}")),
                         agent,
                         expiresAt: DateTimeOffset.UtcNow.AddHours(1)),
@@ -934,7 +1004,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         MongoDBAgentSessionRecord winner = Assert.Single(results, result => result.Record is not null).Record!;
         Assert.Equal(7, results.Count(result => result.Failure is not null));
         Assert.Equal(2L, Assert.Single(await DocumentsAsync())["version"].ToInt64());
-        Assert.Equal(ValueOf(winner), ValueOf(await store.GetAsync("race-expired", agent)));
+        Assert.Equal(ValueOf(winner), ValueOf(await store.GetAsync(new("race-expired"), agent)));
     }
 
     [Fact]
@@ -947,7 +1017,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         store.TimeProvider = clock;
         DateTimeOffset start = clock.GetUtcNow();
 
-        Task<MongoDBAgentSessionRecord?> get = store.GetAsync("session-timeout", new FakeSessionAgent());
+        Task<MongoDBAgentSessionRecord?> get = store.GetAsync(new("session-timeout"), new FakeSessionAgent());
         await injector.WaitUntilReachedAsync("FindAsync", 1, get);
 
         await Assert.ThrowsAsync<MongoDBTimeoutException>(() => clock.RunAsync(() => get));
@@ -964,12 +1034,12 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         var bag = new AgentSessionStateBag();
         bag.SetValue("value", "same");
 
-        MongoDBAgentSessionRecord first = await store.CreateAsync("session-27", new TestSession(bag), agent);
+        MongoDBAgentSessionRecord first = await store.CreateAsync(new("session-27"), new TestSession(bag), agent);
 
         // Advance the fake clock so a retry's freshly recomputed default expiry (now + DefaultExpiration) would
         // differ from the one the first, successful attempt already persisted.
         clock.Now += TimeSpan.FromMinutes(10);
-        MongoDBAgentSessionRecord retry = await store.CreateAsync("session-27", new TestSession(bag), agent);
+        MongoDBAgentSessionRecord retry = await store.CreateAsync(new("session-27"), new TestSession(bag), agent);
 
         Assert.Equal(first.Version, retry.Version);
         Assert.Equal(first.ExpiresAt, retry.ExpiresAt);
@@ -986,16 +1056,16 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         var bag = new AgentSessionStateBag();
         bag.SetValue("value", "same");
 
-        await store.CreateAsync("session-28", new TestSession(bag), agent);
+        await store.CreateAsync(new("session-28"), new TestSession(bag), agent);
 
         // Advance the fake clock past the persisted default expiry: the existing document is logically expired, so it
         // is absent, not a convergence target even though the payload matches, and the create replaces it (R-018).
         clock.Now += TimeSpan.FromHours(1);
-        MongoDBAgentSessionRecord replaced = await store.CreateAsync("session-28", new TestSession(bag), agent);
+        MongoDBAgentSessionRecord replaced = await store.CreateAsync(new("session-28"), new TestSession(bag), agent);
 
         Assert.Equal("2", replaced.Version);
         Assert.Equal(clock.Now + TimeSpan.FromMinutes(30), replaced.ExpiresAt);
-        Assert.NotNull(await store.GetAsync("session-28", agent));
+        Assert.NotNull(await store.GetAsync(new("session-28"), agent));
     }
 
     [Fact]
@@ -1006,10 +1076,10 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         var agent = new FakeSessionAgent();
         var bag = new AgentSessionStateBag();
         bag.SetValue("value", "converge");
-        MongoDBAgentSessionRecord created = await store.CreateAsync("session-29", new TestSession(bag), agent);
+        MongoDBAgentSessionRecord created = await store.CreateAsync(new("session-29"), new TestSession(bag), agent);
 
         MongoDBAgentSessionRecord updated = await store.SetAsync(
-            "session-29",
+            new("session-29"),
             new TestSession(bag),
             agent,
             expectedVersion: created.Version);
@@ -1018,7 +1088,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         // time has passed -- a freshly recomputed default expiry would differ from what was already persisted.
         clock.Now += TimeSpan.FromMinutes(10);
         MongoDBAgentSessionRecord retried = await store.SetAsync(
-            "session-29",
+            new("session-29"),
             new TestSession(bag),
             agent,
             expectedVersion: created.Version);
@@ -1038,13 +1108,13 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         var originalBag = new AgentSessionStateBag();
         originalBag.SetValue("value", "original");
         MongoDBAgentSessionRecord created = await store.CreateAsync(
-            "session-30", new TestSession(originalBag), agent);
+            new("session-30"), new TestSession(originalBag), agent);
 
         clock.Now += TimeSpan.FromMinutes(10);
         var changedBag = new AgentSessionStateBag();
         changedBag.SetValue("value", "changed");
         MongoDBAgentSessionRecord updated = await store.SetAsync(
-            "session-30",
+            new("session-30"),
             new TestSession(changedBag),
             agent,
             expectedVersion: created.Version);
@@ -1074,7 +1144,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         var store = CreateStore(collection: injector.Collection);
 
         MongoDBPersistenceException thrown = await Assert.ThrowsAsync<MongoDBPersistenceException>(
-            () => store.CreateAsync("session-wrap-1", new TestSession(), new FakeSessionAgent()));
+            () => store.CreateAsync(new("session-wrap-1"), new TestSession(), new FakeSessionAgent()));
 
         Assert.Same(injected, thrown.InnerException);
         Assert.Empty(await DocumentsAsync());
@@ -1089,7 +1159,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         var store = CreateStore(collection: injector.Collection);
 
         MongoDBPersistenceException thrown = await Assert.ThrowsAsync<MongoDBPersistenceException>(
-            () => store.SetAsync("session-wrap-2", new TestSession(), new FakeSessionAgent()));
+            () => store.SetAsync(new("session-wrap-2"), new TestSession(), new FakeSessionAgent()));
 
         Assert.Same(injected, thrown.InnerException);
         Assert.Empty(await DocumentsAsync());
@@ -1098,14 +1168,14 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     [Fact]
     public async Task DeleteAsync_WhenDeleteFailsWithMongoException_WrapsAsPersistenceExceptionPreservingInner()
     {
-        await CreateStore().CreateAsync("session-wrap-3", new TestSession(), new FakeSessionAgent());
+        await CreateStore().CreateAsync(new("session-wrap-3"), new TestSession(), new FakeSessionAgent());
         MongoConnectionException injected = ConnectionFailure();
         FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
             .FailBefore("DeleteOneAsync", 1, injected);
         var store = CreateStore(collection: injector.Collection);
 
         MongoDBPersistenceException thrown = await Assert.ThrowsAsync<MongoDBPersistenceException>(
-            () => store.DeleteAsync("session-wrap-3"));
+            () => store.DeleteAsync(new("session-wrap-3")));
 
         Assert.Same(injected, thrown.InnerException);
         Assert.Single(await DocumentsAsync());
@@ -1216,7 +1286,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         var store = CreateStore();
 
         await Assert.ThrowsAsync<MongoDBConcurrencyException>(() =>
-            store.SetAsync("session-absent", new TestSession(), new FakeSessionAgent(), expectedVersion: "1"));
+            store.SetAsync(new("session-absent"), new TestSession(), new FakeSessionAgent(), expectedVersion: "1"));
 
         Assert.Empty(await DocumentsAsync());
     }
@@ -1224,9 +1294,9 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     [Fact]
     public async Task ACreateWhoseIdIsTakenByADocumentOutsideTheScopeConflictsOnTheRealDuplicateKey()
     {
-        var store = CreateStore(tenantId: "tenant-a");
+        var store = CreateStore();
         var agent = new FakeSessionAgent();
-        await store.CreateAsync("session-moved", new TestSession(), agent);
+        await store.CreateAsync(new("session-moved", tenantId: "tenant-a"), new TestSession(), agent);
 
         // Hand-edit the stored tenant. The _id (a hash of the original scope) stays, so the store can no longer read
         // the document but its insert still collides with it.
@@ -1234,7 +1304,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         byte[] before = await StoredBytesAsync();
 
         MongoDBConcurrencyException conflict = await Assert.ThrowsAsync<MongoDBConcurrencyException>(() =>
-            store.CreateAsync("session-moved", new TestSession(), agent));
+            store.CreateAsync(new("session-moved", tenantId: "tenant-a"), new TestSession(), agent));
 
         MongoWriteException duplicate = Assert.IsType<MongoWriteException>(conflict.InnerException);
         Assert.Equal(ServerErrorCategory.DuplicateKey, duplicate.WriteError.Category);
@@ -1244,15 +1314,15 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     [Fact]
     public async Task AnUnconditionalSetWhoseIdIsTakenByADocumentOutsideTheScopeConflictsOnTheRealDuplicateKey()
     {
-        var store = CreateStore(tenantId: "tenant-a");
+        var store = CreateStore();
         var agent = new FakeSessionAgent();
-        await store.CreateAsync("session-moved", new TestSession(), agent);
+        await store.CreateAsync(new("session-moved", tenantId: "tenant-a"), new TestSession(), agent);
         await SetStoredFieldAsync("tenant_id", "tenant-b");
         byte[] before = await StoredBytesAsync();
 
         // The upsert's filter doesn't match the hand-edited document, so the server tries to insert at the same _id.
         MongoDBConcurrencyException conflict = await Assert.ThrowsAsync<MongoDBConcurrencyException>(() =>
-            store.SetAsync("session-moved", new TestSession(), agent));
+            store.SetAsync(new("session-moved", tenantId: "tenant-a"), new TestSession(), agent));
 
         MongoCommandException duplicate = Assert.IsAssignableFrom<MongoCommandException>(conflict.InnerException);
         Assert.Equal(11000, duplicate.Code);
@@ -1267,10 +1337,10 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         var bag = new AgentSessionStateBag();
         bag.SetValue("value", "same");
         await store.CreateAsync(
-            "session-expiry-retry", new TestSession(bag), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(1));
+            new("session-expiry-retry"), new TestSession(bag), agent, expiresAt: DateTimeOffset.UtcNow.AddHours(1));
 
         await Assert.ThrowsAsync<MongoDBConcurrencyException>(() =>
-            store.CreateAsync("session-expiry-retry", new TestSession(bag), agent));
+            store.CreateAsync(new("session-expiry-retry"), new TestSession(bag), agent));
     }
 
     [Fact]
@@ -1279,11 +1349,11 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         var agent = new FakeSessionAgent();
         var bag = new AgentSessionStateBag();
         bag.SetValue("value", "same");
-        await CreateStore().CreateAsync("session-default-retry", new TestSession(bag), agent);
+        await CreateStore().CreateAsync(new("session-default-retry"), new TestSession(bag), agent);
 
         await Assert.ThrowsAsync<MongoDBConcurrencyException>(() =>
             CreateStore(defaultExpiration: TimeSpan.FromMinutes(30))
-                .CreateAsync("session-default-retry", new TestSession(bag), agent));
+                .CreateAsync(new("session-default-retry"), new TestSession(bag), agent));
     }
 
     [Fact]
@@ -1295,7 +1365,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         var store = CreateStore(collection: injector.Collection);
 
         MongoDBRetrievalException thrown = await Assert.ThrowsAsync<MongoDBRetrievalException>(
-            () => store.GetAsync("session-x", new FakeSessionAgent()));
+            () => store.GetAsync(new("session-x"), new FakeSessionAgent()));
 
         Assert.Same(injected, thrown.InnerException);
     }
@@ -1309,7 +1379,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         var store = CreateStore(collection: injector.Collection);
 
         MongoDBRetrievalException thrown = await Assert.ThrowsAsync<MongoDBRetrievalException>(
-            () => store.ListAsync(10));
+            () => store.ListAsync(null, limit: 10));
 
         Assert.Same(injected, thrown.InnerException);
     }
@@ -1326,7 +1396,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
 
         MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(() =>
             CreateStore(collection: injector.Collection)
-                .CreateAsync("session-x", new TestSession(), new FakeSessionAgent()));
+                .CreateAsync(new("session-x"), new TestSession(), new FakeSessionAgent()));
 
         Assert.Same(timeout, exception.InnerException);
         Assert.Equal(["InsertOneAsync"], injector.Calls);
@@ -1342,7 +1412,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
 
         MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(() =>
             CreateStore(collection: injector.Collection)
-                .SetAsync("session-x", new TestSession(), new FakeSessionAgent()));
+                .SetAsync(new("session-x"), new TestSession(), new FakeSessionAgent()));
 
         Assert.Same(timeout, exception.InnerException);
         Assert.Equal(["FindOneAndUpdateAsync"], injector.Calls);
@@ -1352,13 +1422,13 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     [Fact]
     public async Task ADriverTimeoutOnDeleteIsAPersistenceFailureAndLeavesTheSession()
     {
-        await CreateStore().CreateAsync("session-x", new TestSession(), new FakeSessionAgent());
+        await CreateStore().CreateAsync(new("session-x"), new TestSession(), new FakeSessionAgent());
         var timeout = new TimeoutException("server selection");
         FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
             .FailBefore("DeleteOneAsync", 1, timeout);
 
         MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(() =>
-            CreateStore(collection: injector.Collection).DeleteAsync("session-x"));
+            CreateStore(collection: injector.Collection).DeleteAsync(new("session-x")));
 
         Assert.Same(timeout, exception.InnerException);
         Assert.Equal(["DeleteOneAsync"], injector.Calls);
@@ -1370,7 +1440,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     [InlineData("list")]
     public async Task ADriverTimeoutOnAReadIsARetrievalFailure(string read)
     {
-        await CreateStore().CreateAsync("session-x", new TestSession(), new FakeSessionAgent());
+        await CreateStore().CreateAsync(new("session-x"), new TestSession(), new FakeSessionAgent());
         var timeout = new TimeoutException("server selection");
         FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
             .FailBefore("FindAsync", 1, timeout);
@@ -1378,8 +1448,8 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
 
         MongoDBRetrievalException exception = await Assert.ThrowsAsync<MongoDBRetrievalException>(() => read switch
         {
-            "get" => (Task)store.GetAsync("session-x", new FakeSessionAgent()),
-            _ => store.ListAsync(10),
+            "get" => (Task)store.GetAsync(new("session-x"), new FakeSessionAgent()),
+            _ => store.ListAsync(null, limit: 10),
         });
 
         Assert.Same(timeout, exception.InnerException);
@@ -1399,13 +1469,13 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     public async Task ADriverFailureReadingTheExistingSessionAfterACreateConflictIsAPersistenceFailure(
         Exception failure)
     {
-        await CreateStore().CreateAsync("session-x", new TestSession(), new FakeSessionAgent());
+        await CreateStore().CreateAsync(new("session-x"), new TestSession(), new FakeSessionAgent());
         FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
             .FailBefore("FindAsync", 1, failure);
 
         MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(() =>
             CreateStore(collection: injector.Collection)
-                .CreateAsync("session-x", new TestSession(), new FakeSessionAgent()));
+                .CreateAsync(new("session-x"), new TestSession(), new FakeSessionAgent()));
 
         Assert.Same(failure, exception.InnerException);
         Assert.Equal(["InsertOneAsync", "FindAsync"], injector.Calls);
@@ -1416,14 +1486,14 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     public async Task ADriverFailureReadingTheExistingSessionAfterAnUpsertConflictIsAPersistenceFailure(
         Exception failure)
     {
-        await CreateStore().CreateAsync("session-x", new TestSession(), new FakeSessionAgent());
+        await CreateStore().CreateAsync(new("session-x"), new TestSession(), new FakeSessionAgent());
         await SetStoredFieldAsync("schema_version", 999);
         FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
             .FailBefore("FindAsync", 1, failure);
 
         MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(() =>
             CreateStore(collection: injector.Collection)
-                .SetAsync("session-x", new TestSession(), new FakeSessionAgent()));
+                .SetAsync(new("session-x"), new TestSession(), new FakeSessionAgent()));
 
         Assert.Same(failure, exception.InnerException);
         Assert.Equal(["FindOneAndUpdateAsync", "FindAsync"], injector.Calls);
@@ -1434,13 +1504,13 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     public async Task ADriverFailureReadingTheExistingSessionAfterAVersionMismatchOnSetIsAPersistenceFailure(
         Exception failure)
     {
-        await CreateStore().CreateAsync("session-x", new TestSession(), new FakeSessionAgent());
+        await CreateStore().CreateAsync(new("session-x"), new TestSession(), new FakeSessionAgent());
         FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
             .FailBefore("FindAsync", 1, failure);
 
         MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(() =>
             CreateStore(collection: injector.Collection)
-                .SetAsync("session-x", new TestSession(), new FakeSessionAgent(), expectedVersion: "99"));
+                .SetAsync(new("session-x"), new TestSession(), new FakeSessionAgent(), expectedVersion: "99"));
 
         Assert.Same(failure, exception.InnerException);
         Assert.Equal(["FindOneAndUpdateAsync", "FindAsync"], injector.Calls);
@@ -1451,12 +1521,12 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     public async Task ADriverFailureReadingTheExistingSessionAfterAVersionMismatchOnDeleteIsAPersistenceFailure(
         Exception failure)
     {
-        await CreateStore().CreateAsync("session-x", new TestSession(), new FakeSessionAgent());
+        await CreateStore().CreateAsync(new("session-x"), new TestSession(), new FakeSessionAgent());
         FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
             .FailBefore("FindAsync", 1, failure);
 
         MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(() =>
-            CreateStore(collection: injector.Collection).DeleteAsync("session-x", expectedVersion: "99"));
+            CreateStore(collection: injector.Collection).DeleteAsync(new("session-x"), expectedVersion: "99"));
 
         Assert.Same(failure, exception.InnerException);
         Assert.Equal(["DeleteOneAsync", "FindAsync"], injector.Calls);
@@ -1541,14 +1611,14 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     [Fact]
     public async Task GetAsyncReadsWithTheCollectionsReadPreference()
     {
-        await CreateStore().CreateAsync("session-x", new TestSession(), new FakeSessionAgent());
+        await CreateStore().CreateAsync(new("session-x"), new TestSession(), new FakeSessionAgent());
         var recorder = new CommandRecorder { DatabaseName = _db.Name };
         using MongoClient client = RecordingClients.Create(MongoTestEnvironment.Uri, recorder);
         var store = CreateStore(collection: client.GetDatabase(_db.Name)
             .GetCollection<BsonDocument>(CollectionName)
             .WithReadPreference(ReadPreference.Secondary));
 
-        Assert.NotNull(await store.GetAsync("session-x", new FakeSessionAgent()));
+        Assert.NotNull(await store.GetAsync(new("session-x"), new FakeSessionAgent()));
 
         BsonDocument find = Assert.Single(FindCommands(recorder));
         Assert.Equal("secondary", find["$readPreference"]["mode"].AsString);
@@ -1569,10 +1639,10 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     [MemberData(nameof(AgentDeserializerFailures))]
     public async Task AFailureThrownByTheAgentsDeserializerEscapesUnwrapped(Exception failure)
     {
-        await CreateStore().CreateAsync("session-x", new TestSession(), new FakeSessionAgent());
+        await CreateStore().CreateAsync(new("session-x"), new TestSession(), new FakeSessionAgent());
 
         Exception thrown = await Assert.ThrowsAnyAsync<Exception>(() =>
-            CreateStore().GetAsync("session-x", new FakeSessionAgent { DeserializeFailure = failure }));
+            CreateStore().GetAsync(new("session-x"), new FakeSessionAgent { DeserializeFailure = failure }));
 
         Assert.Same(failure, thrown);
     }
@@ -1597,11 +1667,11 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     public async Task ListAsyncReportsAnIncompatibleStoredSessionAsAMappingException()
     {
         var store = CreateStore();
-        await store.CreateAsync("session-list-schema", new TestSession(), new FakeSessionAgent());
+        await store.CreateAsync(new("session-list-schema"), new TestSession(), new FakeSessionAgent());
         await SetStoredFieldAsync("schema_version", 999);
 
         // The exact type: the mapping exception is never re-wrapped as a retrieval failure.
-        await Assert.ThrowsAsync<MongoDBMappingException>(() => store.ListAsync(10));
+        await Assert.ThrowsAsync<MongoDBMappingException>(() => store.ListAsync(null, limit: 10));
     }
 
     [Fact]
@@ -1609,26 +1679,26 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     {
         var store = CreateStore();
         var agent = new FakeSessionAgent();
-        await store.CreateAsync("session-corrupt-payload", new TestSession(), agent);
+        await store.CreateAsync(new("session-corrupt-payload"), new TestSession(), agent);
 
         await SetStoredFieldAsync("session", "not binary");
-        await Assert.ThrowsAsync<MongoDBMappingException>(() => store.GetAsync("session-corrupt-payload", agent));
+        await Assert.ThrowsAsync<MongoDBMappingException>(() => store.GetAsync(new("session-corrupt-payload"), agent));
 
         await SetStoredFieldAsync("session", new BsonBinaryData("{not json"u8.ToArray(), BsonBinarySubType.Binary));
         MongoDBMappingException exception = await Assert.ThrowsAsync<MongoDBMappingException>(() =>
-            store.GetAsync("session-corrupt-payload", agent));
+            store.GetAsync(new("session-corrupt-payload"), agent));
         Assert.IsAssignableFrom<JsonException>(exception.InnerException);
     }
 
     [Fact]
     public async Task DeleteWithAnUnacknowledgedWriteConcernFailsRatherThanGuessTheResult()
     {
-        await CreateStore().CreateAsync("session-w0", new TestSession(), new FakeSessionAgent());
+        await CreateStore().CreateAsync(new("session-w0"), new TestSession(), new FakeSessionAgent());
         var store = CreateStore(
             collection: _db.Collection(CollectionName).WithWriteConcern(WriteConcern.Unacknowledged));
 
         MongoDBPersistenceException exception =
-            await Assert.ThrowsAsync<MongoDBPersistenceException>(() => store.DeleteAsync("session-w0"));
+            await Assert.ThrowsAsync<MongoDBPersistenceException>(() => store.DeleteAsync(new("session-w0")));
 
         Assert.Null(exception.InnerException);
     }
@@ -1642,8 +1712,8 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         var viaClient = new MongoDBAgentSessionStore(_db.Client, _db.Name, "via_client", options);
         var agent = new FakeSessionAgent();
 
-        await viaDatabase.CreateAsync("from-database", new TestSession(), agent);
-        await viaClient.CreateAsync("from-client", new TestSession(), agent);
+        await viaDatabase.CreateAsync(new("from-database"), new TestSession(), agent);
+        await viaClient.CreateAsync(new("from-client"), new TestSession(), agent);
         Assert.False(viaDatabase.OwnsClient);
         Assert.False(viaClient.OwnsClient);
         await viaDatabase.DisposeAsync();
@@ -1660,9 +1730,9 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     {
         var store = CreateStore();
         var agent = new FakeSessionAgent();
-        await store.CreateAsync("expired", new TestSession(), agent, expiresAt: DateTimeOffset.UtcNow.AddMinutes(-1));
-        await store.CreateAsync("unexpired", new TestSession(), agent, expiresAt: DateTimeOffset.UtcNow.AddDays(1));
-        await store.CreateAsync("no-expiry", new TestSession(), agent);
+        await store.CreateAsync(new("expired"), new TestSession(), agent, expiresAt: DateTimeOffset.UtcNow.AddMinutes(-1));
+        await store.CreateAsync(new("unexpired"), new TestSession(), agent, expiresAt: DateTimeOffset.UtcNow.AddDays(1));
+        await store.CreateAsync(new("no-expiry"), new TestSession(), agent);
         FilterDefinition<BsonDocument> expired = Builders<BsonDocument>.Filter.Eq("session_id", "expired");
 
         // Counted before the TTL index exists, so no monitor pass (the other TTL test may be running it fast) can have
@@ -1677,20 +1747,16 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     }
 
     private MongoDBAgentSessionStore CreateStore(
-        string? tenantId = null,
         TimeSpan? defaultExpiration = null,
         Func<DateTimeOffset>? clock = null,
         IMongoCollection<BsonDocument>? collection = null,
-        string? userId = null,
         TimeSpan? retrievalTimeout = null,
         TimeSpan? persistenceTimeout = null)
     {
         var options = new MongoDBAgentSessionStoreOptions
         {
-            TenantId = tenantId,
             ApplicationId = "app",
             AgentId = "agent",
-            UserId = userId,
             DefaultExpiration = defaultExpiration,
             RetrievalTimeout = retrievalTimeout,
             PersistenceTimeout = persistenceTimeout,
@@ -1729,13 +1795,14 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         Assert.Equal(1, result.ModifiedCount);
     }
 
-    private static async Task<List<string>> ListAllAsync(MongoDBAgentSessionStore store, int limit)
+    private static async Task<List<string>> ListAllAsync(
+        MongoDBAgentSessionStore store, int limit, string? userId = null, string? tenantId = null)
     {
         var seen = new List<string>();
         string? token = null;
         do
         {
-            MongoDBAgentSessionPage page = await store.ListAsync(limit, token);
+            MongoDBAgentSessionPage page = await store.ListAsync(userId, tenantId, limit, token);
             Assert.True(page.Items.Count <= limit);
             seen.AddRange(page.Items.Select(item => item.SessionId));
             token = page.ContinuationToken;
@@ -1766,13 +1833,13 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         FaultInjector winnerInjector = FaultInjector.Over(_db.Collection(CollectionName))
             .OnCall("InsertOneAsync", 1, async () =>
             {
-                loser = Task.Run(() => loserStore.CreateAsync(sessionId, new TestSession(loserBag), agent));
+                loser = Task.Run(() => loserStore.CreateAsync(new(sessionId), new TestSession(loserBag), agent));
                 await HangGuard.WaitAsync(
                     loserInjector.Reached("InsertOneAsync", 1), "the loser to reach call 1 to InsertOneAsync");
             });
 
         MongoDBAgentSessionRecord winner = await CreateStore(collection: winnerInjector.Collection)
-            .CreateAsync(sessionId, new TestSession(winnerBag), agent);
+            .CreateAsync(new(sessionId), new TestSession(winnerBag), agent);
         winnerCreated.SetResult();
         return (winner, loser!);
     }

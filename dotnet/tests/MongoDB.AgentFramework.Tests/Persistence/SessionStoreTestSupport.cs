@@ -40,7 +40,7 @@ internal static class SessionStoreFollowUpReads
         await new MongoDBAgentSessionStore(
                 collection,
                 new MongoDBAgentSessionStoreOptions { ApplicationId = "app", AgentId = "agent" })
-            .CreateAsync(SessionId, new TestSession(), new FakeSessionAgent());
+            .CreateAsync(new(SessionId), new TestSession(), new FakeSessionAgent());
         switch (trigger)
         {
             case "create":
@@ -48,7 +48,7 @@ internal static class SessionStoreFollowUpReads
                     "InsertOneAsync",
                     Outcome: null,
                     (store, token) => store.CreateAsync(
-                        SessionId, new TestSession(), new FakeSessionAgent(), cancellationToken: token));
+                        new(SessionId), new TestSession(), new FakeSessionAgent(), cancellationToken: token));
             case "upsert":
                 await collection.UpdateOneAsync(
                     FilterDefinition<BsonDocument>.Empty,
@@ -57,19 +57,19 @@ internal static class SessionStoreFollowUpReads
                     "FindOneAndUpdateAsync",
                     typeof(MongoDBMappingException),
                     (store, token) => store.SetAsync(
-                        SessionId, new TestSession(), new FakeSessionAgent(), cancellationToken: token));
+                        new(SessionId), new TestSession(), new FakeSessionAgent(), cancellationToken: token));
             case "set":
                 return new FollowUpRead(
                     "FindOneAndUpdateAsync",
                     typeof(MongoDBConcurrencyException),
                     (store, token) => store.SetAsync(
-                        SessionId, new TestSession(), new FakeSessionAgent(), expectedVersion: "99",
+                        new(SessionId), new TestSession(), new FakeSessionAgent(), expectedVersion: "99",
                         cancellationToken: token));
             case "delete":
                 return new FollowUpRead(
                     "DeleteOneAsync",
                     typeof(MongoDBConcurrencyException),
-                    (store, token) => store.DeleteAsync(SessionId, expectedVersion: "99", cancellationToken: token));
+                    (store, token) => store.DeleteAsync(new(SessionId), expectedVersion: "99", cancellationToken: token));
             default:
                 throw new ArgumentOutOfRangeException(nameof(trigger), trigger, "Unknown follow-up read trigger.");
         }

@@ -45,7 +45,6 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
 
     private readonly IMongoCollection<BsonDocument> _collection;
     private readonly IEmbeddingGenerator<string, Embedding<float>> _embeddingGenerator;
-    private readonly Func<AgentSession?, State> _stateFactory;
     private readonly MongoDBMemoryProviderOptions _options;
     private readonly int _vectorDimensions;
     private readonly MongoDBVectorSearchIndexDefinition _indexDefinition;
@@ -58,20 +57,20 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
     /// <summary>Defines immutable storage and retrieval scopes for an invocation.</summary>
     public sealed class State
     {
-        /// <summary>Creates state. Storage defaults to the retrieval scope.</summary>
+        /// <summary>Creates state. A run searches the scope it stores under, unless another is given.</summary>
         public State(
-            MongoDBMemoryScope searchScope,
-            MongoDBMemoryScope? storageScope = null)
+            MongoDBMemoryScope storageScope,
+            MongoDBMemoryScope? searchScope = null)
         {
-            SearchScope = searchScope ?? throw new ArgumentNullException(nameof(searchScope));
-            StorageScope = storageScope ?? searchScope;
+            StorageScope = storageScope ?? throw new ArgumentNullException(nameof(storageScope));
+            SearchScope = searchScope ?? storageScope;
         }
-
-        /// <summary>Gets the retrieval authorization scope.</summary>
-        public MongoDBMemoryScope SearchScope { get; }
 
         /// <summary>Gets the persistence authorization scope.</summary>
         public MongoDBMemoryScope StorageScope { get; }
+
+        /// <summary>Gets the retrieval authorization scope.</summary>
+        public MongoDBMemoryScope SearchScope { get; }
     }
 
     /// <summary>Creates a provider over an injected database, which remains caller-owned.</summary>
@@ -80,8 +79,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
         string collectionName,
         IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
         int vectorDimensions,
-        Func<AgentSession?, State> stateFactory,
-        MongoDBMemoryProviderOptions? options = null,
+        MongoDBMemoryProviderOptions options,
         ILogger<MongoDBMemoryProvider>? logger = null)
         : this(
             (database ?? throw new ArgumentNullException(nameof(database)))
@@ -91,7 +89,6 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
                         nameof(collectionName))),
             embeddingGenerator,
             vectorDimensions,
-            stateFactory,
             options,
             logger)
     {
@@ -102,15 +99,13 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
         IMongoCollection<BsonDocument> collection,
         IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
         int vectorDimensions,
-        Func<AgentSession?, State> stateFactory,
-        MongoDBMemoryProviderOptions? options = null,
+        MongoDBMemoryProviderOptions options,
         ILogger<MongoDBMemoryProvider>? logger = null)
         : this(
             collection,
             new ValidatedOptions<PreparedConfiguration>(PrepareOptions(options, vectorDimensions)),
             embeddingGenerator,
             vectorDimensions,
-            stateFactory,
             logger)
     {
     }
@@ -142,7 +137,6 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
         ValidatedOptions<PreparedConfiguration> prepared,
         IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
         int vectorDimensions,
-        Func<AgentSession?, State> stateFactory,
         ILogger<MongoDBMemoryProvider>? logger)
         : base(
             prepared.Value.Options.SearchInputMessageFilter,
@@ -154,7 +148,6 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
         _collection = collection ?? throw new ArgumentNullException(nameof(collection));
         _embeddingGenerator = embeddingGenerator ??
             throw new ArgumentNullException(nameof(embeddingGenerator));
-        _stateFactory = stateFactory ?? throw new ArgumentNullException(nameof(stateFactory));
         _vectorDimensions = vectorDimensions;
         _logger = logger ?? NullLogger<MongoDBMemoryProvider>.Instance;
     }
@@ -166,8 +159,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
         string collectionName,
         IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
         int vectorDimensions,
-        Func<AgentSession?, State> stateFactory,
-        MongoDBMemoryProviderOptions? options = null,
+        MongoDBMemoryProviderOptions options,
         ILogger<MongoDBMemoryProvider>? logger = null)
         : this(
             (client ?? throw new ArgumentNullException(nameof(client))).GetDatabase(
@@ -175,7 +167,6 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
             collectionName,
             embeddingGenerator,
             vectorDimensions,
-            stateFactory,
             options,
             logger)
     {
@@ -188,8 +179,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
         string collectionName,
         IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
         int vectorDimensions,
-        Func<AgentSession?, State> stateFactory,
-        MongoDBMemoryProviderOptions? options = null,
+        MongoDBMemoryProviderOptions options,
         ILogger<MongoDBMemoryProvider>? logger = null)
         : this(
             connectionString,
@@ -197,7 +187,6 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
             collectionName,
             embeddingGenerator,
             vectorDimensions,
-            stateFactory,
             options,
             logger,
             clientFactory: null)
@@ -216,8 +205,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
         string collectionName,
         IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
         int vectorDimensions,
-        Func<AgentSession?, State> stateFactory,
-        MongoDBMemoryProviderOptions? options,
+        MongoDBMemoryProviderOptions options,
         ILogger<MongoDBMemoryProvider>? logger,
         Func<string, IMongoClient>? clientFactory)
         : this(
@@ -227,12 +215,10 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
                 collectionName,
                 embeddingGenerator,
                 vectorDimensions,
-                stateFactory,
-                options,
+                    options,
                 clientFactory),
             embeddingGenerator,
             vectorDimensions,
-            stateFactory,
             logger)
     {
     }
@@ -243,14 +229,12 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
          PreparedConfiguration Prepared) connected,
         IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
         int vectorDimensions,
-        Func<AgentSession?, State> stateFactory,
         ILogger<MongoDBMemoryProvider>? logger)
         : this(
             connected.Collection,
             new ValidatedOptions<PreparedConfiguration>(connected.Prepared),
             embeddingGenerator,
             vectorDimensions,
-            stateFactory,
             logger)
     {
         _client = connected.Client;
@@ -259,9 +243,8 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
     /// <summary>
     /// Validates every constructor argument that does not require a MongoDB client -- including
     /// <paramref name="options"/>, <paramref name="vectorDimensions"/>, and the derived index definition (all via
-    /// <see cref="PrepareOptions"/>), plus <paramref name="embeddingGenerator"/> and
-    /// <paramref name="stateFactory"/> -- entirely before creating an owned client, and disposes that client if the
-    /// subsequent database/collection resolution step fails. Mirrors <see cref="MongoDBRAGProvider"/>'s and
+    /// <see cref="PrepareOptions"/>), plus <paramref name="embeddingGenerator"/> -- entirely before creating an owned
+    /// client, and disposes that client if the subsequent database/collection resolution step fails. Mirrors <see cref="MongoDBRAGProvider"/>'s and
     /// <see cref="MongoDBMemoryIndexManager"/>'s equivalent construction-exception-safety design.
     /// </summary>
     private static (OwnedResource<IMongoClient> Client,
@@ -272,13 +255,11 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
         string collectionName,
         IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
         int vectorDimensions,
-        Func<AgentSession?, State> stateFactory,
-        MongoDBMemoryProviderOptions? options,
+        MongoDBMemoryProviderOptions options,
         Func<string, IMongoClient>? clientFactory)
     {
         PreparedConfiguration prepared = PrepareOptions(options, vectorDimensions);
         ArgumentNullException.ThrowIfNull(embeddingGenerator);
-        ArgumentNullException.ThrowIfNull(stateFactory);
         string validDatabaseName = MongoDBMemoryProviderOptions.RequireText(databaseName, nameof(databaseName));
         string validCollectionName =
             MongoDBMemoryProviderOptions.RequireText(collectionName, nameof(collectionName));
@@ -310,10 +291,11 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
     /// exists.
     /// </summary>
     private static PreparedConfiguration PrepareOptions(
-        MongoDBMemoryProviderOptions? options,
+        MongoDBMemoryProviderOptions options,
         int vectorDimensions)
     {
-        MongoDBMemoryProviderOptions validated = (options ?? new MongoDBMemoryProviderOptions()).Copy();
+        ArgumentNullException.ThrowIfNull(options);
+        MongoDBMemoryProviderOptions validated = options.Copy();
         if (vectorDimensions <= 0)
         {
             throw new MongoDBConfigurationException(
@@ -325,7 +307,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
             validated.VectorFieldName,
             vectorDimensions,
             validated.Similarity,
-            ["application_id", "agent_id", "user_id", "session_id"]);
+            ["tenant_id", "application_id", "agent_id", "user_id", "session_id"]);
 
         return new PreparedConfiguration(validated, indexDefinition);
     }
@@ -751,7 +733,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
             List<BsonDocument> documents = await _collection.Find(filter)
                 .Project(Builders<BsonDocument>.Projection
                     .Include("_id").Include("role").Include("created_at")
-                    .Include("application_id").Include("agent_id").Include("user_id")
+                    .Include("tenant_id").Include("application_id").Include("agent_id").Include("user_id")
                     .Include("session_id").Include("expires_at"))
                 .Sort(Builders<BsonDocument>.Sort.Ascending("_id"))
                 .Limit(pageSize + 1)
@@ -878,12 +860,37 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
         }
     }
 
+    // By default a run searches everything its user said, in any conversation, and stores under the current one.
+    private State GetState(AgentSession? session)
+    {
+        if (_options.StateFactory is { } stateFactory)
+        {
+            return stateFactory(session);
+        }
+
+        MongoDBSessionIdentity identity = session.RequireMongoDBIdentity("Memory");
+        if (identity.UserId is null)
+        {
+            throw new MongoDBConfigurationException(
+                "MongoDB Memory cannot tell whose memories to use: the session's identity has no userId. Pass one to " +
+                "MongoDBSessionIdentity, or set MongoDBMemoryProviderOptions.StateFactory to use memories that belong to " +
+                "no single user.");
+        }
+
+        var user = new MongoDBMemoryScope(
+            _options.ApplicationId, _options.AgentId, identity.UserId, tenantId: identity.TenantId)
+        {
+            MissingMatchesOnlyMissing = true,
+        };
+        return new State(user.WithSession(identity.SessionId), user);
+    }
+
     /// <inheritdoc />
     protected override async ValueTask<AIContext> ProvideAIContextAsync(
         InvokingContext context,
         CancellationToken cancellationToken)
     {
-        State state = _stateFactory(context.Session);
+        State state = GetState(context.Session);
         string query = string.Join(
             " ",
             (context.AIContext.Messages ?? [])
@@ -983,7 +990,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
         InvokedContext context,
         CancellationToken cancellationToken)
     {
-        State state = _stateFactory(context.Session);
+        State state = GetState(context.Session);
         IEnumerable<ChatMessage> messages =
             context.RequestMessages.Concat(context.ResponseMessages ?? []);
         try
@@ -1162,6 +1169,17 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
         ArgumentNullException.ThrowIfNull(scope);
         var document = new BsonDocument();
         AddScope(document, scope.ToFields());
+        if (scope.MissingMatchesOnlyMissing)
+        {
+            foreach (string name in (string[])["tenant_id", "agent_id"])
+            {
+                if (!document.Contains(name))
+                {
+                    document.Add(name, new BsonDocument("$exists", false));
+                }
+            }
+        }
+
         return document;
     }
 
@@ -1239,6 +1257,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
             OptionalString(document, "agent_id"),
             OptionalString(document, "user_id"),
             OptionalString(document, "session_id"),
+            OptionalString(document, "tenant_id"),
             document.TryGetValue("expires_at", out BsonValue? expires) && expires.IsValidDateTime
                 ? new DateTimeOffset(expires.ToUniversalTime())
                 : null);

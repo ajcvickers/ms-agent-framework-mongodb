@@ -20,8 +20,20 @@ The ADRs remain proposed and do not override the specification.
 from the restored `Microsoft.Agents.AI.AIContextProvider` 1.13.0 contract. Its
 database, client, collection, and connection-string constructors perform no
 server or embedding operation. `MongoDBMemoryScope` requires at least one
-application, agent, or user identity and is immutable. The per-invocation
-`MongoDBMemoryProvider.State` may use distinct search and storage scopes.
+application, agent, or user identity and is immutable.
+
+A run's scopes come from `MongoDBMemoryProviderOptions.ApplicationId`, the optional `AgentId` and the
+`MongoDBSessionIdentity` on the run's session ([ADR 0019](../../decisions/0019-take-identity-from-the-session.md)): it
+searches tenant and user, and stores with the session as well. A run whose session has no identity, or one without a
+user, fails with `MongoDBConfigurationException` before any embedding or server call. An application that needs other
+scopes sets `StateFactory` instead, which returns a `MongoDBMemoryProvider.State(storageScope, searchScope)`; the search
+scope defaults to the storage scope.
+
+A value left out of a `MongoDBMemoryScope` does not restrict anything. For the tenant and the agent that would be a trap,
+so the default search asks for memories that have none when there is none (`tenant_id: { $exists: false }`): an
+application that forgets the tenant finds nothing of any tenant's, and an agent without an `AgentId` does not read the
+memories of one that has it. Scopes the application builds itself, and the direct
+APIs, search exactly what they say.
 
 Injected resources and `IEmbeddingGenerator<string, Embedding<float>>` remain
 caller-owned. The connection-string constructor alone creates an owned
@@ -59,6 +71,7 @@ The .NET physical BSON schema is lowercase:
   "role": "user",
   "message_id": "optional",
   "author_name": "optional",
+  "tenant_id": "optional",
   "application_id": "optional",
   "agent_id": "optional",
   "user_id": "optional",
@@ -214,7 +227,7 @@ backup, replica, application audit, or legal-retention copies.
 
 No constructor, direct runtime API, or framework hook provisions an index.
 `EnsureVectorSearchIndexAsync` explicitly creates the configured vector index
-(and the collection, if it does not exist yet) with all four filter paths and can poll for readiness. After creation, polling
+(and the collection, if it does not exist yet) with all five filter paths (`tenant_id`, `application_id`, `agent_id`, `user_id`, `session_id`) and can poll for readiness. After creation, polling
 tolerates both temporarily missing and building index observations. Deadline
 expiry raises `MongoDBTimeoutException` with the last index state as its inner
 exception; caller cancellation always propagates.

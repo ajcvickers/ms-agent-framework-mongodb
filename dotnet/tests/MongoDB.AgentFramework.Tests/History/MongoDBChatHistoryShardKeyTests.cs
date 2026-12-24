@@ -40,15 +40,15 @@ public sealed class MongoDBChatHistoryShardKeyTests : IAsyncLifetime
         IMongoCollection<BsonDocument> collection =
             recording.GetDatabase(database).GetCollection<BsonDocument>("chat_history");
         await using var provider = new MongoDBChatHistoryProvider(
-            collection, new MongoDBChatHistoryProviderOptions { ApplicationId = "a", AgentId = "g", SessionId = "s" });
+            collection, new MongoDBChatHistoryProviderOptions { ApplicationId = "a", AgentId = "g" });
         await provider.EnsureIndexesAsync();
-        await provider.SaveMessagesAsync("s", [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
+        await provider.SaveMessagesAsync(new("s"), [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
         await collection.UpdateOneAsync(
             Builders<BsonDocument>.Filter.Eq("_kind", "sequence"),
             Builders<BsonDocument>.Update.Set("sequence", 0L));
         recorder.Clear();
 
-        await provider.SaveMessagesAsync("s", [new ChatMessage(ChatRole.User, "b") { MessageId = "b" }]); // repairs
+        await provider.SaveMessagesAsync(new("s"), [new ChatMessage(ChatRole.User, "b") { MessageId = "b" }]); // repairs
 
         BsonDocument[] counterWrites = recorder.Documents.Where(d => d.Contains("findAndModify")).ToArray();
         Assert.Equal(3, counterWrites.Length); // allocation, repair, allocation on the retry

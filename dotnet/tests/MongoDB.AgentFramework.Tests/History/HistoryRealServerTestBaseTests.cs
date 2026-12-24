@@ -13,7 +13,7 @@ public sealed class HistoryRealServerTestBaseTests : HistoryRealServerTestBase
         await using MongoDBChatHistoryProvider provider = CreateProvider();
 
         await provider.SaveMessagesAsync(
-            "session",
+            new("session"),
             [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }, new ChatMessage(ChatRole.User, "b") { MessageId = "b" }]);
 
         Assert.Equal([1L, 2L], (await MessageDocumentsAsync()).Select(d => d["sequence"].AsInt64));

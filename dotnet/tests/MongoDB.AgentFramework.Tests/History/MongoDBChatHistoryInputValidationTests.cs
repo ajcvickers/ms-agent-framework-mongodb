@@ -45,7 +45,7 @@ public sealed class MongoDBChatHistoryInputValidationTests
                     default));
 
         Assert.Contains("migration", exception.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(1, session.StateBag.Count);
+        Assert.Equal(2, session.StateBag.Count);
         Assert.Empty(_injector.Calls);
     }
 
@@ -71,30 +71,50 @@ public sealed class MongoDBChatHistoryInputValidationTests
                     default));
 
         Assert.Contains("migration", exception.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(1, session.StateBag.Count);
+        Assert.Equal(2, session.StateBag.Count);
         Assert.Empty(_injector.Calls);
     }
 
+    // Nothing is guessed: a run whose session has no identity, or that has no session, fails with what to call.
     [Theory]
-    [InlineData("other")]
-    [InlineData("Session")] // The session match is ordinal: a case variant is another session.
-    [InlineData("SESSION")]
-    public async Task UnauthorizedSessionIsRejectedBeforeMongoDbAccess(string sessionId)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AFrameworkRunWithoutAnIdentityIsRejectedBeforeMongoDbAccess(bool withSession)
     {
-        // The collection's client is disposed, so reaching the client in any way before the scope check (starting a
+        // The collection's client is disposed, so reaching the client in any way before the identity check (starting a
         // session, selecting a server, any operation) fails with ObjectDisposedException instead of the expected
         // exception; the call log alone sees only collection calls, not Database.Client.StartSessionAsync.
         var injector = FaultInjector.Over(LazyCollection.CreateOverDisposedClient());
         await using var provider = new MongoDBChatHistoryProvider(injector.Collection, Options());
 
-        await Assert.ThrowsAsync<MongoDBConfigurationException>(
-            () => provider.GetMessagesAsync(sessionId));
-        await Assert.ThrowsAsync<MongoDBConfigurationException>(
-            () => provider.SaveMessagesAsync(sessionId, [new ChatMessage(ChatRole.User, "no")]));
-        await Assert.ThrowsAsync<MongoDBConfigurationException>(
-            () => provider.ClearMessagesAsync(sessionId));
+        AgentSession? session = withSession ? new TestSession(new AgentSessionStateBag()) : null;
 
+        MongoDBConfigurationException load = await Assert.ThrowsAsync<MongoDBConfigurationException>(
+            async () => await provider.InvokingAsync(
+                new ChatHistoryProvider.InvokingContext(new StubAgent(), session, [new ChatMessage(ChatRole.User, "q")]),
+                default));
+        MongoDBConfigurationException store = await Assert.ThrowsAsync<MongoDBConfigurationException>(
+            async () => await provider.InvokedAsync(
+                new ChatHistoryProvider.InvokedContext(
+                    new StubAgent(), session, [new ChatMessage(ChatRole.User, "q")], []),
+                default));
+
+        Assert.Contains("SetMongoDBIdentity", load.Message, StringComparison.Ordinal);
+        Assert.Contains("SetMongoDBIdentity", store.Message, StringComparison.Ordinal);
         Assert.Empty(injector.Calls);
+    }
+
+    [Fact]
+    public async Task TheDirectMethodsRejectANullIdentity()
+    {
+        await using MongoDBChatHistoryProvider provider = CreateProvider();
+
+        await Assert.ThrowsAsync<ArgumentNullException>(() => provider.GetMessagesAsync(null!));
+        await Assert.ThrowsAsync<ArgumentNullException>(
+            () => provider.SaveMessagesAsync(null!, [new ChatMessage(ChatRole.User, "no")]));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => provider.ClearMessagesAsync(null!));
+
+        Assert.Empty(_injector.Calls);
     }
 
     // The retry state an older or tampered session carries is validated before the save's first server call; each
@@ -132,7 +152,7 @@ public sealed class MongoDBChatHistoryInputValidationTests
         Assert.Contains("Migration guidance", exception.Message, StringComparison.Ordinal);
         Assert.Contains($"Detail: {detail}.", exception.Message, StringComparison.Ordinal);
         // The rejected state is kept (not dropped or replaced), and nothing was sent.
-        Assert.Equal(1, session.StateBag.Count);
+        Assert.Equal(2, session.StateBag.Count);
         Assert.Empty(_injector.Calls);
     }
 
@@ -154,7 +174,7 @@ public sealed class MongoDBChatHistoryInputValidationTests
 
         Assert.Null(context.ResponseMessages);
         Assert.Empty(_injector.Calls);
-        Assert.Equal(0, session.StateBag.Count);
+        Assert.Equal(1, session.StateBag.Count);
     }
 
     [Fact]
@@ -186,7 +206,7 @@ public sealed class MongoDBChatHistoryInputValidationTests
         await using MongoDBChatHistoryProvider provider = CreateProvider();
 
         await Assert.ThrowsAsync<MongoDBMappingException>(
-            () => provider.SaveMessagesAsync("session", [unserializable]));
+            () => provider.SaveMessagesAsync(new("session"), [unserializable]));
 
         await using MongoDBChatHistoryProvider optedOut = CreateProvider(
             Options() with { StoreInputRequestMessageFilter = static messages => messages });
@@ -211,7 +231,7 @@ public sealed class MongoDBChatHistoryInputValidationTests
         await using MongoDBChatHistoryProvider provider = CreateProvider();
 
         await Assert.ThrowsAsync<MongoDBMappingException>(
-            () => provider.SaveMessagesAsync("session", [message]));
+            () => provider.SaveMessagesAsync(new("session"), [message]));
 
         Assert.Empty(_injector.Calls);
     }
@@ -233,7 +253,7 @@ public sealed class MongoDBChatHistoryInputValidationTests
 
         await Assert.ThrowsAsync<MongoDBMappingException>(
             () => provider.SaveMessagesAsync(
-                "session",
+                new("session"),
                 [new ChatMessage(ChatRole.User, "t")
                 {
                     AdditionalProperties = new AdditionalPropertiesDictionary { ["p"] = value },
@@ -249,7 +269,7 @@ public sealed class MongoDBChatHistoryInputValidationTests
 
         await Assert.ThrowsAsync<MongoDBMappingException>(
             () => provider.SaveMessagesAsync(
-                "session",
+                new("session"),
                 [new ChatMessage(ChatRole.User, "ok") { MessageId = "ok" }, null!]));
 
         // Nothing was sent, so nothing was written.
@@ -263,7 +283,7 @@ public sealed class MongoDBChatHistoryInputValidationTests
 
         MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(
             () => provider.SaveMessagesAsync(
-                "session",
+                new("session"),
                 [new ChatMessage(ChatRole.User, "a") { MessageId = "dup" }, new ChatMessage(ChatRole.User, "a") { MessageId = "dup" }]));
 
         Assert.Contains("duplicate message ID", exception.Message, StringComparison.OrdinalIgnoreCase);
@@ -280,7 +300,7 @@ public sealed class MongoDBChatHistoryInputValidationTests
         using var cancelled = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
 
         Exception? thrown = await Record.ExceptionAsync(() => provider.SaveMessagesAsync(
-            "session",
+            new("session"),
             [new ChatMessage(ChatRole.User, "a") { MessageId = "dup" }, new ChatMessage(ChatRole.User, "b") { MessageId = "dup" }],
             cancelled.Token));
 
@@ -307,14 +327,14 @@ public sealed class MongoDBChatHistoryInputValidationTests
             default);
 
         Assert.Empty(_injector.Calls);
-        Assert.Equal(0, session.StateBag.Count);
+        Assert.Equal(1, session.StateBag.Count);
     }
 
     private MongoDBChatHistoryProvider CreateProvider(MongoDBChatHistoryProviderOptions? options = null) =>
         new(_injector.Collection, options ?? Options());
 
     private static MongoDBChatHistoryProviderOptions Options() =>
-        new() { ApplicationId = "app", AgentId = "agent", SessionId = "session" };
+        new() { ApplicationId = "app", AgentId = "agent" };
 
     private static ChatHistoryProvider.InvokedContext Invoked(
         AgentSession session,
@@ -327,9 +347,7 @@ public sealed class MongoDBChatHistoryInputValidationTests
 
     private sealed class TestSession : AgentSession
     {
-        public TestSession()
-        {
-        }
+        public TestSession() => this.SetMongoDBIdentity(new("session"));
 
         public TestSession(AgentSessionStateBag stateBag)
             : base(stateBag)

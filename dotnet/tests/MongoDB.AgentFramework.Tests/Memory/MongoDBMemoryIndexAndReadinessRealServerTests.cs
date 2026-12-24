@@ -30,7 +30,7 @@ public sealed class MongoDBMemoryIndexAndReadinessRealServerTests : MemoryRealSe
     private static BsonDocument Building() =>
         MemoryIndexDocuments.ValidVectorIndex(
             IndexName, "content_embedding", 3, status: "BUILDING", queryable: false,
-            "application_id", "agent_id", "user_id", "session_id");
+            "tenant_id", "application_id", "agent_id", "user_id", "session_id");
 
     private static Task WaitForPollDelayAsync(ObservedClock clock, TimeSpan pollInterval, int count = 1) =>
         ObservedClock.WaitForPollDelayAsync(clock, pollInterval, count);
@@ -59,7 +59,7 @@ public sealed class MongoDBMemoryIndexAndReadinessRealServerTests : MemoryRealSe
         Assert.Equal(3, vector["numDimensions"].ToInt32());
         Assert.Equal("content_embedding", vector["path"].AsString);
         Assert.Equal(
-            ["application_id", "agent_id", "user_id", "session_id"],
+            ["tenant_id", "application_id", "agent_id", "user_id", "session_id"],
             fields.Skip(1).Select(f => f["path"].AsString).ToArray());
         Assert.All(fields.Skip(1), f => Assert.Equal("filter", f["type"].AsString));
     }

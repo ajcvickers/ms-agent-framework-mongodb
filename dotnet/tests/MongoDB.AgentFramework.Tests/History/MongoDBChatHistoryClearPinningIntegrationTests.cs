@@ -42,9 +42,9 @@ public sealed class MongoDBChatHistoryClearPinningIntegrationTests : IAsyncLifet
             client.GetDatabase(database).GetCollection<BsonDocument>("chat_history");
         await using var provider = new MongoDBChatHistoryProvider(
             collection,
-            new MongoDBChatHistoryProviderOptions { ApplicationId = "pin", AgentId = "agent", SessionId = "s" });
+            new MongoDBChatHistoryProviderOptions { ApplicationId = "pin", AgentId = "agent" });
         await provider.EnsureIndexesAsync();
-        await provider.SaveMessagesAsync("s", [new ChatMessage(ChatRole.User, "seed") { MessageId = "seed" }]);
+        await provider.SaveMessagesAsync(new("s"), [new ChatMessage(ChatRole.User, "seed") { MessageId = "seed" }]);
         BsonDocument template = await collection.Find(new BsonDocument("_kind", "message")).SingleAsync();
         int total = MongoDBChatHistoryProvider.ClearBatchSize + 1;
         var clones = new List<BsonDocument>(total);
@@ -60,7 +60,7 @@ public sealed class MongoDBChatHistoryClearPinningIntegrationTests : IAsyncLifet
         await collection.InsertManyAsync(clones);
         recorder.Clear();
 
-        Assert.Equal(total, await provider.ClearMessagesAsync("s"));
+        Assert.Equal(total, await provider.ClearMessagesAsync(new("s")));
 
         IReadOnlyList<string> commands = recorder.Commands;
         IReadOnlyList<BsonDocument> documents = recorder.Documents;
@@ -102,11 +102,11 @@ public sealed class MongoDBChatHistoryClearPinningIntegrationTests : IAsyncLifet
             client.GetDatabase(database).GetCollection<BsonDocument>("chat_history");
         await using var provider = new MongoDBChatHistoryProvider(
             collection,
-            new MongoDBChatHistoryProviderOptions { ApplicationId = "pin", AgentId = "agent", SessionId = "s" });
+            new MongoDBChatHistoryProviderOptions { ApplicationId = "pin", AgentId = "agent" });
         await provider.EnsureIndexesAsync();
 
-        await provider.SaveMessagesAsync("s", [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
+        await provider.SaveMessagesAsync(new("s"), [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
 
-        Assert.Equal(1, await provider.ClearMessagesAsync("s"));
+        Assert.Equal(1, await provider.ClearMessagesAsync(new("s")));
     }
 }

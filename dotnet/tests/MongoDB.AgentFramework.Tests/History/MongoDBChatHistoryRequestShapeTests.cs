@@ -36,7 +36,7 @@ public sealed class MongoDBChatHistoryRequestShapeTests
         CaptureFind(1);
         await using MongoDBChatHistoryProvider provider = CreateProvider(Options() with { MaxMessages = 7 });
 
-        await Assert.ThrowsAsync<CapturedCall>(() => provider.GetMessagesAsync("session"));
+        await Assert.ThrowsAsync<CapturedCall>(() => provider.GetMessagesAsync(new("session")));
 
         (BsonDocument filter, FindOptions<BsonDocument, BsonDocument> options) = Find(0);
         Assert.Equal(
@@ -70,7 +70,7 @@ public sealed class MongoDBChatHistoryRequestShapeTests
         await using MongoDBChatHistoryProvider provider = CreateProvider(Options() with { MaxAge = maxAge });
 
         DateTime before = DateTime.UtcNow;
-        await Assert.ThrowsAsync<CapturedCall>(() => provider.GetMessagesAsync("session"));
+        await Assert.ThrowsAsync<CapturedCall>(() => provider.GetMessagesAsync(new("session")));
         DateTime after = DateTime.UtcNow;
 
         (BsonDocument filter, FindOptions<BsonDocument, BsonDocument> options) = Find(0);
@@ -84,17 +84,16 @@ public sealed class MongoDBChatHistoryRequestShapeTests
         Assert.Equal(100, options.Limit);
     }
 
-    // The tenant is trimmed once, at construction: " t " and "t" are one scope, so they ask for the same documents.
+    // The identity trims the tenant: " t " and "t" are one scope, so they ask for the same documents.
     [Fact]
     public async Task ATenantWithSurroundingWhitespaceLoadsTheSameScopeAsTheTrimmedTenant()
     {
         CaptureFind(1);
         CaptureFind(2);
-        await using MongoDBChatHistoryProvider padded = CreateProvider(Options() with { TenantId = " t " });
-        await using MongoDBChatHistoryProvider trimmed = CreateProvider(Options() with { TenantId = "t" });
+        await using MongoDBChatHistoryProvider provider = CreateProvider();
 
-        await Assert.ThrowsAsync<CapturedCall>(() => padded.GetMessagesAsync("session"));
-        await Assert.ThrowsAsync<CapturedCall>(() => trimmed.GetMessagesAsync("session"));
+        await Assert.ThrowsAsync<CapturedCall>(() => provider.GetMessagesAsync(new("session", tenantId: " t ")));
+        await Assert.ThrowsAsync<CapturedCall>(() => provider.GetMessagesAsync(new("session", tenantId: "t")));
 
         BsonDocument paddedFilter = Find(0).Filter;
         Assert.Equal(Find(1).Filter, paddedFilter);
@@ -102,28 +101,63 @@ public sealed class MongoDBChatHistoryRequestShapeTests
         Assert.Equal(Discriminator("t", "app", "agent"), paddedFilter["scope_discriminator"]["$eq"]);
     }
 
-    // The requested session ID is trimmed before the ordinal match, like the configured one.
+    // A session id is opaque, so whitespace around it makes another session (as in the session store).
     [Fact]
-    public async Task ARequestedSessionIdWithSurroundingWhitespaceIsTheAuthorizedSession()
+    public async Task ASessionIdIsSentAsGiven()
     {
         CaptureFind(1);
         await using MongoDBChatHistoryProvider provider = CreateProvider();
 
-        await Assert.ThrowsAsync<CapturedCall>(() => provider.GetMessagesAsync(" session "));
+        await Assert.ThrowsAsync<CapturedCall>(() => provider.GetMessagesAsync(new(" session ")));
 
-        Assert.Equal("session", Find(0).Filter["session_id"]);
+        Assert.Equal(" session ", Find(0).Filter["session_id"]);
+    }
+
+    // The user is stored and matched like the tenant. The discriminator is a literal, so the scope of stored documents
+    // cannot change unnoticed.
+    [Fact]
+    public async Task TheUserIsPartOfTheScope()
+    {
+        CaptureFind(1);
+        await using MongoDBChatHistoryProvider provider = CreateProvider();
+
+        await Assert.ThrowsAsync<CapturedCall>(() => provider.GetMessagesAsync(new("session", " alice ", "tenant")));
+
+        BsonDocument filter = Find(0).Filter;
+        Assert.Equal("alice", filter["user_id"]);
+        Assert.Equal("tenant", filter["tenant_id"]);
+        Assert.Equal(Discriminator("tenant", "app", "agent", "alice"), filter["scope_discriminator"]["$eq"]);
+    }
+
+    // The framework hook reads the identity from the session it is given, not from the provider.
+    [Fact]
+    public async Task TheFrameworkHookLoadsTheHistoryOfTheSessionsIdentity()
+    {
+        CaptureFind(1);
+        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        var session = new TestSession();
+        session.SetMongoDBIdentity(new("other", "alice", "tenant"));
+
+        await Assert.ThrowsAsync<CapturedCall>(async () => await provider.InvokingAsync(
+            new ChatHistoryProvider.InvokingContext(new StubAgent(), session, [new ChatMessage(ChatRole.User, "q")]),
+            default));
+
+        BsonDocument filter = Find(0).Filter;
+        Assert.Equal("other", filter["session_id"]);
+        Assert.Equal("alice", filter["user_id"]);
+        Assert.Equal("tenant", filter["tenant_id"]);
     }
 
     [Fact]
     public async Task TheSavePreCheckReadsTheBatchsScopedIdsOnly()
     {
         CaptureFind(1);
-        await using MongoDBChatHistoryProvider provider = CreateProvider(Options() with { TenantId = "tenant" });
+        await using MongoDBChatHistoryProvider provider = CreateProvider();
 
         var first = new ChatMessage(ChatRole.User, "a") { MessageId = "m-1" };
         var second = new ChatMessage(ChatRole.Assistant, "b") { MessageId = "m-2" };
         await Assert.ThrowsAsync<CapturedCall>(() => provider.SaveMessagesAsync(
-            "session",
+            new("session", tenantId: "tenant"),
             [first, second]));
 
         (BsonDocument filter, FindOptions<BsonDocument, BsonDocument> options) = Find(0);
@@ -162,16 +196,18 @@ public sealed class MongoDBChatHistoryRequestShapeTests
         JsonElement root = fixture.RootElement;
         JsonElement scope = root.GetProperty("scope");
         string sessionId = scope.GetProperty("session_id").GetString()!;
+        var identity = new MongoDBSessionIdentity(
+            sessionId,
+            scope.GetProperty("user_id").GetString(),
+            scope.GetProperty("tenant_id").GetString());
         string expectedDiscriminator = root.GetProperty("expected_scope_discriminator").GetString()!;
         CaptureFind(1);
         CaptureFind(2);
         await using MongoDBChatHistoryProvider provider = CreateProvider(
             new MongoDBChatHistoryProviderOptions
             {
-                TenantId = scope.GetProperty("tenant_id").GetString(),
                 ApplicationId = scope.GetProperty("application_id").GetString()!,
                 AgentId = scope.GetProperty("agent_id").GetString()!,
-                SessionId = sessionId,
                 MaxMessages = root.GetProperty("max_messages").GetInt32(),
             });
         ChatMessage[] messages = root.GetProperty("messages").EnumerateArray().Select(item =>
@@ -180,8 +216,8 @@ public sealed class MongoDBChatHistoryRequestShapeTests
                 MessageId = item.GetProperty("message_id").GetString(),
             }).ToArray();
 
-        await Assert.ThrowsAsync<CapturedCall>(() => provider.GetMessagesAsync(sessionId));
-        await Assert.ThrowsAsync<CapturedCall>(() => provider.SaveMessagesAsync(sessionId, messages));
+        await Assert.ThrowsAsync<CapturedCall>(() => provider.GetMessagesAsync(identity));
+        await Assert.ThrowsAsync<CapturedCall>(() => provider.SaveMessagesAsync(identity, messages));
 
         (BsonDocument load, FindOptions<BsonDocument, BsonDocument> loadOptions) = Find(0);
         Assert.Equal(expectedDiscriminator, load["scope_discriminator"]["$eq"]);
@@ -217,10 +253,10 @@ public sealed class MongoDBChatHistoryRequestShapeTests
         Assert.Equal(stableIds, messages.Select(message => ScopedId(scopeDocument, message)));
     }
 
-    // A framework invocation without a session (a stateless run) stores the request and the response messages; the
-    // retry state then lives in the provider. Pinned at the pre-check, which lists every candidate message.
+    // A framework run stores the request and the response messages, under the session's identity. Pinned at the
+    // pre-check, which lists every candidate message.
     [Fact]
-    public async Task AFrameworkRunWithoutASessionSavesTheRequestAndResponseMessages()
+    public async Task AFrameworkRunSavesTheRequestAndResponseMessages()
     {
         CaptureFind(1);
         await using MongoDBChatHistoryProvider provider = CreateProvider();
@@ -230,7 +266,7 @@ public sealed class MongoDBChatHistoryRequestShapeTests
         await Assert.ThrowsAsync<CapturedCall>(async () => await provider.InvokedAsync(
             new ChatHistoryProvider.InvokedContext(
                 new StubAgent(),
-                session: null,
+                new TestSession(),
                 [question],
                 [answer]),
             default));
@@ -290,7 +326,7 @@ public sealed class MongoDBChatHistoryRequestShapeTests
         new(_injector.Collection, options ?? Options());
 
     private static MongoDBChatHistoryProviderOptions Options() =>
-        new() { ApplicationId = "app", AgentId = "agent", SessionId = "session" };
+        new() { ApplicationId = "app", AgentId = "agent" };
 
     // The scope fields, in the order the provider stores them; their JSON is part of every message identity.
     private static BsonDocument Scope(string? tenantId, string applicationId, string agentId, string sessionId) =>
@@ -306,12 +342,14 @@ public sealed class MongoDBChatHistoryRequestShapeTests
 
     // The cross-language canonical scope: sorted keys, no whitespace, version 1, SHA-256 as lowercase hex. Computed
     // here with the plain BCL (no polyfill), so on net472 it checks the library's polyfilled hashing.
-    private static string Discriminator(string? tenantId, string applicationId, string agentId) =>
+    private static string Discriminator(
+        string? tenantId, string applicationId, string agentId, string? userId = null) =>
         Sha256Hex(
             "{\"dimensions\":{\"agent_id\":" + JsonSerializer.Serialize(agentId) +
             ",\"application_id\":" + JsonSerializer.Serialize(applicationId) +
             ",\"tenant_id\":" + (tenantId is null ? "null" : JsonSerializer.Serialize(tenantId)) +
-            ",\"user_id\":null},\"version\":1}");
+            ",\"user_id\":" + (userId is null ? "null" : JsonSerializer.Serialize(userId)) +
+            "},\"version\":1}");
 
     // R-054: a message's identity is "<message id>#<SHA-256 of its payload bytes>", computed here without the library's
     // helper.
@@ -339,6 +377,7 @@ public sealed class MongoDBChatHistoryRequestShapeTests
 
     private sealed class TestSession : AgentSession
     {
+        public TestSession() => this.SetMongoDBIdentity(new("session"));
     }
 
     private sealed class StubAgent : AIAgent

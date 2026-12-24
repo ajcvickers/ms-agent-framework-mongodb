@@ -43,31 +43,30 @@ public sealed class MongoDBChatHistoryIndexUseTests : IAsyncLifetime
             recording.GetDatabase(database).GetCollection<BsonDocument>("chat_history");
         var options = new MongoDBChatHistoryProviderOptions
         {
-            ApplicationId = "index", AgentId = "index", SessionId = "s",
+            ApplicationId = "index", AgentId = "index",
         };
         await using var provider = new MongoDBChatHistoryProvider(collection, options);
         await provider.EnsureIndexesAsync();
         // Other sessions' messages, so a collection scan is visible in docsExamined.
         foreach (string other in new[] { "o1", "o2", "o3" })
         {
-            await using var neighbour = new MongoDBChatHistoryProvider(collection, options with { SessionId = other });
-            await neighbour.SaveMessagesAsync(other, Enumerable.Range(0, 20)
+            await provider.SaveMessagesAsync(new(other), Enumerable.Range(0, 20)
                 .Select(i => new ChatMessage(ChatRole.User, $"m{i}") { MessageId = $"m{i}" }).ToArray());
         }
 
-        await provider.SaveMessagesAsync("s", [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
+        await provider.SaveMessagesAsync(new("s"), [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
         await collection.UpdateOneAsync(
             Builders<BsonDocument>.Filter.Eq("_kind", "sequence") & Builders<BsonDocument>.Filter.Eq("session_id", "s"),
             Builders<BsonDocument>.Update.Set("sequence", 0L));
 
         recorder.Clear();
-        await provider.SaveMessagesAsync("s", [new ChatMessage(ChatRole.User, "b") { MessageId = "b" }]); // repairs
+        await provider.SaveMessagesAsync(new("s"), [new ChatMessage(ChatRole.User, "b") { MessageId = "b" }]); // repairs
         BsonDocument repairFind = recorder.Documents.Single(d => d.Contains("find") && d.Contains("sort"));
         recorder.Clear();
-        await provider.GetMessagesAsync("s");
+        await provider.GetMessagesAsync(new("s"));
         BsonDocument load = recorder.Documents.Single(d => d.Contains("find"));
         recorder.Clear();
-        await provider.ClearMessagesAsync("s");
+        await provider.ClearMessagesAsync(new("s"));
         BsonDocument messageDelete = recorder.Documents.Where(d => d.Contains("delete")).ElementAt(1);
 
         foreach ((string name, BsonDocument command) in new[]
@@ -107,30 +106,32 @@ public sealed class MongoDBChatHistoryIndexUseTests : IAsyncLifetime
             recording.GetDatabase(database).GetCollection<BsonDocument>("chat_history");
         var options = new MongoDBChatHistoryProviderOptions
         {
-            ApplicationId = "index", AgentId = "index", SessionId = "s",
+            ApplicationId = "index", AgentId = "index",
         };
         await using var provider = new MongoDBChatHistoryProvider(collection, options);
         await provider.EnsureIndexesAsync();
-        // Other sessions of the same agent, and the same session id under another tenant and under another agent.
-        MongoDBChatHistoryProviderOptions[] neighbours =
+        // Other sessions of the same agent, and the same session id under another user, tenant and agent.
+        (string AgentId, MongoDBSessionIdentity Identity)[] neighbours =
         [
-            options with { SessionId = "o1" },
-            options with { SessionId = "o2" },
-            options with { TenantId = "other-tenant" },
-            options with { AgentId = "other-agent" },
+            (options.AgentId, new("o1")),
+            (options.AgentId, new("o2")),
+            (options.AgentId, new("s", userId: "other-user")),
+            (options.AgentId, new("s", tenantId: "other-tenant")),
+            ("other-agent", new("s")),
         ];
-        foreach (MongoDBChatHistoryProviderOptions other in neighbours)
+        foreach ((string agentId, MongoDBSessionIdentity identity) in neighbours)
         {
-            await using var neighbour = new MongoDBChatHistoryProvider(collection, other);
-            await neighbour.SaveMessagesAsync(other.SessionId, Enumerable.Range(0, 20)
+            await using var neighbour = new MongoDBChatHistoryProvider(collection, options with { AgentId = agentId });
+            await neighbour.SaveMessagesAsync(identity, Enumerable.Range(0, 20)
                 .Select(i => new ChatMessage(ChatRole.User, $"m{i}") { MessageId = $"m{i}" }).ToArray());
         }
 
-        await provider.SaveMessagesAsync("s", [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
+        await provider.SaveMessagesAsync(new("s"), [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
         FilterDefinition<BsonDocument> own =
             Builders<BsonDocument>.Filter.Eq("tenant_id", BsonNull.Value) &
             Builders<BsonDocument>.Filter.Eq("application_id", "index") &
             Builders<BsonDocument>.Filter.Eq("agent_id", "index") &
+            Builders<BsonDocument>.Filter.Eq("user_id", BsonNull.Value) &
             Builders<BsonDocument>.Filter.Eq("session_id", "s");
         BsonDocument first = await raw.Find(own & Builders<BsonDocument>.Filter.Eq("_kind", "message")).SingleAsync();
         await LargeHistory.InsertAsync(raw, LargeHistory.Copies(first, messages));
@@ -140,7 +141,7 @@ public sealed class MongoDBChatHistoryIndexUseTests : IAsyncLifetime
 
         List<BsonDocument> before = await _db.DocumentsAsync("chat_history");
         recorder.Clear();
-        long cleared = await provider.ClearMessagesAsync("s");
+        long cleared = await provider.ClearMessagesAsync(new("s"));
         IReadOnlyList<BsonDocument> commands = recorder.Documents;
         // The large row takes the batched path: one full batch is deleted outside a transaction, the small row none.
         Assert.Equal(

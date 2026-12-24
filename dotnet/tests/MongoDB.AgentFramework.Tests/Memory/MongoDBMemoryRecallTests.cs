@@ -98,7 +98,7 @@ public sealed class MongoDBMemoryRecallTests : MemoryRealServerTestBase
     public async Task TheCurrentSessionIsRecalledOnlyWhenAskedFor(bool includeCurrentSession, string[] expected)
     {
         MongoDBMemoryProvider provider = await CreateSearchableProviderAsync(
-            new(Customer, Customer.WithSession("current")),
+            new(Customer.WithSession("current"), Customer),
             includeCurrentSession,
             (Customer.WithSession("current"), [new ChatMessage(ChatRole.User, "blue current")]),
             (Customer.WithSession("earlier"), [new ChatMessage(ChatRole.User, "blue earlier")]),
@@ -129,7 +129,7 @@ public sealed class MongoDBMemoryRecallTests : MemoryRealServerTestBase
     {
         DateTimeOffset before = DateTimeOffset.UtcNow.AddSeconds(-1);
         MongoDBMemoryProvider provider = await CreateSearchableProviderAsync(
-            new(Customer, Customer.WithSession("current")),
+            new(Customer.WithSession("current"), Customer),
             (Customer.WithSession("current"), [new ChatMessage(ChatRole.Assistant, "blue current")]));
 
         MongoDBMemorySearchResult result = Assert.Single(await provider.SearchAsync("blue", Customer));
@@ -152,8 +152,12 @@ public sealed class MongoDBMemoryRecallTests : MemoryRealServerTestBase
             Collection,
             new RecordingEmbeddingGenerator(),
             Dimensions,
-            _ => state,
-            new MongoDBMemoryProviderOptions { MaxResults = 10, IncludeCurrentSession = includeCurrentSession });
+            new MongoDBMemoryProviderOptions
+            {
+                StateFactory = _ => state,
+                MaxResults = 10,
+                IncludeCurrentSession = includeCurrentSession,
+            });
         await EnsureQueryableIndexAsync(provider);
         foreach ((MongoDBMemoryScope scope, ChatMessage[] messages) in memories)
         {

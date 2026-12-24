@@ -36,13 +36,13 @@ public sealed class MongoDBChatHistoryTransactionTests : IAsyncLifetime
             MongoTestEnvironment.Uri, recorder);
         IMongoCollection<BsonDocument> collection =
             recording.GetDatabase(database).GetCollection<BsonDocument>("chat_history");
-        await using var provider = new MongoDBChatHistoryProvider(collection, Options("trips"));
+        await using var provider = new MongoDBChatHistoryProvider(collection, Options());
         await provider.EnsureIndexesAsync();
         ChatMessage[] batch = Enumerable.Range(0, count)
             .Select(i => new ChatMessage(ChatRole.User, $"m{i}") { MessageId = $"m{i}" }).ToArray();
         recorder.Clear();
 
-        await provider.SaveMessagesAsync("trips", batch);
+        await provider.SaveMessagesAsync(new("trips"), batch);
 
         Assert.Equal(["find", "findAndModify", "insert", "commitTransaction"], recorder.Commands);
 
@@ -61,22 +61,22 @@ public sealed class MongoDBChatHistoryTransactionTests : IAsyncLifetime
     public async Task ConcurrentFirstWritersToANewSessionAllSucceed(bool identicalBatches)
     {
         IMongoCollection<BsonDocument> collection = _db.Collection(CollectionName);
-        await using var setup = new MongoDBChatHistoryProvider(collection, Options("setup"));
+        await using var setup = new MongoDBChatHistoryProvider(collection, Options());
         await setup.EnsureIndexesAsync();
 
         for (int round = 0; round < 25; round++)
         {
             string session = $"race-{round}";
-            await using var first = new MongoDBChatHistoryProvider(collection, Options(session));
-            await using var second = new MongoDBChatHistoryProvider(collection, Options(session));
+            await using var first = new MongoDBChatHistoryProvider(collection, Options());
+            await using var second = new MongoDBChatHistoryProvider(collection, Options());
             ChatMessage[] a = [new(ChatRole.User, "a") { MessageId = "a1" }, new(ChatRole.Assistant, "b") { MessageId = "a2" }];
             ChatMessage[] b = identicalBatches
                 ? a
                 : [new(ChatRole.User, "c") { MessageId = "b1" }, new(ChatRole.Assistant, "d") { MessageId = "b2" }];
 
             await Task.WhenAll(
-                first.SaveMessagesAsync(session, a),
-                second.SaveMessagesAsync(session, b));
+                first.SaveMessagesAsync(new(session), a),
+                second.SaveMessagesAsync(new(session), b));
 
             List<BsonDocument> stored = await collection
                 .Find(Builders<BsonDocument>.Filter.Eq("session_id", session) &
@@ -91,24 +91,24 @@ public sealed class MongoDBChatHistoryTransactionTests : IAsyncLifetime
     public async Task FailureAfterTheInsertRollsBackMessagesAndCounter()
     {
         IMongoCollection<BsonDocument> real = _db.Collection(CollectionName);
-        await using var setup = new MongoDBChatHistoryProvider(real, Options("atomic"));
+        await using var setup = new MongoDBChatHistoryProvider(real, Options());
         await setup.EnsureIndexesAsync();
         var failure = new MongoClientException("injected network failure");
         // The insert runs on the server inside the transaction, then the caller sees a failure.
         var injector = FaultInjector.Over(real).FailAfter("InsertManyAsync", 1, failure);
-        await using var faulty = new MongoDBChatHistoryProvider(injector.Collection, Options("atomic"));
+        await using var faulty = new MongoDBChatHistoryProvider(injector.Collection, Options());
         ChatMessage[] batch = LosslessMessageFixtures.Create();
 
         MongoDBPersistenceException exception =
-            await Assert.ThrowsAsync<MongoDBPersistenceException>(() => faulty.SaveMessagesAsync("atomic", batch));
+            await Assert.ThrowsAsync<MongoDBPersistenceException>(() => faulty.SaveMessagesAsync(new("atomic"), batch));
 
         Assert.Same(failure, exception.InnerException);
         Assert.Equal(["FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync"], injector.Calls);
         Assert.Equal(0, await CountAsync(real, "message"));
         Assert.Equal(0, await CountAsync(real, "sequence"));
         Assert.Equal(0, await CountAsync(real, "reservation"));
-        await using var retry = new MongoDBChatHistoryProvider(real, Options("atomic"));
-        await retry.SaveMessagesAsync("atomic", batch);
+        await using var retry = new MongoDBChatHistoryProvider(real, Options());
+        await retry.SaveMessagesAsync(new("atomic"), batch);
         Assert.Equal(
             Enumerable.Range(1, batch.Length).Select(i => (long)i),
             (await real.Find(Builders<BsonDocument>.Filter.Eq("_kind", "message"))
@@ -122,22 +122,22 @@ public sealed class MongoDBChatHistoryTransactionTests : IAsyncLifetime
     public async Task LostCommitReplyRetryConverges(bool explicitIds)
     {
         IMongoCollection<BsonDocument> real = _db.Collection(CollectionName);
-        await using var setup = new MongoDBChatHistoryProvider(real, Options("lost"));
+        await using var setup = new MongoDBChatHistoryProvider(real, Options());
         await setup.EnsureIndexesAsync();
         // The injector (no rules) only logs the calls under the lost commit reply.
         var injector = FaultInjector.Over(real);
-        await using var provider = new MongoDBChatHistoryProvider(LostCommitReply.Wrap(injector.Collection), Options("lost"));
+        await using var provider = new MongoDBChatHistoryProvider(LostCommitReply.Wrap(injector.Collection), Options());
         ChatMessage[] batch = explicitIds
             ? [new(ChatRole.User, "a") { MessageId = "a" }, new(ChatRole.Assistant, "b") { MessageId = "b" }]
             : [new(ChatRole.User, "a"), new(ChatRole.Assistant, "b")];
 
         MongoDBPersistenceException lost =
-            await Assert.ThrowsAsync<MongoDBPersistenceException>(() => provider.SaveMessagesAsync("lost", batch));
+            await Assert.ThrowsAsync<MongoDBPersistenceException>(() => provider.SaveMessagesAsync(new("lost"), batch));
         Assert.IsType<MongoConnectionException>(lost.InnerException);
         Assert.Equal(["FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync"], injector.Calls);
         Assert.Equal(2, await CountAsync(real, "message"));   // the commit applied
 
-        await provider.SaveMessagesAsync("lost", batch);       // same instance, retry
+        await provider.SaveMessagesAsync(new("lost"), batch);       // same instance, retry
 
         // The retry's pre-check finds the whole batch stored and writes nothing.
         Assert.Equal(["FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync", "FindAsync"], injector.Calls);
@@ -146,7 +146,7 @@ public sealed class MongoDBChatHistoryTransactionTests : IAsyncLifetime
             .Sort(Builders<BsonDocument>.Sort.Ascending("sequence")).ToListAsync();
         Assert.Equal([1L, 2L], stored.Select(d => d["sequence"].ToInt64()));
         Assert.Equal(2, stored.Select(d => d["stable_message_id"].AsString).Distinct().Count());
-        Assert.Equal(["a", "b"], (await provider.GetMessagesAsync("lost")).Select(m => m.Text));
+        Assert.Equal(["a", "b"], (await provider.GetMessagesAsync(new("lost"))).Select(m => m.Text));
         if (explicitIds)
         {
             Assert.Equal(["a", "b"], stored.Select(d => d["message_id"].AsString));
@@ -160,7 +160,7 @@ public sealed class MongoDBChatHistoryTransactionTests : IAsyncLifetime
     public async Task OversizedMessageInABatchLeavesNothingBehind()
     {
         IMongoCollection<BsonDocument> collection = _db.Collection(CollectionName);
-        await using var provider = new MongoDBChatHistoryProvider(collection, Options("huge"));
+        await using var provider = new MongoDBChatHistoryProvider(collection, Options());
         await provider.EnsureIndexesAsync();
         ChatMessage[] batch =
         [
@@ -169,7 +169,7 @@ public sealed class MongoDBChatHistoryTransactionTests : IAsyncLifetime
         ];
 
         // R-049: the oversized message is rejected before anything is sent (MongoDBChatHistoryDocumentSizeTests).
-        await Assert.ThrowsAsync<MongoDBPersistenceException>(() => provider.SaveMessagesAsync("huge", batch));
+        await Assert.ThrowsAsync<MongoDBPersistenceException>(() => provider.SaveMessagesAsync(new("huge"), batch));
 
         Assert.Equal(0, await CountAsync(collection, "sequence"));
         Assert.Equal(0, await collection.CountDocumentsAsync(FilterDefinition<BsonDocument>.Empty));
@@ -184,7 +184,7 @@ public sealed class MongoDBChatHistoryTransactionTests : IAsyncLifetime
         string database = _db.Name;
         using MongoClient interruptedClient = RecordingClients.Unshared();
         IMongoCollection<BsonDocument> real = interruptedClient.GetDatabase(database).GetCollection<BsonDocument>(CollectionName);
-        await using var setup = new MongoDBChatHistoryProvider(real, Options("cancel"));
+        await using var setup = new MongoDBChatHistoryProvider(real, Options());
         await setup.EnsureIndexesAsync();
         using var cancellation = new CancellationTokenSource();
         // Cancel while the transaction holds the counter write: before the insert is sent, or after it ran and
@@ -201,10 +201,10 @@ public sealed class MongoDBChatHistoryTransactionTests : IAsyncLifetime
         var injector = when == "after-insert"
             ? FaultInjector.Over(real).OnCallCompleted("InsertManyAsync", 1, cancel)
             : FaultInjector.Over(real).OnCall("InsertManyAsync", 1, cancel);
-        await using var cancelled = new MongoDBChatHistoryProvider(injector.Collection, Options("cancel"));
+        await using var cancelled = new MongoDBChatHistoryProvider(injector.Collection, Options());
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => cancelled.SaveMessagesAsync("cancel", [new ChatMessage(ChatRole.User, "x") { MessageId = "x" }], cancellation.Token));
+            () => cancelled.SaveMessagesAsync(new("cancel"), [new ChatMessage(ChatRole.User, "x") { MessageId = "x" }], cancellation.Token));
         Assert.Equal(["FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync"], injector.Calls);
 
         using MongoClient otherClient = RecordingClients.Unshared();
@@ -214,10 +214,10 @@ public sealed class MongoDBChatHistoryTransactionTests : IAsyncLifetime
         // Connect first so the deadline measures the wait for a stranded transaction (60 to 90 s), not client start-up.
         await other.Database.RunCommandAsync<BsonDocument>(new BsonDocument("ping", 1));
         await using var next = new MongoDBChatHistoryProvider(
-            other, Options("cancel") with { PersistenceTimeout = TimeSpan.FromSeconds(20) });
-        await next.SaveMessagesAsync("cancel", [new ChatMessage(ChatRole.User, "y") { MessageId = "y" }]);
+            other, Options() with { PersistenceTimeout = TimeSpan.FromSeconds(20) });
+        await next.SaveMessagesAsync(new("cancel"), [new ChatMessage(ChatRole.User, "y") { MessageId = "y" }]);
 
-        Assert.Contains("y", (await next.GetMessagesAsync("cancel")).Select(m => m.MessageId));
+        Assert.Contains("y", (await next.GetMessagesAsync(new("cancel"))).Select(m => m.MessageId));
     }
 
     [Theory]
@@ -229,9 +229,9 @@ public sealed class MongoDBChatHistoryTransactionTests : IAsyncLifetime
         string database = _db.Name;
         using MongoClient interruptedClient = RecordingClients.Unshared();
         IMongoCollection<BsonDocument> real = interruptedClient.GetDatabase(database).GetCollection<BsonDocument>(CollectionName);
-        await using var setup = new MongoDBChatHistoryProvider(real, Options("cancel"));
+        await using var setup = new MongoDBChatHistoryProvider(real, Options());
         await setup.EnsureIndexesAsync();
-        await setup.SaveMessagesAsync("cancel", [new ChatMessage(ChatRole.User, "x") { MessageId = "x" }]);
+        await setup.SaveMessagesAsync(new("cancel"), [new ChatMessage(ChatRole.User, "x") { MessageId = "x" }]);
         using var cancellation = new CancellationTokenSource();
         // Cancel (or time out) after the counter delete ran inside the clear's transaction.
         var injector = FaultInjector.Over(real).OnCallCompleted(
@@ -249,10 +249,10 @@ public sealed class MongoDBChatHistoryTransactionTests : IAsyncLifetime
                 }
             });
         await using var cancelled = new MongoDBChatHistoryProvider(
-            injector.Collection, Options("cancel") with { PersistenceTimeout = timeout ? TimeSpan.FromSeconds(1) : null });
+            injector.Collection, Options() with { PersistenceTimeout = timeout ? TimeSpan.FromSeconds(1) : null });
 
         Exception thrown = await Assert.ThrowsAnyAsync<Exception>(
-            () => cancelled.ClearMessagesAsync("cancel", cancellation.Token));
+            () => cancelled.ClearMessagesAsync(new("cancel"), cancellation.Token));
         Assert.True(thrown is OperationCanceledException or MongoDBTimeoutException, thrown.ToString());
         Assert.Equal(["FindAsync", "DeleteOneAsync", "DeleteManyAsync"], injector.Calls);
 
@@ -263,9 +263,9 @@ public sealed class MongoDBChatHistoryTransactionTests : IAsyncLifetime
         // Connect first so the deadline measures the wait for a stranded transaction (60 to 90 s), not client start-up.
         await other.Database.RunCommandAsync<BsonDocument>(new BsonDocument("ping", 1));
         await using var next = new MongoDBChatHistoryProvider(
-            other, Options("cancel") with { PersistenceTimeout = TimeSpan.FromSeconds(20) });
-        await next.SaveMessagesAsync("cancel", [new ChatMessage(ChatRole.User, "y") { MessageId = "y" }]);
-        Assert.Equal(2, await next.ClearMessagesAsync("cancel"));
+            other, Options() with { PersistenceTimeout = TimeSpan.FromSeconds(20) });
+        await next.SaveMessagesAsync(new("cancel"), [new ChatMessage(ChatRole.User, "y") { MessageId = "y" }]);
+        Assert.Equal(2, await next.ClearMessagesAsync(new("cancel")));
     }
 
     [Theory]
@@ -278,25 +278,25 @@ public sealed class MongoDBChatHistoryTransactionTests : IAsyncLifetime
         settings.ReadConcern = new ReadConcern(level == "available" ? ReadConcernLevel.Available : ReadConcernLevel.Linearizable);
         using var client = new MongoClient(settings);
         IMongoCollection<BsonDocument> collection = client.GetDatabase(database).GetCollection<BsonDocument>("chat_history");
-        await using var provider = new MongoDBChatHistoryProvider(collection, Options("rc"));
+        await using var provider = new MongoDBChatHistoryProvider(collection, Options());
         await provider.EnsureIndexesAsync();
 
-        await provider.SaveMessagesAsync("rc", [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
+        await provider.SaveMessagesAsync(new("rc"), [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
 
-        Assert.Equal(1, await provider.ClearMessagesAsync("rc"));
+        Assert.Equal(1, await provider.ClearMessagesAsync(new("rc")));
     }
 
     [Fact]
     public async Task PartlyStoredBatchIsAConflict()
     {
         IMongoCollection<BsonDocument> collection = _db.Collection(CollectionName);
-        await using var provider = new MongoDBChatHistoryProvider(collection, Options("partial"));
+        await using var provider = new MongoDBChatHistoryProvider(collection, Options());
         await provider.EnsureIndexesAsync();
-        await provider.SaveMessagesAsync("partial", [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
+        await provider.SaveMessagesAsync(new("partial"), [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
 
         MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(
             () => provider.SaveMessagesAsync(
-                "partial",
+                new("partial"),
                 [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }, new ChatMessage(ChatRole.User, "b") { MessageId = "b" }]));
 
         Assert.Contains("partly stored", exception.Message, StringComparison.OrdinalIgnoreCase);
@@ -307,16 +307,16 @@ public sealed class MongoDBChatHistoryTransactionTests : IAsyncLifetime
     public async Task ClearIsAtomic()
     {
         IMongoCollection<BsonDocument> real = _db.Collection(CollectionName);
-        await using var setup = new MongoDBChatHistoryProvider(real, Options("clear"));
+        await using var setup = new MongoDBChatHistoryProvider(real, Options());
         await setup.EnsureIndexesAsync();
-        await setup.SaveMessagesAsync("clear", [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
+        await setup.SaveMessagesAsync(new("clear"), [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
         // Fail after the counter delete has run inside the transaction.
         var failure = new MongoClientException("injected failure");
         var injector = FaultInjector.Over(real).FailAfter("DeleteOneAsync", 1, failure);
-        await using var provider = new MongoDBChatHistoryProvider(injector.Collection, Options("clear"));
+        await using var provider = new MongoDBChatHistoryProvider(injector.Collection, Options());
 
         MongoDBPersistenceException exception =
-            await Assert.ThrowsAsync<MongoDBPersistenceException>(() => provider.ClearMessagesAsync("clear"));
+            await Assert.ThrowsAsync<MongoDBPersistenceException>(() => provider.ClearMessagesAsync(new("clear")));
 
         Assert.Same(failure, exception.InnerException);
         Assert.Equal(["FindAsync", "DeleteOneAsync"], injector.Calls);
@@ -328,9 +328,9 @@ public sealed class MongoDBChatHistoryTransactionTests : IAsyncLifetime
     public async Task ASaveCommittedWhileAClearIsInFlightIsNotStrandedAboveTheResetCounter()
     {
         IMongoCollection<BsonDocument> real = _db.Collection(CollectionName);
-        await using var seed = new MongoDBChatHistoryProvider(real, Options("race"));
+        await using var seed = new MongoDBChatHistoryProvider(real, Options());
         await seed.EnsureIndexesAsync();
-        await seed.SaveMessagesAsync("race", [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
+        await seed.SaveMessagesAsync(new("race"), [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
 
         // Hold the clear after its first delete (the counter delete, the transaction's first command), on its first
         // attempt only, while a save runs.
@@ -344,15 +344,15 @@ public sealed class MongoDBChatHistoryTransactionTests : IAsyncLifetime
                 clearHeld.SetResult();
                 await release.Task;
             });
-        await using var clearing = new MongoDBChatHistoryProvider(injector.Collection, Options("race"));
-        Task<long> clear = clearing.ClearMessagesAsync("race");
+        await using var clearing = new MongoDBChatHistoryProvider(injector.Collection, Options());
+        Task<long> clear = clearing.ClearMessagesAsync(new("race"));
         await HangGuard.WaitAsync(
             Task.WhenAny(clearHeld.Task, clear),
             "the clear to reach its held counter delete (DeleteOneAsync 1)");
         Assert.True(clearHeld.Task.IsCompleted, "the clear finished or failed before reaching the held counter delete");
 
-        await using var saving = new MongoDBChatHistoryProvider(real, Options("race"));
-        Task save = saving.SaveMessagesAsync("race", [new ChatMessage(ChatRole.User, "b") { MessageId = "b" }]);
+        await using var saving = new MongoDBChatHistoryProvider(real, Options());
+        Task save = saving.SaveMessagesAsync(new("race"), [new ChatMessage(ChatRole.User, "b") { MessageId = "b" }]);
         await Task.WhenAny(save, Task.Delay(500));
         release.SetResult();
         var elapsed = System.Diagnostics.Stopwatch.StartNew();
@@ -372,12 +372,12 @@ public sealed class MongoDBChatHistoryTransactionTests : IAsyncLifetime
     public async Task ClearOfALargeSessionFinishesWhileSavesKeepCommitting()
     {
         IMongoCollection<BsonDocument> real = _db.Collection(CollectionName);
-        await using var provider = new MongoDBChatHistoryProvider(real, Options("busy") with { MaxMessages = 10 });
+        await using var provider = new MongoDBChatHistoryProvider(real, Options() with { MaxMessages = 10 });
         await provider.EnsureIndexesAsync();
         for (int start = 0; start < 40_000; start += 5_000)
         {
             await provider.SaveMessagesAsync(
-                "busy",
+                new("busy"),
                 Enumerable.Range(start, 5_000).Select(i => new ChatMessage(ChatRole.User, $"m{i}") { MessageId = $"m{i}" }));
         }
 
@@ -386,18 +386,18 @@ public sealed class MongoDBChatHistoryTransactionTests : IAsyncLifetime
         using var stop = new CancellationTokenSource();
         Task saver = Task.Run(async () =>
         {
-            await using var writer = new MongoDBChatHistoryProvider(real, Options("busy"));
+            await using var writer = new MongoDBChatHistoryProvider(real, Options());
             while (!stop.IsCancellationRequested)
             {
-                await writer.SaveMessagesAsync("busy", [new ChatMessage(ChatRole.User, "live")]);
+                await writer.SaveMessagesAsync(new("busy"), [new ChatMessage(ChatRole.User, "live")]);
                 await Task.Delay(5);
             }
         });
         await using var clearing = new MongoDBChatHistoryProvider(
-            real, Options("busy") with { PersistenceTimeout = TimeSpan.FromSeconds(15) });
+            real, Options() with { PersistenceTimeout = TimeSpan.FromSeconds(15) });
         try
         {
-            Assert.True(await clearing.ClearMessagesAsync("busy") >= 40_000);
+            Assert.True(await clearing.ClearMessagesAsync(new("busy")) >= 40_000);
         }
         finally
         {
@@ -412,10 +412,10 @@ public sealed class MongoDBChatHistoryTransactionTests : IAsyncLifetime
     public async Task ACounterBehindTheStoredMessagesIsRepairedAndTheSaveSucceeds(string damage)
     {
         IMongoCollection<BsonDocument> collection = _db.Collection(CollectionName);
-        await using var provider = new MongoDBChatHistoryProvider(collection, Options("repair"));
+        await using var provider = new MongoDBChatHistoryProvider(collection, Options());
         await provider.EnsureIndexesAsync();
         await provider.SaveMessagesAsync(
-            "repair",
+            new("repair"),
             [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }, new ChatMessage(ChatRole.User, "b") { MessageId = "b" }, new ChatMessage(ChatRole.User, "c") { MessageId = "c" }]);
         FilterDefinition<BsonDocument> counter = Builders<BsonDocument>.Filter.Eq("_kind", "sequence");
         if (damage == "deleted")
@@ -428,24 +428,23 @@ public sealed class MongoDBChatHistoryTransactionTests : IAsyncLifetime
         }
 
         await provider.SaveMessagesAsync(
-            "repair",
+            new("repair"),
             [new ChatMessage(ChatRole.User, "d") { MessageId = "d" }, new ChatMessage(ChatRole.User, "e") { MessageId = "e" }]);
 
         Assert.Equal(
             ["a", "b", "c", "d", "e"],
-            (await provider.GetMessagesAsync("repair")).Select(m => m.MessageId));
+            (await provider.GetMessagesAsync(new("repair"))).Select(m => m.MessageId));
         List<BsonDocument> stored = await collection.Find(Builders<BsonDocument>.Filter.Eq("_kind", "message"))
             .Sort(Builders<BsonDocument>.Sort.Ascending("sequence")).ToListAsync();
         Assert.Equal([1L, 2, 3, 4, 5], stored.Select(d => d["sequence"].ToInt64()));
         Assert.Equal(5L, (await collection.Find(counter).SingleAsync())["sequence"].ToInt64());
     }
 
-    private static MongoDBChatHistoryProviderOptions Options(string sessionId) =>
+    private static MongoDBChatHistoryProviderOptions Options() =>
         new()
         {
             ApplicationId = "integration-history",
             AgentId = "history-agent",
-            SessionId = sessionId,
             MaxMessages = 100,
             Retention = TimeSpan.FromDays(1),
         };

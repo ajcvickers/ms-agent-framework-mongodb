@@ -14,6 +14,7 @@ const MongoDB.AgentFramework.MongoDBRAGProviderOptions.MaxNumCandidates = 10000 
 const MongoDB.AgentFramework.MongoDBRAGProviderOptions.MaxRerankCandidates = 1000 -> int
 const MongoDB.AgentFramework.MongoDBRAGProviderOptions.MaxSearchTextFieldNames = 20 -> int
 const MongoDB.AgentFramework.MongoDBRAGProviderOptions.MaxTopK = 1000 -> int
+MongoDB.AgentFramework.MongoDBAgentSessionExtensions
 MongoDB.AgentFramework.MongoDBAgentSessionPage
 MongoDB.AgentFramework.MongoDBAgentSessionPage.<Clone>$() -> MongoDB.AgentFramework.MongoDBAgentSessionPage!
 MongoDB.AgentFramework.MongoDBAgentSessionPage.ContinuationToken.get -> string?
@@ -39,12 +40,12 @@ MongoDB.AgentFramework.MongoDBAgentSessionRecord.UpdatedAt.init -> void
 MongoDB.AgentFramework.MongoDBAgentSessionRecord.Version.get -> string!
 MongoDB.AgentFramework.MongoDBAgentSessionRecord.Version.init -> void
 MongoDB.AgentFramework.MongoDBAgentSessionStore
-MongoDB.AgentFramework.MongoDBAgentSessionStore.CreateAsync(string! sessionId, Microsoft.Agents.AI.AgentSession! session, Microsoft.Agents.AI.AIAgent! agent, System.DateTimeOffset? expiresAt = null, System.Text.Json.JsonSerializerOptions? serializerOptions = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBAgentSessionRecord!>!
-MongoDB.AgentFramework.MongoDBAgentSessionStore.DeleteAsync(string! sessionId, string? expectedVersion = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+MongoDB.AgentFramework.MongoDBAgentSessionStore.CreateAsync(MongoDB.AgentFramework.MongoDBSessionIdentity! identity, Microsoft.Agents.AI.AgentSession! session, Microsoft.Agents.AI.AIAgent! agent, System.DateTimeOffset? expiresAt = null, System.Text.Json.JsonSerializerOptions? serializerOptions = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBAgentSessionRecord!>!
+MongoDB.AgentFramework.MongoDBAgentSessionStore.DeleteAsync(MongoDB.AgentFramework.MongoDBSessionIdentity! identity, string? expectedVersion = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 MongoDB.AgentFramework.MongoDBAgentSessionStore.DisposeAsync() -> System.Threading.Tasks.ValueTask
 MongoDB.AgentFramework.MongoDBAgentSessionStore.EnsureIndexesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<string!>!>!
-MongoDB.AgentFramework.MongoDBAgentSessionStore.GetAsync(string! sessionId, Microsoft.Agents.AI.AIAgent! agent, System.Text.Json.JsonSerializerOptions? serializerOptions = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBAgentSessionRecord?>!
-MongoDB.AgentFramework.MongoDBAgentSessionStore.ListAsync(int limit, string? continuationToken = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBAgentSessionPage!>!
+MongoDB.AgentFramework.MongoDBAgentSessionStore.GetAsync(MongoDB.AgentFramework.MongoDBSessionIdentity! identity, Microsoft.Agents.AI.AIAgent! agent, System.Text.Json.JsonSerializerOptions? serializerOptions = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBAgentSessionRecord?>!
+MongoDB.AgentFramework.MongoDBAgentSessionStore.ListAsync(string? userId, string? tenantId = null, int limit = 50, string? continuationToken = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBAgentSessionPage!>!
 MongoDB.AgentFramework.MongoDBAgentSessionStore.MongoDBAgentSessionStore(MongoDB.Driver.IMongoClient! client, string! databaseName, string! collectionName, MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions! options) -> void
 MongoDB.AgentFramework.MongoDBAgentSessionStore.MongoDBAgentSessionStore(MongoDB.Driver.IMongoClient! client, string! databaseName, string! collectionName, MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions! options, Microsoft.Extensions.Logging.ILogger<MongoDB.AgentFramework.MongoDBAgentSessionStore!>? logger) -> void
 MongoDB.AgentFramework.MongoDBAgentSessionStore.MongoDBAgentSessionStore(MongoDB.Driver.IMongoCollection<MongoDB.Bson.BsonDocument!>! collection, MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions! options) -> void
@@ -54,7 +55,7 @@ MongoDB.AgentFramework.MongoDBAgentSessionStore.MongoDBAgentSessionStore(MongoDB
 MongoDB.AgentFramework.MongoDBAgentSessionStore.MongoDBAgentSessionStore(string! connectionString, string! databaseName, string! collectionName, MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions! options) -> void
 MongoDB.AgentFramework.MongoDBAgentSessionStore.MongoDBAgentSessionStore(string! connectionString, string! databaseName, string! collectionName, MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions! options, Microsoft.Extensions.Logging.ILogger<MongoDB.AgentFramework.MongoDBAgentSessionStore!>? logger) -> void
 MongoDB.AgentFramework.MongoDBAgentSessionStore.OwnsClient.get -> bool
-MongoDB.AgentFramework.MongoDBAgentSessionStore.SetAsync(string! sessionId, Microsoft.Agents.AI.AgentSession! session, Microsoft.Agents.AI.AIAgent! agent, string? expectedVersion = null, System.DateTimeOffset? expiresAt = null, System.Text.Json.JsonSerializerOptions? serializerOptions = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBAgentSessionRecord!>!
+MongoDB.AgentFramework.MongoDBAgentSessionStore.SetAsync(MongoDB.AgentFramework.MongoDBSessionIdentity! identity, Microsoft.Agents.AI.AgentSession! session, Microsoft.Agents.AI.AIAgent! agent, string? expectedVersion = null, System.DateTimeOffset? expiresAt = null, System.Text.Json.JsonSerializerOptions? serializerOptions = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBAgentSessionRecord!>!
 MongoDB.AgentFramework.MongoDBAgentSessionStore.ValidateIndexesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions
 MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions.<Clone>$() -> MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions!
@@ -70,10 +71,6 @@ MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions.PersistenceTimeout.get ->
 MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions.PersistenceTimeout.init -> void
 MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions.RetrievalTimeout.get -> System.TimeSpan?
 MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions.RetrievalTimeout.init -> void
-MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions.TenantId.get -> string?
-MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions.TenantId.init -> void
-MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions.UserId.get -> string?
-MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions.UserId.init -> void
 MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions.Validate() -> void
 MongoDB.AgentFramework.MongoDBAgentSessionSummary
 MongoDB.AgentFramework.MongoDBAgentSessionSummary.<Clone>$() -> MongoDB.AgentFramework.MongoDBAgentSessionSummary!
@@ -93,10 +90,10 @@ MongoDB.AgentFramework.MongoDBCapabilityException
 MongoDB.AgentFramework.MongoDBCapabilityException.MongoDBCapabilityException(string! message) -> void
 MongoDB.AgentFramework.MongoDBCapabilityException.MongoDBCapabilityException(string! message, System.Exception! innerException) -> void
 MongoDB.AgentFramework.MongoDBChatHistoryProvider
-MongoDB.AgentFramework.MongoDBChatHistoryProvider.ClearMessagesAsync(string! sessionId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<long>!
+MongoDB.AgentFramework.MongoDBChatHistoryProvider.ClearMessagesAsync(MongoDB.AgentFramework.MongoDBSessionIdentity! identity, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<long>!
 MongoDB.AgentFramework.MongoDBChatHistoryProvider.DisposeAsync() -> System.Threading.Tasks.ValueTask
 MongoDB.AgentFramework.MongoDBChatHistoryProvider.EnsureIndexesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<string!>!>!
-MongoDB.AgentFramework.MongoDBChatHistoryProvider.GetMessagesAsync(string! sessionId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Microsoft.Extensions.AI.ChatMessage!>!>!
+MongoDB.AgentFramework.MongoDBChatHistoryProvider.GetMessagesAsync(MongoDB.AgentFramework.MongoDBSessionIdentity! identity, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Microsoft.Extensions.AI.ChatMessage!>!>!
 MongoDB.AgentFramework.MongoDBChatHistoryProvider.MongoDBChatHistoryProvider(MongoDB.Driver.IMongoClient! client, string! databaseName, string! collectionName, MongoDB.AgentFramework.MongoDBChatHistoryProviderOptions! options) -> void
 MongoDB.AgentFramework.MongoDBChatHistoryProvider.MongoDBChatHistoryProvider(MongoDB.Driver.IMongoClient! client, string! databaseName, string! collectionName, MongoDB.AgentFramework.MongoDBChatHistoryProviderOptions! options, Microsoft.Extensions.Logging.ILogger<MongoDB.AgentFramework.MongoDBChatHistoryProvider!>? logger) -> void
 MongoDB.AgentFramework.MongoDBChatHistoryProvider.MongoDBChatHistoryProvider(MongoDB.Driver.IMongoCollection<MongoDB.Bson.BsonDocument!>! collection, MongoDB.AgentFramework.MongoDBChatHistoryProviderOptions! options) -> void
@@ -106,7 +103,7 @@ MongoDB.AgentFramework.MongoDBChatHistoryProvider.MongoDBChatHistoryProvider(Mon
 MongoDB.AgentFramework.MongoDBChatHistoryProvider.MongoDBChatHistoryProvider(string! connectionString, string! databaseName, string! collectionName, MongoDB.AgentFramework.MongoDBChatHistoryProviderOptions! options) -> void
 MongoDB.AgentFramework.MongoDBChatHistoryProvider.MongoDBChatHistoryProvider(string! connectionString, string! databaseName, string! collectionName, MongoDB.AgentFramework.MongoDBChatHistoryProviderOptions! options, Microsoft.Extensions.Logging.ILogger<MongoDB.AgentFramework.MongoDBChatHistoryProvider!>? logger) -> void
 MongoDB.AgentFramework.MongoDBChatHistoryProvider.OwnsClient.get -> bool
-MongoDB.AgentFramework.MongoDBChatHistoryProvider.SaveMessagesAsync(string! sessionId, System.Collections.Generic.IEnumerable<Microsoft.Extensions.AI.ChatMessage!>! messages, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+MongoDB.AgentFramework.MongoDBChatHistoryProvider.SaveMessagesAsync(MongoDB.AgentFramework.MongoDBSessionIdentity! identity, System.Collections.Generic.IEnumerable<Microsoft.Extensions.AI.ChatMessage!>! messages, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 MongoDB.AgentFramework.MongoDBChatHistoryProvider.ValidateIndexesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 MongoDB.AgentFramework.MongoDBChatHistoryProviderOptions
 MongoDB.AgentFramework.MongoDBChatHistoryProviderOptions.<Clone>$() -> MongoDB.AgentFramework.MongoDBChatHistoryProviderOptions!
@@ -128,14 +125,10 @@ MongoDB.AgentFramework.MongoDBChatHistoryProviderOptions.Retention.get -> System
 MongoDB.AgentFramework.MongoDBChatHistoryProviderOptions.Retention.init -> void
 MongoDB.AgentFramework.MongoDBChatHistoryProviderOptions.RetrievalTimeout.get -> System.TimeSpan?
 MongoDB.AgentFramework.MongoDBChatHistoryProviderOptions.RetrievalTimeout.init -> void
-MongoDB.AgentFramework.MongoDBChatHistoryProviderOptions.SessionId.get -> string!
-MongoDB.AgentFramework.MongoDBChatHistoryProviderOptions.SessionId.init -> void
 MongoDB.AgentFramework.MongoDBChatHistoryProviderOptions.StoreInputRequestMessageFilter.get -> System.Func<System.Collections.Generic.IEnumerable<Microsoft.Extensions.AI.ChatMessage!>!, System.Collections.Generic.IEnumerable<Microsoft.Extensions.AI.ChatMessage!>!>?
 MongoDB.AgentFramework.MongoDBChatHistoryProviderOptions.StoreInputRequestMessageFilter.init -> void
 MongoDB.AgentFramework.MongoDBChatHistoryProviderOptions.StoreInputResponseMessageFilter.get -> System.Func<System.Collections.Generic.IEnumerable<Microsoft.Extensions.AI.ChatMessage!>!, System.Collections.Generic.IEnumerable<Microsoft.Extensions.AI.ChatMessage!>!>?
 MongoDB.AgentFramework.MongoDBChatHistoryProviderOptions.StoreInputResponseMessageFilter.init -> void
-MongoDB.AgentFramework.MongoDBChatHistoryProviderOptions.TenantId.get -> string?
-MongoDB.AgentFramework.MongoDBChatHistoryProviderOptions.TenantId.init -> void
 MongoDB.AgentFramework.MongoDBChatHistoryProviderOptions.Validate() -> void
 MongoDB.AgentFramework.MongoDBCheckpointPage
 MongoDB.AgentFramework.MongoDBCheckpointPage.<Clone>$() -> MongoDB.AgentFramework.MongoDBCheckpointPage!
@@ -217,12 +210,12 @@ MongoDB.AgentFramework.MongoDBCheckpointSummary.SessionId.init -> void
 MongoDB.AgentFramework.MongoDBConcurrencyException
 MongoDB.AgentFramework.MongoDBConcurrencyException.MongoDBConcurrencyException(string! message) -> void
 MongoDB.AgentFramework.MongoDBConcurrencyException.MongoDBConcurrencyException(string! message, System.Exception! innerException) -> void
-MongoDB.AgentFramework.MongoDBConnectionException
-MongoDB.AgentFramework.MongoDBConnectionException.MongoDBConnectionException(string! message) -> void
-MongoDB.AgentFramework.MongoDBConnectionException.MongoDBConnectionException(string! message, System.Exception! innerException) -> void
 MongoDB.AgentFramework.MongoDBConfigurationException
 MongoDB.AgentFramework.MongoDBConfigurationException.MongoDBConfigurationException(string! message) -> void
 MongoDB.AgentFramework.MongoDBConfigurationException.MongoDBConfigurationException(string! message, System.Exception! innerException) -> void
+MongoDB.AgentFramework.MongoDBConnectionException
+MongoDB.AgentFramework.MongoDBConnectionException.MongoDBConnectionException(string! message) -> void
+MongoDB.AgentFramework.MongoDBConnectionException.MongoDBConnectionException(string! message, System.Exception! innerException) -> void
 MongoDB.AgentFramework.MongoDBEmbeddingException
 MongoDB.AgentFramework.MongoDBEmbeddingException.MongoDBEmbeddingException(string! message) -> void
 MongoDB.AgentFramework.MongoDBEmbeddingException.MongoDBEmbeddingException(string! message, System.Exception! innerException) -> void
@@ -300,17 +293,19 @@ MongoDB.AgentFramework.MongoDBMemoryMetadata.ApplicationId.get -> string?
 MongoDB.AgentFramework.MongoDBMemoryMetadata.ApplicationId.init -> void
 MongoDB.AgentFramework.MongoDBMemoryMetadata.CreatedAt.get -> System.DateTimeOffset
 MongoDB.AgentFramework.MongoDBMemoryMetadata.CreatedAt.init -> void
-MongoDB.AgentFramework.MongoDBMemoryMetadata.Deconstruct(out string! MemoryId, out string! Role, out System.DateTimeOffset CreatedAt, out string? ApplicationId, out string? AgentId, out string? UserId, out string? SessionId, out System.DateTimeOffset? ExpiresAt) -> void
+MongoDB.AgentFramework.MongoDBMemoryMetadata.Deconstruct(out string! MemoryId, out string! Role, out System.DateTimeOffset CreatedAt, out string? ApplicationId, out string? AgentId, out string? UserId, out string? SessionId, out string? TenantId, out System.DateTimeOffset? ExpiresAt) -> void
 MongoDB.AgentFramework.MongoDBMemoryMetadata.Equals(MongoDB.AgentFramework.MongoDBMemoryMetadata? other) -> bool
 MongoDB.AgentFramework.MongoDBMemoryMetadata.ExpiresAt.get -> System.DateTimeOffset?
 MongoDB.AgentFramework.MongoDBMemoryMetadata.ExpiresAt.init -> void
 MongoDB.AgentFramework.MongoDBMemoryMetadata.MemoryId.get -> string!
 MongoDB.AgentFramework.MongoDBMemoryMetadata.MemoryId.init -> void
-MongoDB.AgentFramework.MongoDBMemoryMetadata.MongoDBMemoryMetadata(string! MemoryId, string! Role, System.DateTimeOffset CreatedAt, string? ApplicationId, string? AgentId, string? UserId, string? SessionId, System.DateTimeOffset? ExpiresAt) -> void
+MongoDB.AgentFramework.MongoDBMemoryMetadata.MongoDBMemoryMetadata(string! MemoryId, string! Role, System.DateTimeOffset CreatedAt, string? ApplicationId, string? AgentId, string? UserId, string? SessionId, string? TenantId, System.DateTimeOffset? ExpiresAt) -> void
 MongoDB.AgentFramework.MongoDBMemoryMetadata.Role.get -> string!
 MongoDB.AgentFramework.MongoDBMemoryMetadata.Role.init -> void
 MongoDB.AgentFramework.MongoDBMemoryMetadata.SessionId.get -> string?
 MongoDB.AgentFramework.MongoDBMemoryMetadata.SessionId.init -> void
+MongoDB.AgentFramework.MongoDBMemoryMetadata.TenantId.get -> string?
+MongoDB.AgentFramework.MongoDBMemoryMetadata.TenantId.init -> void
 MongoDB.AgentFramework.MongoDBMemoryMetadata.UserId.get -> string?
 MongoDB.AgentFramework.MongoDBMemoryMetadata.UserId.init -> void
 MongoDB.AgentFramework.MongoDBMemoryMetadataPage
@@ -329,19 +324,23 @@ MongoDB.AgentFramework.MongoDBMemoryProvider.DeleteByIdAsync(string! memoryId, M
 MongoDB.AgentFramework.MongoDBMemoryProvider.DisposeAsync() -> System.Threading.Tasks.ValueTask
 MongoDB.AgentFramework.MongoDBMemoryProvider.EnsureVectorSearchIndexAsync(bool waitUntilReady = false, System.TimeSpan? timeout = null, System.TimeSpan? pollInterval = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<string!>!
 MongoDB.AgentFramework.MongoDBMemoryProvider.ListAsync(MongoDB.AgentFramework.MongoDBMemoryScope! scope, int pageSize = 50, string? cursor = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBMemoryMetadataPage!>!
-MongoDB.AgentFramework.MongoDBMemoryProvider.MongoDBMemoryProvider(MongoDB.Driver.IMongoClient! client, string! databaseName, string! collectionName, Microsoft.Extensions.AI.IEmbeddingGenerator<string!, Microsoft.Extensions.AI.Embedding<float>!>! embeddingGenerator, int vectorDimensions, System.Func<Microsoft.Agents.AI.AgentSession?, MongoDB.AgentFramework.MongoDBMemoryProvider.State!>! stateFactory, MongoDB.AgentFramework.MongoDBMemoryProviderOptions? options = null, Microsoft.Extensions.Logging.ILogger<MongoDB.AgentFramework.MongoDBMemoryProvider!>? logger = null) -> void
-MongoDB.AgentFramework.MongoDBMemoryProvider.MongoDBMemoryProvider(MongoDB.Driver.IMongoCollection<MongoDB.Bson.BsonDocument!>! collection, Microsoft.Extensions.AI.IEmbeddingGenerator<string!, Microsoft.Extensions.AI.Embedding<float>!>! embeddingGenerator, int vectorDimensions, System.Func<Microsoft.Agents.AI.AgentSession?, MongoDB.AgentFramework.MongoDBMemoryProvider.State!>! stateFactory, MongoDB.AgentFramework.MongoDBMemoryProviderOptions? options = null, Microsoft.Extensions.Logging.ILogger<MongoDB.AgentFramework.MongoDBMemoryProvider!>? logger = null) -> void
-MongoDB.AgentFramework.MongoDBMemoryProvider.MongoDBMemoryProvider(MongoDB.Driver.IMongoDatabase! database, string! collectionName, Microsoft.Extensions.AI.IEmbeddingGenerator<string!, Microsoft.Extensions.AI.Embedding<float>!>! embeddingGenerator, int vectorDimensions, System.Func<Microsoft.Agents.AI.AgentSession?, MongoDB.AgentFramework.MongoDBMemoryProvider.State!>! stateFactory, MongoDB.AgentFramework.MongoDBMemoryProviderOptions? options = null, Microsoft.Extensions.Logging.ILogger<MongoDB.AgentFramework.MongoDBMemoryProvider!>? logger = null) -> void
-MongoDB.AgentFramework.MongoDBMemoryProvider.MongoDBMemoryProvider(string! connectionString, string! databaseName, string! collectionName, Microsoft.Extensions.AI.IEmbeddingGenerator<string!, Microsoft.Extensions.AI.Embedding<float>!>! embeddingGenerator, int vectorDimensions, System.Func<Microsoft.Agents.AI.AgentSession?, MongoDB.AgentFramework.MongoDBMemoryProvider.State!>! stateFactory, MongoDB.AgentFramework.MongoDBMemoryProviderOptions? options = null, Microsoft.Extensions.Logging.ILogger<MongoDB.AgentFramework.MongoDBMemoryProvider!>? logger = null) -> void
+MongoDB.AgentFramework.MongoDBMemoryProvider.MongoDBMemoryProvider(MongoDB.Driver.IMongoClient! client, string! databaseName, string! collectionName, Microsoft.Extensions.AI.IEmbeddingGenerator<string!, Microsoft.Extensions.AI.Embedding<float>!>! embeddingGenerator, int vectorDimensions, MongoDB.AgentFramework.MongoDBMemoryProviderOptions! options, Microsoft.Extensions.Logging.ILogger<MongoDB.AgentFramework.MongoDBMemoryProvider!>? logger = null) -> void
+MongoDB.AgentFramework.MongoDBMemoryProvider.MongoDBMemoryProvider(MongoDB.Driver.IMongoCollection<MongoDB.Bson.BsonDocument!>! collection, Microsoft.Extensions.AI.IEmbeddingGenerator<string!, Microsoft.Extensions.AI.Embedding<float>!>! embeddingGenerator, int vectorDimensions, MongoDB.AgentFramework.MongoDBMemoryProviderOptions! options, Microsoft.Extensions.Logging.ILogger<MongoDB.AgentFramework.MongoDBMemoryProvider!>? logger = null) -> void
+MongoDB.AgentFramework.MongoDBMemoryProvider.MongoDBMemoryProvider(MongoDB.Driver.IMongoDatabase! database, string! collectionName, Microsoft.Extensions.AI.IEmbeddingGenerator<string!, Microsoft.Extensions.AI.Embedding<float>!>! embeddingGenerator, int vectorDimensions, MongoDB.AgentFramework.MongoDBMemoryProviderOptions! options, Microsoft.Extensions.Logging.ILogger<MongoDB.AgentFramework.MongoDBMemoryProvider!>? logger = null) -> void
+MongoDB.AgentFramework.MongoDBMemoryProvider.MongoDBMemoryProvider(string! connectionString, string! databaseName, string! collectionName, Microsoft.Extensions.AI.IEmbeddingGenerator<string!, Microsoft.Extensions.AI.Embedding<float>!>! embeddingGenerator, int vectorDimensions, MongoDB.AgentFramework.MongoDBMemoryProviderOptions! options, Microsoft.Extensions.Logging.ILogger<MongoDB.AgentFramework.MongoDBMemoryProvider!>? logger = null) -> void
 MongoDB.AgentFramework.MongoDBMemoryProvider.OwnsClient.get -> bool
 MongoDB.AgentFramework.MongoDBMemoryProvider.SearchAsync(string! query, MongoDB.AgentFramework.MongoDBMemoryScope! scope, int? maxResults = null, bool? exact = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<MongoDB.AgentFramework.MongoDBMemorySearchResult!>!>!
 MongoDB.AgentFramework.MongoDBMemoryProvider.State
 MongoDB.AgentFramework.MongoDBMemoryProvider.State.SearchScope.get -> MongoDB.AgentFramework.MongoDBMemoryScope!
-MongoDB.AgentFramework.MongoDBMemoryProvider.State.State(MongoDB.AgentFramework.MongoDBMemoryScope! searchScope, MongoDB.AgentFramework.MongoDBMemoryScope? storageScope = null) -> void
+MongoDB.AgentFramework.MongoDBMemoryProvider.State.State(MongoDB.AgentFramework.MongoDBMemoryScope! storageScope, MongoDB.AgentFramework.MongoDBMemoryScope? searchScope = null) -> void
 MongoDB.AgentFramework.MongoDBMemoryProvider.State.StorageScope.get -> MongoDB.AgentFramework.MongoDBMemoryScope!
 MongoDB.AgentFramework.MongoDBMemoryProvider.StoreAsync(System.Collections.Generic.IEnumerable<Microsoft.Extensions.AI.ChatMessage!>! messages, MongoDB.AgentFramework.MongoDBMemoryScope! scope, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
 MongoDB.AgentFramework.MongoDBMemoryProvider.ValidateVectorSearchIndexAsync(bool requireReady = true, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions
+MongoDB.AgentFramework.MongoDBMemoryProviderOptions.AgentId.get -> string?
+MongoDB.AgentFramework.MongoDBMemoryProviderOptions.AgentId.set -> void
+MongoDB.AgentFramework.MongoDBMemoryProviderOptions.ApplicationId.get -> string?
+MongoDB.AgentFramework.MongoDBMemoryProviderOptions.ApplicationId.set -> void
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.ContextPrompt.get -> string!
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.ContextPrompt.set -> void
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.DiagnoseEmptySearch.get -> bool
@@ -369,6 +368,8 @@ MongoDB.AgentFramework.MongoDBMemoryProviderOptions.SearchInputMessageFilter.get
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.SearchInputMessageFilter.set -> void
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.Similarity.get -> string!
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.Similarity.set -> void
+MongoDB.AgentFramework.MongoDBMemoryProviderOptions.StateFactory.get -> System.Func<Microsoft.Agents.AI.AgentSession?, MongoDB.AgentFramework.MongoDBMemoryProvider.State!>?
+MongoDB.AgentFramework.MongoDBMemoryProviderOptions.StateFactory.set -> void
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.StorageInputRequestMessageFilter.get -> System.Func<System.Collections.Generic.IEnumerable<Microsoft.Extensions.AI.ChatMessage!>!, System.Collections.Generic.IEnumerable<Microsoft.Extensions.AI.ChatMessage!>!>?
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.StorageInputRequestMessageFilter.set -> void
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.StorageInputResponseMessageFilter.get -> System.Func<System.Collections.Generic.IEnumerable<Microsoft.Extensions.AI.ChatMessage!>!, System.Collections.Generic.IEnumerable<Microsoft.Extensions.AI.ChatMessage!>!>?
@@ -379,8 +380,9 @@ MongoDB.AgentFramework.MongoDBMemoryProviderOptions.VectorFieldName.set -> void
 MongoDB.AgentFramework.MongoDBMemoryScope
 MongoDB.AgentFramework.MongoDBMemoryScope.AgentId.get -> string?
 MongoDB.AgentFramework.MongoDBMemoryScope.ApplicationId.get -> string?
-MongoDB.AgentFramework.MongoDBMemoryScope.MongoDBMemoryScope(string? applicationId = null, string? agentId = null, string? userId = null, string? sessionId = null) -> void
+MongoDB.AgentFramework.MongoDBMemoryScope.MongoDBMemoryScope(string? applicationId = null, string? agentId = null, string? userId = null, string? sessionId = null, string? tenantId = null) -> void
 MongoDB.AgentFramework.MongoDBMemoryScope.SessionId.get -> string?
+MongoDB.AgentFramework.MongoDBMemoryScope.TenantId.get -> string?
 MongoDB.AgentFramework.MongoDBMemoryScope.UserId.get -> string?
 MongoDB.AgentFramework.MongoDBMemoryScope.WithSession(string? sessionId) -> MongoDB.AgentFramework.MongoDBMemoryScope!
 MongoDB.AgentFramework.MongoDBMemorySearchResult
@@ -532,6 +534,13 @@ MongoDB.AgentFramework.MongoDBSearchMode.FullText = 2 -> MongoDB.AgentFramework.
 MongoDB.AgentFramework.MongoDBSearchMode.HybridRrf = 3 -> MongoDB.AgentFramework.MongoDBSearchMode
 MongoDB.AgentFramework.MongoDBSearchMode.VectorAnn = 0 -> MongoDB.AgentFramework.MongoDBSearchMode
 MongoDB.AgentFramework.MongoDBSearchMode.VectorEnn = 1 -> MongoDB.AgentFramework.MongoDBSearchMode
+MongoDB.AgentFramework.MongoDBSessionIdentity
+MongoDB.AgentFramework.MongoDBSessionIdentity.<Clone>$() -> MongoDB.AgentFramework.MongoDBSessionIdentity!
+MongoDB.AgentFramework.MongoDBSessionIdentity.Equals(MongoDB.AgentFramework.MongoDBSessionIdentity? other) -> bool
+MongoDB.AgentFramework.MongoDBSessionIdentity.MongoDBSessionIdentity(string! sessionId, string? userId = null, string? tenantId = null) -> void
+MongoDB.AgentFramework.MongoDBSessionIdentity.SessionId.get -> string!
+MongoDB.AgentFramework.MongoDBSessionIdentity.TenantId.get -> string?
+MongoDB.AgentFramework.MongoDBSessionIdentity.UserId.get -> string?
 MongoDB.AgentFramework.MongoDBTimeoutException
 MongoDB.AgentFramework.MongoDBTimeoutException.MongoDBTimeoutException(string! message, System.Exception! innerException) -> void
 MongoDB.AgentFramework.MongoDBVectorSearchIndexDefinition
@@ -597,9 +606,14 @@ override MongoDB.AgentFramework.MongoDBRAGResult.ToString() -> string!
 override MongoDB.AgentFramework.MongoDBSearchIndexDefinition.Equals(object? obj) -> bool
 override MongoDB.AgentFramework.MongoDBSearchIndexDefinition.GetHashCode() -> int
 override MongoDB.AgentFramework.MongoDBSearchIndexDefinition.ToString() -> string!
+override MongoDB.AgentFramework.MongoDBSessionIdentity.Equals(object? obj) -> bool
+override MongoDB.AgentFramework.MongoDBSessionIdentity.GetHashCode() -> int
+override MongoDB.AgentFramework.MongoDBSessionIdentity.ToString() -> string!
 override MongoDB.AgentFramework.MongoDBVectorSearchIndexDefinition.Equals(object? obj) -> bool
 override MongoDB.AgentFramework.MongoDBVectorSearchIndexDefinition.GetHashCode() -> int
 override MongoDB.AgentFramework.MongoDBVectorSearchIndexDefinition.ToString() -> string!
+static MongoDB.AgentFramework.MongoDBAgentSessionExtensions.GetMongoDBIdentity(this Microsoft.Agents.AI.AgentSession! session) -> MongoDB.AgentFramework.MongoDBSessionIdentity?
+static MongoDB.AgentFramework.MongoDBAgentSessionExtensions.SetMongoDBIdentity(this Microsoft.Agents.AI.AgentSession! session, MongoDB.AgentFramework.MongoDBSessionIdentity! identity) -> void
 static MongoDB.AgentFramework.MongoDBAgentSessionPage.operator !=(MongoDB.AgentFramework.MongoDBAgentSessionPage? left, MongoDB.AgentFramework.MongoDBAgentSessionPage? right) -> bool
 static MongoDB.AgentFramework.MongoDBAgentSessionPage.operator ==(MongoDB.AgentFramework.MongoDBAgentSessionPage? left, MongoDB.AgentFramework.MongoDBAgentSessionPage? right) -> bool
 static MongoDB.AgentFramework.MongoDBAgentSessionRecord.operator !=(MongoDB.AgentFramework.MongoDBAgentSessionRecord? left, MongoDB.AgentFramework.MongoDBAgentSessionRecord? right) -> bool
@@ -640,6 +654,8 @@ static MongoDB.AgentFramework.MongoDBRAGResult.operator !=(MongoDB.AgentFramewor
 static MongoDB.AgentFramework.MongoDBRAGResult.operator ==(MongoDB.AgentFramework.MongoDBRAGResult? left, MongoDB.AgentFramework.MongoDBRAGResult? right) -> bool
 static MongoDB.AgentFramework.MongoDBSearchIndexDefinition.operator !=(MongoDB.AgentFramework.MongoDBSearchIndexDefinition? left, MongoDB.AgentFramework.MongoDBSearchIndexDefinition? right) -> bool
 static MongoDB.AgentFramework.MongoDBSearchIndexDefinition.operator ==(MongoDB.AgentFramework.MongoDBSearchIndexDefinition? left, MongoDB.AgentFramework.MongoDBSearchIndexDefinition? right) -> bool
+static MongoDB.AgentFramework.MongoDBSessionIdentity.operator !=(MongoDB.AgentFramework.MongoDBSessionIdentity? left, MongoDB.AgentFramework.MongoDBSessionIdentity? right) -> bool
+static MongoDB.AgentFramework.MongoDBSessionIdentity.operator ==(MongoDB.AgentFramework.MongoDBSessionIdentity? left, MongoDB.AgentFramework.MongoDBSessionIdentity? right) -> bool
 static MongoDB.AgentFramework.MongoDBVectorSearchIndexDefinition.operator !=(MongoDB.AgentFramework.MongoDBVectorSearchIndexDefinition? left, MongoDB.AgentFramework.MongoDBVectorSearchIndexDefinition? right) -> bool
 static MongoDB.AgentFramework.MongoDBVectorSearchIndexDefinition.operator ==(MongoDB.AgentFramework.MongoDBVectorSearchIndexDefinition? left, MongoDB.AgentFramework.MongoDBVectorSearchIndexDefinition? right) -> bool
 static readonly MongoDB.AgentFramework.MongoDBIndexComparison.Compatible -> MongoDB.AgentFramework.MongoDBIndexComparison!

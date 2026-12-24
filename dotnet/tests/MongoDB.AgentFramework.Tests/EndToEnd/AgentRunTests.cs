@@ -19,6 +19,9 @@ namespace MongoDB.AgentFramework.Tests.EndToEnd;
 [FreshDatabase("Its tests create a history index or a vector search index and wait for it.")]
 public sealed class AgentRunTests : IAsyncLifetime
 {
+    // Memory needs a user, so every run has one.
+    private static readonly MongoDBSessionIdentity Conversation = new("session-a", "user-a");
+
     private static readonly TimeSpan IndexReadyTimeout = TimeSpan.FromMinutes(2);
 
     private RealDatabase _db = null!;
@@ -50,8 +53,6 @@ public sealed class AgentRunTests : IAsyncLifetime
         {
             ApplicationId = "end-to-end",
             AgentId = "history-agent",
-            // The provider takes its session id from options, so one instance serves one conversation.
-            SessionId = "session-a",
         };
         await using var history = new MongoDBChatHistoryProvider(collection, options);
         await history.EnsureIndexesAsync();
@@ -61,6 +62,7 @@ public sealed class AgentRunTests : IAsyncLifetime
             chatClient,
             new ChatClientAgentOptions { ChatHistoryProvider = history });
         AgentSession session = await agent.CreateSessionAsync();
+        session.SetMongoDBIdentity(Conversation);
 
         await agent.RunAsync("first question", session);
         await agent.RunAsync("second question", session);
@@ -90,7 +92,6 @@ public sealed class AgentRunTests : IAsyncLifetime
             {
                 ApplicationId = "end-to-end",
                 AgentId = "history-agent",
-                SessionId = "session-tools",
             });
         await history.EnsureIndexesAsync();
 
@@ -111,6 +112,7 @@ public sealed class AgentRunTests : IAsyncLifetime
         var chatClient = new ScriptedChatClient(script, new ChatResponse(new ChatMessage(ChatRole.Assistant, "ok")));
         var agent = new ChatClientAgent(chatClient, new ChatClientAgentOptions { ChatHistoryProvider = history });
         AgentSession session = await agent.CreateSessionAsync();
+        session.SetMongoDBIdentity(new("session-tools"));
 
         await agent.RunAsync("look it up", session);
         await agent.RunAsync("again", session);
@@ -203,6 +205,7 @@ public sealed class AgentRunTests : IAsyncLifetime
                     AIContextProviders = [new MongoDBRAGContextProvider(ragProvider)],
                 });
             AgentSession session = await agent.CreateSessionAsync();
+            session.SetMongoDBIdentity(Conversation);
 
             await RunAsync(agent, "blue widgets", session, streaming);
             await RunAsync(agent, "more blue widgets", session, streaming);
@@ -238,8 +241,7 @@ public sealed class AgentRunTests : IAsyncLifetime
                 "memories",
                 new MemoryEmbeddings(),
                 3,
-                _ => new MongoDBMemoryProvider.State(scope),
-                new MongoDBMemoryProviderOptions { NumCandidates = 10 });
+                new MongoDBMemoryProviderOptions { ApplicationId = "end-to-end", NumCandidates = 10 });
             await memory.StoreAsync([new ChatMessage(ChatRole.User, RememberedText)], scope);
             await memory.EnsureVectorSearchIndexAsync(waitUntilReady: true, timeout: IndexReadyTimeout);
             await PollUntilAsync(
@@ -257,6 +259,7 @@ public sealed class AgentRunTests : IAsyncLifetime
                     AIContextProviders = ragFirst ? [rag, memory] : [memory, rag],
                 });
             AgentSession session = await agent.CreateSessionAsync();
+            session.SetMongoDBIdentity(Conversation);
 
             await agent.RunAsync("blue widgets", session);
             await agent.RunAsync("more blue widgets", session);
@@ -285,7 +288,6 @@ public sealed class AgentRunTests : IAsyncLifetime
         {
             ApplicationId = "end-to-end",
             AgentId = "history-agent",
-            SessionId = "session-a",
         };
         await using var history = new MongoDBChatHistoryProvider(collection, options);
         await history.EnsureIndexesAsync();
@@ -303,6 +305,7 @@ public sealed class AgentRunTests : IAsyncLifetime
                 AIContextProviders = [contextProvider],
             });
         AgentSession session = await agent.CreateSessionAsync();
+        session.SetMongoDBIdentity(Conversation);
 
         await agent.RunAsync("blue widgets", session);
         await agent.RunAsync("more blue widgets", session);
@@ -314,12 +317,39 @@ public sealed class AgentRunTests : IAsyncLifetime
                 message.Text?.Contains(RetrievedText, StringComparison.Ordinal) == true),
             "The context provider injected no context into any request.");
 
-        IReadOnlyList<ChatMessage> stored = await history.GetMessagesAsync("session-a");
+        IReadOnlyList<ChatMessage> stored = await history.GetMessagesAsync(Conversation);
         Assert.NotEmpty(stored);
         Assert.DoesNotContain(
             stored,
             message => message.Text?.Contains(RetrievedText, StringComparison.Ordinal) == true);
         Assert.All(stored, message => Assert.Contains(message.Role, new[] { ChatRole.User, ChatRole.Assistant }));
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task ASessionLoadedFromTheStoreContinuesItsOwnConversation()
+    {
+        // The store gives the loaded session its caller's identity, so the run needs nothing else, and another user's
+        // session with the same id reaches a different conversation.
+        var store = new MongoDBAgentSessionStore(
+            _client,
+            _databaseName,
+            "agent_sessions",
+            new MongoDBAgentSessionStoreOptions { ApplicationId = "end-to-end", AgentId = "history-agent" });
+        await using MongoDBChatHistoryProvider history = await CreateHistoryProviderAsync();
+        var chatClient = new RecordingChatClient("first-reply", "other-reply", "second-reply");
+        var agent = new ChatClientAgent(chatClient, new ChatClientAgentOptions { ChatHistoryProvider = history });
+        var user = new MongoDBSessionIdentity("shared-id", "user-a");
+        var other = new MongoDBSessionIdentity("shared-id", "user-b");
+        await store.CreateAsync(user, await agent.CreateSessionAsync(), agent);
+        await store.CreateAsync(other, await agent.CreateSessionAsync(), agent);
+
+        await agent.RunAsync("one", (await store.GetAsync(user, agent))!.Session);
+        await agent.RunAsync("two", (await store.GetAsync(other, agent))!.Session);
+        await agent.RunAsync("three", (await store.GetAsync(user, agent))!.Session);
+
+        Assert.Equal(["two"], chatClient.Requests[1].Select(message => message.Text));
+        Assert.Equal(["one", "first-reply", "three"], chatClient.Requests[2].Select(message => message.Text));
     }
 
     private async Task<MongoDBChatHistoryProvider> CreateHistoryProviderAsync()
@@ -330,7 +360,6 @@ public sealed class AgentRunTests : IAsyncLifetime
         {
             ApplicationId = "end-to-end",
             AgentId = "history-agent",
-            SessionId = "session-a",
         });
         await history.EnsureIndexesAsync();
         return history;
@@ -378,7 +407,7 @@ public sealed class AgentRunTests : IAsyncLifetime
 
     private static async Task AssertOnlyTheConversationIsStoredAsync(MongoDBChatHistoryProvider history)
     {
-        IReadOnlyList<ChatMessage> stored = await history.GetMessagesAsync("session-a");
+        IReadOnlyList<ChatMessage> stored = await history.GetMessagesAsync(Conversation);
         Assert.Equal(
             ["blue widgets", "first-reply", "more blue widgets", "second-reply"],
             stored.Select(message => message.Text));

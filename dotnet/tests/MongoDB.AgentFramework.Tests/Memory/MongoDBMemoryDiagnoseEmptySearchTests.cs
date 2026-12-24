@@ -45,7 +45,7 @@ public sealed class MongoDBMemoryDiagnoseEmptySearchTests : MemoryRealServerTest
     private static BsonDocument IndexWithStatus(string status, bool queryable) =>
         MemoryIndexDocuments.ValidVectorIndex(
             DiagnosedIndex, "content_embedding", 3, status, queryable,
-            "application_id", "agent_id", "user_id", "session_id");
+            "tenant_id", "application_id", "agent_id", "user_id", "session_id");
 
     private static List<RecordedLogEntry> Warnings(RecordingLogger<MongoDBMemoryProvider> logger) =>
         [.. logger.Entries.Where(entry => entry.Level == LogLevel.Warning)];

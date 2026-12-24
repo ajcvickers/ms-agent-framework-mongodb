@@ -18,12 +18,12 @@ public sealed class MongoDBChatHistoryConstructionAndScopeTests : HistoryRealSer
         await using var provider = new MongoDBChatHistoryProvider(Db.Client, Db.Name, CollectionName, Options());
 
         var message = new ChatMessage(ChatRole.User, "hello") { MessageId = "m" };
-        await provider.SaveMessagesAsync("session", [message]);
+        await provider.SaveMessagesAsync(new("session"), [message]);
 
         Assert.Equal(
             MongoDBChatHistoryProvider.StableMessageId("m", LosslessMessageFixtures.ExpectedBytes(message)),
             Assert.Single(await MessageDocumentsAsync())["stable_message_id"].AsString);
-        Assert.Equal(["m"], (await provider.GetMessagesAsync("session")).Select(saved => saved.MessageId));
+        Assert.Equal(["m"], (await provider.GetMessagesAsync(new("session"))).Select(saved => saved.MessageId));
     }
 
     [Fact]
@@ -33,26 +33,27 @@ public sealed class MongoDBChatHistoryConstructionAndScopeTests : HistoryRealSer
         await using var provider = new MongoDBChatHistoryProvider(Db.Database, CollectionName, Options());
 
         var message = new ChatMessage(ChatRole.User, "hello") { MessageId = "m" };
-        await provider.SaveMessagesAsync("session", [message]);
+        await provider.SaveMessagesAsync(new("session"), [message]);
 
         Assert.Equal(
             MongoDBChatHistoryProvider.StableMessageId("m", LosslessMessageFixtures.ExpectedBytes(message)),
             Assert.Single(await MessageDocumentsAsync())["stable_message_id"].AsString);
-        Assert.Equal(["m"], (await provider.GetMessagesAsync("session")).Select(saved => saved.MessageId));
+        Assert.Equal(["m"], (await provider.GetMessagesAsync(new("session"))).Select(saved => saved.MessageId));
     }
 
     [Fact]
     public async Task APaddedTenantAndTheTrimmedTenantShareOneHistory()
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider padded = CreateProvider(options: Options() with { TenantId = " t " });
-        await using MongoDBChatHistoryProvider trimmed = CreateProvider(options: Options() with { TenantId = "t" });
+        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        var padded = new MongoDBSessionIdentity("session", tenantId: " t ");
+        var trimmed = new MongoDBSessionIdentity("session", tenantId: "t");
 
-        await padded.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "from padded") { MessageId = "p" }]);
-        await trimmed.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "from trimmed") { MessageId = "t" }]);
+        await provider.SaveMessagesAsync(padded, [new ChatMessage(ChatRole.User, "from padded") { MessageId = "p" }]);
+        await provider.SaveMessagesAsync(trimmed, [new ChatMessage(ChatRole.User, "from trimmed") { MessageId = "t" }]);
 
-        Assert.Equal(["p", "t"], (await padded.GetMessagesAsync("session")).Select(saved => saved.MessageId));
-        Assert.Equal(["p", "t"], (await trimmed.GetMessagesAsync("session")).Select(saved => saved.MessageId));
+        Assert.Equal(["p", "t"], (await provider.GetMessagesAsync(padded)).Select(saved => saved.MessageId));
+        Assert.Equal(["p", "t"], (await provider.GetMessagesAsync(trimmed)).Select(saved => saved.MessageId));
         List<BsonDocument> stored = await MessageDocumentsAsync();
         Assert.Equal(2, stored.Count);
         Assert.All(stored, document => Assert.Equal("t", document["tenant_id"]));

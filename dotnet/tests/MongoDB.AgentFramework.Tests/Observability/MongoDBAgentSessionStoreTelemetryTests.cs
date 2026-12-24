@@ -51,7 +51,7 @@ public sealed class MongoDBAgentSessionStoreTelemetryTests : IAsyncLifetime
         using var scope = new TelemetryTestScope();
         MongoDBAgentSessionStore store = CreateStore(logger: logger);
 
-        await store.CreateAsync("session-1", new TestSession(), new FakeSessionAgent());
+        await store.CreateAsync(new("session-1"), new TestSession(), new FakeSessionAgent());
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
         Assert.Equal(MongoDBTelemetryFeature.SessionStore, activity.GetTagItem("feature"));
@@ -70,12 +70,12 @@ public sealed class MongoDBAgentSessionStoreTelemetryTests : IAsyncLifetime
     {
         MongoDBAgentSessionStore seeder = CreateStore();
         var agent = new FakeSessionAgent();
-        await seeder.CreateAsync("session-2", new TestSession(), agent);
+        await seeder.CreateAsync(new("session-2"), new TestSession(), agent);
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
         MongoDBAgentSessionStore store = CreateStore();
 
-        await store.SetAsync("session-2", new TestSession(), agent);
+        await store.SetAsync(new("session-2"), new TestSession(), agent);
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
         Assert.Equal(MongoDBTelemetryOperation.Persist, activity.GetTagItem("operation"));
@@ -88,12 +88,12 @@ public sealed class MongoDBAgentSessionStoreTelemetryTests : IAsyncLifetime
     {
         MongoDBAgentSessionStore seeder = CreateStore();
         var agent = new FakeSessionAgent();
-        await seeder.CreateAsync("session-3", new TestSession(), agent);
+        await seeder.CreateAsync(new("session-3"), new TestSession(), agent);
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
         MongoDBAgentSessionStore store = CreateStore();
 
-        MongoDBAgentSessionRecord? record = await store.GetAsync("session-3", agent);
+        MongoDBAgentSessionRecord? record = await store.GetAsync(new("session-3"), agent);
 
         Assert.NotNull(record);
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
@@ -109,7 +109,7 @@ public sealed class MongoDBAgentSessionStoreTelemetryTests : IAsyncLifetime
         using var scope = new TelemetryTestScope();
         MongoDBAgentSessionStore store = CreateStore();
 
-        MongoDBAgentSessionRecord? record = await store.GetAsync("missing-session", new FakeSessionAgent());
+        MongoDBAgentSessionRecord? record = await store.GetAsync(new("missing-session"), new FakeSessionAgent());
 
         Assert.Null(record);
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
@@ -121,12 +121,12 @@ public sealed class MongoDBAgentSessionStoreTelemetryTests : IAsyncLifetime
     public async Task DeleteAsync_OnSuccess_RecordsDeleteOutcomeAndCount()
     {
         MongoDBAgentSessionStore seeder = CreateStore();
-        await seeder.CreateAsync("session-4", new TestSession(), new FakeSessionAgent());
+        await seeder.CreateAsync(new("session-4"), new TestSession(), new FakeSessionAgent());
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
         MongoDBAgentSessionStore store = CreateStore();
 
-        bool deleted = await store.DeleteAsync("session-4");
+        bool deleted = await store.DeleteAsync(new("session-4"));
 
         Assert.True(deleted);
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
@@ -142,7 +142,7 @@ public sealed class MongoDBAgentSessionStoreTelemetryTests : IAsyncLifetime
         using var scope = new TelemetryTestScope();
         MongoDBAgentSessionStore store = CreateStore();
 
-        bool deleted = await store.DeleteAsync("missing-session");
+        bool deleted = await store.DeleteAsync(new("missing-session"));
 
         Assert.False(deleted);
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
@@ -154,12 +154,12 @@ public sealed class MongoDBAgentSessionStoreTelemetryTests : IAsyncLifetime
     public async Task ListAsync_OnSuccess_RecordsListOutcomeAndCount()
     {
         MongoDBAgentSessionStore seeder = CreateStore();
-        await seeder.CreateAsync("session-5", new TestSession(), new FakeSessionAgent());
+        await seeder.CreateAsync(new("session-5"), new TestSession(), new FakeSessionAgent());
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
         MongoDBAgentSessionStore store = CreateStore();
 
-        MongoDBAgentSessionPage page = await store.ListAsync(10);
+        MongoDBAgentSessionPage page = await store.ListAsync(null, limit: 10);
 
         Assert.Single(page.Items);
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
@@ -175,7 +175,7 @@ public sealed class MongoDBAgentSessionStoreTelemetryTests : IAsyncLifetime
         using var scope = new TelemetryTestScope();
         MongoDBAgentSessionStore store = CreateStore();
 
-        MongoDBAgentSessionPage page = await store.ListAsync(10);
+        MongoDBAgentSessionPage page = await store.ListAsync(null, limit: 10);
 
         Assert.Empty(page.Items);
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
@@ -227,7 +227,7 @@ public sealed class MongoDBAgentSessionStoreTelemetryTests : IAsyncLifetime
         MongoDBAgentSessionStore store = CreateStore(logger: logger, collection: injector.Collection);
 
         await Assert.ThrowsAsync<MongoDBPersistenceException>(
-            () => store.CreateAsync("session-6", new TestSession(), new FakeSessionAgent()));
+            () => store.CreateAsync(new("session-6"), new TestSession(), new FakeSessionAgent()));
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
         Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("outcome"));
@@ -260,13 +260,13 @@ public sealed class MongoDBAgentSessionStoreTelemetryTests : IAsyncLifetime
     [MemberData(nameof(AgentDeserializerFailures))]
     public async Task GetAsync_WhenTheAgentsDeserializerThrows_ClassifiesTheLoadFailureAsUnknown(Exception failure)
     {
-        await CreateStore().CreateAsync("session-8", new TestSession(), new FakeSessionAgent());
+        await CreateStore().CreateAsync(new("session-8"), new TestSession(), new FakeSessionAgent());
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
         MongoDBAgentSessionStore store = CreateStore();
 
         Exception thrown = await Assert.ThrowsAnyAsync<Exception>(
-            () => store.GetAsync("session-8", new FakeSessionAgent { DeserializeFailure = failure }));
+            () => store.GetAsync(new("session-8"), new FakeSessionAgent { DeserializeFailure = failure }));
 
         Assert.Same(failure, thrown);
         Activity activity = Assert.Single(activities.StoppedUnder(scope));

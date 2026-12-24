@@ -194,7 +194,7 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
     public async Task SearchPlacesScopeInsideAnnOrEnnStage(bool exact, string option)
     {
         await PrepareAsync();
-        var scope = new MongoDBMemoryScope("app", "agent", "user", "session");
+        var scope = new MongoDBMemoryScope("app", "agent", "user", "session", "tenant");
         using Recording recording = StartRecording();
         MongoDBMemoryProvider provider = CreateProvider(recording.Collection, scope: scope);
         await EnsureQueryableIndexAsync(provider);
@@ -209,7 +209,7 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
         Assert.True(vector.Contains(option));
         Assert.Equal(
             BsonDocument.Parse(
-                """{"application_id":"app","agent_id":"agent","user_id":"user","session_id":"session"}"""),
+                """{"tenant_id":"tenant","application_id":"app","agent_id":"agent","user_id":"user","session_id":"session"}"""),
             vector["filter"].AsBsonDocument);
         Assert.Equal(id, Assert.Single(results).MemoryId);
     }
@@ -389,6 +389,23 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
         Assert.Equal(
             new[] { "b in s", "a in t" }.Order(),
             (await AllDocumentsAsync()).Select(d => d["content"].AsString).Order());
+    }
+
+    [Fact]
+    public async Task ClearingAndListingAUserNeverReachesTheSameUserOfAnotherTenant()
+    {
+        var tenantA = new MongoDBMemoryScope("app", userId: "user", tenantId: "tenant-a");
+        var tenantB = new MongoDBMemoryScope("app", userId: "user", tenantId: "tenant-b");
+        MongoDBMemoryProvider provider = CreateProvider(scope: tenantA);
+        await provider.StoreAsync([new ChatMessage(ChatRole.User, "a") { MessageId = "same" }], tenantA);
+        await provider.StoreAsync([new ChatMessage(ChatRole.User, "b") { MessageId = "same" }], tenantB);
+
+        MongoDBMemoryMetadata listed = Assert.Single((await provider.ListAsync(tenantA)).Items);
+        long cleared = await provider.ClearUserAsync(tenantA);
+
+        Assert.Equal("tenant-a", listed.TenantId);
+        Assert.Equal(1, cleared);
+        Assert.Equal("b", Assert.Single(await AllDocumentsAsync())["content"].AsString);
     }
 
     [Fact]

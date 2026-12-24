@@ -35,7 +35,7 @@ public sealed class MongoDBChatHistoryProviderTelemetryTests : HistoryRealServer
         using var scope = new TelemetryTestScope();
         await using MongoDBChatHistoryProvider provider = CreateProvider(Collection, logger);
 
-        await provider.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "hello")]);
+        await provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "hello")]);
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
         Assert.Equal(MongoDBTelemetryFeature.History, activity.GetTagItem("feature"));
@@ -56,14 +56,14 @@ public sealed class MongoDBChatHistoryProviderTelemetryTests : HistoryRealServer
         await PrepareAsync();
         await using (MongoDBChatHistoryProvider seeder = CreateProvider(Collection))
         {
-            await seeder.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "hi")]);
+            await seeder.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "hi")]);
         }
 
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
         await using MongoDBChatHistoryProvider provider = CreateProvider(Collection);
 
-        IReadOnlyList<ChatMessage> messages = await provider.GetMessagesAsync("session");
+        IReadOnlyList<ChatMessage> messages = await provider.GetMessagesAsync(new("session"));
 
         Assert.Single(messages);
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
@@ -80,7 +80,7 @@ public sealed class MongoDBChatHistoryProviderTelemetryTests : HistoryRealServer
         using var scope = new TelemetryTestScope();
         await using MongoDBChatHistoryProvider provider = CreateProvider(Collection);
 
-        await provider.GetMessagesAsync("session");
+        await provider.GetMessagesAsync(new("session"));
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
         Assert.Equal(MongoDBTelemetryOutcome.Empty, activity.GetTagItem("outcome"));
@@ -93,14 +93,14 @@ public sealed class MongoDBChatHistoryProviderTelemetryTests : HistoryRealServer
         await PrepareAsync();
         await using (MongoDBChatHistoryProvider seeder = CreateProvider(Collection))
         {
-            await seeder.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "hi")]);
+            await seeder.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "hi")]);
         }
 
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
         await using MongoDBChatHistoryProvider provider = CreateProvider(Collection);
 
-        await provider.ClearMessagesAsync("session");
+        await provider.ClearMessagesAsync(new("session"));
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
         Assert.Equal(MongoDBTelemetryOperation.Delete, activity.GetTagItem("operation"));
@@ -138,7 +138,7 @@ public sealed class MongoDBChatHistoryProviderTelemetryTests : HistoryRealServer
         await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection, logger);
 
         MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(
-            () => provider.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "hello")]));
+            () => provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "hello")]));
 
         // The secret is in the exception the caller gets, so the test proves telemetry drops it rather than never
         // seeing it.
@@ -168,7 +168,7 @@ public sealed class MongoDBChatHistoryProviderTelemetryTests : HistoryRealServer
     {
         await PrepareAsync();
         await using MongoDBChatHistoryProvider provider = CreateProvider(Collection);
-        await provider.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "hello") { MessageId = "m" }]);
+        await provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "hello") { MessageId = "m" }]);
         UpdateResult corrupted = await Collection.UpdateOneAsync(
             new BsonDocument("_kind", "message"),
             Builders<BsonDocument>.Update.Set(
@@ -178,7 +178,7 @@ public sealed class MongoDBChatHistoryProviderTelemetryTests : HistoryRealServer
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
 
-        await Assert.ThrowsAsync<MongoDBMappingException>(() => provider.GetMessagesAsync("session"));
+        await Assert.ThrowsAsync<MongoDBMappingException>(() => provider.GetMessagesAsync(new("session")));
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
         Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("outcome"));
@@ -212,7 +212,7 @@ public sealed class MongoDBChatHistoryProviderTelemetryInputTests
         using var scope = new TelemetryTestScope();
         await using MongoDBChatHistoryProvider provider = CreateProvider();
 
-        await provider.SaveMessagesAsync("session", []);
+        await provider.SaveMessagesAsync(new("session"), []);
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
         Assert.Equal(MongoDBTelemetryOutcome.Empty, activity.GetTagItem("outcome"));
@@ -231,7 +231,7 @@ public sealed class MongoDBChatHistoryProviderTelemetryInputTests
             AdditionalProperties = new AdditionalPropertiesDictionary { ["p"] = double.NaN },
         };
 
-        await Assert.ThrowsAsync<MongoDBMappingException>(() => provider.SaveMessagesAsync("session", [message]));
+        await Assert.ThrowsAsync<MongoDBMappingException>(() => provider.SaveMessagesAsync(new("session"), [message]));
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
         Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("outcome"));
@@ -249,7 +249,7 @@ public sealed class MongoDBChatHistoryProviderTelemetryInputTests
         cts.Cancel();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => provider.GetMessagesAsync("session", cts.Token));
+            () => provider.GetMessagesAsync(new("session"), cts.Token));
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
         Assert.Equal(MongoDBTelemetryOutcome.Cancelled, activity.GetTagItem("outcome"));
@@ -262,6 +262,5 @@ public sealed class MongoDBChatHistoryProviderTelemetryInputTests
         {
             ApplicationId = "app",
             AgentId = "agent",
-            SessionId = "session",
         });
 }

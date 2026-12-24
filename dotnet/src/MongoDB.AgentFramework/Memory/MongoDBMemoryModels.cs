@@ -18,6 +18,7 @@ public sealed record MongoDBMemoryMetadata(
     string? AgentId,
     string? UserId,
     string? SessionId,
+    string? TenantId,
     DateTimeOffset? ExpiresAt);
 
 /// <summary>A bounded keyset-paginated metadata page.</summary>

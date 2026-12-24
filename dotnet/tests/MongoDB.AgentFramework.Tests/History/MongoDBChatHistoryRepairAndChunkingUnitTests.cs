@@ -23,7 +23,7 @@ public sealed class MongoDBChatHistoryRepairAndChunkingUnitTests : HistoryRealSe
         await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection, HistoryOptions());
 
         await provider.SaveMessagesAsync(
-            "session",
+            new("session"),
             Enumerable.Range(0, count).Select(i => new ChatMessage(ChatRole.User, "m") { MessageId = "id-" + i }));
 
         Assert.Equal(reads, injector.CallCount("FindAsync"));
@@ -43,10 +43,10 @@ public sealed class MongoDBChatHistoryRepairAndChunkingUnitTests : HistoryRealSe
         await using MongoDBChatHistoryProvider provider = CreateProvider(options: HistoryOptions());
 
         await provider.SaveMessagesAsync(
-            "session",
+            new("session"),
             [new ChatMessage(ChatRole.User, "upper") { MessageId = "Id" }, new ChatMessage(ChatRole.User, "lower") { MessageId = "id" }]);
 
-        Assert.Equal(["Id", "id"], (await provider.GetMessagesAsync("session")).Select(m => m.MessageId));
+        Assert.Equal(["Id", "id"], (await provider.GetMessagesAsync(new("session"))).Select(m => m.MessageId));
     }
 
     // Blank and missing ids get position identities, so several in one batch never count as duplicates of each other.
@@ -57,7 +57,7 @@ public sealed class MongoDBChatHistoryRepairAndChunkingUnitTests : HistoryRealSe
         await using MongoDBChatHistoryProvider provider = CreateProvider(options: HistoryOptions());
 
         await provider.SaveMessagesAsync(
-            "session",
+            new("session"),
             [
                 new ChatMessage(ChatRole.User, "1") { MessageId = " " },
                 new ChatMessage(ChatRole.User, "2") { MessageId = " " },
@@ -87,7 +87,7 @@ public sealed class MongoDBChatHistoryRepairAndChunkingUnitTests : HistoryRealSe
         provider.TimeProvider = clock;
         DateTimeOffset start = clock.GetUtcNow();
 
-        Task save = provider.SaveMessagesAsync("session", [new ChatMessage(ChatRole.User, "hello") { MessageId = "m1" }]);
+        Task save = provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "hello") { MessageId = "m1" }]);
         await injector.WaitUntilReachedAsync("InsertManyAsync", 1, save);
 
         await Assert.ThrowsAsync<MongoDBTimeoutException>(() => clock.RunAsync(() => save));
@@ -119,13 +119,12 @@ public sealed class MongoDBChatHistoryRepairAndChunkingInputTests
             {
                 ApplicationId = "app",
                 AgentId = "agent",
-                SessionId = "session",
                 MaxMessages = 100,
             });
 
         MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(
             () => provider.SaveMessagesAsync(
-                "session",
+                new("session"),
                 [
                     new ChatMessage(ChatRole.User, "a") { MessageId = "dup" },
                     new ChatMessage(ChatRole.User, "b"),
