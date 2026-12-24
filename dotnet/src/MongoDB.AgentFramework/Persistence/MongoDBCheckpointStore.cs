@@ -3,6 +3,7 @@ using Microsoft.Agents.AI.Workflows.Checkpointing;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using MongoDB.AgentFramework.Internal;
+using MongoDB.AgentFramework.Internal.IndexManagement;
 using MongoDB.AgentFramework.Internal.Observability;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -706,6 +707,44 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
             cancellationToken).ConfigureAwait(false);
     }
 
+    private const string IndexFeature = "Workflow Checkpoint Store";
+
+    // Not a static field: a partial filter below may be initialized after it.
+    private static CreateIndexModel<BsonDocument>[] IndexDefinitions =>
+    [
+        new(
+            Builders<BsonDocument>.IndexKeys
+                .Ascending("tenant_id")
+                .Ascending("workflow_id")
+                .Ascending("session_id")
+                .Ascending("checkpoint_id"),
+            new CreateIndexOptions<BsonDocument>
+            {
+                Name = "checkpoint_identity_lookup",
+                Unique = true,
+                PartialFilterExpression = CheckpointOnlyPartialFilter,
+            }),
+        new(
+            Builders<BsonDocument>.IndexKeys
+                .Ascending("tenant_id")
+                .Ascending("workflow_id")
+                .Ascending("session_id")
+                .Ascending("sequence"),
+            new CreateIndexOptions<BsonDocument>
+            {
+                Name = "checkpoint_sequence_lookup",
+                PartialFilterExpression = CheckpointOnlyPartialFilter,
+            }),
+        new(
+            Builders<BsonDocument>.IndexKeys.Ascending("expires_at"),
+            new CreateIndexOptions<BsonDocument>
+            {
+                Name = "checkpoint_expiration_ttl",
+                ExpireAfter = TimeSpan.Zero,
+                PartialFilterExpression = CheckpointExpirationTtlPartialFilter,
+            }),
+    ];
+
     /// <summary>
     /// Explicitly provisions the required regular lookup indexes and the optional TTL index. Never called
     /// implicitly during construction, saves, or retrieval.
@@ -716,63 +755,9 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
             MongoDBTelemetryFeature.CheckpointStore,
             MongoDBTelemetryOperation.EnsureIndex,
             mode: null,
-            () => EnsureIndexesInnerAsync(cancellationToken),
+            () => RegularIndexes.EnsureAsync(_collection, IndexDefinitions, IndexFeature, cancellationToken),
             static _ => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
             cancellationToken);
-
-    private async Task<IReadOnlyList<string>> EnsureIndexesInnerAsync(CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        var models = new List<CreateIndexModel<BsonDocument>>
-        {
-            new(
-                Builders<BsonDocument>.IndexKeys
-                    .Ascending("tenant_id")
-                    .Ascending("workflow_id")
-                    .Ascending("session_id")
-                    .Ascending("checkpoint_id"),
-                new CreateIndexOptions<BsonDocument>
-                {
-                    Name = "checkpoint_identity_lookup",
-                    Unique = true,
-                    PartialFilterExpression = CheckpointOnlyPartialFilter,
-                }),
-            new(
-                Builders<BsonDocument>.IndexKeys
-                    .Ascending("tenant_id")
-                    .Ascending("workflow_id")
-                    .Ascending("session_id")
-                    .Ascending("sequence"),
-                new CreateIndexOptions<BsonDocument>
-                {
-                    Name = "checkpoint_sequence_lookup",
-                    PartialFilterExpression = CheckpointOnlyPartialFilter,
-                }),
-            new(
-                Builders<BsonDocument>.IndexKeys.Ascending("expires_at"),
-                new CreateIndexOptions<BsonDocument>
-                {
-                    Name = "checkpoint_expiration_ttl",
-                    ExpireAfter = TimeSpan.Zero,
-                    PartialFilterExpression = CheckpointExpirationTtlPartialFilter,
-                }),
-        };
-        try
-        {
-            return (await _collection.Indexes.CreateManyAsync(models, cancellationToken)
-                .ConfigureAwait(false)).ToArray();
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception exception) when (exception is MongoException or TimeoutException)
-        {
-            throw new MongoDBPersistenceException(
-                "MongoDB Workflow Checkpoint Store index provisioning failed.",
-                exception);
-        }
-    }
 
     /// <summary>Validates the required regular and TTL indexes without mutating MongoDB.</summary>
     public Task ValidateIndexesAsync(CancellationToken cancellationToken = default) =>
@@ -781,65 +766,9 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
             MongoDBTelemetryFeature.CheckpointStore,
             MongoDBTelemetryOperation.ValidateIndex,
             mode: null,
-            () => ValidateIndexesInnerAsync(cancellationToken),
+            () => RegularIndexes.ValidateAsync(_collection, IndexDefinitions, IndexFeature, cancellationToken),
             static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
             cancellationToken);
-
-    private async Task ValidateIndexesInnerAsync(CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        try
-        {
-            using IAsyncCursor<BsonDocument> cursor = await _collection.Indexes.ListAsync(cancellationToken)
-                .ConfigureAwait(false);
-            var indexes = new List<BsonDocument>();
-            while (await cursor.MoveNextAsync(cancellationToken).ConfigureAwait(false))
-            {
-                indexes.AddRange(cursor.Current);
-            }
-
-            ValidateIndex(
-                indexes,
-                "checkpoint_identity_lookup",
-                ["tenant_id", "workflow_id", "session_id", "checkpoint_id"],
-                expectedUnique: true,
-                CheckpointOnlyPartialFilter);
-            ValidateIndex(
-                indexes,
-                "checkpoint_sequence_lookup",
-                ["tenant_id", "workflow_id", "session_id", "sequence"],
-                expectedUnique: false,
-                CheckpointOnlyPartialFilter);
-            BsonDocument ttl = ValidateIndex(
-                indexes,
-                "checkpoint_expiration_ttl",
-                ["expires_at"],
-                expectedUnique: false,
-                CheckpointExpirationTtlPartialFilter);
-            if (!ttl.TryGetValue("expireAfterSeconds", out BsonValue seconds) ||
-                seconds.IsBsonNull ||
-                seconds.ToDouble() != 0)
-            {
-                throw new MongoDBIndexMismatchException(
-                    "Regular index 'checkpoint_expiration_ttl' does not match the required Workflow Checkpoint " +
-                    "Store definition.");
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (MongoDBIntegrationException)
-        {
-            throw;
-        }
-        catch (Exception exception) when (exception is MongoException or TimeoutException)
-        {
-            throw new MongoDBRetrievalException(
-                "MongoDB Workflow Checkpoint Store index validation failed.",
-                exception);
-        }
-    }
 
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
@@ -1638,43 +1567,6 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
                 "Invalid or tampered Workflow Checkpoint Store continuation token.")
             : new MongoDBConfigurationException(
                 "Invalid or tampered Workflow Checkpoint Store continuation token.", innerException);
-
-    private static BsonDocument ValidateIndex(
-        IReadOnlyList<BsonDocument> indexes,
-        string name,
-        IReadOnlyList<string> expectedKeys,
-        bool expectedUnique,
-        BsonDocument expectedPartialFilterExpression)
-    {
-        BsonDocument? index = indexes.FirstOrDefault(candidate => candidate.GetValue("name", "") == name);
-        if (index is null)
-        {
-            throw new MongoDBIndexMissingException(
-                $"Required regular index '{name}' is missing; run EnsureIndexesAsync.");
-        }
-
-        if (!index.TryGetValue("key", out BsonValue keys) ||
-            !keys.IsBsonDocument ||
-            !keys.AsBsonDocument.Names.SequenceEqual(expectedKeys, StringComparer.Ordinal) ||
-            keys.AsBsonDocument.Values.Any(value => value.ToInt32() != 1) ||
-            index.GetValue("unique", false).ToBoolean() != expectedUnique)
-        {
-            throw new MongoDBIndexMismatchException(
-                $"Regular index '{name}' does not match the required Workflow Checkpoint Store definition.");
-        }
-
-        if (!index.TryGetValue("partialFilterExpression", out BsonValue partialFilter) ||
-            !partialFilter.IsBsonDocument ||
-            !partialFilter.AsBsonDocument.Equals(expectedPartialFilterExpression))
-        {
-            throw new MongoDBIndexMismatchException(
-                $"Regular index '{name}' does not match the required Workflow Checkpoint Store definition: " +
-                "its partialFilterExpression is missing or does not exactly match the required " +
-                "document-type isolation filter.");
-        }
-
-        return index;
-    }
 
     private async Task<T> WithDeadlineAsync<T>(
         Func<CancellationToken, Task<T>> operation,

@@ -3,6 +3,7 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using MongoDB.AgentFramework.Internal;
+using MongoDB.AgentFramework.Internal.IndexManagement;
 using MongoDB.AgentFramework.Internal.Observability;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -733,22 +734,10 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
             HistoryTransactionOptions(),
             token);
 
-    /// <summary>Explicitly provisions required regular and optional TTL indexes.</summary>
-    public Task<IReadOnlyList<string>> EnsureIndexesAsync(
-        CancellationToken cancellationToken = default) =>
-        MongoDBTelemetry.TrackAsync(
-            _logger,
-            MongoDBTelemetryFeature.History,
-            MongoDBTelemetryOperation.EnsureIndex,
-            mode: null,
-            () => EnsureIndexesInnerAsync(cancellationToken),
-            static _ => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
-            cancellationToken);
+    private const string IndexFeature = "History";
 
-    private async Task<IReadOnlyList<string>> EnsureIndexesInnerAsync(
-        CancellationToken cancellationToken)
+    private List<CreateIndexModel<BsonDocument>> IndexDefinitions()
     {
-        cancellationToken.ThrowIfCancellationRequested();
         var scopeKeys = new BsonDocument
         {
             { "scope_discriminator", 1 },
@@ -793,23 +782,20 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
                     }));
         }
 
-        try
-        {
-            return (await _collection.Indexes.CreateManyAsync(
-                models,
-                cancellationToken).ConfigureAwait(false)).ToArray();
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception exception) when (exception is MongoException or TimeoutException)
-        {
-            throw new MongoDBPersistenceException(
-                "MongoDB History index provisioning failed.",
-                exception);
-        }
+        return models;
     }
+
+    /// <summary>Explicitly provisions required regular and optional TTL indexes.</summary>
+    public Task<IReadOnlyList<string>> EnsureIndexesAsync(
+        CancellationToken cancellationToken = default) =>
+        MongoDBTelemetry.TrackAsync(
+            _logger,
+            MongoDBTelemetryFeature.History,
+            MongoDBTelemetryOperation.EnsureIndex,
+            mode: null,
+            () => RegularIndexes.EnsureAsync(_collection, IndexDefinitions(), IndexFeature, cancellationToken),
+            static _ => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
+            cancellationToken);
 
     /// <summary>Validates required regular indexes without mutating MongoDB.</summary>
     public Task ValidateIndexesAsync(CancellationToken cancellationToken = default) =>
@@ -818,73 +804,9 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
             MongoDBTelemetryFeature.History,
             MongoDBTelemetryOperation.ValidateIndex,
             mode: null,
-            () => ValidateIndexesInnerAsync(cancellationToken),
+            () => RegularIndexes.ValidateAsync(_collection, IndexDefinitions(), IndexFeature, cancellationToken),
             static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
             cancellationToken);
-
-    private async Task ValidateIndexesInnerAsync(CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        try
-        {
-            using IAsyncCursor<BsonDocument> cursor = await _collection.Indexes.ListAsync(
-                cancellationToken).ConfigureAwait(false);
-            var indexes = new List<BsonDocument>();
-            while (await cursor.MoveNextAsync(cancellationToken).ConfigureAwait(false))
-            {
-                indexes.AddRange(cursor.Current);
-            }
-
-            string[] scopeKeys = ["scope_discriminator", "session_id"];
-            var partial = new BsonDocument
-            {
-                { "_kind", "message" },
-                { "scope_discriminator", new BsonDocument("$type", "string") },
-            };
-            ValidateIndex(
-                indexes,
-                "history_scoped_message_unique",
-                [.. scopeKeys, "stable_message_id"],
-                expectedUnique: true,
-                partial);
-            ValidateIndex(
-                indexes,
-                "history_scoped_sequence",
-                [.. scopeKeys, "sequence"],
-                expectedUnique: true,
-                partial);
-            if (_options.Retention is not null)
-            {
-                BsonDocument ttl = ValidateIndex(
-                    indexes,
-                    "history_expiration_ttl",
-                    ["expires_at"],
-                    expectedUnique: false,
-                    partial);
-                if (!ttl.TryGetValue("expireAfterSeconds", out BsonValue seconds) ||
-                    seconds.IsBsonNull ||
-                    seconds.ToDouble() != 0)
-                {
-                    throw new MongoDBIndexMismatchException(
-                        "Regular index 'history_expiration_ttl' does not match the required History definition.");
-                }
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (MongoDBIntegrationException)
-        {
-            throw;
-        }
-        catch (Exception exception) when (exception is MongoException or TimeoutException)
-        {
-            throw new MongoDBRetrievalException(
-                "MongoDB History index validation failed.",
-                exception);
-        }
-    }
 
     /// <inheritdoc />
     protected override async ValueTask<IEnumerable<ChatMessage>> ProvideChatHistoryAsync(
@@ -1696,35 +1618,6 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
         existing.GetValue("message_id", BsonNull.Value) ==
             candidate.GetValue("message_id", BsonNull.Value) &&
         JsonPayload.SameContent(existing.GetValue("message", BsonNull.Value), candidate["message"]);
-
-    private static BsonDocument ValidateIndex(
-        IEnumerable<BsonDocument> indexes,
-        string name,
-        IReadOnlyList<string> expectedKeys,
-        bool expectedUnique,
-        BsonDocument expectedPartial)
-    {
-        BsonDocument? index = indexes.FirstOrDefault(
-            value => value.GetValue("name", "").AsString == name);
-        if (index is null)
-        {
-            throw new MongoDBIndexMissingException(
-                $"Regular index '{name}' does not exist; create it explicitly.");
-        }
-
-        if (!index.TryGetValue("key", out BsonValue keys) ||
-            !keys.IsBsonDocument ||
-            !keys.AsBsonDocument.Names.SequenceEqual(expectedKeys, StringComparer.Ordinal) ||
-            keys.AsBsonDocument.Values.Any(value => value.ToInt32() != 1) ||
-            index.GetValue("unique", false).ToBoolean() != expectedUnique ||
-            index.GetValue("partialFilterExpression", BsonNull.Value) != expectedPartial)
-        {
-            throw new MongoDBIndexMismatchException(
-                $"Regular index '{name}' does not match the required History definition.");
-        }
-
-        return index;
-    }
 
     private async Task<T> WithDeadlineAsync<T>(
         Func<CancellationToken, Task<T>> operation,

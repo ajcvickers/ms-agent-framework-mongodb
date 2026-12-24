@@ -1232,7 +1232,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
 
     [Fact]
     [FreshDatabase("It creates the store's indexes and replaces one.")]
-    public async Task ValidateIndexesRejectsALookupIndexThatIsNotUniqueIsPartialOrHasItsKeysReversed()
+    public async Task ValidateIndexesRejectsALookupIndexThatIsNotUniqueIsPartialIsSparseOrHasItsKeysReversed()
     {
         var store = CreateStore();
         await store.EnsureIndexesAsync();
@@ -1256,6 +1256,10 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         await _db.ReplaceIndexAsync(CollectionName, new CreateIndexModel<BsonDocument>(
             Builders<BsonDocument>.IndexKeys.Ascending("session_id").Ascending("scope_discriminator"),
             new CreateIndexOptions<BsonDocument> { Name = "session_scope_lookup", Unique = true }));
+        await Assert.ThrowsAsync<MongoDBIndexMismatchException>(() => store.ValidateIndexesAsync());
+
+        await _db.ReplaceIndexAsync(CollectionName, new CreateIndexModel<BsonDocument>(
+            keys, new CreateIndexOptions<BsonDocument> { Name = "session_scope_lookup", Unique = true, Sparse = true }));
         await Assert.ThrowsAsync<MongoDBIndexMismatchException>(() => store.ValidateIndexesAsync());
 
         // The required definition passes again, so each rejection came from the one property changed.

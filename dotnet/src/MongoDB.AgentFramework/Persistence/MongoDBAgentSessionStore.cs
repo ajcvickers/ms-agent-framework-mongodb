@@ -2,6 +2,7 @@ using Microsoft.Agents.AI;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using MongoDB.AgentFramework.Internal;
+using MongoDB.AgentFramework.Internal.IndexManagement;
 using MongoDB.AgentFramework.Internal.Observability;
 using MongoDB.Bson;
 using MongoDB.Bson.IO;
@@ -996,6 +997,37 @@ public sealed partial class MongoDBAgentSessionStore : IAsyncDisposable
             : new MongoDBConfigurationException(Message, innerException);
     }
 
+    private const string IndexFeature = "Session Store";
+
+    private static readonly CreateIndexModel<BsonDocument>[] IndexDefinitions =
+    [
+        new(
+            Builders<BsonDocument>.IndexKeys
+                .Ascending("scope_discriminator")
+                .Ascending("session_id"),
+            new CreateIndexOptions<BsonDocument>
+            {
+                Name = "session_scope_lookup",
+                Unique = true,
+            }),
+        new(
+            Builders<BsonDocument>.IndexKeys
+                .Ascending("scope_discriminator")
+                .Ascending("updated_at")
+                .Ascending("session_id"),
+            new CreateIndexOptions<BsonDocument> { Name = "session_recent" }),
+        new(
+            Builders<BsonDocument>.IndexKeys.Ascending("expires_at"),
+            new CreateIndexOptions<BsonDocument>
+            {
+                Name = "session_expiration_ttl",
+                ExpireAfter = TimeSpan.Zero,
+                PartialFilterExpression = new BsonDocument(
+                    "expires_at",
+                    new BsonDocument("$type", "date")),
+            }),
+    ];
+
     /// <summary>Explicitly provisions the lookup index, the listing index and the TTL index.</summary>
     public Task<IReadOnlyList<string>> EnsureIndexesAsync(
         CancellationToken cancellationToken = default) =>
@@ -1004,58 +1036,9 @@ public sealed partial class MongoDBAgentSessionStore : IAsyncDisposable
             MongoDBTelemetryFeature.SessionStore,
             MongoDBTelemetryOperation.EnsureIndex,
             mode: null,
-            () => EnsureIndexesInnerAsync(cancellationToken),
+            () => RegularIndexes.EnsureAsync(_collection, IndexDefinitions, IndexFeature, cancellationToken),
             static _ => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
             cancellationToken);
-
-    private async Task<IReadOnlyList<string>> EnsureIndexesInnerAsync(
-        CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        var models = new List<CreateIndexModel<BsonDocument>>
-        {
-            new(
-                Builders<BsonDocument>.IndexKeys
-                    .Ascending("scope_discriminator")
-                    .Ascending("session_id"),
-                new CreateIndexOptions<BsonDocument>
-                {
-                    Name = "session_scope_lookup",
-                    Unique = true,
-                }),
-            new(
-                Builders<BsonDocument>.IndexKeys
-                    .Ascending("scope_discriminator")
-                    .Ascending("updated_at")
-                    .Ascending("session_id"),
-                new CreateIndexOptions<BsonDocument> { Name = "session_recent" }),
-            new(
-                Builders<BsonDocument>.IndexKeys.Ascending("expires_at"),
-                new CreateIndexOptions<BsonDocument>
-                {
-                    Name = "session_expiration_ttl",
-                    ExpireAfter = TimeSpan.Zero,
-                    PartialFilterExpression = new BsonDocument(
-                        "expires_at",
-                        new BsonDocument("$type", "date")),
-                }),
-        };
-        try
-        {
-            return (await _collection.Indexes.CreateManyAsync(models, cancellationToken)
-                .ConfigureAwait(false)).ToArray();
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception exception) when (exception is MongoException or TimeoutException)
-        {
-            throw new MongoDBPersistenceException(
-                "MongoDB Session Store index provisioning failed.",
-                exception);
-        }
-    }
 
     /// <summary>Validates the required regular and TTL indexes without mutating MongoDB.</summary>
     public Task ValidateIndexesAsync(CancellationToken cancellationToken = default) =>
@@ -1064,64 +1047,9 @@ public sealed partial class MongoDBAgentSessionStore : IAsyncDisposable
             MongoDBTelemetryFeature.SessionStore,
             MongoDBTelemetryOperation.ValidateIndex,
             mode: null,
-            () => ValidateIndexesInnerAsync(cancellationToken),
+            () => RegularIndexes.ValidateAsync(_collection, IndexDefinitions, IndexFeature, cancellationToken),
             static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
             cancellationToken);
-
-    private async Task ValidateIndexesInnerAsync(CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        try
-        {
-            using IAsyncCursor<BsonDocument> cursor = await _collection.Indexes.ListAsync(cancellationToken)
-                .ConfigureAwait(false);
-            var indexes = new List<BsonDocument>();
-            while (await cursor.MoveNextAsync(cancellationToken).ConfigureAwait(false))
-            {
-                indexes.AddRange(cursor.Current);
-            }
-
-            ValidateIndex(
-                indexes,
-                "session_scope_lookup",
-                ["scope_discriminator", "session_id"],
-                expectedUnique: true,
-                expectedPartial: BsonNull.Value);
-            ValidateIndex(
-                indexes,
-                "session_recent",
-                ["scope_discriminator", "updated_at", "session_id"],
-                expectedUnique: false,
-                expectedPartial: BsonNull.Value);
-            BsonDocument ttl = ValidateIndex(
-                indexes,
-                "session_expiration_ttl",
-                ["expires_at"],
-                expectedUnique: false,
-                expectedPartial: new BsonDocument("expires_at", new BsonDocument("$type", "date")));
-            if (!ttl.TryGetValue("expireAfterSeconds", out BsonValue seconds) ||
-                seconds.IsBsonNull ||
-                seconds.ToDouble() != 0)
-            {
-                throw new MongoDBIndexMismatchException(
-                    "Regular index 'session_expiration_ttl' does not match the required Session Store definition.");
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (MongoDBIntegrationException)
-        {
-            throw;
-        }
-        catch (Exception exception) when (exception is MongoException or TimeoutException)
-        {
-            throw new MongoDBRetrievalException(
-                "MongoDB Session Store index validation failed.",
-                exception);
-        }
-    }
 
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
@@ -1555,35 +1483,6 @@ public sealed partial class MongoDBAgentSessionStore : IAsyncDisposable
 
     private static string Hash(string value) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
-
-    private static BsonDocument ValidateIndex(
-        IReadOnlyList<BsonDocument> indexes,
-        string name,
-        IReadOnlyList<string> expectedKeys,
-        bool expectedUnique,
-        BsonValue expectedPartial)
-    {
-        BsonDocument? index = indexes.FirstOrDefault(
-            candidate => candidate.GetValue("name", "") == name);
-        if (index is null)
-        {
-            throw new MongoDBIndexMissingException(
-                $"Required regular index '{name}' is missing; run EnsureIndexesAsync.");
-        }
-
-        if (!index.TryGetValue("key", out BsonValue keys) ||
-            !keys.IsBsonDocument ||
-            !keys.AsBsonDocument.Names.SequenceEqual(expectedKeys, StringComparer.Ordinal) ||
-            keys.AsBsonDocument.Values.Any(value => value.ToInt32() != 1) ||
-            index.GetValue("unique", false).ToBoolean() != expectedUnique ||
-            index.GetValue("partialFilterExpression", BsonNull.Value) != expectedPartial)
-        {
-            throw new MongoDBIndexMismatchException(
-                $"Regular index '{name}' does not match the required Session Store definition.");
-        }
-
-        return index;
-    }
 
     private async Task<T> WithDeadlineAsync<T>(
         Func<CancellationToken, Task<T>> operation,
