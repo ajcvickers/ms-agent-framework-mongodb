@@ -1,0 +1,189 @@
+@page "/"
+@inject ISupportStore Store
+@inject IChatClient ChatClient
+@inject RefundService Refunds
+@inject ILogger<Chat> Logger
+
+<div class="chat">
+    <aside>
+        @* Choosing a customer stands in for signing in. A real app takes the customer from its authentication. *@
+        <label for="customer">Signed in as</label>
+        <select id="customer" value="@_customer?.Id" @onchange="ChangeCustomerAsync" disabled="@_busy">
+            @foreach (Customer customer in _customers)
+            {
+                <option value="@customer.Id">@customer.Name</option>
+            }
+        </select>
+        <button @onclick="() => OpenAsync(NewId())" disabled="@_busy">New conversation</button>
+        <h2>Conversations</h2>
+        <ul>
+            @foreach (ConversationSummary conversation in _conversations)
+            {
+                <li>
+                    <button class="link @(conversation.Id == _conversationId ? "current" : null)" disabled="@_busy"
+                            @onclick="() => OpenAsync(conversation.Id)">@conversation.UpdatedAt.ToLocalTime().ToString("d MMM, HH:mm:ss")</button>
+                </li>
+            }
+        </ul>
+    </aside>
+    <section>
+        <div class="scroll"><div class="messages" aria-live="polite">
+            @if (_messages.Count == 0)
+            {
+                <p class="notice">Ask about an order, a refund, delivery, a warranty or fitting a part.</p>
+            }
+            @foreach (Line line in _messages)
+            {
+                <div class="message @line.Role"><MessageText Text="@line.Text" /></div>
+            }
+            @if (_busy && _messages.LastOrDefault()?.Role != "assistant")
+            {
+                <div class="message assistant">Thinking…</div>
+            }
+            @foreach (ToolApprovalRequestContent request in _confirmations)
+            {
+                <div class="confirm">
+                    <p>Request a refund for order <strong>@Argument(request, "orderNumber")</strong>? Reason: @Argument(request, "reason")</p>
+                    <button @onclick="() => ConfirmAsync(request, true)" disabled="@_busy">Request refund</button>
+                    <button class="secondary" @onclick="() => ConfirmAsync(request, false)" disabled="@_busy">Cancel</button>
+                </div>
+            }
+            @if (_error is not null)
+            {
+                <p class="error">@_error</p>
+            }
+        </div></div>
+        <form @onsubmit="SendAsync">
+            <input @ref="_input" @bind="_text" @bind:event="oninput" aria-label="Message" placeholder="Write a message" autocomplete="off"
+                   disabled="@(_busy || _confirmations.Count > 0)" />
+            <button type="submit" disabled="@(_busy || _confirmations.Count > 0 || string.IsNullOrWhiteSpace(_text))">Send</button>
+        </form>
+    </section>
+</div>
+
+@code {
+    private sealed record Line(string Role, string Text);
+
+    private readonly List<Line> _messages = [];
+    private IReadOnlyList<Customer> _customers = [];
+    private IReadOnlyList<ConversationSummary> _conversations = [];
+    private IReadOnlyList<ToolApprovalRequestContent> _confirmations = [];
+    private Customer? _customer;
+    private SupportConversation? _conversation;
+    private string _conversationId = "";
+    private string _text = "";
+    private string? _error;
+    private ElementReference _input;
+    private bool _focusInput;
+    private bool _busy = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _customers = await Store.GetCustomersAsync();
+        _customer = _customers[0];
+        await OpenLatestAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // The input is disabled during a turn, which drops its focus.
+        if (_focusInput && !_busy && _confirmations.Count == 0)
+        {
+            _focusInput = false;
+            await _input.FocusAsync();
+        }
+    }
+
+    private async Task ChangeCustomerAsync(ChangeEventArgs change)
+    {
+        _customer = _customers.Single(customer => customer.Id == (string?)change.Value);
+        await OpenLatestAsync();
+    }
+
+    private async Task OpenLatestAsync()
+    {
+        _conversations = await Store.GetConversationsAsync(_customer!.Id);
+        await OpenAsync(_conversations.Count > 0 ? _conversations[0].Id : NewId());
+    }
+
+    private async Task OpenAsync(string conversationId)
+    {
+        _busy = true;
+        _conversationId = conversationId;
+        _conversation = await SupportConversation.OpenAsync(ChatClient, Store, Refunds, _customer!, conversationId);
+        _error = null;
+        await ShowTranscriptAsync();
+        _busy = false;
+    }
+
+    private Task SendAsync()
+    {
+        string text = _text.Trim();
+        _text = "";
+        _messages.Add(new Line("user", text));
+        return RunAsync(_conversation!.SendAsync(text));
+    }
+
+    private Task ConfirmAsync(ToolApprovalRequestContent request, bool confirmed)
+    {
+        _confirmations = [];
+        return RunAsync(_conversation!.ConfirmAsync(request, confirmed));
+    }
+
+    private async Task RunAsync(IAsyncEnumerable<Microsoft.Agents.AI.AgentResponseUpdate> updates)
+    {
+        _busy = true;
+        _error = null;
+        string reply = "";
+        try
+        {
+            await foreach (var update in updates)
+            {
+                if (update.Text.Length == 0)
+                {
+                    continue;
+                }
+
+                if (reply.Length > 0)
+                {
+                    _messages.RemoveAt(_messages.Count - 1);
+                }
+
+                reply += update.Text;
+                _messages.Add(new Line("assistant", reply));
+                StateHasChanged();
+            }
+
+            await ShowTranscriptAsync();
+            _conversations = await Store.GetConversationsAsync(_customer!.Id);
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "A turn failed.");
+            _error = "Something went wrong and the reply was not finished. Please try again.";
+        }
+
+        _busy = false;
+        _focusInput = true;
+    }
+
+    // What is on screen after a turn is what the database holds, the same as after a restart.
+    private async Task ShowTranscriptAsync()
+    {
+        _messages.Clear();
+        foreach (ChatMessage message in await _conversation!.GetTranscriptAsync())
+        {
+            if (message.Text.Trim() is { Length: > 0 } text && (message.Role == ChatRole.User || message.Role == ChatRole.Assistant))
+            {
+                _messages.Add(new Line(message.Role.Value, text));
+            }
+        }
+
+        _confirmations = await _conversation.GetPendingConfirmationsAsync();
+    }
+
+    private static string NewId() => Guid.NewGuid().ToString("N");
+
+    private static string? Argument(ToolApprovalRequestContent request, string name) =>
+        (request.ToolCall as FunctionCallContent)?.Arguments?.TryGetValue(name, out object? value) == true ? value?.ToString() : null;
+}

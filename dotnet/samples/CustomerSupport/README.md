@@ -1,0 +1,49 @@
+# Customer support reference app
+
+A support assistant for a fictional bicycle parts shop, built on Microsoft Agent Framework. Everything the app keeps is in one MongoDB deployment.
+
+| What the app does | How it is stored |
+| --- | --- |
+| Answers questions from help articles, with citations | `MongoDBRAGProvider`, hybrid vector and full-text search |
+| Remembers what a customer said in earlier conversations | `MongoDBMemoryProvider`, scoped to the customer |
+| Continues a conversation after a restart | `MongoDBChatHistoryProvider` and `MongoDBAgentSessionStore` |
+| Pauses a large refund until a manager decides, even days later | a MAF workflow over `MongoDBCheckpointStore` |
+| Looks up orders and refunds | ordinary collections in the same database |
+
+One history provider, one memory provider and one session store serve every customer. The app puts the customer and the conversation on the agent's session, and the providers read them from there.
+
+`Core` holds the agent, the refund workflow and `ISupportStore`, and knows nothing about MongoDB. `MongoDB` implements that interface.
+
+`Web` is the Blazor UI. `AppHost` starts it and the database with Aspire.
+
+## Run it
+
+You need Docker, and a server with an OpenAI-compatible API for a chat model that can call tools and an embedding model. The defaults in `Web/appsettings.json` are for LM Studio on this machine. To use another server, set `Models__Endpoint`, `Models__ApiKey`, `Models__Chat`, `Models__Embedding` and `Models__EmbeddingDimensions`, and `Models__EmbeddingEndpoint` if embeddings come from a different one.
+
+```powershell
+dotnet run --project samples\CustomerSupport\AppHost\CustomerSupport.AppHost.csproj
+```
+
+The first time, Aspire may ask to trust a local development certificate. The app is at http://localhost:5170.
+
+Things to try as Ines:
+
+1. Ask whether the wheel warranty covers broken spokes. The answer links the article it used.
+2. Ask for a refund of SW-1002 and confirm it. At 489.00 it needs a manager.
+3. Stop the app and start it again. The conversation is still there, and the refund is still waiting under Refund approvals. Approve it.
+
+The database container keeps running between starts. Remove it to start over.
+
+Choosing a customer stands in for signing in; the app has no authentication.
+
+## Status
+
+The Postgres store is not built yet.
+
+## Tests
+
+The tests start Atlas Local in Docker. The chat model and the embedder are scripted, so no API key is needed.
+
+```powershell
+dotnet test samples\CustomerSupport\Tests\CustomerSupport.Tests.csproj
+```

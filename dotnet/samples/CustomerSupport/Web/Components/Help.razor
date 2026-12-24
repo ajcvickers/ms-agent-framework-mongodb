@@ -1,0 +1,18 @@
+@page "/help"
+@page "/help/{Id}"
+
+<div class="page">
+    <h1>Help centre</h1>
+    @foreach (HelpArticle article in DemoData.Articles.Where(article => Id is null || article.Id == Id))
+    {
+        <article>
+            <h2>@article.Title</h2>
+            <p>@article.Text</p>
+        </article>
+    }
+</div>
+
+@code {
+    [Parameter]
+    public string? Id { get; set; }
+}

@@ -1,0 +1,40 @@
+@inherits LayoutComponentBase
+@inject StoreSetup Setup
+
+<header>
+    <strong>Spokewright support</strong>
+    <nav>
+        <NavLink href="" Match="NavLinkMatch.All">Chat</NavLink>
+        <NavLink href="refunds">Refund approvals</NavLink>
+        <NavLink href="help">Help centre</NavLink>
+    </nav>
+</header>
+<main>
+    @if (Setup.Ready.IsCompleted)
+    {
+        @Body
+    }
+    else
+    {
+        <p class="notice">Setting up the store. The first start builds search indexes and can take a minute.</p>
+        @if (Setup.LastError is { } error)
+        {
+            <p class="error">Still waiting: @error</p>
+        }
+    }
+</main>
+
+@code {
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            while (await Task.WhenAny(Setup.Ready, Task.Delay(TimeSpan.FromSeconds(3))) != Setup.Ready)
+            {
+                StateHasChanged();
+            }
+
+            StateHasChanged();
+        }
+    }
+}

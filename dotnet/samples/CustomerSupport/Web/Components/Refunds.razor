@@ -1,0 +1,59 @@
+@page "/refunds"
+@inject ISupportStore Store
+@inject RefundService Service
+
+<div class="page">
+    <h1>Refund approvals</h1>
+    <p>Refunds above @RefundService.AutomaticLimit.ToString("0.00") wait here. Each is a paused workflow stored in the database.</p>
+    @if (_message is not null)
+    {
+        <p class="notice" role="status">@_message</p>
+    }
+    @if (_waiting is { Count: 0 })
+    {
+        <p>No refunds are waiting.</p>
+    }
+    else if (_waiting is not null)
+    {
+        <table>
+            <thead><tr><th>Order</th><th>Customer</th><th class="number">Amount</th><th>Reason</th><th>Requested</th><th></th></tr></thead>
+            <tbody>
+                @foreach (Refund refund in _waiting)
+                {
+                    <tr @key="refund.Id">
+                        <td>@refund.OrderNumber</td>
+                        <td>@(_customers.GetValueOrDefault(refund.CustomerId, refund.CustomerId))</td>
+                        <td class="number">@refund.Amount.ToString("0.00")</td>
+                        <td>@refund.Reason</td>
+                        <td>@refund.RequestedAt.ToLocalTime().ToString("d MMM, HH:mm")</td>
+                        <td>
+                            <button @onclick="() => DecideAsync(refund, true)" disabled="@_busy">Approve</button>
+                            <button class="secondary" @onclick="() => DecideAsync(refund, false)" disabled="@_busy">Reject</button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</div>
+
+@code {
+    private IReadOnlyList<Refund>? _waiting;
+    private Dictionary<string, string> _customers = [];
+    private string? _message;
+    private bool _busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _customers = (await Store.GetCustomersAsync()).ToDictionary(static customer => customer.Id, static customer => customer.Name);
+        _waiting = await Store.GetRefundsAsync(RefundStatus.AwaitingApproval);
+    }
+
+    private async Task DecideAsync(Refund refund, bool approved)
+    {
+        _busy = true;
+        _message = (await Service.DecideAsync(refund.Id, approved, "Duty manager")).Message;
+        _waiting = await Store.GetRefundsAsync(RefundStatus.AwaitingApproval);
+        _busy = false;
+    }
+}
