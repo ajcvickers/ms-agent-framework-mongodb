@@ -50,6 +50,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
     private readonly ILogger<MongoDBChatHistoryProvider> _logger;
     private readonly object _retryLock = new();
     private readonly RetryState _directRetryState = new();
+    private readonly AbandonedSaves _abandonedDirectSaves = new();
     private readonly HashSet<string> _activeRetryAttempts = [];
 
     /// <summary>Creates a provider over an injected collection, which remains caller-owned.</summary>
@@ -1444,7 +1445,29 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
                 state.Batches.Remove(attempt.Fingerprint);
             }
 
+            if (sessionState is null)
+            {
+                LimitAbandonedDirectSaves(state, attempt.Fingerprint, batch);
+            }
+
             SaveRetryState(sessionState, state);
+        }
+    }
+
+    private void LimitAbandonedDirectSaves(RetryState state, string fingerprint, RetryBatch batch)
+    {
+        if (batch.Failed!.Count == 0)
+        {
+            _abandonedDirectSaves.Remove(fingerprint);
+        }
+        else if (_abandonedDirectSaves.Add(fingerprint) is { } oldest &&
+            state.Batches!.TryGetValue(oldest, out RetryBatch? forgotten))
+        {
+            forgotten.Failed!.Clear();
+            if (forgotten.InFlight!.Count == 0)
+            {
+                state.Batches.Remove(oldest);
+            }
         }
     }
 

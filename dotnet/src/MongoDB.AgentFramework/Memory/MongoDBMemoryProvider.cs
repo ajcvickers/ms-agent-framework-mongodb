@@ -69,6 +69,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
     private readonly ILogger<MongoDBMemoryProvider> _logger;
     private readonly object _retryLock = new();
     private readonly RetryState _directRetryState = new();
+    private readonly AbandonedSaves _abandonedDirectSaves = new();
     private readonly HashSet<string> _activeRetryAttempts = [];
 
     /// <summary>Defines immutable storage and retrieval scopes for an invocation.</summary>
@@ -1427,7 +1428,29 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
                 state.Batches.Remove(attempt.Fingerprint);
             }
 
+            if (sessionState is null)
+            {
+                LimitAbandonedDirectSaves(state, attempt.Fingerprint, batch);
+            }
+
             SaveRetryState(sessionState, state);
+        }
+    }
+
+    private void LimitAbandonedDirectSaves(RetryState state, string fingerprint, RetryBatch batch)
+    {
+        if (batch.Failed!.Count == 0)
+        {
+            _abandonedDirectSaves.Remove(fingerprint);
+        }
+        else if (_abandonedDirectSaves.Add(fingerprint) is { } oldest &&
+            state.Batches!.TryGetValue(oldest, out RetryBatch? forgotten))
+        {
+            forgotten.Failed!.Clear();
+            if (forgotten.InFlight!.Count == 0)
+            {
+                state.Batches.Remove(oldest);
+            }
         }
     }
 

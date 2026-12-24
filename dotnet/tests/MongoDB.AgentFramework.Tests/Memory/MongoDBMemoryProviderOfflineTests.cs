@@ -1,6 +1,7 @@
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Time.Testing;
+using MongoDB.AgentFramework.Internal;
 using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -470,6 +471,39 @@ public sealed class MongoDBMemoryProviderOfflineTests
         }
 
         Assert.Empty(injector.Calls);
+    }
+
+    // One provider serves everyone, so an outage must not leave every failed save in it for good (R-088).
+    [Fact]
+    public async Task OnlyTheMostRecentFailedStoresKeepTheirIds()
+    {
+        const int kept = AbandonedSaves.Max;
+        string[] ids = [];
+        (MongoDBMemoryProvider provider, _, _) = Create(rules: rules =>
+        {
+            for (int call = 1; call <= kept + 4; call++)
+            {
+                rules.OnCall(Insert, call, args => { ids = IdsOf(args); throw Offline(); });
+            }
+        });
+        string oldest = await FailAsync("oldest");
+        string second = await FailAsync("second");
+        for (int i = 2; i <= kept; i++)
+        {
+            await FailAsync($"message {i}");
+        }
+
+        // One more than is kept. The second is now the oldest one kept: this attempt reuses its id and makes it the newest.
+        Assert.Equal(second, await FailAsync("second"));
+        Assert.NotEqual(oldest, await FailAsync("oldest"));
+        Assert.Equal(second, await FailAsync("second"));
+
+        async Task<string> FailAsync(string text)
+        {
+            await Assert.ThrowsAsync<MongoDBPersistenceException>(
+                () => provider.StoreAsync([new ChatMessage(ChatRole.User, text)], Scope));
+            return Assert.Single(ids);
+        }
     }
 
     [Fact]
