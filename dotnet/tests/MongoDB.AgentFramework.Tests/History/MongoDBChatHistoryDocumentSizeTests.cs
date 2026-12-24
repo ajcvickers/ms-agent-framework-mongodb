@@ -1,5 +1,6 @@
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
+using MongoDB.AgentFramework.Internal;
 using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -38,7 +39,7 @@ public sealed class MongoDBChatHistoryDocumentSizeTests : HistoryRealServerTestB
             Options() with { Retention = retention ? TimeSpan.FromDays(1) : null };
 
         // The size of a small message's document as the server stores it. Every message here has an ID of the same
-        // length, so only the JSON payload differs between documents.
+        // length, so only the text's length differs between documents.
         var small = new ChatMessage(ChatRole.User, "a") { MessageId = "size-001" };
         await using (MongoDBChatHistoryProvider probe = CreateProvider(options: Sized(ProbeSession)))
         {
@@ -46,14 +47,20 @@ public sealed class MongoDBChatHistoryDocumentSizeTests : HistoryRealServerTestB
         }
 
         long smallSize = await StoredSizeAsync(ProbeSession, "size-001");
-        int smallJson = JsonLength(small);
         int atLimitText = checked(1 + (int)(Limit - smallSize));
         var atLimit = new ChatMessage(ChatRole.User, new string('a', atLimitText)) { MessageId = "size-002" };
-        Assert.Equal(Limit, smallSize + JsonLength(atLimit) - smallJson);
+
+        // The same message takes a few bytes less as JSON text than as a document, so a slightly longer one still fits
+        // as text (R-052). A string is its UTF-8 bytes, a length and a terminating zero byte.
+        BsonValue smallPayload = JsonPayload.FromUtf8Json(LosslessMessageFixtures.ExpectedBytes(small)).Stored;
+        int savedAsText = Assert.IsType<BsonDocument>(smallPayload).ToBson().Length - (4 + JsonLength(small) + 1);
+        Assert.InRange(savedAsText, 1, 100);
+        int longestText = atLimitText + savedAsText;
+        var fitsAsText = new ChatMessage(ChatRole.User, new string('a', longestText)) { MessageId = "size-004" };
 
         var injector = FaultInjector.Over(Collection);
         await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection, Sized(LimitSession));
-        var overLimit = new ChatMessage(ChatRole.User, new string('a', atLimitText + 1)) { MessageId = "size-003" };
+        var overLimit = new ChatMessage(ChatRole.User, new string('a', longestText + 1)) { MessageId = "size-003" };
 
         MongoDBPersistenceException rejected = await Assert.ThrowsAsync<MongoDBPersistenceException>(
             () => provider.SaveMessagesAsync(new(LimitSession), [overLimit]));
@@ -75,32 +82,77 @@ public sealed class MongoDBChatHistoryDocumentSizeTests : HistoryRealServerTestB
             await SessionDocumentsAsync(LimitSession), document => document["_kind"] == "message");
         Assert.Equal(1L, stored["sequence"].AsInt64);   // the rejected save moved no counter
         Assert.Equal(retention, stored.Contains("expires_at"));
+        Assert.Equal("object", await StoredFormAsync("size-002"));
+
+        await provider.SaveMessagesAsync(new(LimitSession), [fitsAsText]);
+
+        Assert.Equal(Limit, await StoredSizeAsync(LimitSession, "size-004"));
+        Assert.Equal("string", await StoredFormAsync("size-004"));
+        await provider.SaveMessagesAsync(new(LimitSession), [atLimit, fitsAsText]);   // a retry converges in both forms
+        Assert.Equal(2, (await SessionDocumentsAsync(LimitSession)).Count(document => document["_kind"] == "message"));
     }
 
     [Fact]
-    public async Task AnEscapeHeavyMessageIsMeasuredInSerializedBytesNotCharacters()
+    public async Task AMessageWhoseJsonIsOverTheLimitOnlyForItsEscapesIsStored()
     {
         await PrepareAsync();
         await using MongoDBChatHistoryProvider provider = CreateProvider();
-        // 1.5M emoji: 3M UTF-16 characters and 6 MB of UTF-8, but the stored JSON escapes each one to 12 bytes (18 MB).
+        // 1.5M emoji: 6 MB of UTF-8, which is what a document holds, but 18 MB of JSON, which escapes each one to 12 bytes.
         string text = new StringBuilder().Insert(0, "\U0001F600", 1_500_000).ToString();
         var message = new ChatMessage(ChatRole.User, text) { MessageId = "emoji" };
-        Assert.True(text.Length < Limit / 4);
-        Assert.True(Encoding.UTF8.GetByteCount(text) < Limit / 2);
         Assert.True(JsonLength(message) > Limit);
+
+        await provider.SaveMessagesAsync(new("session"), [message]);
+
+        Assert.True(text == Assert.Single(await provider.GetMessagesAsync(new("session"))).Text);
+    }
+
+    [Fact]
+    public async Task AMessageIsMeasuredInBytesNotCharacters()
+    {
+        await PrepareAsync();
+        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        // 4.5M emoji: 9M UTF-16 characters and 18 MB of UTF-8.
+        string text = new StringBuilder().Insert(0, "\U0001F600", 4_500_000).ToString();
+        var message = new ChatMessage(ChatRole.User, text) { MessageId = "emoji" };
+        Assert.True(text.Length < Limit);
+        int utf8Length = Encoding.UTF8.GetByteCount(text);
 
         MongoDBPersistenceException rejected = await Assert.ThrowsAsync<MongoDBPersistenceException>(
             () => provider.SaveMessagesAsync(new("session"), [message]));
 
-        // Rejected by the check before the transaction, which measured the escaped JSON: the size it reports is at least
-        // the escaped payload's length, three times the text's UTF-8 length.
+        // Rejected by the check before the transaction, which measured the text's UTF-8 bytes.
         Assert.Null(rejected.InnerException);
         Match reported = Regex.Match(rejected.Message, "would be a ([0-9,]+)-byte document");
         Assert.True(reported.Success, rejected.Message);
         long size = long.Parse(reported.Groups[1].Value, NumberStyles.AllowThousands, CultureInfo.InvariantCulture);
-        Assert.InRange(size, JsonLength(message), JsonLength(message) + 1024);
+        Assert.InRange(size, utf8Length, utf8Length + 1024);
         Assert.DoesNotContain("\U0001F600", rejected.Message, StringComparison.Ordinal);
         Assert.Empty(await AllDocumentsAsync());
+    }
+
+    // A batch whose reserved position was taken is built again under a new lineage, and must be fitted again too (R-052).
+    [Fact]
+    public async Task AMessageThatFitsOnlyAsTextIsStillStoredAsTextAfterItsPositionWasTaken()
+    {
+        await PrepareAsync();
+        var injector = FaultInjector.Over(Collection).OnCall("InsertManyAsync", 1, async args =>
+        {
+            BsonDocument taken = args.OfType<IEnumerable<BsonDocument>>().First().First().DeepClone().AsBsonDocument;
+            taken["message"] = new BsonDocument("role", "assistant");
+            await Collection.InsertOneAsync(taken);
+        });
+        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
+        // About 4 MB of JSON and over 16 MiB as a BSON array.
+        var message = new ChatMessage(ChatRole.User, "numbers")
+        {
+            AdditionalProperties = new() { ["v"] = JsonSerializer.SerializeToElement(Enumerable.Repeat(1, 2_000_000).ToArray()) },
+        };
+
+        await provider.SaveMessagesAsync(new("session"), [message]);
+
+        List<BsonDocument> stored = await MessageDocumentsAsync();
+        Assert.Equal([BsonType.Document, BsonType.String], stored.Select(document => document["message"].BsonType));
     }
 
     [Fact]
@@ -208,6 +260,15 @@ public sealed class MongoDBChatHistoryDocumentSizeTests : HistoryRealServerTestB
                 Builders<BsonDocument>.Filter.Eq("message_id", messageId))
             .Project(new BsonDocument { { "_id", 0 }, { "size", new BsonDocument("$bsonSize", "$$ROOT") } })
             .SingleAsync())["size"].ToInt64();
+
+    private async Task<string> StoredFormAsync(string messageId) =>
+        (await Collection.Aggregate()
+            .Match(
+                Builders<BsonDocument>.Filter.Eq("_kind", "message") &
+                Builders<BsonDocument>.Filter.Eq("message_id", messageId) &
+                Builders<BsonDocument>.Filter.Eq("session_id", LimitSession))
+            .Project(new BsonDocument { { "_id", 0 }, { "form", new BsonDocument("$type", "$message") } })
+            .SingleAsync())["form"].AsString;
 
     private async Task<List<BsonDocument>> SessionDocumentsAsync(string session) =>
         await Collection.Find(Builders<BsonDocument>.Filter.Eq("session_id", session))

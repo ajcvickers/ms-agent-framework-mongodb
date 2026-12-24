@@ -351,6 +351,8 @@ say whether readability was weighed against Binary, and it is unchecked whether 
 Revisit for all three stores together: Binary or string, a schema or format version bump for each, the serialize and deserialize code, the
 duplicate and identity checks that compare bytes, and tests. Reading `message` in History is the case that prompted it.
 
+**Resolved 2026-12-24 (L-104, ADR 0020):** all three stores keep the payload as a document that gives exactly the same JSON back, or as JSON text when a document cannot.
+
 **From the customer support app (2026-12-23):** "open the database and look" is a natural thing to show, and every conversation is base64. A search of the stored history for a word in it found nothing.
 
 ### R-060: History index methods let a raw driver TimeoutException escape

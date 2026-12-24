@@ -44,31 +44,40 @@ Direct storage (`SaveMessagesAsync`) is not filtered. Direct storage and lifecyc
 storage use the same exact serialization and authorization path, and a message
 that cannot be serialized fails with `MongoDBMappingException`.
 
-Every message document contains `_kind: "message"`, `schema_version: 4`,
+Every message document contains `_kind: "message"`, `schema_version: 5`,
 `framework_version: 1`, the complete canonical scope, an atomic sequence,
 stable storage identity, optional framework message identity, role, UTC timestamps,
-and a `message` payload that is the serializer's exact UTF-8 JSON as BSON Binary (L-035). The canonical scope stores a versioned
+and a `message` payload that holds the serializer's JSON as a document, or as text (below). The canonical scope stores a versioned
 `scope_discriminator`, every scope dimension, explicit BSON nulls for absent
 `tenant_id` and `user_id`, and `session_id`. Therefore an identity without a tenant or user cannot
 match a document that has one or a legacy document that omitted dimensions.
 `System.Text.Json` uses
 `AgentAbstractionsJsonUtilities.DefaultOptions`, the public Agent Framework JSON
-configuration for `ChatMessage` polymorphism and additional properties. BSON is
-only the envelope representation, and the payload is opaque bytes, so numbers and text read back exactly (what the
-serializer writes is what is stored; a lone UTF-16 surrogate is written as U+FFFD by `System.Text.Json` itself) and
-cannot be queried; no text flattening or Memory document is used. The bytes are the serializer's, so they can differ
+configuration for `ChatMessage` polymorphism and additional properties. No text flattening or Memory document is used.
+
+The payload is stored as a BSON document, so it can be read in `mongosh` or Compass and queried (R-052, L-104,
+[ADR 0020](../../decisions/0020-store-payloads-as-readable-documents.md)). Whole numbers are Int32 or Int64. Fractions,
+and whole numbers too large for an Int64, are `Decimal128`, which keeps their digits and trailing zeros. To match a
+fraction by equality in `mongosh`, compare with `NumberDecimal("0.1")`, because the double `0.1` is a slightly different
+number. Every save converts the document back and compares it with the serializer's JSON. If anything
+other than whitespace or the choice of escapes differs, the field holds the JSON text as a string instead. That happens for
+a number that would be spelled differently when read back (`1e300`, or `0.00001`, which comes back as `1E-05`), a
+repeated or null-containing name, half of a surrogate pair, more than 64 levels of nesting, and a message that fits the size limit only as text (long arrays of numbers
+take more room as BSON). Queries on the content do not find those messages. `{ message: { $type: "string" } }` does.
+
+A message's identity is a hash of the serializer's bytes, which can differ
 between `System.Text.Json` versions and targets for the same value (`net472` spells `0.1` as `0.10000000000000001`, and
 older versions escape some newer Unicode characters): a fleet that mixes them and retries a save across the two derives
-different identities for the retry (see the limitation under Message identity). Escaped text also takes more room than
-the old BSON strings (an emoji is 12 bytes, not 4), so escape-heavy messages reach the 16 MiB document limit sooner.
+different identities for the retry (see the limitation under Message identity).
 A batch holding a message whose document would exceed the limit is rejected before anything is sent, with
-`MongoDBPersistenceException` (R-049, L-081): the size is the serialized document (the escaped JSON bytes plus a few
-hundred bytes of envelope: about 515 with short ids, more with long ones), the message names the size and the limit
+`MongoDBPersistenceException` (R-049, L-081): the size is the serialized document (the payload plus a few
+hundred bytes of envelope), the message names the size and the limit
 and never the content, nothing is stored and the sequence counter is untouched.
 Unknown envelope or framework versions raise `MongoDBMappingException` with
 migration guidance. Schema version 2 was a breaking authorization-boundary change and
 version 3 changed the payload to exact bytes; version 4 changed the stored message identity (id plus payload hash, L-086);
-versions 2 and 3 documents are rejected when read, not replayed in place, and
+version 5 changed the payload to a document (L-104);
+documents of versions 2 to 4 are rejected when read, not replayed in place, and
 version 1 documents have no scope discriminator, so a scoped provider never matches them. Stop every older writer before
 upgrading: both versions can write to the same session, after which neither can read it, and the old build reports a
 misleading version message. Rolling back means clearing the sessions the new build wrote. A clear no longer removes reservation documents left by builds before
@@ -111,7 +120,7 @@ sharded cluster or `mongos`; a single-node replica set such as Atlas Local is en
   A batch that contains the same message ID with identical content twice is rejected before any write; the same ID with
   different content is legal and saves both messages in order.
 - **Message identity.** A message with a framework `MessageId` is identified by that ID and its content:
-  `stable_message_id` is `"<MessageId>#<lowercase hex SHA-256 of the exact payload bytes>"`, and `message_id` still holds
+  `stable_message_id` is `"<MessageId>#<lowercase hex SHA-256 of the serializer's bytes>"`, and `message_id` still holds
   the original ID. The framework's history is an append-only list in which one ID can recur with different content (a
   tool-approval request, then the function call it becomes), so a re-emitted ID with new content is stored as a new
   message, and tool approval works with the default per-run persistence. The same ID and the same content derive the same
@@ -238,7 +247,7 @@ Representative message:
 ```json
 {
   "_kind": "message",
-  "schema_version": 4,
+  "schema_version": 5,
   "framework_version": 1,
   "scope_discriminator": "canonical SHA-256 discriminator",
   "tenant_id": null,
@@ -247,11 +256,15 @@ Representative message:
   "user_id": "optional, null when absent",
   "session_id": "session",
   "sequence": 42,
-  "stable_message_id": "message-42#<sha256 of the payload bytes>",
+  "stable_message_id": "message-42#<sha256 of the serializer's bytes>",
   "message_id": "message-42",
   "created_at": "UTC BSON date",
   "expires_at": "optional UTC BSON date",
-  "message": "BSON Binary: UTF-8 JSON of the ChatMessage, e.g. {\"role\":\"assistant\",\"contents\":[]}"
+  "message": {
+    "role": "assistant",
+    "contents": [{ "$type": "text", "text": "Your refund is on its way." }],
+    "messageId": "message-42"
+  }
 }
 ```
 

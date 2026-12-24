@@ -76,9 +76,7 @@ public sealed class MongoDBChatHistoryTransactionEdgeCaseUnitTests : HistoryReal
             Builders<BsonDocument>.Filter.Eq("_kind", "message") & Builders<BsonDocument>.Filter.Eq("message_id", "b"),
             Builders<BsonDocument>.Update.Set(
                 "message",
-                new BsonBinaryData(
-                    System.Text.Encoding.UTF8.GetBytes("""{"role":"assistant","contents":[]}"""),
-                    BsonBinarySubType.Binary)));
+                BsonDocument.Parse("""{"role":"assistant","contents":[]}""")));
         recorder.Clear();
 
         MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(

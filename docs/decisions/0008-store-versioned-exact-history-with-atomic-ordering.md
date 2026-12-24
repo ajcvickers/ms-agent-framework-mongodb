@@ -11,7 +11,8 @@ informed: [Contributors]
 
 > **.NET status (2026-12-04):** Revised for .NET by R-029 / L-035 (schema version 3 stores each message as the
 > serializer's exact JSON bytes, BSON Binary) and by R-032 / L-037 (save and clear use a transaction, no reservation
-> documents), and by L-086 (schema version 4: message identity is id plus content) and L-088 (id-less messages are identified by a reserved position). Still stands for
+> documents), and by L-086 (schema version 4: message identity is id plus content) and L-088 (id-less messages are identified by a reserved position).
+> [ADR 0020](0020-store-payloads-as-readable-documents.md) replaces the BSON Binary payload (schema version 5, L-104). Still stands for
 > Python, which stays on schema version 2 with a structured payload and its own sequence protocol.
 
 ## Context and Problem Statement
@@ -45,6 +46,8 @@ Chosen option: "MongoDB atomic per-session sequence allocation." Store one versi
 Contract and integration tests must cover every supported content type, colliding timestamps, concurrent writers, retries, latest-`N` loading, unknown schema versions, and authorized session clearing.
 
 ## Revision for .NET (2026-12-03, L-035)
+
+Superseded by [ADR 0020](0020-store-payloads-as-readable-documents.md) (2026-12-24, L-104).
 
 For the .NET package only, schema version 3: each message document stores the framework serializer's exact UTF-8 JSON bytes as BSON Binary in
 `message`, instead of a BSON document produced by `BsonDocument.Parse`, which retyped numbers and was not exact.

@@ -21,7 +21,7 @@ namespace MongoDB.AgentFramework;
 public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisposable
 {
     /// <summary>The stored MongoDB envelope schema version.</summary>
-    public const int SchemaVersion = 4;
+    public const int SchemaVersion = 5;
 
     /// <summary>The public Agent Framework JSON serialization version.</summary>
     public const int FrameworkSerializationVersion = 1;
@@ -421,7 +421,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
                     foreach (PreparedMessage item in prepared)
                     {
                         if (item.HasFrameworkId &&
-                            !distinct.Add(StableMessageId(item.Message.MessageId!, item.Payload.Bytes)))
+                            !distinct.Add(StableMessageId(item.Message.MessageId!, item.Payload.Json)))
                         {
                             throw new MongoDBPersistenceException(
                                 $"A History batch contains a duplicate message ID ('{item.Message.MessageId}') " +
@@ -430,7 +430,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
                         }
                     }
 
-                    EnsureCandidatesFit(candidates);
+                    EnsureCandidatesFit(candidates, prepared);
                     try
                     {
                         await SaveBatchAsync(scope, candidates, positionIds, token).ConfigureAwait(false);
@@ -443,7 +443,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
                         RestartLineage(retryAttempt, reserve, sessionState);
                         positionIds.Clear();
                         candidates = Candidates(scope, prepared, retryAttempt.Attempt, positionIds);
-                        EnsureCandidatesFit(candidates);
+                        EnsureCandidatesFit(candidates, prepared);
                         try
                         {
                             await SaveBatchAsync(scope, candidates, positionIds, token).ConfigureAwait(false);
@@ -500,7 +500,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
         foreach (PreparedMessage item in prepared)
         {
             string stableMessageId = item.HasFrameworkId
-                ? StableMessageId(item.Message.MessageId!, item.Payload.Bytes)
+                ? StableMessageId(item.Message.MessageId!, item.Payload.Json)
                 : PositionMessageId(attempt.Lineage!, attempt.Base!.Value + item.Ordinal);
             string id = ScopedId(scope, stableMessageId);
             if (!item.HasFrameworkId)
@@ -522,7 +522,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
                         : item.Message.MessageId
                 },
                 { "role", item.Message.Role.Value },
-                { "message", item.Payload },
+                { "message", item.Payload.Stored },
             };
             candidate.AddRange(scope);
             candidates.Add(candidate);
@@ -1207,13 +1207,14 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
 
     // R-049: every message is one document, which MongoDB limits to 16 MiB. Each candidate is measured exactly as
     // SaveBatchAsync will insert it, with placeholders for the fields it sets inside the transaction, so an oversized
-    // batch fails before any server call. The failure is not retryable: the same bytes fail every time.
-    private void EnsureCandidatesFit(IReadOnlyList<BsonDocument> candidates)
+    // batch fails before any server call. The failure is not retryable: the same bytes fail every time. A message that
+    // fits only as JSON text is changed to that.
+    private void EnsureCandidatesFit(IReadOnlyList<BsonDocument> candidates, IReadOnlyList<PreparedMessage> prepared)
     {
         BsonElement[] placeholders = InsertedFields(0L, DateTime.UtcNow).ToArray();
-        foreach (BsonDocument candidate in candidates)
+        for (int i = 0; i < candidates.Count; i++)
         {
-            long size = BsonDocumentLimits.MeasureWithPayload(candidate, "message", placeholders);
+            long size = prepared[i].Payload.Fit(candidates[i], "message", placeholders);
             if (size > BsonDocumentLimits.MaxDocumentBytes)
             {
                 throw BsonDocumentLimits.Oversized(OversizedMessage, size);
@@ -1233,8 +1234,8 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
         }
     }
 
-    // The exact size of the largest candidate, measured independently of EnsureCandidatesFit's shortcut so a slip there
-    // can't hide here. It serializes (and allocates) every candidate in full, so it runs only on the failure path.
+    // The exact size of the largest candidate as it was sent, with the real values in place of EnsureCandidatesFit's
+    // placeholders, so a slip there can't hide here. It serializes every candidate, so it runs only on the failure path.
     private static long LargestDocument(IReadOnlyList<BsonDocument> candidates) =>
         candidates.Count == 0 ? 0 : candidates.Max(BsonDocumentLimits.Measure);
 
@@ -1311,7 +1312,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
         }
     }
 
-    private static BsonBinaryData SerializeMessage(ChatMessage message)
+    private static JsonPayload SerializeMessage(ChatMessage message)
     {
         if (message is null)
         {
@@ -1320,13 +1321,8 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
 
         try
         {
-            // The framework serializer's exact UTF-8 bytes are stored verbatim as BSON Binary. Parsing them into a
-            // BsonDocument would retype JSON numbers by heuristic, which is lossy (large integers, trailing-zero
-            // decimals); MongoDBAgentSessionStore and MongoDBCheckpointStore store their payloads the same way.
-            byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(
-                message,
-                AgentAbstractionsJsonUtilities.DefaultOptions);
-            return new BsonBinaryData(bytes, BsonBinarySubType.Binary);
+            return JsonPayload.FromUtf8Json(
+                JsonSerializer.SerializeToUtf8Bytes(message, AgentAbstractionsJsonUtilities.DefaultOptions));
         }
         catch (Exception exception) when (
             exception is JsonException or FormatException or ArgumentException or InvalidCastException
@@ -1345,13 +1341,10 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
             schema.AsInt32 != SchemaVersion)
         {
             throw new MongoDBMappingException(
-                "Unsupported History schema version: only version 4 can be read. Versions 1 and 2 cannot, and " +
-                "neither can version 3: version 2 introduced a breaking authorization-scope boundary, version 3 " +
-                "stores each message as exact JSON bytes and version 4 identifies a message by its id and " +
-                "content. Clear the stored history (ClearMessagesAsync), or write a migration that deserializes " +
-                "and re-serializes each message with the framework serializer, before replay; converting version 3 " +
-                "data also requires recomputing stable_message_id and _id, so clearing the session is the supported " +
-                "path.");
+                "Unsupported History schema version: only version 5 can be read. Versions 1 to 4 cannot: version 2 " +
+                "introduced a breaking authorization-scope boundary, version 3 stored each message as exact JSON " +
+                "bytes, version 4 identifies a message by its id and content, and version 5 stores each message as a " +
+                "document. There is no migration: clear the stored history (ClearMessagesAsync) before replay.");
         }
 
         if (!document.TryGetValue("framework_version", out BsonValue framework) ||
@@ -1363,7 +1356,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
         }
 
         if (!document.TryGetValue("message", out BsonValue payload) ||
-            !payload.IsBsonBinaryData)
+            payload is not (BsonDocument or BsonString))
         {
             throw new MongoDBMappingException(
                 "Stored History message payload is invalid; migration is required.");
@@ -1372,7 +1365,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
         try
         {
             return JsonSerializer.Deserialize<ChatMessage>(
-                    payload.AsBsonBinaryData.Bytes,
+                    JsonPayload.ReadUtf8Json(payload),
                     AgentAbstractionsJsonUtilities.DefaultOptions) ??
                 throw new JsonException("The framework serializer returned null.");
         }
@@ -1380,7 +1373,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
             exception is JsonException or FormatException or ArgumentException or NotSupportedException
                 or InvalidOperationException)
         {
-            // Corrupt or foreign bytes can fail inside content constructors (UriFormatException,
+            // Corrupt or foreign data can fail inside content constructors (UriFormatException,
             // ArgumentNullException), not only in the reader.
             throw new MongoDBMappingException(
                 "Stored History payload is incompatible; run a supported migration.",
@@ -1398,7 +1391,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
             {
                 "messages",
                 new BsonArray(messages.Select(
-                    static item => (BsonValue)Convert.ToBase64String(item.Payload.Bytes)))
+                    static item => (BsonValue)Convert.ToBase64String(item.Payload.Json)))
             },
         };
         return Hash(value.ToJson());
@@ -1702,8 +1695,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
             candidate.GetValue("stable_message_id", BsonNull.Value) &&
         existing.GetValue("message_id", BsonNull.Value) ==
             candidate.GetValue("message_id", BsonNull.Value) &&
-        existing.GetValue("message", BsonNull.Value) ==
-            candidate.GetValue("message", BsonNull.Value);
+        JsonPayload.SameContent(existing.GetValue("message", BsonNull.Value), candidate["message"]);
 
     private static BsonDocument ValidateIndex(
         IEnumerable<BsonDocument> indexes,
@@ -1777,7 +1769,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
 
     private sealed record PreparedMessage(
         ChatMessage Message,
-        BsonBinaryData Payload,
+        JsonPayload Payload,
         int Ordinal,
         bool HasFrameworkId);
 

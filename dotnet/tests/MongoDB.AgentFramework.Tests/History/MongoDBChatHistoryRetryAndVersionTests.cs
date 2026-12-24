@@ -1,4 +1,5 @@
 using Microsoft.Extensions.AI;
+using MongoDB.AgentFramework.Internal;
 using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -10,8 +11,8 @@ using System.Net;
 namespace MongoDB.AgentFramework.Tests.History;
 
 /// <summary>
-/// Retry, duplicate and version-gate behavior that depends on the stored payload being exact bytes (R-029): the
-/// duplicate check compares bytes, the batch fingerprint covers them, and documents from older schemas are
+/// Retry, duplicate and version-gate behavior that depends on the stored payload being exact JSON (R-029, R-052): the
+/// duplicate check compares the JSON, the batch fingerprint covers its bytes, and documents from older schemas are
 /// rejected instead of being read or overwritten.
 /// </summary>
 [Trait("Category", "Integration")]
@@ -71,18 +72,18 @@ public sealed class MongoDBChatHistoryRetryAndVersionTests : HistoryRealServerTe
             };
         await provider.SaveMessagesAsync(new("session"), [first]);
         // R-054: the identity includes the content, so saving different content under the same id appends a new
-        // message instead of colliding. What can still collide is a stored row whose bytes no longer match its
+        // message instead of colliding. What can still collide is a stored row whose content no longer matches its
         // identity (tampered or damaged); the retry of the original message must be rejected, not accepted.
         await UpdateStoredMessageAsync(Builders<BsonDocument>.Update.Set(
             "message",
-            new BsonBinaryData(LosslessMessageFixtures.ExpectedBytes(second), BsonBinarySubType.Binary)));
-        byte[] before = (await MessageDocumentsAsync()).Single()["message"].AsBsonBinaryData.Bytes.ToArray();
+            JsonPayload.FromUtf8Json(LosslessMessageFixtures.ExpectedBytes(second)).Stored));
+        byte[] before = (await MessageDocumentsAsync()).Single().ToBson();
 
         MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(
             () => provider.SaveMessagesAsync(new("session"), [first]));
 
         Assert.Contains("incompatible stored data", exception.Message, StringComparison.Ordinal);
-        Assert.Equal(before, (await MessageDocumentsAsync()).Single()["message"].AsBsonBinaryData.Bytes);
+        Assert.Equal(before, (await MessageDocumentsAsync()).Single().ToBson());
     }
 
     [Fact]
@@ -125,7 +126,7 @@ public sealed class MongoDBChatHistoryRetryAndVersionTests : HistoryRealServerTe
         await PrepareAsync();
         await using MongoDBChatHistoryProvider provider = CreateProvider();
         await provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "t") { MessageId = "m" }]);
-        await SetStoredMessageAsync(new BsonBinaryData("null"u8.ToArray(), BsonBinarySubType.Binary));
+        await SetStoredMessageAsync("null");
 
         await Assert.ThrowsAsync<MongoDBMappingException>(() => provider.GetMessagesAsync(new("session")));
     }
@@ -156,22 +157,7 @@ public sealed class MongoDBChatHistoryRetryAndVersionTests : HistoryRealServerTe
         await PrepareAsync();
         await using MongoDBChatHistoryProvider provider = CreateProvider();
         await provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "t") { MessageId = "m" }]);
-        await SetStoredMessageAsync(new BsonBinaryData(
-            System.Text.Encoding.UTF8.GetBytes(json),
-            BsonBinarySubType.Binary));
-
-        await Assert.ThrowsAsync<MongoDBMappingException>(() => provider.GetMessagesAsync(new("session")));
-    }
-
-    [Fact]
-    public async Task InvalidUtf8PayloadIsAMappingFailure()
-    {
-        await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
-        await provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "t") { MessageId = "m" }]);
-        await SetStoredMessageAsync(new BsonBinaryData(
-            [.. "{\"role\":\"user\",\"contents\":[{\"$type\":\"text\",\"text\":\""u8, 0xFF, 0xFE, .. "\"}]}"u8],
-            BsonBinarySubType.Binary));
+        await SetStoredMessageAsync(json);
 
         await Assert.ThrowsAsync<MongoDBMappingException>(() => provider.GetMessagesAsync(new("session")));
     }
@@ -207,7 +193,7 @@ public sealed class MongoDBChatHistoryRetryAndVersionTests : HistoryRealServerTe
         Assert.Equal(["new"], (await provider.GetMessagesAsync(new("session"))).Select(m => m.Text));
         BsonDocument stored = (await MessageDocumentsAsync()).Single();
         Assert.Equal(1L, stored["sequence"].AsInt64);
-        Assert.IsType<BsonBinaryData>(stored["message"]);
+        Assert.IsType<BsonDocument>(stored["message"]);
     }
 
     private Task SetStoredMessageAsync(BsonValue message) =>

@@ -64,13 +64,13 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         Assert.Equal(MongoDBAgentSessionStore.SchemaVersion, stored["schema_version"].AsInt32);
         Assert.Equal(1, stored["framework_version"].AsInt32);
 
-        // The public serializer's UTF-8 JSON bytes must be stored verbatim as BSON Binary, not re-parsed through
-        // BsonDocument (which would lossily retype/reformat unusual numeric literals). Prove byte-for-byte
-        // preservation of a bigint beyond double precision and a decimal with a trailing zero.
-        BsonBinaryData storedPayload = Assert.IsType<BsonBinaryData>(stored["session"]);
-        string storedJson = Encoding.UTF8.GetString(storedPayload.Bytes);
-        Assert.Contains("9007199254740993", storedJson, StringComparison.Ordinal);
-        Assert.Contains("1.50000", storedJson, StringComparison.Ordinal);
+        // Stored as a document people can read, and exact: a bigint beyond double precision and a decimal's trailing
+        // zeros are kept.
+        BsonDocument state = Assert.IsType<BsonDocument>(stored["session"]);
+        Assert.Equal(42, state["counter"].AsInt32);
+        Assert.Equal("two", state["nested"]["b"].AsString);
+        Assert.Equal(9007199254740993L, state["unknown_future_field"]["bigInt"].AsInt64);
+        Assert.Equal("1.50000", state["unknown_future_field"]["trailingZero"].AsDecimal128.ToString());
 
         MongoDBAgentSessionRecord? loaded = await store.GetAsync(new("session-1"), agent);
         Assert.NotNull(loaded);
@@ -84,6 +84,50 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         Assert.Equal(4, unknown.GetProperty("payload").GetArrayLength());
         Assert.Equal("9007199254740993", unknown.GetProperty("bigInt").GetRawText());
         Assert.Equal("1.50000", unknown.GetProperty("trailingZero").GetRawText());
+    }
+
+    [Fact]
+    public async Task StateADocumentCannotGiveBackIsStoredAsJsonTextAndReadsBackExactly()
+    {
+        var store = CreateStore();
+        var agent = new FakeSessionAgent();
+        static TestSession Session()
+        {
+            var bag = new AgentSessionStateBag();
+            bag.SetValue("odd", (object)JsonDocument.Parse("""{"n":1e300}""").RootElement);
+            return new TestSession(bag);
+        }
+
+        await store.CreateAsync(new("session-text"), Session(), agent);
+        MongoDBAgentSessionRecord retried = await store.CreateAsync(new("session-text"), Session(), agent);
+
+        Assert.Equal("1", retried.Version);
+        BsonDocument stored = Assert.Single(await DocumentsAsync());
+        Assert.Contains("\"n\":1e300", Assert.IsType<BsonString>(stored["session"]).Value, StringComparison.Ordinal);
+        MongoDBAgentSessionRecord? loaded = await store.GetAsync(new("session-text"), agent);
+        var odd = (JsonElement)loaded!.Session.StateBag.GetValue<object>("odd")!;
+        Assert.Equal("1e300", odd.GetProperty("n").GetRawText());
+
+        // A set replaces the text with a document once the state allows one.
+        await store.SetAsync(new("session-text"), new TestSession(), agent);
+        Assert.IsType<BsonDocument>(Assert.Single(await DocumentsAsync())["session"]);
+    }
+
+    [Fact]
+    public async Task ASnapshotTooLargeAsADocumentIsStoredAsJsonText()
+    {
+        var store = CreateStore();
+        var agent = new FakeSessionAgent();
+        int[] numbers = Enumerable.Repeat(1, 2_000_000).ToArray();   // about 4 MB of JSON and over 16 MiB as a BSON array
+        var bag = new AgentSessionStateBag();
+        bag.SetValue("numbers", numbers);
+
+        await store.CreateAsync(new("session-numbers"), new TestSession(bag), agent);
+        await store.SetAsync(new("session-numbers"), new TestSession(bag), agent, expectedVersion: "1");
+
+        Assert.IsType<BsonString>(Assert.Single(await DocumentsAsync())["session"]);
+        MongoDBAgentSessionRecord? loaded = await store.GetAsync(new("session-numbers"), agent);
+        Assert.True(numbers.AsSpan().SequenceEqual(loaded!.Session.StateBag.GetValue<int[]>("numbers")));
     }
 
     [Fact]
@@ -257,7 +301,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         BsonDocument stored = Assert.Single(await DocumentsAsync());
         Assert.Contains(
             "winner",
-            Encoding.UTF8.GetString(stored["session"].AsBsonBinaryData.Bytes),
+            stored["session"].ToJson(),
             StringComparison.Ordinal);
     }
 
@@ -311,7 +355,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         Assert.Equal(2L, stored["version"].AsInt64);
         Assert.Contains(
             "first-update",
-            Encoding.UTF8.GetString(stored["session"].AsBsonBinaryData.Bytes),
+            stored["session"].ToJson(),
             StringComparison.Ordinal);
     }
 
@@ -1675,16 +1719,16 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task AStoredPayloadThatIsNotBinaryOrNotJsonIsReportedAsAMappingException()
+    public async Task AStoredPayloadThatIsNotJsonIsReportedAsAMappingException()
     {
         var store = CreateStore();
         var agent = new FakeSessionAgent();
         await store.CreateAsync(new("session-corrupt-payload"), new TestSession(), agent);
 
-        await SetStoredFieldAsync("session", "not binary");
+        await SetStoredFieldAsync("session", 42);
         await Assert.ThrowsAsync<MongoDBMappingException>(() => store.GetAsync(new("session-corrupt-payload"), agent));
 
-        await SetStoredFieldAsync("session", new BsonBinaryData("{not json"u8.ToArray(), BsonBinarySubType.Binary));
+        await SetStoredFieldAsync("session", "{not json");
         MongoDBMappingException exception = await Assert.ThrowsAsync<MongoDBMappingException>(() =>
             store.GetAsync(new("session-corrupt-payload"), agent));
         Assert.IsAssignableFrom<JsonException>(exception.InnerException);

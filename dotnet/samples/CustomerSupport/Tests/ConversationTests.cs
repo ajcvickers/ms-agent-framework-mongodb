@@ -1,6 +1,8 @@
 using CustomerSupport.Stores;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
+using MongoDB.Bson;
+using MongoDB.Driver;
 
 namespace CustomerSupport.Tests;
 
@@ -72,6 +74,26 @@ public sealed class ConversationTests(SupportDatabase database) : SupportStoreTe
         Assert.Equal("SW-1002", Assert.Single(await restarted.GetRefundsAsync(RefundStatus.AwaitingApproval)).OrderNumber);
         FunctionResultContent result = model.Requests[0].SelectMany(static message => message.Contents).OfType<FunctionResultContent>().Single();
         Assert.Contains("waiting for a manager", result.Result?.ToString());
+    }
+
+    [Fact]
+    public async Task WhatTheAppStoresCanBeReadInTheDatabase()
+    {
+        var call = new FunctionCallContent("call-1", "request_refund", new Dictionary<string, object?> { ["orderNumber"] = "SW-1002", ["reason"] = "broken spokes" });
+        SupportConversation conversation = await OpenAsync(Store, new ScriptedModel(call, new TextContent("A manager will look at it.")), Ines, "readable");
+        await conversation.SendAsync("Please refund my squeaky wheels").ToAgentResponseAsync();
+        await conversation.ConfirmAsync(Assert.Single(await conversation.GetPendingConfirmationsAsync()), confirmed: true).ToAgentResponseAsync();
+
+        BsonDocument asked = await Collection("chat_history").Find(BsonDocument.Parse("""{ "message.contents.text": /squeaky/ }""")).SingleAsync();
+        Assert.Equal("user", asked["message"]["role"]);
+
+        // Nothing needed the JSON-text form: not a message, a session or a step of the refund workflow.
+        foreach ((string collection, string field) in new[] { ("chat_history", "message"), ("agent_sessions", "session"), ("workflow_checkpoints", "checkpoint") })
+        {
+            List<BsonDocument> stored = await Collection(collection).Find(new BsonDocument(field, new BsonDocument("$exists", true))).ToListAsync();
+            Assert.NotEmpty(stored);
+            Assert.All(stored, document => Assert.IsType<BsonDocument>(document[field]));
+        }
     }
 
     [Fact]

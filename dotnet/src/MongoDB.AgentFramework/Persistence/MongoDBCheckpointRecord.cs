@@ -18,7 +18,7 @@ public sealed record MongoDBCheckpointRecord
     /// </summary>
     public required long Sequence { get; init; }
 
-    /// <summary>Gets the exact framework-produced checkpoint JSON payload bytes, stored and returned verbatim.</summary>
+    /// <summary>Gets the framework-produced checkpoint JSON, exactly as saved apart from whitespace and the choice of escapes.</summary>
     public required System.Text.Json.JsonElement Payload { get; init; }
 
     /// <summary>Gets the UTC creation timestamp of this checkpoint.</summary>

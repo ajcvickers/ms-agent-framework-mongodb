@@ -19,7 +19,7 @@ raises for this condition.
   deployment without also migrating its envelope.
 - A document was written against a different resolved
   `Microsoft.Agents.AI.Workflows` version whose checkpoint JSON shape this
-  package's `checkpoint` payload bytes are not expected to be reinterpreted
+  package's `checkpoint` payload is not expected to be reinterpreted
   against (the payload itself is opaque to this store and is never
   validated against a framework schema; only the surrounding envelope's
   `schema_version` is checked).
@@ -49,7 +49,7 @@ one of the following, performed manually and deliberately:
       `MongoDB.AgentFramework` package version whose `SchemaVersion` constant
       matches the exported document's `schema_version`, and use its
       `MongoDBCheckpointStore.LoadCheckpointAsync`/`ListCheckpointsAsync` (or
-      an equivalent direct read of the `checkpoint` payload bytes) to obtain
+      an equivalent direct read of the `checkpoint` payload) to obtain
       the checkpoint payloads and their lineage (`parent_checkpoint_id`,
       `sequence`).
    3. Using the **currently supported** `MongoDB.AgentFramework` package

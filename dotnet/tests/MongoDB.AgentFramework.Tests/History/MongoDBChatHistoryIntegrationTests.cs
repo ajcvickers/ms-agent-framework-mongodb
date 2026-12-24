@@ -1,4 +1,5 @@
 using Microsoft.Extensions.AI;
+using MongoDB.AgentFramework.Internal;
 using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.Driver;
 
@@ -135,13 +136,11 @@ public sealed class MongoDBChatHistoryIntegrationTests : IAsyncLifetime
                 .Find(MongoDB.Driver.Builders<MongoDB.Bson.BsonDocument>.Filter.Eq("_kind", "message"))
                 .ToListAsync();
             Assert.Equal(messages.Length, stored.Count);
-            // The bytes survive a real BSON round trip untouched.
+            // The JSON survives a real BSON round trip exactly.
             foreach (ChatMessage message in messages)
             {
                 MongoDB.Bson.BsonDocument document = stored.Single(d => d["message_id"] == message.MessageId);
-                MongoDB.Bson.BsonBinaryData payload = Assert.IsType<MongoDB.Bson.BsonBinaryData>(document["message"]);
-                Assert.Equal(MongoDB.Bson.BsonBinarySubType.Binary, payload.SubType);
-                Assert.Equal(LosslessMessageFixtures.ExpectedBytes(message), payload.Bytes);
+                Assert.Equal(LosslessMessageFixtures.ExpectedBytes(message), JsonPayload.ReadUtf8Json(document["message"]));
             }
 
             Assert.Equal([1L, 2, 3, 4, 5], stored.Select(d => d["sequence"].ToInt64()).Order());
@@ -156,7 +155,7 @@ public sealed class MongoDBChatHistoryIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task LatestWindowOfBinaryPayloadsIsReturnedChronologically()
+    public async Task LatestWindowIsReturnedChronologically()
     {
         IMongoCollection<MongoDB.Bson.BsonDocument> collection = _db.Collection(CollectionName);
         await using var writer = new MongoDBChatHistoryProvider(collection, RealOptions(maxMessages: 50));
@@ -201,13 +200,14 @@ public sealed class MongoDBChatHistoryIntegrationTests : IAsyncLifetime
         MongoDB.Bson.BsonDocument stored = await collection
             .Find(new MongoDB.Bson.BsonDocument("message_id", "fresh")).SingleAsync();
         Assert.Equal(1L, stored["sequence"].ToInt64());
-        Assert.IsType<MongoDB.Bson.BsonBinaryData>(stored["message"]);
+        Assert.IsType<MongoDB.Bson.BsonDocument>(stored["message"]);
     }
 
     [Theory]
-    [InlineData("document")]
-    [InlineData("truncated-bytes")]
-    public async Task CorruptVersionThreePayloadInARealCollectionIsAMappingFailure(string shape)
+    [InlineData("binary")]
+    [InlineData("truncated-text")]
+    [InlineData("not-json-type")]
+    public async Task CorruptPayloadInARealCollectionIsAMappingFailure(string shape)
     {
         IMongoCollection<MongoDB.Bson.BsonDocument> collection = _db.Collection(CollectionName);
         await using var provider = new MongoDBChatHistoryProvider(collection, RealOptions());
@@ -215,10 +215,11 @@ public sealed class MongoDBChatHistoryIntegrationTests : IAsyncLifetime
         await provider.SaveMessagesAsync(new("corrupt"), [new ChatMessage(ChatRole.User, "x") { MessageId = "m" }]);
         MongoDB.Bson.BsonValue payload = shape switch
         {
-            "document" => new MongoDB.Bson.BsonDocument("role", "user"),
-            "truncated-bytes" => new MongoDB.Bson.BsonBinaryData(
-                "{\"role\":"u8.ToArray(),
+            "binary" => new MongoDB.Bson.BsonBinaryData(
+                "{\"role\":\"user\"}"u8.ToArray(),
                 MongoDB.Bson.BsonBinarySubType.Binary),
+            "truncated-text" => "{\"role\":",
+            "not-json-type" => new MongoDB.Bson.BsonDocument("role", MongoDB.Bson.ObjectId.GenerateNewId()),
             _ => throw new ArgumentOutOfRangeException(nameof(shape), shape, null),
         };
         await collection.UpdateOneAsync(

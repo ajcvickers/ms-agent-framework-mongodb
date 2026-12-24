@@ -72,7 +72,7 @@ namespaces documents so this is at least self-consistent if it happens).
 ## Lifecycle and data flow
 
 Checkpoints are **immutable historical records**: once committed, a
-checkpoint's payload bytes and parent lineage never change on a retry.
+checkpoint's payload and parent lineage never change on a retry.
 `SaveCheckpointAsync` (and `CreateCheckpointAsync`, which delegates to the
 same internal core) first performs a read-check against the identity scope
 before opening a transaction, so a purely idempotent retry -- the common case
@@ -181,13 +181,15 @@ that states the expected schema version and links
 [dotnet-checkpoint-store-migration.md](dotnet-checkpoint-store-migration.md)
 verbatim.
 
-The complete framework-produced checkpoint JSON is stored as the exact UTF-8
-JSON bytes (`element.GetRawText()`), wrapped verbatim in a BSON `Binary`
-field on write and read back as the identical bytes (`JsonDocument.Parse`
-over the stored bytes) -- never re-parsed through `BsonDocument`, so there is
-no BSON-type-coercion round trip to lose precision or distinguish integers
-from decimals. Unusual numeric literals (values beyond `double` precision,
-decimals with trailing zeros) survive a round trip byte-for-byte.
+The complete framework-produced checkpoint JSON is stored as a document that
+can be read and queried, or as its JSON text when a document could not give
+the same JSON back or would not fit. A payload that is not a JSON object is
+always text. The rules are Chat History's: see
+[Chat History](../history/dotnet-history.md) (R-052, L-104). Unusual numeric
+literals (values beyond `double` precision, decimals with trailing zeros)
+survive a round trip exactly. Whitespace and the choice of escapes in the
+JSON are not kept. A payload nested more than 1,000 levels deep is rejected
+when it is saved.
 
 ## Schema and indexes
 
@@ -197,7 +199,7 @@ Representative checkpoint document:
 {
   "_id": "SHA-256 hash of the length-prefixed binary framing of (\"checkpoint\", scope discriminator, session id, checkpoint id)",
   "doc_type": "checkpoint",
-  "schema_version": 1,
+  "schema_version": 2,
   "tenant_id": null,
   "workflow_id": "workflow-42",
   "session_id": "run-7",
@@ -206,7 +208,7 @@ Representative checkpoint document:
   "sequence": 4,
   "created_at": "UTC BSON date",
   "expires_at": "optional UTC BSON date",
-  "checkpoint": "BSON Binary wrapping the exact UTF-8 JSON checkpoint payload bytes, stored verbatim"
+  "checkpoint": { "the framework's checkpoint JSON": "as a document, or a string of JSON text" }
 }
 ```
 
@@ -315,7 +317,7 @@ MongoDB's 16 MiB limit with `MongoDBPersistenceException`: no read, no transacti
 ## Verification and operations
 
 Offline public-seam tests under
-`dotnet/tests/MongoDB.AgentFramework.Tests/Persistence` cover byte-for-byte
+`dotnet/tests/MongoDB.AgentFramework.Tests/Persistence` cover
 lossless payload round-trips (including unusual numeric literals), idempotent
 same-checkpoint-ID-and-payload convergence without a new sequence, conflict on
 a different payload or a different parent, tenant/workflow scope isolation,

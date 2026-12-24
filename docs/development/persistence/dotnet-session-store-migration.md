@@ -51,7 +51,7 @@ versions. Choose one of the following, performed manually and deliberately:
       package version whose `SchemaVersion`/`FrameworkSerializationVersion`
       constants match the exported document's markers, and use its
       `MongoDBAgentSessionStore.GetAsync` (or an equivalent direct read of the
-      `session` payload bytes) with the *same originating `AIAgent` type* to
+      `session` payload) with the *same originating `AIAgent` type* to
       obtain the deserialized `AgentSession`.
    3. Using the **currently supported** `MongoDB.AgentFramework` package
       version, call `CreateAsync` (or `SetAsync` with no `expectedVersion`, to
