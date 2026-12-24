@@ -20,6 +20,8 @@ One history provider, one memory provider and one session store serve every cust
 
 You need Docker, and a server with an OpenAI-compatible API for a chat model that can call tools and an embedding model. The defaults in `Web/appsettings.json` are for LM Studio on this machine. To use another server, set `Models__Endpoint`, `Models__ApiKey`, `Models__Chat`, `Models__Embedding` and `Models__EmbeddingDimensions`, and `Models__EmbeddingEndpoint` if embeddings come from a different one.
 
+`Models__MinMemoryScore` is how close an earlier message must be to be recalled. The right value depends on the embedding model: 0.77 was picked from a few examples for the default one, and with another model it may recall nothing. Set it to 0 to recall the closest messages however far they are, look at the scores the chat page shows, and choose from there.
+
 ```powershell
 dotnet run --project samples\CustomerSupport\AppHost\CustomerSupport.AppHost.csproj
 ```
@@ -31,7 +33,8 @@ Things to try as Ines:
 1. Ask whether the wheel warranty covers broken spokes. The answer links the article it used.
 2. Ask for a refund of SW-1002 and confirm it. At 489.00 it needs a manager.
 3. Stop the app and start it again. The conversation is still there, and the refund is still waiting under Refund approvals. Approve it.
-4. Open the `customer_support` database in Compass. The conversation in `chat_history`, its session in `agent_sessions` and the refund workflow in `workflow_checkpoints` are ordinary documents. `{ "message.contents.text": /warranty/ }` finds the question you asked.
+4. Say "My gravel bike has an 11-speed cassette". Start a new conversation and ask which chain to buy. Under the answer, the page shows what was remembered and how close it was.
+5. Open the `customer_support` database in Compass. The conversation in `chat_history`, its session in `agent_sessions` and the refund workflow in `workflow_checkpoints` are ordinary documents. `{ "message.contents.text": /warranty/ }` finds the question you asked.
 
 The database container keeps running between starts. Remove it to start over.
 

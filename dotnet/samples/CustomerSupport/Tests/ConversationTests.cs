@@ -55,6 +55,33 @@ public sealed class ConversationTests(SupportDatabase database) : SupportStoreTe
     }
 
     [Fact]
+    public async Task ATurnSaysWhatItRecalledAndLeavesOutWhatHasNothingToDoWithIt()
+    {
+        Customer ines = NewCustomer("Ines");
+        SupportConversation earlier = await OpenAsync(Store, new ScriptedModel(new TextContent("ok"), new TextContent("ok")), ines, "a");
+        await earlier.SendAsync("Nobody home before six").ToAgentResponseAsync();
+        await earlier.SendAsync("My gravel bike has an 11-speed cassette").ToAgentResponseAsync();
+        Assert.Empty(earlier.Recalled);
+
+        IReadOnlyList<RecalledMemory> recalled = await EventuallyAsync(
+            async () =>
+            {
+                SupportConversation later = await OpenAsync(Store, new ScriptedModel(new TextContent("ok")), ines, $"{Guid.NewGuid():N}");
+                // Matches both memories, so both are known to be searchable once two are recalled.
+                await later.SendAsync("cassette home").ToAgentResponseAsync();
+                return later.Recalled;
+            },
+            static recalled => recalled.Count(static memory => memory.Text.Contains("cassette") || memory.Text.Contains("six")) >= 2);
+        Assert.All(recalled, static memory => Assert.InRange(memory.Score, 0.55, 1));
+
+        SupportConversation asking = await OpenAsync(Store, new ScriptedModel(new TextContent("ok")), ines, "asking");
+        await asking.SendAsync("Which cassette do I need a chain for?").ToAgentResponseAsync();
+
+        Assert.Contains(asking.Recalled, static memory => memory.Text.EndsWith("user: My gravel bike has an 11-speed cassette", StringComparison.Ordinal));
+        Assert.DoesNotContain(asking.Recalled, static memory => memory.Text.Contains("six", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task ARefundInChatRunsOnlyAfterTheCustomerConfirmsEvenAcrossARestart()
     {
         var call = new FunctionCallContent("call-1", "request_refund", new Dictionary<string, object?> { ["orderNumber"] = "SW-1002", ["reason"] = "broken spokes" });

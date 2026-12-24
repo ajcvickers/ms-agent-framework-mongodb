@@ -1,4 +1,6 @@
 using CustomerSupport.Stores;
+using MongoDB.Bson;
+using MongoDB.Driver;
 
 namespace CustomerSupport.Tests;
 
@@ -13,6 +15,18 @@ public sealed class StoreTests(SupportDatabase database) : SupportStoreTest(data
 
         string best = found.Split('\n').First(static line => line.StartsWith('{'));
         Assert.StartsWith("""{"source":"Wheel warranty","text":""", best, StringComparison.Ordinal);
+    }
+
+    // Each collection of conversations has a retention. Without a TTL index it would be a date that nothing acts on.
+    [Theory]
+    [InlineData("chat_history")]
+    [InlineData("memories")]
+    [InlineData("agent_sessions")]
+    public async Task WhatTheAppKeepsAboutACustomerExpires(string collection)
+    {
+        List<BsonDocument> indexes = await (await Collection(collection).Indexes.ListAsync()).ToListAsync();
+
+        Assert.Contains(indexes, static index => index["key"].AsBsonDocument.Contains("expires_at") && index.Contains("expireAfterSeconds"));
     }
 
     [Fact]
