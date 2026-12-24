@@ -373,16 +373,20 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
         DateTimeOffset now = DateTimeOffset.UtcNow;
         IReadOnlyDictionary<string, string> scopeFields = scope.ToFields();
         string fingerprint = BatchFingerprint(eligible, scopeFields);
-        RetryAttempt? retryAttempt = eligible.Any(
-            static message => string.IsNullOrWhiteSpace(message.MessageId))
-            ? BeginRetryAttempt(fingerprint, sessionState)
+        string?[] fallbackKeys = eligible
+            .Select((message, index) =>
+                string.IsNullOrWhiteSpace(message.MessageId) ? FallbackKey(message, scopeFields, index) : null)
+            .ToArray();
+        RetryAttempt? retryAttempt = fallbackKeys.Any(static key => key is not null)
+            ? BeginRetryAttempt(fingerprint, fallbackKeys.OfType<string>(), sessionState)
             : null;
-        Dictionary<string, string> retryIds = retryAttempt?.Ids ?? [];
         var documents = new BsonDocument[eligible.Length];
         for (int index = 0; index < eligible.Length; index++)
         {
             ChatMessage message = eligible[index];
-            string id = CreateMemoryId(message, scopeFields, index, retryIds);
+            string id = fallbackKeys[index] is { } key
+                ? retryAttempt!.Ids[key]
+                : Hash($"{StableScope(scopeFields)}|message={message.MessageId}");
             var document = new BsonDocument
             {
                 { "_id", id },
@@ -1287,36 +1291,21 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
         return Hash(builder.ToString());
     }
 
-    private static string CreateMemoryId(
-        ChatMessage message,
-        IReadOnlyDictionary<string, string> scope,
-        int ordinal,
-        IDictionary<string, string> retryIds)
-    {
-        string stableScope = string.Join(
+    /// <summary>Identifies a message without an id within its batch, to find the id an earlier attempt gave it.</summary>
+    private static string FallbackKey(ChatMessage message, IReadOnlyDictionary<string, string> scope, int ordinal) =>
+        Hash(string.Create(
+            CultureInfo.InvariantCulture,
+            $"{StableScope(scope)}|{message.Role.Value}|{message.Text}|{ordinal}"));
+
+    private static string StableScope(IReadOnlyDictionary<string, string> scope) =>
+        string.Join(
             "|",
             scope.OrderBy(static pair => pair.Key)
                 .Select(static pair => $"{pair.Key}={pair.Value}"));
-        if (!string.IsNullOrWhiteSpace(message.MessageId))
-        {
-            return Hash($"{stableScope}|message={message.MessageId}");
-        }
-
-        string fingerprint = Hash(
-            string.Create(
-                CultureInfo.InvariantCulture,
-                $"{stableScope}|{message.Role.Value}|{message.Text}|{ordinal}"));
-        if (!retryIds.TryGetValue(fingerprint, out string? id))
-        {
-            id = Guid.NewGuid().ToString();
-            retryIds.Add(fingerprint, id);
-        }
-
-        return id;
-    }
 
     private RetryAttempt BeginRetryAttempt(
         string fingerprint,
+        IEnumerable<string> fallbackKeys,
         AgentSessionStateBag? sessionState)
     {
         lock (_retryLock)
@@ -1335,6 +1324,15 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
             if (batch.Failed.Count > 0)
             {
                 batch.Failed.RemoveAt(0);
+            }
+
+            // Chosen before the attempt is visible: other calls on this provider read every attempt's ids under this lock.
+            foreach (string key in fallbackKeys)
+            {
+                if (!ids.ContainsKey(key))
+                {
+                    ids.Add(key, Guid.NewGuid().ToString());
+                }
             }
 
             string attemptId = Guid.NewGuid().ToString();

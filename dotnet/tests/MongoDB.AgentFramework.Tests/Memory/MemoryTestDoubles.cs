@@ -44,7 +44,11 @@ internal sealed class RecordingEmbeddingGenerator :
         }
 
         string[] inputs = values.ToArray();
-        Calls.Add(inputs);
+        lock (Calls)
+        {
+            Calls.Add(inputs);
+        }
+
         if (Respond is not null)
         {
             return Respond(inputs);

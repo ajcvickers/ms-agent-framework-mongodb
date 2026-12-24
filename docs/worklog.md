@@ -1570,3 +1570,9 @@ with `FakeTimeProvider`. Choices, made with the user:
 - **Not done:** checkpoints, and agents hosted in workflows or used as tools without a session, whose sessions the framework creates.
 - **Found on the way:** `tests/PackageSmokeTest/nuget.config` was not valid XML (`--` in a comment), so the package smoke test could not restore. Fixed.
 - **Existing databases:** `EnsureIndexesAsync` adds the Session Store's new index. Memory's index needs `MongoDBMemoryIndexManager.EnsureIndexAsync` (MongoDB 9.x) or to be dropped and created again: `EnsureVectorSearchIndexAsync` rejects the old one. Conversations saved under the old scopes are not found.
+
+### L-103 · 2026-12-24 · fix · Several users can store memories directly at the same time (R-087)
+
+- **Bug:** concurrent `StoreAsync` calls on one provider, with messages that have no id, failed with "retry state is invalid".
+- **Fix:** the fallback ids are chosen under the lock that guards the retry state. The ids themselves are made as before.
+- R-088 opened: failed direct saves that are never retried stay in memory.

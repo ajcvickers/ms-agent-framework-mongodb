@@ -113,6 +113,8 @@ Optional: a line or two, only if the title isn't enough.
 | [R-084](#r-084-the-tests-time-out-waiting-for-search-indexes-on-a-machine-with-many-cpus) | The tests time out waiting for search indexes on a machine with many CPUs | major |
 | [R-085](#r-085-an-app-cannot-choose-which-messages-memory-stores) | An app cannot choose which messages Memory stores | major |
 | [R-086](#r-086-recalled-memories-have-no-score-and-no-minimum-score) | Recalled memories have no score and no minimum score | minor |
+| [R-087](#r-087-concurrent-direct-memory-saves-fail) | Concurrent direct Memory saves fail | major |
+| [R-088](#r-088-abandoned-direct-saves-stay-in-memory) | Abandoned direct saves stay in memory | minor |
 
 ## Cross-cutting
 
@@ -799,6 +801,20 @@ Full runs on the Windows development machine (64 logical CPUs, 256 GB) failed wi
 **Severity:** minor
 
 The framework hook always adds the `MaxResults` nearest memories, however far away they are, and leaves out their scores (`SearchAsync` returns them). In the customer support app every question therefore brings along unrelated things the customer once said, and the app cannot show why a memory was recalled. **Suggested:** an optional minimum score, and the score in each entry's `AdditionalProperties`. Left over from R-030.
+
+### R-087: Concurrent direct Memory saves fail
+
+**Severity:** major
+
+`StoreAsync` made the fallback ids of messages without a `MessageId` after it had registered the attempt, outside the lock. Another call on the same provider in that window failed with "retry state is invalid". Old, but one provider for everyone (R-015) makes it likely. Runs through an agent were not affected.
+
+**Resolved 2026-12-24 (L-103):** the ids are chosen under the lock.
+
+### R-088: Abandoned direct saves stay in memory
+
+**Severity:** minor
+
+`SaveMessagesAsync` and Memory's `StoreAsync` keep the ids of a failed batch in the provider until the same batch succeeds, and nothing removes one that is never retried. With one provider for everyone (R-015), an outage can leave many, and every later direct save reads through them. Agent runs keep this in the session. **Suggested:** a limit, dropping the oldest.
 
 ### R-073: The real-server tests create and drop a database per test and contend on the shared container
 
