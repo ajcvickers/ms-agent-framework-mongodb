@@ -187,7 +187,7 @@ Check("MongoDBRAGIndexManager + MongoDBSearchIndexDefinition", () =>
     _ = new MongoDBRAGIndexManager(database, "rag_chunks", vectorDefinition, searchDefinition);
 });
 
-// ---- Session Store (compatibility-blocked pre-1.0 facade; see the root/dotnet READMEs) ----
+// ---- Session Store ----
 MongoDBAgentSessionStore? sessionStore = null;
 Check("MongoDBAgentSessionStore + MongoDBAgentSessionStoreOptions", () =>
 {
@@ -200,6 +200,16 @@ Check("MongoDBAgentSessionStore + MongoDBAgentSessionStoreOptions", () =>
             AgentId = "smoke-agent",
             DefaultExpiration = TimeSpan.FromDays(30),
         });
+});
+Check("Microsoft.Agents.AI.AgentSessionStore is MongoDBAgentSessionStore", () =>
+{
+#pragma warning disable MAAI001 // AgentSessionStore is an evaluation-purposes-only API in this package version.
+    Microsoft.Agents.AI.AgentSessionStore hostedStore = sessionStore!;
+    if (hostedStore.GetService<MongoDBAgentSessionStore>() != sessionStore)
+    {
+        throw new InvalidOperationException("The store does not expose itself.");
+    }
+#pragma warning restore MAAI001
 });
 
 // ---- Workflow Checkpoint Store ----

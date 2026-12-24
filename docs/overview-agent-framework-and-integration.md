@@ -39,15 +39,13 @@ Each feature is a distinct, non-substitutable capability (README: "none substitu
 | Semantic **Memory** (scoped vector recall + write-back) | `AIContextProvider` / `ContextProvider` | `MongoDBMemoryProvider` | `MongoDBMemoryContextProvider` |
 | Exact **Chat History** (ordered transcript) | `ChatHistoryProvider` / `HistoryProvider` | `MongoDBChatHistoryProvider` | `MongoDBHistoryProvider` |
 | **RAG** (read-only retrieval: vector ANN/ENN, full-text, hybrid `$rankFusion`) | context provider; .NET uses the framework's `TextSearchProvider` | `MongoDBRAGProvider` (`CreateTextSearchProvider`) | `MongoDBRAGContextProvider` |
-| **Session Store** (whole `AgentSession` snapshots) | Python: `SessionStore`. .NET: *no public contract exists upstream* | `MongoDBAgentSessionStore` | `MongoDBSessionStore` |
+| **Session Store** (whole `AgentSession` snapshots) | .NET `AgentSessionStore` (experimental); Python `SessionStore` | `MongoDBAgentSessionStore` | `MongoDBSessionStore` |
 | **Workflow Checkpoint Store** | .NET `JsonCheckpointStore`; Python `CheckpointStorage` | `MongoDBCheckpointStore` | `MongoDBCheckpointStorage` |
 | **Index management** (explicit provisioning of vector/search indexes) | none (MongoDB-specific facades) | `MongoDBMemoryIndexManager`, `MongoDBRAGIndexManager` | `index_provisioning` module |
 
 Design rules worth knowing (ADRs 0003, 0005, 0006, 0007, 0010):
 
-- **Public contracts only.** Adapters may not reach into non-public MAF surfaces. This is why .NET Session Store is
-  "compatibility-blocked": MAF has no public session-hosting persistence interface yet, so the class cannot
-  implement a real framework interface and the .NET package cannot claim 1.0.
+- **Public contracts only.** Adapters may not reach into non-public MAF surfaces.
 - **Version floors.** .NET depends on Agent Framework `1.28.0` or later, with no upper bound and no runtime version
   check (D3/D4, L-021/L-022). Python pins `agent-framework-core>=1.13,<2`.
 - **Index provisioning is explicit.** Runtime providers validate indexes but never create them; creation is a
@@ -61,7 +59,7 @@ Design rules worth knowing (ADRs 0003, 0005, 0006, 0007, 0010):
 ## 3. Why there is a .NET / Python split
 
 MAF itself ships in both languages with *different* public contracts (different base classes, lifecycle method
-names, serialization types, and one capability, Session Store, that exists in one language and not the other). A
+names and serialization types). A
 single codebase cannot implement both, so the repository holds **two independent, idiomatic implementations**:
 
 ```

@@ -1,4 +1,5 @@
 using Microsoft.Agents.AI;
+using MongoDB.Bson;
 
 namespace MongoDB.AgentFramework;
 
@@ -29,6 +30,9 @@ public sealed record MongoDBAgentSessionRecord
 
     /// <summary>Gets the optional UTC expiration applied through the TTL index.</summary>
     public DateTimeOffset? ExpiresAt { get; init; }
+
+    /// <summary>The id of the save that stored this, unlike <see cref="Version"/> never used twice for a session.</summary>
+    internal BsonValue SaveId { get; init; } = BsonNull.Value;
 }
 
 /// <summary>Metadata-only summary of a stored authorized session, returned by <see cref="MongoDBAgentSessionStore.ListAsync"/>.</summary>

@@ -664,13 +664,8 @@ packaging engineering itself:
    `dotnet-integration.yml` is ready to exercise them once a
    `dotnet-integration` environment with real credentials is configured by
    an owner, but that has not been done here.
-4. **Session Store remains compatibility-blocked.** See
-   [Session Store contract verification](../persistence/dotnet-contract-research.md).
-   Because no public session-hosting persistence contract exists upstream
-   yet, `MongoDBAgentSessionStore` cannot implement a real framework
-   interface, and the package as a whole **cannot claim a 1.0 release**
-   even though every other feature area (Memory, Chat History, RAG, Index
-   Management, Checkpoints) is otherwise packageable today.
+4. **Session Store: resolved.** `MongoDBAgentSessionStore` derives from the framework's `AgentSessionStore` since R-045 (L-106).
+   The contract is still marked experimental upstream.
 5. **Samples inventory gap.** See
    [.NET samples inventory](dotnet-samples-inventory.md) for the specific
    scenarios from `docs/spec/samples.md` not yet implemented; documented as

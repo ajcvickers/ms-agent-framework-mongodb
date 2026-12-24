@@ -223,8 +223,11 @@ public sealed class MongoSupportStore : ISupportStore
         return result.ModifiedCount == 1;
     }
 
-    public IConversationState OpenConversation(string customerId, string conversationId) =>
-        new MongoConversationState(_sessions, _history, new MongoDBSessionIdentity(conversationId, customerId));
+    public AgentSessionStore Sessions => _sessions;
+
+    public Task<IReadOnlyList<ChatMessage>> GetTranscriptAsync(
+        string customerId, string conversationId, CancellationToken cancellationToken = default) =>
+        _history.GetMessagesAsync(new MongoDBSessionIdentity(conversationId, customerId), cancellationToken);
 
     public async Task<IReadOnlyList<ConversationSummary>> GetConversationsAsync(
         string customerId, CancellationToken cancellationToken = default)
@@ -287,38 +290,5 @@ public sealed class MongoSupportStore : ISupportStore
     {
         document.Remove("_id");
         return document;
-    }
-
-    private sealed class MongoConversationState(
-        MongoDBAgentSessionStore sessions, MongoDBChatHistoryProvider history, MongoDBSessionIdentity identity)
-        : IConversationState
-    {
-        private string? _version;
-
-        public async Task<AgentSession> OpenSessionAsync(AIAgent agent, CancellationToken cancellationToken = default)
-        {
-            MongoDBAgentSessionRecord? record = await sessions.GetAsync(identity, agent, cancellationToken: cancellationToken).ConfigureAwait(false);
-            _version = record?.Version;
-            if (record is not null)
-            {
-                return record.Session;
-            }
-
-            AgentSession session = await agent.CreateSessionAsync(cancellationToken).ConfigureAwait(false);
-            session.SetMongoDBIdentity(identity);
-            return session;
-        }
-
-        public async Task SaveSessionAsync(AIAgent agent, AgentSession session, CancellationToken cancellationToken = default)
-        {
-            // The version makes a second tab that saves over this one fail instead of losing a turn's state.
-            MongoDBAgentSessionRecord record = _version is null
-                ? await sessions.CreateAsync(identity, session, agent, cancellationToken: cancellationToken).ConfigureAwait(false)
-                : await sessions.SetAsync(identity, session, agent, _version, cancellationToken: cancellationToken).ConfigureAwait(false);
-            _version = record.Version;
-        }
-
-        public Task<IReadOnlyList<ChatMessage>> GetTranscriptAsync(CancellationToken cancellationToken = default) =>
-            history.GetMessagesAsync(identity, cancellationToken);
     }
 }

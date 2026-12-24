@@ -9,7 +9,7 @@ informed: [Contributors]
 
 # Include Session Store and Workflow Checkpoint Store
 
-> **.NET status (2026-12-02):** Revised for .NET by R-045 (MAF now ships a public `AgentSessionStore`) and by L-022,
+> **.NET status (2026-12-02):** Revised for .NET by [ADR 0022](0022-be-the-frameworks-session-store.md) (the store derives from MAF's `AgentSessionStore`) and by L-022,
 > which removed the stores' runtime framework-version gate (D4). Still stands for Python.
 
 ## Context and Problem Statement

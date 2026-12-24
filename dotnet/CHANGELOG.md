@@ -57,9 +57,10 @@ establish a public API compatibility baseline in the SemVer sense -- see
   `MongoDBRAGFilter`, and
   `MongoDBRAGIndexManager` for read-only authoritative knowledge retrieval.
 - `MongoDBAgentSessionStore` lists a user's most recently saved sessions first.
-- `MongoDBAgentSessionStore` -- a facade over
-  `AIAgent.SerializeSessionAsync`/`DeserializeSessionAsync`; MAF 1.28 provides a
-  public `AgentSessionStore` and adopting it is tracked as R-045. See
+- `MongoDBAgentSessionStore`, an Agent Framework `AgentSessionStore` that the framework's web hosts can use, with methods of its
+  own for versions, expiration and listing. A host's isolation key becomes the session's user, so Chat History and Memory
+  know it; `MongoDBAgentSessionStoreOptions.MapSessionKey` reads a key differently. When two requests continue the same
+  session, the second save fails with `MongoDBConcurrencyException`. See
   [Session Store](../dotnet/README.md#session-store). On the store's main read
   and write paths a driver `TimeoutException` surfaces as
   `MongoDBPersistenceException` or `MongoDBRetrievalException`. An exception thrown by the
@@ -178,10 +179,6 @@ establish a public API compatibility baseline in the SemVer sense -- see
 
 ### Known limitations
 
-- Session Store does not yet derive from MAF's public `AgentSessionStore`
-  (available since MAF 1.22.0 and shipped at the 1.28.0 floor); it remains a
-  facade over the public serialization surface, and adopting `AgentSessionStore`
-  is tracked as R-045.
 - Five sample scenarios from `docs/spec/samples.md`
   (`OnDemandRetrievalTool`, `WorkflowRetrieval`, `MemoryAndRAG`,
   `StructuredMetadataRetrieval`, standalone `MongoDBDocumentLoader`) are not

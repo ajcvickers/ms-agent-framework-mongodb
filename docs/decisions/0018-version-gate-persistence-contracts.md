@@ -13,7 +13,7 @@ informed: [Contributors]
 > `MongoDBCheckpointStore` no longer check the resolved Agent Framework assembly version at construction. NuGet floors
 > (D3) and the weekly compatibility workflow replace that gate, so in .NET "unsupported framework versions must be
 > rejected" and "unknown-version rejection" apply to stored documents (`schema_version`), not to framework assembly
-> versions. Also revised by R-045 (MAF now ships a public `AgentSessionStore`), still open. Still stands for Python.
+> versions. Also revised by [ADR 0022](0022-be-the-frameworks-session-store.md): the store derives from MAF's `AgentSessionStore`. Still stands for Python.
 
 ## Context and Problem Statement
 

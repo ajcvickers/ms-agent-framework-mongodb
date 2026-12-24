@@ -18,13 +18,17 @@ public sealed class SupportConversation
         Be brief and friendly.
         """;
 
-    private readonly IConversationState _state;
+    private readonly ISupportStore _store;
+    private readonly string _customerId;
+    private readonly AgentSessionStoreKey _key;
     private readonly AIAgent _agent;
     private readonly AgentSession _session;
 
-    private SupportConversation(IConversationState state, AIAgent agent, AgentSession session)
+    private SupportConversation(ISupportStore store, string customerId, AgentSessionStoreKey key, AIAgent agent, AgentSession session)
     {
-        _state = state;
+        _store = store;
+        _customerId = customerId;
+        _key = key;
         _agent = agent;
         _session = session;
     }
@@ -37,7 +41,6 @@ public sealed class SupportConversation
         string conversationId,
         CancellationToken cancellationToken = default)
     {
-        IConversationState state = store.OpenConversation(customer.Id, conversationId);
         var agent = new ChatClientAgent(chatClient, new ChatClientAgentOptions
         {
             Id = "support",
@@ -50,11 +53,14 @@ public sealed class SupportConversation
             ChatHistoryProvider = store.History,
             AIContextProviders = [store.Memory, store.Help],
         });
-        return new SupportConversation(state, agent, await state.OpenSessionAsync(agent, cancellationToken).ConfigureAwait(false));
+        // The same key a web host of the framework makes for a signed-in caller.
+        AgentSessionStoreKey key = new AgentSessionStoreKey(conversationId).WithPartition("isolation", customer.Id);
+        AgentSession session = await store.Sessions.GetOrCreateSessionAsync(agent, key, cancellationToken).ConfigureAwait(false);
+        return new SupportConversation(store, customer.Id, key, agent, session);
     }
 
     public Task<IReadOnlyList<ChatMessage>> GetTranscriptAsync(CancellationToken cancellationToken = default) =>
-        _state.GetTranscriptAsync(cancellationToken);
+        _store.GetTranscriptAsync(_customerId, _key.SessionId, cancellationToken);
 
     /// <summary>Refund confirmations the customer has not answered yet, including ones asked before a restart.</summary>
     public async Task<IReadOnlyList<ToolApprovalRequestContent>> GetPendingConfirmationsAsync(CancellationToken cancellationToken = default)
@@ -81,7 +87,8 @@ public sealed class SupportConversation
             yield return update;
         }
 
-        await _state.SaveSessionAsync(_agent, _session, cancellationToken).ConfigureAwait(false);
+        // Fails if the conversation was continued elsewhere, in a second tab for example, instead of losing that turn's state.
+        await _store.Sessions.SaveSessionAsync(_agent, _key, _session, cancellationToken).ConfigureAwait(false);
     }
 
     // The customer id is captured here and is never a tool argument, so the model cannot reach another customer's data.

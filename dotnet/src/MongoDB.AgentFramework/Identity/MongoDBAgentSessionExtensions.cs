@@ -14,7 +14,7 @@ public static class MongoDBAgentSessionExtensions
     /// </summary>
     /// <remarks>
     /// The identity is part of the session's state, so it is serialized with the session.
-    /// <see cref="MongoDBAgentSessionStore"/> replaces the stored one with its caller's when it loads a session. After
+    /// <see cref="MongoDBAgentSessionStore"/> replaces the stored user and tenant with its caller's when it loads a session. After
     /// restoring a session any other way, call this again with the authenticated caller's identity, or whoever wrote the
     /// stored session decides whose data is read.
     /// </remarks>

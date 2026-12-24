@@ -1617,3 +1617,14 @@ with `FakeTimeProvider`. Choices, made with the user:
 - **Accepted cost:** in an agent, a wrong option or index is only logged, by the framework and with the whole exception, which can name servers.
 - **From the review:** a stored URL could end the Markdown link a model puts it in and start a `javascript:` one, so parentheses and spaces are percent-encoded. We write the JSON strings ourselves, because `System.Text.Json` escapes emoji and unusual spaces.
 - **Support app:** its own search tool is gone.
+
+### L-106 · 2026-12-24 · decision · The session store is the framework's AgentSessionStore (R-045, R-042)
+
+- **User decision:** when two requests save the same session, the second fails. The framework's own stores let the last one win. ADR 0022.
+- **Change:** `MongoDBAgentSessionStore` derives from `AgentSessionStore` and keeps its own methods. The host's isolation key is the user; an unknown agent or partition is refused; `MapSessionKey` replaces those rules. The internal codec interface, made for this day, was not needed and is gone.
+- **Conversation id:** the OpenAI Responses host saves every response's session under a new id. Resetting the id on load would have emptied Chat History after each turn, so the contract's load keeps the stored one for the same user and tenant.
+- **From the review:** comparing versions was not enough. A deleted and restarted session has the old version again, so an old request could overwrite it, and a save whose reply was lost blocked every later one. Each save now writes a random `save_id`, and that is compared. R-089 opened for the store's own methods.
+- **Checked** behind the real AG-UI and Responses hosts of 1.28 and 1.29: users with the same thread id stay apart, and chains keep their history. Of two AG-UI requests at once, the loser's connection is dropped after its answer.
+- **Not supported:** Foundry hosting, which creates sessions itself and so runs them without an identity.
+- **Support app:** uses the contract; its own version handling is gone.
+- **R-042 closed:** the framework's methods take the agent on every call as well.
