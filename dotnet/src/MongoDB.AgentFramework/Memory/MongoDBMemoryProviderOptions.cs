@@ -92,8 +92,10 @@ public sealed class MongoDBMemoryProviderOptions
     /// <summary>
     /// Gets or sets which of the run's request messages the framework hook stores as memories. The default,
     /// <see langword="null"/>, stores the caller's own messages. A filter replaces that default, so it is also given
-    /// messages from chat history and other context providers, and storing those again duplicates them. Recalled memories
-    /// are never stored, whatever it returns. The direct <see cref="MongoDBMemoryProvider.StoreAsync"/> does not use it.
+    /// messages from chat history and context providers. What context providers added to this run, such as recalled
+    /// memories and passages of a search, is never stored, whatever it returns. Messages from chat history are stored if it
+    /// returns them: that duplicates them, and includes any context the history kept from earlier runs. The direct
+    /// <see cref="MongoDBMemoryProvider.StoreAsync"/> does not use it.
     /// </summary>
     public Func<IEnumerable<ChatMessage>, IEnumerable<ChatMessage>>? StorageInputRequestMessageFilter { get; set; }
 

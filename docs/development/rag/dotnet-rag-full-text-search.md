@@ -7,7 +7,7 @@ This document describes the .NET portion of implementation-map
 [0002](../../decisions/0002-separate-memory-history-rag-and-persistence.md),
 [0007](../../decisions/0007-use-typed-filters-and-native-search-pipelines.md), and
 [0011](../../decisions/0011-release-features-through-staged-quality-gates.md). It builds directly on the public
-contracts and typed filter AST from [slice 6](dotnet-rag.md) and the `SearchAsync`/`MongoDBRAGContextProvider` seams
+contracts and typed filter AST from [slice 6](dotnet-rag.md) and the `SearchAsync` seam
 introduced in [slice 8](dotnet-rag-vector-search.md), reusing that slice's result mapping, cancellation, timeout,
 and citation formatting entirely unchanged.
 
@@ -202,12 +202,9 @@ A FullText search against a missing or unbuilt search index returns nothing, wit
 `MongoDBRAGProviderOptions.DiagnoseEmptySearch` inspects the search index after an empty search and logs a warning
 (see [the vector-search page](dotnet-rag-vector-search.md)).
 
-## `MongoDBRAGContextProvider`
+## Agents
 
-No changes were required: the adapter composes `SearchAsync` opaquely and is entirely mode-agnostic, so citation
-formatting, fail-open behavior, query selection (non-empty User/Assistant messages, excluding provider-generated
-context, then `MaxRecentMessages` windowing), and `AdditionalProperties` preservation from
-[slice 8](dotnet-rag-vector-search.md#mongodbragcontextprovider-before-invoke-adapter) apply unchanged to `FullText`.
+[`CreateTextSearchProvider`](dotnet-rag-vector-search.md#agents-createtextsearchprovider) works the same in every mode.
 
 ## Verification
 
@@ -227,8 +224,7 @@ Tests live under `dotnet/tests/MongoDB.AgentFramework.Tests/RAG/` and were writt
   capture and complete raw-document preservation, and the absence of a narrowing `$project` stage. The existing
   `UnsupportedModesAreRejectedBeforeAnyEmbeddingOrNetworkCall` theory now only asserts `HybridRrf` is unsupported,
   since `FullText` is implemented in this slice.
-- `MongoDBRAGContextProviderTests` — `CapabilityErrorsPropagateRatherThanFailingOpen` now configures `HybridRrf`
-  (the only remaining unsupported mode) to continue exercising capability-error propagation.
+- (The agent adapter's tests are listed in [slice 8](dotnet-rag-vector-search.md).)
 - `MongoDBRAGContractTests` — a new `MandatoryFilterIsCompletelyTranslatedInsideTheSearchCompoundFilter` test
   asserting a multi-branch AND/OR `MandatoryFilter` is completely translated inside `$search.compound.filter`,
   alongside the existing vector-mode contract test.

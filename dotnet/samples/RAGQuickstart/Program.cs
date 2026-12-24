@@ -57,8 +57,8 @@ foreach (MongoDBRAGResult result in results)
 }
 
 Console.WriteLine();
-Console.WriteLine("MongoDBRAGContextProvider before-invoke context:");
-var contextProvider = new MongoDBRAGContextProvider(ragProvider);
+Console.WriteLine("What an agent adds to its model call (CreateTextSearchProvider):");
+TextSearchProvider contextProvider = ragProvider.CreateTextSearchProvider();
 AIContext context = await contextProvider.InvokingAsync(
     new AIContextProvider.InvokingContext(
         new SampleAgent(),
@@ -68,14 +68,11 @@ AIContext context = await contextProvider.InvokingAsync(
             Messages = [new ChatMessage(ChatRole.User, "What color do widgets ship in?")],
         }),
     default);
-Console.WriteLine($"  Instructions: {context.Instructions}");
-// The retrieved chunks arrive as one User message with a text part per chunk.
-foreach (TextContent chunk in (context.Messages ?? []).SelectMany(static message => message.Contents).OfType<TextContent>())
+// The passages arrive as one User message after the question, one JSON object per line.
+foreach (ChatMessage message in (context.Messages ?? []).Where(
+    static message => message.GetAgentRequestMessageSourceType() == AgentRequestMessageSourceType.AIContextProvider))
 {
-    if (chunk.AdditionalProperties?.ContainsKey("_rag_id") is true)
-    {
-        Console.WriteLine($"  [{chunk.AdditionalProperties["_rag_id"]}] {chunk.Text}");
-    }
+    Console.WriteLine(message.Text);
 }
 
 if (searchIndexName is not null)

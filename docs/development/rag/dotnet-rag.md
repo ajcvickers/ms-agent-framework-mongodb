@@ -13,8 +13,7 @@ override the specification.
 
 This slice adds the public RAG contracts and the bounded typed filter AST with complete translation to native
 MongoDB pipeline fragments. It intentionally does **not** implement live vector, full-text, or hybrid retrieval, a
-`MongoDBRAGProvider`/`MongoDBRAGContextProvider` runtime type, index provisioning, or a `TextSearchProvider`
-adapter. Those remain later implementation-map slices (7, 8, 10, 12) and are tracked there rather than spread across
+`MongoDBRAGProvider` runtime type, index provisioning, or an adapter for agents. Those remain later implementation-map slices (7, 8, 10, 12) and are tracked there rather than spread across
 this contracts-only slice.
 
 ## Public surface
@@ -96,12 +95,10 @@ dotnet test dotnet\MongoDB.AgentFramework.slnx
 
 ## Deferred to later slices
 
-- `MongoDBRAGProvider` / `MongoDBRAGContextProvider` live `VectorAnn`/`VectorEnn` direct search and before-invoke
+- `MongoDBRAGProvider` live `VectorAnn`/`VectorEnn` direct search and before-invoke
   integration is now implemented — see [.NET Vector RAG](dotnet-rag-vector-search.md) (slice 8).
 - Live `$search` and `$rankFusion` pipeline execution, capability detection, and index provisioning remain deferred
   (slices 10, 12, 13).
-- The `TextSearchProvider` composition/citation adapter (blocked on package availability, see
-  [.NET Vector RAG](dotnet-rag-vector-search.md#textsearchprovider-compatibility-blocker)) and `MetadataQueryPlan`
-  structured-metadata sample.
+- The `MetadataQueryPlan` structured-metadata sample.
 - Cross-language contract fixtures — no Python RAG implementation exists yet, so there is nothing to compare
   against; `python/tests/contracts/` currently only covers Memory scope and Chat History.

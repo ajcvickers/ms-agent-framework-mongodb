@@ -401,15 +401,6 @@ MongoDB.AgentFramework.MongoDBMemorySearchResult.SessionId.init -> void
 MongoDB.AgentFramework.MongoDBPersistenceException
 MongoDB.AgentFramework.MongoDBPersistenceException.MongoDBPersistenceException(string! message) -> void
 MongoDB.AgentFramework.MongoDBPersistenceException.MongoDBPersistenceException(string! message, System.Exception! innerException) -> void
-MongoDB.AgentFramework.MongoDBRAGContextProvider
-MongoDB.AgentFramework.MongoDBRAGContextProvider.MongoDBRAGContextProvider(MongoDB.AgentFramework.MongoDBRAGProvider! provider, MongoDB.AgentFramework.MongoDBRAGContextProviderOptions? options = null, Microsoft.Extensions.Logging.ILogger<MongoDB.AgentFramework.MongoDBRAGContextProvider!>? logger = null) -> void
-MongoDB.AgentFramework.MongoDBRAGContextProviderOptions
-MongoDB.AgentFramework.MongoDBRAGContextProviderOptions.Instructions.get -> string!
-MongoDB.AgentFramework.MongoDBRAGContextProviderOptions.Instructions.set -> void
-MongoDB.AgentFramework.MongoDBRAGContextProviderOptions.MaxRecentMessages.get -> int?
-MongoDB.AgentFramework.MongoDBRAGContextProviderOptions.MaxRecentMessages.set -> void
-MongoDB.AgentFramework.MongoDBRAGContextProviderOptions.MongoDBRAGContextProviderOptions() -> void
-MongoDB.AgentFramework.MongoDBRAGContextProviderOptions.Validate() -> void
 MongoDB.AgentFramework.MongoDBRAGFilter
 MongoDB.AgentFramework.MongoDBRAGIndexManager
 MongoDB.AgentFramework.MongoDBRAGIndexManager.CreateHybridAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
@@ -443,6 +434,7 @@ MongoDB.AgentFramework.MongoDBRAGIndexManager.VectorDefinition.get -> MongoDB.Ag
 MongoDB.AgentFramework.MongoDBRAGIndexManager.WaitUntilSearchIndexReadyAsync(System.TimeSpan? timeout = null, System.TimeSpan? pollInterval = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBIndexInfo!>!
 MongoDB.AgentFramework.MongoDBRAGIndexManager.WaitUntilVectorSearchIndexReadyAsync(System.TimeSpan? timeout = null, System.TimeSpan? pollInterval = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBIndexInfo!>!
 MongoDB.AgentFramework.MongoDBRAGProvider
+MongoDB.AgentFramework.MongoDBRAGProvider.CreateTextSearchProvider(System.Action<Microsoft.Agents.AI.TextSearchProviderOptions!>? configure = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null) -> Microsoft.Agents.AI.TextSearchProvider!
 MongoDB.AgentFramework.MongoDBRAGProvider.DisposeAsync() -> System.Threading.Tasks.ValueTask
 MongoDB.AgentFramework.MongoDBRAGProvider.MongoDBRAGProvider(MongoDB.Driver.IMongoClient! client, string! databaseName, string! collectionName, Microsoft.Extensions.AI.IEmbeddingGenerator<string!, Microsoft.Extensions.AI.Embedding<float>!>! embeddingGenerator, int vectorDimensions, MongoDB.AgentFramework.MongoDBRAGProviderOptions! options, Microsoft.Extensions.Logging.ILogger<MongoDB.AgentFramework.MongoDBRAGProvider!>? logger = null) -> void
 MongoDB.AgentFramework.MongoDBRAGProvider.MongoDBRAGProvider(MongoDB.Driver.IMongoClient! client, string! databaseName, string! collectionName, MongoDB.AgentFramework.MongoDBRAGProviderOptions! options, Microsoft.Extensions.Logging.ILogger<MongoDB.AgentFramework.MongoDBRAGProvider!>? logger = null) -> void
@@ -599,7 +591,6 @@ override MongoDB.AgentFramework.MongoDBMemoryProvider.StateKeys.get -> System.Co
 override MongoDB.AgentFramework.MongoDBMemorySearchResult.Equals(object? obj) -> bool
 override MongoDB.AgentFramework.MongoDBMemorySearchResult.GetHashCode() -> int
 override MongoDB.AgentFramework.MongoDBMemorySearchResult.ToString() -> string!
-override MongoDB.AgentFramework.MongoDBRAGContextProvider.StateKeys.get -> System.Collections.Generic.IReadOnlyList<string!>!
 override MongoDB.AgentFramework.MongoDBRAGResult.Equals(object? obj) -> bool
 override MongoDB.AgentFramework.MongoDBRAGResult.GetHashCode() -> int
 override MongoDB.AgentFramework.MongoDBRAGResult.ToString() -> string!

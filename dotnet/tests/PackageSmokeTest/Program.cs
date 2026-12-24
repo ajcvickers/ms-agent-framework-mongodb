@@ -116,9 +116,9 @@ Check("MongoDBRAGProvider (VectorAnn) + MongoDBRAGProviderOptions + MongoDBRAGFi
         });
 });
 
-Check("MongoDBRAGContextProvider", () =>
+Check("MongoDBRAGProvider.CreateTextSearchProvider", () =>
 {
-    _ = new MongoDBRAGContextProvider(vectorRagProvider!);
+    _ = vectorRagProvider!.CreateTextSearchProvider();
 });
 
 // VectorEnn (exact nearest neighbor) shares VectorAnn's vector-only constructor family, but its options must

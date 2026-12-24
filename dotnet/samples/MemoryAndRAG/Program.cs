@@ -60,7 +60,7 @@ var ragVectorDefinition = new MongoDBVectorSearchIndexDefinition(
     filterFieldPaths: ["tenant_id"]);
 await using var ragIndexManager = new MongoDBRAGIndexManager(ragCollection, ragVectorDefinition);
 
-var ragContextProvider = new MongoDBRAGContextProvider(ragProvider);
+TextSearchProvider ragContextProvider = ragProvider.CreateTextSearchProvider();
 var agent = new FixtureAgent(memoryProvider, ragContextProvider);
 
 if (command.ValidateOnly)
@@ -193,11 +193,11 @@ internal sealed class FixtureSession : AgentSession
 internal sealed class FixtureAgent : AIAgent
 {
     private readonly MongoDBMemoryProvider _memoryProvider;
-    private readonly MongoDBRAGContextProvider _ragContextProvider;
+    private readonly TextSearchProvider _ragContextProvider;
 
     public FixtureAgent(
         MongoDBMemoryProvider memoryProvider,
-        MongoDBRAGContextProvider ragContextProvider)
+        TextSearchProvider ragContextProvider)
     {
         _memoryProvider = memoryProvider;
         _ragContextProvider = ragContextProvider;
@@ -292,25 +292,15 @@ internal sealed class FixtureAgent : AIAgent
 
     private static string FormatRagContext(IEnumerable<ChatMessage>? messages)
     {
-        // The retrieved chunks arrive as one User message with a text part per chunk.
-        List<string> citations = (messages ?? [])
-            .SelectMany(static message => message.Contents)
-            .OfType<TextContent>()
-            .Where(static chunk => chunk.AdditionalProperties?.ContainsKey("_rag_id") is true)
-            .Select(static chunk =>
-            {
-                string source = chunk.AdditionalProperties!.TryGetValue("_rag_source_name", out object? sourceName) &&
-                    sourceName is string sourceNameText &&
-                    !string.IsNullOrWhiteSpace(sourceNameText)
-                        ? sourceNameText
-                        : Convert.ToString(chunk.AdditionalProperties["_rag_id"], System.Globalization.CultureInfo.InvariantCulture) ?? "unknown";
-                return $"[{source}] {chunk.Text}";
-            })
-            .Where(static text => !string.IsNullOrWhiteSpace(text))
+        // The passages arrive as one User message, one JSON object per line.
+        List<string> passages = (messages ?? [])
+            .Where(static message => message.GetAgentRequestMessageSourceType() == AgentRequestMessageSourceType.AIContextProvider)
+            .SelectMany(static message => message.Text.Split('\n'))
+            .Where(static line => line.StartsWith('{'))
             .ToList();
-        return citations.Count == 0
+        return passages.Count == 0
             ? "no authoritative RAG context"
-            : string.Join(" | ", citations);
+            : string.Join(" | ", passages);
     }
 }
 

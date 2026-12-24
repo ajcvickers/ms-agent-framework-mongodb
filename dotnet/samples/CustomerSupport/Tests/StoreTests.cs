@@ -7,11 +7,12 @@ public sealed class StoreTests(SupportDatabase database) : SupportStoreTest(data
     [Fact]
     public async Task HelpSearchFindsTheArticleThatAnswersTheQuestion()
     {
-        IReadOnlyList<HelpPassage> passages = await EventuallyAsync(
-            () => Store.SearchHelpAsync("Are cracked rims covered by the wheel warranty?"), static found => found.Count > 0);
+        string found = await EventuallyAsync(
+            () => SearchHelpAsync("Are cracked rims covered by the wheel warranty?"),
+            static found => found.Contains("\"source\"", StringComparison.Ordinal));
 
-        Assert.Equal("wheel-warranty", passages[0].ArticleId);
-        Assert.Equal("/help/wheel-warranty", passages[0].Url);
+        string best = found.Split('\n').First(static line => line.StartsWith('{'));
+        Assert.StartsWith("""{"source":"Wheel warranty","text":""", best, StringComparison.Ordinal);
     }
 
     [Fact]

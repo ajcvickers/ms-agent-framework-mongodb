@@ -88,7 +88,16 @@ public sealed class MongoSupportStore : ISupportStore
             VectorIndexName = VectorIndex,
             SearchIndexName = TextIndex,
             SearchTextFieldNames = SearchedFields,
+            // A model that also sees a URL may cite that instead of the title.
+            SourceUrlFieldName = null,
             TopK = 3,
+        });
+        Help = _help.CreateTextSearchProvider(static search =>
+        {
+            search.SearchTime = TextSearchProviderOptions.TextSearchBehavior.OnDemandFunctionCalling;
+            search.FunctionToolName = "search_help";
+            search.FunctionToolDescription = "Searches the help centre.";
+            search.CitationsPrompt = "Cite each passage you use by its source, in square brackets.";
         });
         _checkpoints = new MongoDBCheckpointStore(_database, "workflow_checkpoints", new MongoDBCheckpointStoreOptions
         {
@@ -123,6 +132,8 @@ public sealed class MongoSupportStore : ISupportStore
     public ChatHistoryProvider History => _history;
 
     public AIContextProvider Memory => _memory;
+
+    public AIContextProvider Help { get; }
 
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
@@ -168,12 +179,6 @@ public sealed class MongoSupportStore : ISupportStore
         string customerId, string orderNumber, CancellationToken cancellationToken = default) =>
         await _orders.Find(order => order.Number == orderNumber && order.CustomerId == customerId)
             .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-
-    public async Task<IReadOnlyList<HelpPassage>> SearchHelpAsync(string query, CancellationToken cancellationToken = default)
-    {
-        IReadOnlyList<MongoDBRAGResult> results = await _help.SearchAsync(query, cancellationToken).ConfigureAwait(false);
-        return [.. results.Select(static result => new HelpPassage(result.Id, result.SourceName!, result.SourceUrl!, result.Text))];
-    }
 
     public async Task<bool> TryAddRefundAsync(Refund refund, CancellationToken cancellationToken = default)
     {

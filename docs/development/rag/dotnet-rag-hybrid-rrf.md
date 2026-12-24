@@ -7,7 +7,7 @@ This document describes the .NET portion of implementation-map
 [0002](../../decisions/0002-separate-memory-history-rag-and-persistence.md),
 [0007](../../decisions/0007-use-typed-filters-and-native-search-pipelines.md), and
 [0011](../../decisions/0011-release-features-through-staged-quality-gates.md). It builds directly on the public
-contracts and typed filter AST from [slice 6](dotnet-rag.md) and the `SearchAsync`/`MongoDBRAGContextProvider` seams
+contracts and typed filter AST from [slice 6](dotnet-rag.md) and the `SearchAsync` seam
 introduced in [slice 8](dotnet-rag-vector-search.md) and [slice 10](dotnet-rag-full-text-search.md), reusing both
 slices' result mapping, cancellation, timeout, and citation formatting entirely unchanged.
 
@@ -242,13 +242,9 @@ be silently truncated. `DefaultNumCandidates` moved from a private `MongoDBRAGPr
 and this validation share one definition. Covered by new `MongoDBRAGProviderOptionsTests` cases across explicit/
 default/mixed-null combinations.
 
-## `MongoDBRAGContextProvider`
+## Agents
 
-No changes were required: the adapter composes `SearchAsync` opaquely and is entirely mode-agnostic, so citation
-formatting, fail-open behavior, query selection, and `AdditionalProperties` preservation from
-[slice 8](dotnet-rag-vector-search.md#mongodbragcontextprovider-before-invoke-adapter) apply unchanged to
-`HybridRrf`. A dedicated `HybridSearchWorksTransparentlyThroughTheContextAdapter` test proves the rank-fusion stage,
-`_rag_id`/`_rag_score` `AdditionalProperties`, and attributed-message formatting all flow through unchanged.
+[`CreateTextSearchProvider`](dotnet-rag-vector-search.md#agents-createtextsearchprovider) works the same in every mode.
 
 ## Errors, cancellation, and result mapping
 
@@ -275,14 +271,7 @@ Tests live under `dotnet/tests/MongoDB.AgentFramework.Tests/RAG/` and were writt
   and complete raw-document preservation, `scoreDetails` opt-in, and the absence of a `$project` stage. The
   `UnsupportedModesAreRejectedBeforeAnyEmbeddingOrNetworkCall` theory was removed: `HybridRrf` was its last
   remaining case, and no unsupported mode remains once this slice lands.
-- `MongoDBRAGContextProviderTests` — `HybridSearchWorksTransparentlyThroughTheContextAdapter` (see above). The
-  `CapabilityErrorsPropagateRatherThanFailingOpen` test that previously covered `HybridRrf` as an *unsupported* mode
-  was removed when this slice first landed; the mandatory-validation review fix (below) reintroduced a directly
-  reachable `MongoDBCapabilityException` trigger through `SearchAsync` itself (missing/misconfigured index, or a
-  recognized `$rankFusion`-unsupported command error), so context-adapter fail-open behavior for Hybrid capability
-  failures is now covered again via `MongoDBRAGHybridSearchFaultTests`' capability-validation tests. A connection lost
-  during the check a search runs is not a capability finding: `SearchAsync` reports it as `MongoDBRetrievalException`, so
-  the adapter fails open (L-096). `ValidateHybridSearchCapabilityAsync` itself reports `MongoDBConnectionException` (L-097).
+- (The agent adapter's tests are listed in [slice 8](dotnet-rag-vector-search.md).)
 - `MongoDBRAGContractTests` — a new
   `MandatoryFilterIsCompletelyAndIndependentlyTranslatedIntoBothHybridInputBranches` test asserting a multi-branch
   AND/OR/IN/range `MandatoryFilter` translates completely and independently into both `$vectorSearch.filter` and

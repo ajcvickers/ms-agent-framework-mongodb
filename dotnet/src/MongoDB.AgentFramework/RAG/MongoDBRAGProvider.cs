@@ -1,4 +1,5 @@
 using System.Globalization;
+using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -744,6 +745,58 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
         string query,
         CancellationToken cancellationToken = default) =>
         SearchTrackedAsync(query, cancellationToken);
+
+    /// <summary>
+    /// Creates the Agent Framework's <see cref="TextSearchProvider"/> over this provider, for
+    /// <c>ChatClientAgentOptions.AIContextProviders</c>. It searches before each model call, or gives the model a search
+    /// tool when <see cref="TextSearchProviderOptions.SearchTime"/> is
+    /// <see cref="TextSearchProviderOptions.TextSearchBehavior.OnDemandFunctionCalling"/>.
+    /// </summary>
+    /// <param name="configure">
+    /// Changes the framework's options. Two of them start with values of ours. The
+    /// <see cref="TextSearchProviderOptions.ContextFormatter"/> writes each passage as one line of JSON with its source
+    /// name, URL and text, between <see cref="TextSearchProviderOptions.ContextPrompt"/> and
+    /// <see cref="TextSearchProviderOptions.CitationsPrompt"/>, so that a passage cannot pose as another source.
+    /// <see cref="TextSearchProviderOptions.RecentMessageMemoryLimit"/> is 3: a search before a model call also uses the
+    /// last three things the user said, which are kept in the session. An agent with two of these providers must give one
+    /// of them another <see cref="TextSearchProviderOptions.StateKey"/>, and for tools another
+    /// <see cref="TextSearchProviderOptions.FunctionToolName"/>.
+    /// </param>
+    /// <param name="loggerFactory">
+    /// Where the framework logs a failed search before a model call, with the whole exception, which can name the server. For
+    /// any failure but cancellation the agent then answers without passages. A failed tool call is not logged here: it is
+    /// reported to the model, and after a few in a row the framework throws it out of the run.
+    /// </param>
+    /// <returns>A provider that uses this instance for as long as the agent runs; it does not dispose it.</returns>
+    /// <remarks>
+    /// Only <c>http</c> and <c>https</c> source URLs are passed on, percent-encoded. The complete <see cref="MongoDBRAGResult"/> is each
+    /// search result's <see cref="TextSearchProvider.TextSearchResult.RawRepresentation"/>, for a formatter of your own.
+    /// </remarks>
+    public TextSearchProvider CreateTextSearchProvider(
+        Action<TextSearchProviderOptions>? configure = null,
+        ILoggerFactory? loggerFactory = null)
+    {
+        var options = new TextSearchProviderOptions { RecentMessageMemoryLimit = 3 };
+        configure?.Invoke(options);
+        if (options.SearchTime == TextSearchProviderOptions.TextSearchBehavior.OnDemandFunctionCalling)
+        {
+            // Only a search before a model call uses these. Without this the session would keep them for nothing.
+            options.RecentMessageMemoryLimit = 0;
+        }
+
+        // The framework ignores its two prompts once there is a formatter, so ours has to write them.
+        string? contextPrompt = options.ContextPrompt;
+        string? citationsPrompt = options.CitationsPrompt;
+        options.ContextFormatter ??= results => MongoDBRAGPassages.Format(results, contextPrompt, citationsPrompt);
+
+        return new TextSearchProvider(
+            // A message without text, such as an image, leaves nothing to search for.
+            async (query, cancellationToken) => string.IsNullOrWhiteSpace(query)
+                ? []
+                : (await SearchAsync(query, cancellationToken).ConfigureAwait(false)).Select(MongoDBRAGPassages.ToSearchResult),
+            options,
+            loggerFactory);
+    }
 
     /// <summary>
     /// Computes the telemetry mode/candidate-bucket for the configured <see cref="MongoDBRAGProviderOptions.SearchMode"/>

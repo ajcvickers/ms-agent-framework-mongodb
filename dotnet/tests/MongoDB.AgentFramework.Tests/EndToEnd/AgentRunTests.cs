@@ -161,7 +161,7 @@ public sealed class AgentRunTests : IAsyncLifetime
             await SeedAndProvisionRagAsync();
         await using (ragProvider)
         {
-            var ragContext = new MongoDBRAGContextProvider(ragProvider);
+            TextSearchProvider ragContext = ragProvider.CreateTextSearchProvider();
             var chatClient = new RecordingChatClient("answer");
             var agent = new ChatClientAgent(
                 chatClient,
@@ -176,9 +176,6 @@ public sealed class AgentRunTests : IAsyncLifetime
                 message => message.Text?.Contains(retrievedText, StringComparison.Ordinal) == true);
             Assert.Equal(ChatRole.User, context.Role);
             Assert.DoesNotContain(request, message => message.Role == ChatRole.Tool);
-            TextContent chunk = Assert.IsType<TextContent>(Assert.Single(context.Contents));
-            CitationAnnotation citation = Assert.IsType<CitationAnnotation>(Assert.Single(chunk.Annotations!));
-            Assert.Equal("chunk-1", Assert.IsType<MongoDBRAGResult>(citation.RawRepresentation).Id);
         }
     }
 
@@ -202,7 +199,7 @@ public sealed class AgentRunTests : IAsyncLifetime
                 new ChatClientAgentOptions
                 {
                     ChatHistoryProvider = history,
-                    AIContextProviders = [new MongoDBRAGContextProvider(ragProvider)],
+                    AIContextProviders = [ragProvider.CreateTextSearchProvider()],
                 });
             AgentSession session = await agent.CreateSessionAsync();
             session.SetMongoDBIdentity(Conversation);
@@ -249,7 +246,7 @@ public sealed class AgentRunTests : IAsyncLifetime
                 "the stored memory to become searchable");
 
             await using MongoDBChatHistoryProvider history = await CreateHistoryProviderAsync();
-            var rag = new MongoDBRAGContextProvider(ragProvider);
+            TextSearchProvider rag = ragProvider.CreateTextSearchProvider();
             var chatClient = new RecordingChatClient("first-reply", "second-reply");
             var agent = new ChatClientAgent(
                 chatClient,

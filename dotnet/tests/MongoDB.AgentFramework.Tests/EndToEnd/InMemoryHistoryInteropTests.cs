@@ -42,7 +42,7 @@ public sealed class InMemoryHistoryInteropTests : RAGRealServerTestBase
                             static message =>
                                 message.GetAgentRequestMessageSourceType() == AgentRequestMessageSourceType.External),
                     }),
-                AIContextProviders = [new MongoDBRAGContextProvider(ragProvider)],
+                AIContextProviders = [ragProvider.CreateTextSearchProvider()],
             });
         AgentSession session = await agent.CreateSessionAsync();
 

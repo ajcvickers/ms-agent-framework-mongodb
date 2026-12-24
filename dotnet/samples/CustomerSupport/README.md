@@ -4,7 +4,7 @@ A support assistant for a fictional bicycle parts shop, built on Microsoft Agent
 
 | What the app does | How it is stored |
 | --- | --- |
-| Answers questions from help articles, with citations | `MongoDBRAGProvider`, hybrid vector and full-text search |
+| Answers questions from help articles, with citations | `MongoDBRAGProvider`, hybrid vector and full-text search, as a tool the model calls (`CreateTextSearchProvider`) |
 | Remembers what a customer said in earlier conversations | `MongoDBMemoryProvider`, scoped to the customer |
 | Continues a conversation after a restart | `MongoDBChatHistoryProvider` and `MongoDBAgentSessionStore` |
 | Pauses a large refund until a manager decides, even days later | a MAF workflow over `MongoDBCheckpointStore` |

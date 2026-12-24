@@ -16,8 +16,6 @@ public sealed record Order(
 
 public sealed record HelpArticle(string Id, string Title, string Url, string Text);
 
-public sealed record HelpPassage(string ArticleId, string Title, string Url, string Text);
-
 public enum RefundStatus
 {
     /// <summary>Saved, but its workflow has not reached a decision or a pause yet.</summary>

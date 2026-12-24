@@ -1607,3 +1607,13 @@ with `FakeTimeProvider`. Choices, made with the user:
 - **Not content:** whitespace and the choice of escapes. Everything else must match, or the payload is stored as text.
 - **Size limit:** a payload that fits only as text is stored as text. Text with many emoji now takes less room.
 - **Versions:** History 5, sessions 2, checkpoints 2. Data from earlier builds is rejected; nothing has been released.
+
+### L-105 · 2026-12-24 · decision · Agents get RAG through the framework's TextSearchProvider (R-035, R-068, R-078, R-034)
+
+- **User decision:** use `TextSearchProvider`, delete `MongoDBRAGContextProvider`, and pass on only `http` and `https` URLs. ADR 0021; ADR 0010 revised for .NET RAG.
+- **Checked first, with a scripted model:** both OpenAI clients send a message's text only, so our citations never reached the model. A follow-up was searched for on its own; `MaxRecentMessages` could not reach earlier turns. The framework's default format can be imitated by a passage.
+- **Change:** `CreateTextSearchProvider`, with a line of JSON per passage and the last three user messages in the search text. The package now references `Microsoft.Agents.AI` directly; it already came with Workflows.
+- **Memory:** it recognised retrieved chunks by the deleted class's marker, and now by the framework's source type, so it ignores what any context provider adds.
+- **Accepted cost:** in an agent, a wrong option or index is only logged, by the framework and with the whole exception, which can name servers.
+- **From the review:** a stored URL could end the Markdown link a model puts it in and start a `javascript:` one, so parentheses and spaces are percent-encoded. We write the JSON strings ourselves, because `System.Text.Json` escapes emoji and unusual spaces.
+- **Support app:** its own search tool is gone.
