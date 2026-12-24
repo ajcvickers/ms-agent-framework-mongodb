@@ -16,17 +16,13 @@ public sealed class BsonDocumentLimitsTests
         Assert.Equal(document.ToBson().Length, BsonDocumentLimits.Measure(document));
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(127)]
-    [InlineData(70_000)]
-    public void MeasureWithPayloadIsExactAndLeavesTheDocumentUnchanged(int payloadLength)
+    [Fact]
+    public void MeasureWithIsExactAndLeavesTheDocumentUnchanged()
     {
         var document = new BsonDocument
         {
             { "_id", new string('f', 64) },
-            { "message", new BsonBinaryData(new byte[payloadLength], BsonBinarySubType.Binary) },
+            { "message", new BsonDocument("role", "user") },
             { "sequence", 7L },
             { "session_id", "s" },
         };
@@ -38,7 +34,7 @@ public sealed class BsonDocumentLimitsTests
             new("expires_at", DateTime.UtcNow.AddDays(1)),
         ];
 
-        long measured = BsonDocumentLimits.MeasureWithPayload(document, "message", tail);
+        int measured = BsonDocumentLimits.MeasureWith(document, tail);
 
         BsonDocument expected = document.DeepClone().AsBsonDocument;
         foreach (BsonElement element in tail)
@@ -51,15 +47,7 @@ public sealed class BsonDocumentLimitsTests
     }
 
     [Fact]
-    public void MeasureWithPayloadRejectsANonGenericBinaryPayload()
-    {
-        var document = new BsonDocument("message", new BsonBinaryData(Guid.NewGuid(), GuidRepresentation.Standard));
-
-        Assert.Throws<ArgumentException>(() => BsonDocumentLimits.MeasureWithPayload(document, "message", []));
-    }
-
-    [Fact]
-    public void OversizedNamesTheSizeAndTheLimitAndExplainsEscaping()
+    public void OversizedNamesTheSizeAndTheLimitAndExplainsBytes()
     {
         var cause = new FormatException("driver");
 
@@ -68,7 +56,7 @@ public sealed class BsonDocumentLimitsTests
         Assert.StartsWith("A thing would be a 16,777,217-byte document", exception.Message, StringComparison.Ordinal);
         Assert.Contains("16,777,216 bytes", exception.Message, StringComparison.Ordinal);
         Assert.Contains("Nothing was written", exception.Message, StringComparison.Ordinal);
-        Assert.Contains("escaped character", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("not characters", exception.Message, StringComparison.Ordinal);
         Assert.Same(cause, exception.InnerException);
         Assert.Null(BsonDocumentLimits.Oversized("A thing", 1).InnerException);
     }

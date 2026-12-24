@@ -40,7 +40,7 @@ namespace MongoDB.AgentFramework;
 public sealed class MongoDBAgentSessionStore : IAsyncDisposable
 {
     /// <summary>The stored MongoDB envelope schema version.</summary>
-    public const int SchemaVersion = 1;
+    public const int SchemaVersion = 2;
 
     /// <summary>The internal Agent Framework JSON envelope compatibility marker (not the NuGet package version).</summary>
     public const int FrameworkSerializationVersion = 1;
@@ -381,13 +381,13 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
         return await WithDeadlineAsync(
             async token =>
             {
-                BsonBinaryData payload = await SerializePayloadAsync(codec, session, token)
+                JsonPayload payload = await SerializePayloadAsync(codec, session, token)
                     .ConfigureAwait(false);
                 DateTimeOffset now = _clock();
                 DateTimeOffset? effectiveExpiresAt = expiresAt ?? DefaultExpiresAt(now);
                 bool expiryIsDefaultDerived = expiresAt is null && effectiveExpiresAt is not null;
                 BsonDocument candidate = SessionDocument(scope, payload, now, effectiveExpiresAt);
-                EnsureFits(candidate);
+                EnsureFits(candidate, payload);
                 try
                 {
                     await _collection.InsertOneAsync(candidate, cancellationToken: token)
@@ -534,7 +534,7 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
         return await WithDeadlineAsync(
             async token =>
             {
-                BsonBinaryData payload = await SerializePayloadAsync(codec, session, token)
+                JsonPayload payload = await SerializePayloadAsync(codec, session, token)
                     .ConfigureAwait(false);
                 DateTimeOffset now = _clock();
                 DateTimeOffset? effectiveExpiresAt = expiresAt ?? DefaultExpiresAt(now);
@@ -543,7 +543,7 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
                 // The server limits an update by the document it results in, which has the fields and BSON types of a
                 // created one: the stored created_at and version (an Int64 the update increments) in place of these.
                 BsonDocument resulting = SessionDocument(scope, payload, now, effectiveExpiresAt);
-                EnsureFits(resulting);
+                EnsureFits(resulting, payload);
                 FilterDefinition<BsonDocument> filter = IdentityFilter(scope) &
                     Builders<BsonDocument>.Filter.Eq("schema_version", SchemaVersion) &
                     Builders<BsonDocument>.Filter.Eq("framework_version", FrameworkSerializationVersion);
@@ -555,7 +555,7 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
                 }
 
                 UpdateDefinition<BsonDocument> update = Builders<BsonDocument>.Update
-                    .Set("session", payload)
+                    .Set("session", resulting["session"])
                     .Set("updated_at", now.UtcDateTime)
                     .Set(
                         "expires_at",
@@ -610,7 +610,7 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
                     // A backstop for EnsureFits. The driver doesn't refuse an update command for its size (so there is
                     // no FormatException here); the server refuses the document it would result in, or a command over
                     // 32 MiB + 64 KiB, and changes nothing. This re-measures the document EnsureFits already admitted,
-                    // so it fires only if MeasureWithPayload and Measure disagree: it guards against measurement drift
+                    // so it fires only if JsonPayload.Fit and Measure disagree: it guards against measurement drift
                     // and is otherwise unreachable. When the document this store writes fits, the refusal is about
                     // something else (a stored field this store doesn't write, say) and stays a plain persistence
                     // failure below; that guard is pinned by a test of a resulting document the server refuses.
@@ -1101,7 +1101,7 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
     // a set results in.
     private static BsonDocument SessionDocument(
         BsonDocument scope,
-        BsonBinaryData payload,
+        JsonPayload payload,
         DateTimeOffset now,
         DateTimeOffset? effectiveExpiresAt)
     {
@@ -1119,7 +1119,7 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
                     ? expires.UtcDateTime
                     : BsonNull.Value
             },
-            { "session", payload },
+            { "session", payload.Stored },
         };
         document.AddRange(scope);
         return document;
@@ -1132,9 +1132,10 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
 
     // R-049: a session is one document, which MongoDB limits to 16 MiB. The document is measured exactly before any
     // server call, so an oversized snapshot fails without one. The failure is not retryable: the same bytes fail again.
-    private static void EnsureFits(BsonDocument document)
+    // A snapshot that fits only as JSON text is changed to that.
+    private static void EnsureFits(BsonDocument document, JsonPayload payload)
     {
-        long size = BsonDocumentLimits.MeasureWithPayload(document, "session", []);
+        long size = payload.Fit(document, "session", []);
         if (size > BsonDocumentLimits.MaxDocumentBytes)
         {
             throw BsonDocumentLimits.Oversized(OversizedSnapshot, size);
@@ -1280,7 +1281,7 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
             : null;
     }
 
-    private static async Task<BsonBinaryData> SerializePayloadAsync(
+    private static async Task<JsonPayload> SerializePayloadAsync(
         IAgentSessionCodec codec,
         AgentSession session,
         CancellationToken cancellationToken)
@@ -1295,13 +1296,7 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
 
         try
         {
-            // The public serializer's UTF-8 JSON bytes are persisted verbatim as BSON Binary rather than parsed
-            // into a BsonDocument: BsonDocument.Parse retypes JSON numeric literals through BSON's native numeric
-            // types (int32/int64/double/decimal128) using heuristics, which is lossy for unknown numeric shapes
-            // (large integers, trailing-zero decimals, etc.). Storing the exact bytes and reversing with
-            // JsonDocument.Parse on read guarantees byte-for-byte round-tripping of unknown content.
-            byte[] bytes = Encoding.UTF8.GetBytes(element.GetRawText());
-            return new BsonBinaryData(bytes, BsonBinarySubType.Binary);
+            return JsonPayload.FromUtf8Json(Encoding.UTF8.GetBytes(element.GetRawText()));
         }
         catch (Exception exception) when (exception is FormatException or JsonException)
         {
@@ -1386,7 +1381,8 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
 
     private static JsonElement DeserializePayloadElement(BsonDocument document)
     {
-        if (!document.TryGetValue("session", out BsonValue payload) || payload.BsonType != BsonType.Binary)
+        if (!document.TryGetValue("session", out BsonValue payload) ||
+            payload is not (BsonDocument or BsonString))
         {
             throw new MongoDBMappingException(
                 "Stored Session Store payload is invalid. Follow the manual remediation in " +
@@ -1395,9 +1391,7 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
 
         try
         {
-            byte[] bytes = payload.AsBsonBinaryData.Bytes;
-            using JsonDocument parsed = JsonDocument.Parse(bytes);
-            return parsed.RootElement.Clone();
+            return JsonPayload.ReadElement(payload);
         }
         catch (Exception exception) when (exception is JsonException or FormatException)
         {
@@ -1409,8 +1403,9 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
     }
 
     /// <summary>
-    /// Compares stored envelope state against a candidate write for idempotent-retry convergence. The exact
-    /// serialized session payload bytes must always match. The expiration comparison then depends on the
+    /// Compares stored envelope state against a candidate write for idempotent-retry convergence. The
+    /// session payload's content must always match (see <see cref="JsonPayload.SameContent"/>). The expiration comparison
+    /// then depends on the
     /// candidate expiry's origin (see <see cref="ExpiresAtEquals"/>): an explicit caller-supplied
     /// <c>expiresAt</c> must match the stored value exactly (a retry that resends identical session content but
     /// a different explicit intended expiration is a genuine conflict, not a converging retry), while a
@@ -1421,13 +1416,12 @@ public sealed class MongoDBAgentSessionStore : IAsyncDisposable
     /// </summary>
     private static bool ContentEquals(
         BsonDocument existing,
-        BsonBinaryData candidatePayload,
+        JsonPayload candidatePayload,
         DateTimeOffset? candidateExpiresAt,
         bool candidateExpiryIsDefaultDerived,
         DateTimeOffset now) =>
         existing.TryGetValue("session", out BsonValue existingPayload) &&
-        existingPayload.BsonType == BsonType.Binary &&
-        existingPayload.AsBsonBinaryData.Bytes.AsSpan().SequenceEqual(candidatePayload.Bytes) &&
+        JsonPayload.SameContent(existingPayload, candidatePayload.Stored) &&
         ExpiresAtEquals(existing, candidateExpiresAt, candidateExpiryIsDefaultDerived, now);
 
     private static bool ExpiresAtEquals(

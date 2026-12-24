@@ -21,8 +21,7 @@ internal static class BsonDocumentLimits
 
     /// <summary>
     /// The exact size, in bytes, of <paramref name="document"/> serialized as BSON, which is what the driver sends and
-    /// the server stores. It does not depend on <see cref="BsonDefaults.MaxDocumentSize"/>, and it serializes the whole
-    /// document: for a document with a large Binary payload use <see cref="MeasureWithPayload"/>.
+    /// the server stores. It does not depend on <see cref="BsonDefaults.MaxDocumentSize"/>.
     /// </summary>
     public static int Measure(BsonDocument document)
     {
@@ -38,43 +37,21 @@ internal static class BsonDocumentLimits
 
     /// <summary>
     /// The exact size, in bytes, of <paramref name="document"/> with the <paramref name="tail"/> elements set on it (added,
-    /// or replacing an element of the same name), without serializing the bytes of the generic Binary payload in
-    /// <paramref name="payloadField"/> again: a Binary element is a length prefix, a subtype and the raw bytes, so its
-    /// size grows by exactly the payload's length. The document is not modified. Use it to measure a document before
+    /// or replacing an element of the same name). The document is not modified. Use it to measure a document before
     /// fields that are set later (fixed-width ones, such as an Int64 or a DateTime) have their real values, by passing
     /// placeholders of the same BSON types.
     /// </summary>
-    public static long MeasureWithPayload(
-        BsonDocument document,
-        string payloadField,
-        IEnumerable<BsonElement> tail)
+    public static int MeasureWith(BsonDocument document, IEnumerable<BsonElement> tail)
     {
         ArgumentNullException.ThrowIfNull(document);
-        ArgumentNullException.ThrowIfNull(payloadField);
         ArgumentNullException.ThrowIfNull(tail);
-        BsonBinaryData payload = document[payloadField].AsBsonBinaryData;
-        if (payload.SubType != BsonBinarySubType.Binary)
-        {
-            throw new ArgumentException(
-                $"The payload field '{payloadField}' must hold generic Binary data (subtype 0).",
-                nameof(payloadField));
-        }
-
-        var probe = new BsonDocument();
-        foreach (BsonElement element in document)
-        {
-            probe.Add(
-                string.Equals(element.Name, payloadField, StringComparison.Ordinal)
-                    ? new BsonElement(element.Name, new BsonBinaryData([], BsonBinarySubType.Binary))
-                    : element);
-        }
-
+        var probe = new BsonDocument(document.Elements);
         foreach (BsonElement element in tail)
         {
             probe.Set(element.Name, element.Value);
         }
 
-        return (long)Measure(probe) + payload.Bytes.Length;
+        return Measure(probe);
     }
 
     /// <summary>
@@ -89,8 +66,8 @@ internal static class BsonDocumentLimits
         string message = string.Format(
             CultureInfo.InvariantCulture,
             "{0} would be a {1:N0}-byte document, over MongoDB's document size limit of {2:N0} bytes (16 MiB). " +
-            "Nothing was written. Sizes are serialized document bytes, not characters: payloads are stored as JSON, " +
-            "in which an escaped character takes more than one byte (an emoji takes 12).",
+            "Nothing was written. Sizes are serialized document bytes, not characters: a character can take more than " +
+            "one byte (an emoji takes at least 4).",
             what,
             size,
             MaxDocumentBytes);

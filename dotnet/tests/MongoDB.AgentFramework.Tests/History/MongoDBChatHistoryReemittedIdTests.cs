@@ -59,7 +59,7 @@ public sealed class MongoDBChatHistoryReemittedIdTests : HistoryRealServerTestBa
             MongoDBChatHistoryProvider.StableMessageId("msg-1", LosslessMessageFixtures.ExpectedBytes(message)),
             stored["stable_message_id"].AsString);
         Assert.Matches("^msg-1#[0-9a-f]{64}$", stored["stable_message_id"].AsString);
-        Assert.Equal(4, stored["schema_version"].AsInt32);
+        Assert.Equal(5, stored["schema_version"].AsInt32);
     }
 
     [Fact]
@@ -115,12 +115,12 @@ public sealed class MongoDBChatHistoryReemittedIdTests : HistoryRealServerTestBa
 
         await Assert.ThrowsAsync<MongoDBMappingException>(() => provider.GetMessagesAsync(new("session")));
 
-        // As it behaves today: the save derives the schema 4 _id, does not find the schema 3 row and appends a duplicate
+        // As it behaves today: the save derives the content-based _id, does not find the schema 3 row and appends a duplicate
         // (writes are not blocked; the session then fails on read until it is cleared).
         await provider.SaveMessagesAsync(new("session"), [message]);
         List<BsonDocument> stored = await MessageDocumentsAsync();
         Assert.Equal(2, stored.Count);
-        Assert.Equal([3, 4], stored.Select(d => d["schema_version"].AsInt32).Order());
+        Assert.Equal([3, 5], stored.Select(d => d["schema_version"].AsInt32).Order());
         await Assert.ThrowsAsync<MongoDBMappingException>(() => provider.GetMessagesAsync(new("session")));
     }
 

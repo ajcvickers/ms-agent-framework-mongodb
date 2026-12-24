@@ -1,6 +1,7 @@
 using CustomerSupport.Stores;
 using Microsoft.Extensions.AI;
 using MongoDB.Bson;
+using MongoDB.Driver;
 
 namespace CustomerSupport.Tests;
 
@@ -19,6 +20,9 @@ public sealed class SupportDatabase(AtlasLocal atlas) : IAsyncLifetime
 
     /// <summary>Opens the store as a restarted process would: only the database is shared with earlier instances.</summary>
     public MongoSupportStore Reopen() => atlas.OpenStore(_name);
+
+    /// <summary>The collection itself, as someone with a database tool sees it.</summary>
+    public IMongoCollection<BsonDocument> Collection(string name) => atlas.Client.GetDatabase(_name).GetCollection<BsonDocument>(name);
 
     public Task ClearRefundsAsync() =>
         atlas.Client.GetDatabase(_name).GetCollection<BsonDocument>("refunds").DeleteManyAsync(new BsonDocument());
@@ -41,6 +45,8 @@ public abstract class SupportStoreTest(SupportDatabase database) : IClassFixture
     public async ValueTask InitializeAsync() => await database.ClearRefundsAsync();
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+    protected IMongoCollection<BsonDocument> Collection(string name) => database.Collection(name);
 
     protected MongoSupportStore Reopen() => database.Reopen();
 

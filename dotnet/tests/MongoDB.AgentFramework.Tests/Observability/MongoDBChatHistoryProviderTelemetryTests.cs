@@ -171,9 +171,7 @@ public sealed class MongoDBChatHistoryProviderTelemetryTests : HistoryRealServer
         await provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "hello") { MessageId = "m" }]);
         UpdateResult corrupted = await Collection.UpdateOneAsync(
             new BsonDocument("_kind", "message"),
-            Builders<BsonDocument>.Update.Set(
-                "message",
-                new BsonBinaryData("{"u8.ToArray(), BsonBinarySubType.Binary)));
+            Builders<BsonDocument>.Update.Set("message", "{"));
         Assert.Equal(1, corrupted.ModifiedCount);
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();

@@ -181,13 +181,17 @@ replica set that cannot reach a majority they wait until `PersistenceTimeout` (s
 
 `EnsureIndexesAsync` is the only mutating provisioning operation. Runtime history
 does not use MongoDB Search or the Memory collection. Unknown stored versions
-fail with migration guidance. History schema version 4 stores each message as the serializer's exact JSON bytes
-(BSON Binary), so numbers read back exactly, and identifies it by its id and content
-(version 3 introduced the exact bytes); version 2 added canonical scope discrimination.
-Version 2 and 3 documents are rejected when they are
-read (a session whose latest window holds one fails to load): clear the session with
-`ClearMessagesAsync`, or convert it by deserializing and re-serializing each message (converting version 3 to 4 also
-requires recomputing `stable_message_id` and `_id`, so clearing the session is the supported path).
+fail with migration guidance.
+
+Each message is stored as a document that you can read in `mongosh` or Compass and query, for example
+`{ "message.contents.text": /refund/ }`. It reads back exactly. Whole numbers are stored as integers, and fractions and
+very large whole numbers as `Decimal128`. A message that a document could not give back exactly (an unusually written
+number, a repeated name, very deep nesting) is stored as its JSON text in the same field instead. Such messages are rare,
+but a query on the content does not find them. Session snapshots and checkpoints are stored the same way. Anyone who can
+read the collection can read the conversations in it.
+
+The History schema version is 5. Documents from earlier versions are rejected when they are read (a session whose latest
+window holds one fails to load): clear the session with `ClearMessagesAsync`.
 Version 1 documents have no scope discriminator, so a scoped provider never matches
 them. Stop every older writer before upgrading: a build that reads an earlier version cannot
 read what this one writes, and rolling back means clearing the sessions this build wrote.
@@ -275,10 +279,10 @@ Every stored document is a single versioned snapshot (not a message log): a
 canonical application/agent/session scope, optional tenant/user scope, an
 incrementing `version` for compare-and-swap, optional `expires_at` backed by
 an explicit TTL index, and the complete framework-serialized session --
-persisted as the public serializer's exact UTF-8 JSON bytes wrapped verbatim
-in a BSON `Binary` field, never re-parsed through `BsonDocument` -- so unknown
-or future `AgentSessionStateBag` entries (including numeric literals beyond
-double precision) round-trip byte-for-byte. `CreateAsync` and `SetAsync` never
+stored as a readable document, or as JSON text when a document could not
+give the same JSON back (see Chat History above) -- so unknown or future
+`AgentSessionStateBag` entries (including numeric literals beyond double
+precision) round-trip exactly. `CreateAsync` and `SetAsync` never
 silently last-write-wins: a genuine conflict always throws
 `MongoDBConcurrencyException`, while a retried call whose payload is already
 durably stored converges instead of erroring. The expiry half of that
@@ -389,12 +393,12 @@ multi-document transactions (a replica set, sharded cluster, or `mongos`); a
 standalone `mongod` rejects transaction usage, and `SaveCheckpointAsync`/
 `CreateCheckpointAsync` fail with `MongoDBCapabilityException` rather than
 silently giving up the ordering guarantee. The exact framework-produced
-checkpoint JSON payload is stored as the serializer's exact UTF-8 bytes
-wrapped verbatim in a BSON `Binary` field, never re-parsed through
-`BsonDocument`, so unusual numeric literals round-trip byte-for-byte.
+checkpoint JSON payload is stored as a readable document, or as JSON text
+when a document could not give the same JSON back (see Chat History above),
+so unusual numeric literals round-trip exactly.
 
 Saving under an already-used checkpoint identifier with identical payload
-bytes and identical parent lineage converges (idempotent retry, no new
+content and identical parent lineage converges (idempotent retry, no new
 sequence allocated, `expires_at` never extended); saving with a *different*
 payload or a *different* parent throws `MongoDBConcurrencyException` -- a
 real conflict against an immutable record is never silently overwritten.

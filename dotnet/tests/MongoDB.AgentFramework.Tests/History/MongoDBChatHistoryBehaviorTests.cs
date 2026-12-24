@@ -1,5 +1,6 @@
 using Microsoft.Extensions.AI;
 using Microsoft.Agents.AI;
+using MongoDB.AgentFramework.Internal;
 using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -75,7 +76,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
         {
             Assert.Equal(MongoDBChatHistoryProvider.SchemaVersion, document["schema_version"]);
             Assert.Equal(1, document["framework_version"]);
-            Assert.IsType<BsonBinaryData>(document["message"]);
+            Assert.IsType<BsonDocument>(document["message"]);
         });
     }
 
@@ -491,9 +492,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
         var injector = FaultInjector.Over(Collection).OnCall("InsertManyAsync", 1, async args =>
         {
             BsonDocument[] copies = Pending(args);
-            copies[0]["message"] = new BsonBinaryData(
-                System.Text.Encoding.UTF8.GetBytes("""{"role":"assistant"}"""),
-                BsonBinarySubType.Binary);
+            copies[0]["message"] = new BsonDocument("role", "assistant");
             raced.AddRange(copies);
             await Collection.InsertManyAsync(copies);
         });
@@ -532,9 +531,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
         var injector = FaultInjector.Over(Collection).OnCall("InsertManyAsync", 1, async args =>
         {
             BsonDocument[] copies = Pending(args);
-            copies[0]["message"] = new BsonBinaryData(
-                System.Text.Encoding.UTF8.GetBytes("""{"role":"assistant"}"""),
-                BsonBinarySubType.Binary);
+            copies[0]["message"] = new BsonDocument("role", "assistant");
             await Collection.InsertManyAsync(copies);
         });
         await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
@@ -883,7 +880,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
     }
 
     [Fact]
-    public async Task StoredPayloadIsTheExactSerializerBytes()
+    public async Task StoredPayloadGivesBackTheExactSerializerBytes()
     {
         await PrepareAsync();
         await using MongoDBChatHistoryProvider provider = CreateProvider();
@@ -895,10 +892,40 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
             .ToDictionary(d => d["message_id"].AsString, d => d["message"]);
         foreach (ChatMessage message in messages)
         {
-            BsonBinaryData payload = Assert.IsType<BsonBinaryData>(stored[message.MessageId!]);
-            Assert.Equal(BsonBinarySubType.Binary, payload.SubType);
-            Assert.Equal(LosslessMessageFixtures.ExpectedBytes(message), payload.Bytes);
+            // "numbers" holds a decimal so small that no BSON number spells it the same way, so it is stored as text.
+            Assert.Equal(
+                message.MessageId == "numbers" ? BsonType.String : BsonType.Document,
+                stored[message.MessageId!].BsonType);
+            Assert.Equal(
+                LosslessMessageFixtures.ExpectedBytes(message),
+                JsonPayload.ReadUtf8Json(stored[message.MessageId!]));
         }
+    }
+
+    // R-052: what an operator or a support tool sees and can ask of the collection.
+    [Fact]
+    public async Task StoredMessagesCanBeReadAndQueriedByTheirContent()
+    {
+        await PrepareAsync();
+        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        await provider.SaveMessagesAsync(
+            new("session"),
+            [
+                new ChatMessage(ChatRole.User, "Where is my order?") { MessageId = "ask" },
+                new ChatMessage(
+                    ChatRole.Assistant,
+                    [new FunctionCallContent("call-1", "find_order", new Dictionary<string, object?> { ["amount"] = 489.00m })])
+                {
+                    MessageId = "call",
+                },
+            ]);
+
+        async Task<string> FindAsync(string filter) =>
+            (await Collection.Find(BsonDocument.Parse(filter)).SingleAsync())["message_id"].AsString;
+
+        Assert.Equal("ask", await FindAsync("""{ "message.contents.text": /order/ }"""));
+        Assert.Equal("call", await FindAsync("""{ "message.contents.name": "find_order" }"""));
+        Assert.Equal("call", await FindAsync("""{ "message.contents.arguments.amount": { $gt: 100, $lte: 489 } }"""));
     }
 
     [Fact]
@@ -929,12 +956,12 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
         MongoDBMappingException exception = await Assert.ThrowsAsync<MongoDBMappingException>(
             () => provider.GetMessagesAsync(new("session")));
 
-        Assert.Contains("Versions 1 and 2", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("Versions 1 to 4", exception.Message, StringComparison.Ordinal);
         Assert.Contains("migration", exception.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
-    public async Task NonBinaryPayloadInAVersionThreeDocumentIsRejected()
+    public async Task APayloadOfAnotherTypeIsRejected()
     {
         await PrepareAsync();
         await using MongoDBChatHistoryProvider provider = CreateProvider();
@@ -942,7 +969,9 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
             new("session"),
             [new ChatMessage(ChatRole.User, "text") { MessageId = "m-1" }]);
         await UpdateStoredMessageAsync(
-            Builders<BsonDocument>.Update.Set("message", BsonDocument.Parse("""{"role":"user"}""")));
+            Builders<BsonDocument>.Update.Set(
+                "message",
+                new BsonBinaryData("""{"role":"user"}"""u8.ToArray(), BsonBinarySubType.Binary)));
 
         MongoDBMappingException exception = await Assert.ThrowsAsync<MongoDBMappingException>(
             () => provider.GetMessagesAsync(new("session")));
@@ -1165,10 +1194,13 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
     }
 
     [Theory]
-    [InlineData("""{"role":"user","contents":[{"$type":"data","uri":"data:bad"}]}""")]
-    [InlineData("""{"role":"user","contents":[{"$type":"functionCall"}]}""")]
-    [InlineData("""{"role":"","contents":[]}""")]
-    public async Task CorruptStoredPayloadFailsWithAMappingException(string json)
+    [InlineData("document", """{"role":"user","contents":[{"$type":"data","uri":"data:bad"}]}""")]
+    [InlineData("text", """{"role":"user","contents":[{"$type":"data","uri":"data:bad"}]}""")]
+    [InlineData("document", """{"role":"user","contents":[{"$type":"functionCall"}]}""")]
+    [InlineData("text", """{"role":"user","contents":[{"$type":"functionCall"}]}""")]
+    [InlineData("document", """{"role":"","contents":[]}""")]
+    [InlineData("text", """{"role":"","contents":[]}""")]
+    public async Task CorruptStoredPayloadFailsWithAMappingException(string form, string json)
     {
         await PrepareAsync();
         await using MongoDBChatHistoryProvider provider = CreateProvider();
@@ -1176,9 +1208,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
             new("session"),
             [new ChatMessage(ChatRole.User, "text") { MessageId = "m-1" }]);
         await UpdateStoredMessageAsync(
-            Builders<BsonDocument>.Update.Set(
-                "message",
-                new BsonBinaryData(System.Text.Encoding.UTF8.GetBytes(json), BsonBinarySubType.Binary)));
+            Builders<BsonDocument>.Update.Set("message", form == "text" ? new BsonString(json) : (BsonValue)BsonDocument.Parse(json)));
 
         await Assert.ThrowsAsync<MongoDBMappingException>(
             () => provider.GetMessagesAsync(new("session")));

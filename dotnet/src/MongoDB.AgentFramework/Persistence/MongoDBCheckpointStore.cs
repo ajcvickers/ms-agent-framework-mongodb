@@ -40,7 +40,7 @@ namespace MongoDB.AgentFramework;
 public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposable
 {
     /// <summary>The stored MongoDB envelope schema version.</summary>
-    public const int SchemaVersion = 1;
+    public const int SchemaVersion = 2;
 
     /// <summary>
     /// Test-only seam for the clock that bounds operation deadlines; defaults to <see cref="TimeProvider.System"/>
@@ -419,7 +419,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
 
     /// <summary>
     /// Saves a checkpoint under an explicit, caller-supplied identifier. Idempotent when a checkpoint with the
-    /// same <paramref name="checkpointId"/> already exists in scope with identical payload bytes and parent
+    /// same <paramref name="checkpointId"/> already exists in scope with the same payload content and parent
     /// lineage (a converging retry); throws <see cref="MongoDBConcurrencyException"/> if it exists with a
     /// different payload or parent, since checkpoints are immutable historical records.
     /// </summary>
@@ -890,7 +890,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
     {
         BsonDocument scope = Scope(sessionId);
         MongoDBCheckpointStoreOptions.RequireText(checkpointId, nameof(checkpointId));
-        BsonBinaryData payloadBytes = SerializePayload(payload);
+        JsonPayload prepared = SerializePayload(payload);
         DateTimeOffset now = _clock();
         DateTimeOffset? effectiveExpiresAt = expiresAt ?? DefaultExpiresAt(now);
 
@@ -898,20 +898,21 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
         // transaction allocates is an Int64, as this placeholder is) before the converge read and the transaction, so an
         // oversized checkpoint costs no server call: it can't have been stored by an earlier attempt either. The failure
         // is not retryable: the same bytes fail again.
-        long size = BsonDocumentLimits.MeasureWithPayload(
-            BuildCheckpointDocument(
-                scope, sessionId, checkpointId, parentCheckpointId, 1L, payloadBytes, now, effectiveExpiresAt),
-            "checkpoint",
-            []);
+        // A checkpoint that fits only as JSON text is stored as that.
+        BsonDocument sized = BuildCheckpointDocument(
+            scope, sessionId, checkpointId, parentCheckpointId, 1L, prepared.Stored, now, effectiveExpiresAt);
+        long size = prepared.Fit(sized, "checkpoint", []);
         if (size > BsonDocumentLimits.MaxDocumentBytes)
         {
             throw BsonDocumentLimits.Oversized(OversizedCheckpoint, size);
         }
 
+        BsonValue storedPayload = sized["checkpoint"];
+
         // Check for an existing checkpoint before opening a transaction, so a purely idempotent retry (the
         // common case) never opens a transaction or burns a sequence value.
         MongoDBCheckpointRecord? converged = await TryConvergeAsync(
-            scope, sessionId, checkpointId, payloadBytes, parentCheckpointId, raceException: null, cancellationToken)
+            scope, sessionId, checkpointId, storedPayload, parentCheckpointId, raceException: null, cancellationToken)
             .ConfigureAwait(false);
         if (converged is not null)
         {
@@ -943,7 +944,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
                         long sequence = await AllocateSequenceAsync(txnSession, scope, sessionId, token)
                             .ConfigureAwait(false);
                         BsonDocument candidate = BuildCheckpointDocument(
-                            scope, sessionId, checkpointId, parentCheckpointId, sequence, payloadBytes, now,
+                            scope, sessionId, checkpointId, parentCheckpointId, sequence, storedPayload, now,
                             effectiveExpiresAt);
                         inserting = candidate;
                         await _collection.InsertOneAsync(txnSession, candidate, cancellationToken: token)
@@ -970,7 +971,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
             // above did not observe. The aborted transaction burned no sequence value; the losing writer
             // re-fetches the winner's document and applies the same converge-or-conflict comparison.
             MongoDBCheckpointRecord? raced = await TryConvergeAsync(
-                scope, sessionId, checkpointId, payloadBytes, parentCheckpointId, exception, cancellationToken)
+                scope, sessionId, checkpointId, storedPayload, parentCheckpointId, exception, cancellationToken)
                 .ConfigureAwait(false);
             if (raced is not null)
             {
@@ -1036,7 +1037,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
         BsonDocument scope,
         string sessionId,
         string checkpointId,
-        BsonBinaryData payloadBytes,
+        BsonValue storedPayload,
         string? parentCheckpointId,
         Exception? raceException,
         CancellationToken cancellationToken)
@@ -1070,7 +1071,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
             throw IncompatibleSchemaException();
         }
 
-        if (ContentEquals(existing, payloadBytes, parentCheckpointId))
+        if (ContentEquals(existing, storedPayload, parentCheckpointId))
         {
             return ToRecord(existing);
         }
@@ -1113,7 +1114,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
         string checkpointId,
         string? parentCheckpointId,
         long sequence,
-        BsonBinaryData payloadBytes,
+        BsonValue storedPayload,
         DateTimeOffset now,
         DateTimeOffset? effectiveExpiresAt) =>
         new()
@@ -1132,7 +1133,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
                 "expires_at",
                 effectiveExpiresAt is { } expires ? (BsonValue)expires.UtcDateTime : BsonNull.Value
             },
-            { "checkpoint", payloadBytes },
+            { "checkpoint", storedPayload },
         };
 
     private BsonDocument IsolationScope() =>
@@ -1279,15 +1280,11 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
             : null;
     }
 
-    private static BsonBinaryData SerializePayload(JsonElement payload)
+    private static JsonPayload SerializePayload(JsonElement payload)
     {
         try
         {
-            // Stored as the exact UTF-8 JSON bytes, never re-parsed through BsonDocument, so unknown/future
-            // framework payload shapes -- including numeric literals beyond double precision -- round-trip
-            // byte-for-byte. Mirrors MongoDBAgentSessionStore's session payload storage convention.
-            byte[] bytes = Encoding.UTF8.GetBytes(payload.GetRawText());
-            return new BsonBinaryData(bytes, BsonBinarySubType.Binary);
+            return JsonPayload.FromUtf8Json(Encoding.UTF8.GetBytes(payload.GetRawText()));
         }
         catch (Exception exception) when (exception is FormatException or JsonException or InvalidOperationException)
         {
@@ -1366,7 +1363,8 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
 
     private static JsonElement DeserializePayloadElement(BsonDocument document)
     {
-        if (!document.TryGetValue("checkpoint", out BsonValue payload) || payload.BsonType != BsonType.Binary)
+        if (!document.TryGetValue("checkpoint", out BsonValue payload) ||
+            payload is not (BsonDocument or BsonString))
         {
             throw new MongoDBMappingException(
                 "Stored Workflow Checkpoint Store payload is invalid. Follow the manual remediation in " +
@@ -1375,9 +1373,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
 
         try
         {
-            byte[] bytes = payload.AsBsonBinaryData.Bytes;
-            using JsonDocument parsed = JsonDocument.Parse(bytes);
-            return parsed.RootElement.Clone();
+            return JsonPayload.ReadElement(payload);
         }
         catch (Exception exception) when (exception is JsonException or FormatException)
         {
@@ -1389,18 +1385,18 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
     }
 
     /// <summary>
-    /// Compares stored envelope state against a candidate write for idempotent-retry convergence: payload bytes
-    /// and parent lineage must match exactly. Unlike <c>MongoDBAgentSessionStore</c>, checkpoints are immutable
+    /// Compares stored envelope state against a candidate write for idempotent-retry convergence: the payload's
+    /// content (see <see cref="JsonPayload.SameContent"/>) and the parent lineage must match exactly.
+    /// Unlike <c>MongoDBAgentSessionStore</c>, checkpoints are immutable
     /// historical records with no compare-and-swap update path, so expiry is deliberately excluded from this
     /// comparison -- a converging retry never needs (or is able) to change a previously committed expiry.
     /// </summary>
     private static bool ContentEquals(
         BsonDocument existing,
-        BsonBinaryData candidatePayload,
+        BsonValue candidatePayload,
         string? candidateParentCheckpointId) =>
         existing.TryGetValue("checkpoint", out BsonValue existingPayload) &&
-        existingPayload.BsonType == BsonType.Binary &&
-        existingPayload.AsBsonBinaryData.Bytes.AsSpan().SequenceEqual(candidatePayload.Bytes) &&
+        JsonPayload.SameContent(existingPayload, candidatePayload) &&
         ParentEquals(existing, candidateParentCheckpointId);
 
     private static bool ParentEquals(BsonDocument existing, string? candidateParentCheckpointId)

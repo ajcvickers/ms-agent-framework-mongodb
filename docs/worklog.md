@@ -1598,3 +1598,12 @@ with `FakeTimeProvider`. Choices, made with the user:
 - **Bug:** concurrent `StoreAsync` calls on one provider, with messages that have no id, failed with "retry state is invalid".
 - **Fix:** the fallback ids are chosen under the lock that guards the retry state. The ids themselves are made as before.
 - R-088 opened: failed direct saves that are never retried stay in memory.
+
+### L-104 · 2026-12-24 · decision · Stored messages, sessions and checkpoints are readable documents (R-052)
+
+- **User decision:** a document for all three stores, checked at each save, with JSON text for what a document cannot give back exactly. ADR 0020; ADR 0008's Binary payload is superseded for .NET.
+- **Checked first:** documents with `$type`, `$ref`, dotted and empty names insert, update and read back exactly on MongoDB 7.0, 8.3 and 9.0.
+- **Numbers:** fractions are `Decimal128`, not double, so they keep their digits. Doubles are never used: a review found that .NET Framework spells some small ones differently, so what one runtime stored would have read back changed on another.
+- **Not content:** whitespace and the choice of escapes. Everything else must match, or the payload is stored as text.
+- **Size limit:** a payload that fits only as text is stored as text. Text with many emoji now takes less room.
+- **Versions:** History 5, sessions 2, checkpoints 2. Data from earlier builds is rejected; nothing has been released.

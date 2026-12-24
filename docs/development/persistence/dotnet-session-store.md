@@ -133,7 +133,7 @@ store's public methods, its storage schema, or any already-stored documents.
   several racing creators exactly one replaces it and the others follow the
   rules below against the new document. Otherwise a duplicate-key
   race is resolved by content-equality: the already-stored document's payload
-  bytes must always match what this call intended to write. The expiry
+  content must always match what this call intended to write. The expiry
   comparison then depends on how this call's effective expiry was derived:
   - If the caller passed an explicit `expiresAt`, it must match the stored
     `expires_at` exactly (millisecond-normalized) -- identical content with a
@@ -215,16 +215,14 @@ leading or trailing whitespace -- is preserved exactly as given and forms a
 distinct, independently reachable session identity. (Tenant, application,
 agent and user are trimmed; only `session_id` is exempt.)
 
-The complete framework-serialized session JSON is stored as the public
-serializer's exact UTF-8 JSON bytes (`element.GetRawText()`), wrapped
-verbatim in a BSON `Binary` field on write and read back as the identical
-bytes (`JsonDocument.Parse` over the stored bytes) -- never re-parsed through
-`BsonDocument`, so there is no BSON-type-coercion round trip to lose
-precision or distinguish integers from decimals. The store never inspects,
-maps, or type-coerces individual fields inside that payload; unknown or
-future `AgentSessionStateBag` entries -- including numeric literals beyond
-`double` precision and decimals with trailing zeros -- survive a round trip
-byte-for-byte. Every envelope carries `schema_version` and
+The complete framework-serialized session JSON is stored as a document that
+can be read and queried, or as its JSON text when a document could not give
+the same JSON back or would not fit. The rules are Chat History's: see
+[Chat History](../history/dotnet-history.md) (R-052, L-104). The store gives
+no meaning to individual fields inside that payload; unknown or future
+`AgentSessionStateBag` entries -- including numeric literals beyond `double`
+precision and decimals with trailing zeros -- survive a round trip exactly.
+Whitespace and the choice of escapes in the JSON are not kept. Every envelope carries `schema_version` and
 `framework_version` markers; every read and mutation path requires an exact
 match against this build's constants (see above), and a mismatch always
 throws `MongoDBMappingException` with migration guidance rather than
@@ -237,7 +235,7 @@ Representative document:
 ```json
 {
   "_id": "scoped SHA-256 identity hash",
-  "schema_version": 1,
+  "schema_version": 2,
   "framework_version": 1,
   "scope_discriminator": "canonical SHA-256 discriminator",
   "tenant_id": null,
@@ -249,7 +247,7 @@ Representative document:
   "created_at": "UTC BSON date",
   "updated_at": "UTC BSON date",
   "expires_at": "optional UTC BSON date",
-  "session": "BSON Binary wrapping the agent-defined AgentSession JSON's exact UTF-8 bytes, stored verbatim"
+  "session": { "the agent's own session JSON": "as a document, or a string of JSON text" }
 }
 ```
 
@@ -283,7 +281,7 @@ insert itself, but it never rejects an oversized update: the server refuses the 
 ## Verification and operations
 
 Offline public-seam tests under
-`dotnet/tests/MongoDB.AgentFramework.Tests/Persistence` cover byte-for-byte
+`dotnet/tests/MongoDB.AgentFramework.Tests/Persistence` cover
 lossless round-trips (including numeric literals beyond `double` precision
 and trailing-zero decimals), tenant/user isolation, create duplicate-key
 convergence versus real conflict, unconditional upsert versus

@@ -123,8 +123,8 @@ mapped slice:
 - Storage, authorization, optimistic concurrency, TTL, and indexing are handled
   entirely by `MongoDBAgentSessionStore` against a stable BSON envelope; only
   the `session` sub-document's shape is agent-defined and treated as opaque by
-  the store (stored losslessly as the serializer's exact bytes, never
-  inspected, retyped, or mapped field by field).
+  the store (stored losslessly as a document or JSON text, see
+  [the Session Store](dotnet-session-store.md)).
 - The internal `Internal.Persistence.IAgentSessionCodec` seam isolates the
   "serialize/deserialize a session" concern from the rest of the store. If a
   future `Microsoft.Agents.AI.Abstractions` version publishes a real

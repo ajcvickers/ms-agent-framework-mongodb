@@ -30,7 +30,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task SaveThenLoadRoundTripsPayloadBytesExactlyIncludingUnusualNumericLiterals()
+    public async Task SaveThenLoadRoundTripsThePayloadExactlyIncludingUnusualNumericLiterals()
     {
         var store = CreateStore();
         JsonElement payload = JsonDocument.Parse(
@@ -44,14 +44,48 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
         BsonDocument stored = (await _db.DocumentsAsync(CollectionName)).Single(document => document["doc_type"] == "checkpoint");
         Assert.Equal(MongoDBCheckpointStore.SchemaVersion, stored["schema_version"].AsInt32);
 
-        // The exact framework JSON payload bytes must round-trip, including numeric literals a lossy
-        // BsonDocument re-parse would corrupt (a bigint beyond double precision, a decimal with a trailing
-        // zero) -- this preserves opaque, framework-internal state such as pending-approval/resumption data.
+        // Stored as a document people can read.
+        Assert.Equal("pending_approval", stored["checkpoint"]["kind"].AsString);
+        Assert.Equal(9007199254740993L, stored["checkpoint"]["bigInt"].AsInt64);
+
+        // The framework's JSON must round-trip exactly, including a bigint beyond double precision and a decimal's
+        // trailing zeros: it is opaque, framework-internal state such as pending-approval/resumption data.
         MongoDBCheckpointRecord? loaded = await store.LoadCheckpointAsync("session-1", "checkpoint-1");
         Assert.NotNull(loaded);
         Assert.Equal("9007199254740993", loaded!.Payload.GetProperty("bigInt").GetRawText());
         Assert.Equal("1.50000", loaded.Payload.GetProperty("trailingZero").GetRawText());
         Assert.Equal("pending_approval", loaded.Payload.GetProperty("kind").GetString());
+    }
+
+    [Theory]
+    [InlineData("""{"n":1e300}""")]
+    [InlineData("""{"a":1,"a":2}""")]
+    [InlineData("[1,2]")]
+    [InlineData("null")]
+    public async Task APayloadADocumentCannotGiveBackIsStoredAsJsonTextAndReadsBackExactly(string json)
+    {
+        var store = CreateStore();
+        JsonElement payload = JsonDocument.Parse(json).RootElement;
+
+        await store.SaveCheckpointAsync("session-text", "checkpoint-1", payload);
+        MongoDBCheckpointRecord retried = await store.SaveCheckpointAsync("session-text", "checkpoint-1", payload);
+
+        Assert.Equal(1L, retried.Sequence);
+        Assert.Equal(json, retried.Payload.GetRawText());
+        Assert.Equal(json, Assert.Single(await CheckpointDocumentsAsync())["checkpoint"].AsString);
+        Assert.Equal(json, (await store.LoadCheckpointAsync("session-text", "checkpoint-1"))!.Payload.GetRawText());
+    }
+
+    [Fact]
+    public async Task ACheckpointTooLargeAsADocumentIsStoredAsJsonText()
+    {
+        // About 4 MB of JSON and over 16 MiB as a BSON array.
+        JsonElement payload = JsonSerializer.SerializeToElement(new { v = Enumerable.Repeat(1, 2_000_000).ToArray() });
+
+        await CreateStore().SaveCheckpointAsync("session-numbers", "checkpoint-1", payload);
+
+        BsonDocument stored = Assert.Single(await CheckpointDocumentsAsync());
+        Assert.True(payload.GetRawText() == stored["checkpoint"].AsString);
     }
 
     [Fact]
@@ -536,7 +570,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
         MongoException duplicate = Assert.IsAssignableFrom<MongoException>(conflict.InnerException);
         Assert.Contains("E11000", duplicate.Message, StringComparison.Ordinal);
         BsonDocument stored = Assert.Single(await CheckpointDocumentsAsync());
-        Assert.Equal("\"winner\"", System.Text.Encoding.UTF8.GetString(stored["checkpoint"].AsBsonBinaryData.Bytes));
+        Assert.Equal("\"winner\"", stored["checkpoint"].AsString);   // not an object, so stored as its JSON text
     }
 
     [Fact]
@@ -1568,16 +1602,16 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task AStoredPayloadThatIsNotBinaryOrNotJsonIsReportedAsAMappingException()
+    public async Task AStoredPayloadThatIsNotJsonIsReportedAsAMappingException()
     {
         var store = CreateStore();
         await store.SaveCheckpointAsync("session-corrupt-payload", "cp-1", JsonSerializer.SerializeToElement("value"));
 
-        await SetCheckpointFieldAsync("checkpoint", "not binary");
+        await SetCheckpointFieldAsync("checkpoint", 42);
         await Assert.ThrowsAsync<MongoDBMappingException>(() =>
             store.LoadCheckpointAsync("session-corrupt-payload", "cp-1"));
 
-        await SetCheckpointFieldAsync("checkpoint", new BsonBinaryData("{not json"u8.ToArray(), BsonBinarySubType.Binary));
+        await SetCheckpointFieldAsync("checkpoint", "{not json");
         MongoDBMappingException exception = await Assert.ThrowsAsync<MongoDBMappingException>(() =>
             store.LoadCheckpointAsync("session-corrupt-payload", "cp-1"));
         Assert.IsAssignableFrom<JsonException>(exception.InnerException);

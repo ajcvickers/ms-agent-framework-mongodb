@@ -125,17 +125,17 @@ establish a public API compatibility baseline in the SemVer sense -- see
   chunk. `MongoDBChatHistoryProvider` stores only `External` request messages by
   default, so injected context (RAG, Memory) is neither stored nor replayed; set
   `StoreInputRequestMessageFilter` to store more.
-- `MongoDBChatHistoryProvider` stores each message as the serializer's exact JSON bytes (BSON Binary, schema version 4)
-  instead of a parsed BSON document, so numbers and text read back exactly (large `ulong` and `decimal` values used to
-  throw, and `1.50`, `-0.0` and `double.Epsilon` came back respelled). Schema version 2 documents are rejected when read:
-  clear the session with `ClearMessagesAsync`. Stop old writers before upgrading; a build that reads schema 2 cannot read
-  what this one wrote.
+- `MongoDBChatHistoryProvider`, `MongoDBAgentSessionStore` and `MongoDBCheckpointStore` store messages, sessions and
+  checkpoints as documents that can be read and queried, and that give exactly the same JSON back (large `ulong` and `decimal`
+  values, `1.50` and `-0.0` included). What a document could not give back exactly, or what fits MongoDB's size limit only
+  as text, is stored as its JSON text in the same field. The schema versions are 5 (History), 2 (sessions) and 2
+  (checkpoints); documents from earlier builds, which held the JSON as BSON Binary, are rejected when read. Stop old writers
+  before upgrading.
 - `MongoDBChatHistoryProvider`, `MongoDBAgentSessionStore` and `MongoDBCheckpointStore` reject a document over MongoDB's 16 MiB
   limit with `MongoDBPersistenceException`, before anything is sent, instead of a raw driver `FormatException` (or, for
-  `SetAsync`, a generic persistence error wrapping the server's refusal). Sizes are serialized document bytes, so escape-heavy History messages reach the limit
-  sooner than their text length suggests; the message never contains the content.
+  `SetAsync`, a generic persistence error wrapping the server's refusal). Sizes are serialized document bytes, not characters; the message never contains the content.
 - `MongoDBChatHistoryProvider` identifies a message by its id and its content (`stable_message_id` is `<MessageId>#<SHA-256 of
-  the payload>`, schema version 4), so a message id re-emitted with different content is stored as a new message instead of
+  the payload>`), so a message id re-emitted with different content is stored as a new message instead of
   failing the batch. This fixes tool approval (`ApprovalRequiredAIFunction`) with the default per-run persistence, which broke
   the session. A retry of an identical batch is still a no-op. Limitations: the same id and content emitted again after
   other content is skipped as a retry only when the whole batch is already stored, and otherwise fails as partly stored; a
