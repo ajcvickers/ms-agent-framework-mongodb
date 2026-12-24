@@ -29,6 +29,10 @@ An operational retrieval failure should not necessarily suppress an agent respon
 
 Chosen option: "Fail open for operational errors only in agent hooks." Public search, storage, validation, and provisioning always surface stable integration errors with driver causes. Cancellation, capability, index-definition, configuration, and filter errors always propagate.
 
+**.NET (2026-12-24, [ADR 0021](0021-give-agents-rag-through-text-search-provider.md)):** a RAG search before a model call goes
+through the framework's `TextSearchProvider`, which logs every error except cancellation and goes on without passages. Direct
+searches and validation still throw.
+
 ### Consequences
 
 - Good, because transient retrieval failures need not prevent model invocation.

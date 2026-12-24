@@ -188,6 +188,8 @@ Relevance drops as conversations grow, and long ones can exceed the embedding mo
 
 **Partly addressed 2026-12-23 (L-100):** Memory has `SearchInputMessageFilter`. RAG has nothing yet.
 
+**RAG 2026-12-24 (L-105):** it searched only for the current message, not all of them. Now the question and the last three things the user said; `SearchInputMessageFilter` and `RecentMessageMemoryLimit` change that.
+
 ### R-037: Unify scope and take identity from the session
 
 **Severity:** major
@@ -385,6 +387,8 @@ requires.
 
 **From the customer support app (2026-12-23):** the app wrote its own `search_help` tool over `SearchAsync`, because the provider only injects results before each call. That is where the citation problem of L-099 came from: what the model sees of a result was the app's to get wrong.
 
+**Resolved 2026-12-24 (L-105, ADR 0021):** `MongoDBRAGProvider.CreateTextSearchProvider` creates it, and `MongoDBRAGContextProvider` is gone. The support app uses the tool.
+
 ### R-036: RAG filters cannot change per request
 
 **Severity:** major
@@ -416,6 +420,8 @@ probably should not block Hybrid searches) and make the two agree; untested eith
 `MongoDBRAGContextProvider.TryCreateAbsoluteUri` accepts anything `Uri.TryCreate(value, UriKind.Absolute)` accepts, so a stored source URL such as `javascript:...`, `data:...` or `file:///...` becomes the
 citation `Url`, and on Unix a rooted path like `/docs/a` parses as `file:///docs/a`. The URL comes from the chunk's source field (ingested data), and a consumer that renders it as a link could be handed an
 unsafe scheme. Decide whether to allow only `http` and `https` (and what to do with the rest: drop the URL, keep the title). Untested for invalid values other than "not a url".
+
+**Resolved 2026-12-24 (L-105):** only `http` and `https` URLs reach the model; the source name stays. `SearchAsync` returns the stored value.
 
 ## Session and checkpoint persistence
 
@@ -889,6 +895,8 @@ Upstream #62 proposed `ListEntriesAsync` (content inside the requested scope) an
 
 RAG context is one `User` message whose text holds the chunk text; the source name and URL are only in annotations, which chat clients may not send (not checked for the OpenAI adapter). Upstream #59 (ABX-125) printed them as plain text with `---`/`Source:` markers, which a malicious chunk can forge, and repeated each chunk as a `Snippet`, so it was not taken. **Open:** model-visible, non-forgeable attribution, one text part per chunk. With R-035 and after R-068 (URL scheme allow-list).
 
+**Resolved 2026-12-24 (L-105):** the source and URL are in the text, one JSON object per passage. Checked: both OpenAI clients send only the text. One text per search, not a part per chunk: `TextSearchProvider` takes a string.
+
 ### R-079: Atlas automated embedding (upstream #58) is not adopted yet
 
 **Severity:** question
@@ -993,7 +1001,7 @@ flowchart TB
     direction LR
     Hist["MongoDBChatHistoryProvider"]
     Mem["MongoDBMemoryProvider"]
-    RagCtx["MongoDBRAGContextProvider"]
+    RagCtx["TextSearchProvider (framework)"]
     Rag["MongoDBRAGProvider"]
     Sess["MongoDBAgentSessionStore"]
     Ckpt["MongoDBCheckpointStore"]
@@ -1081,13 +1089,13 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
   participant MAF as MAF agent run
-  participant C as MongoDBRAGContextProvider
+  participant C as TextSearchProvider (framework)
   participant R as MongoDBRAGProvider
   participant E as IEmbeddingGenerator
   participant DB as MongoDB collection
 
   MAF->>C: ProvideAIContextAsync, before the model call
-  C->>C: join recent user and assistant text into a query
+  C->>C: join the last three user messages and the question
   C->>R: SearchAsync(query)
   opt Hybrid mode, cached for 30s
     R->>DB: buildInfo and $listSearchIndexes to check server version and both indexes
@@ -1098,8 +1106,8 @@ sequenceDiagram
   R->>DB: aggregate with $vectorSearch, $search or $rankFusion, plus MandatoryFilter
   DB-->>R: chunks with scores
   R-->>C: MongoDBRAGResult list
-  C-->>MAF: AIContext with data-only instructions and one cited tool message per result
-  Note over C: Fails open for retrieval, embedding and timeout errors. Other errors are thrown.
+  C-->>MAF: one user message, a line of JSON per passage
+  Note over C: Logs any error and goes on without passages. As a tool, reports it to the model, and throws after a few in a row.
   Note over R: Apps can also call SearchAsync directly. It always throws on failure.
 ```
 

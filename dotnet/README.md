@@ -490,8 +490,7 @@ completely translatable into a `$vectorSearch` match filter or a `$search` compo
 `RAGFilterTranslator`.
 
 `MongoDBRAGProvider` executes live `VectorAnn`/`VectorEnn`/`FullText`/`HybridRrf` retrieval through `SearchAsync`,
-and `MongoDBRAGContextProvider` composes it as a before-invoke `AIContextProvider` that supplies retrieved chunks as
-one `ChatRole.User` context message with a text part and a citation per chunk. `HybridRrf` uses MongoDB's native `$rankFusion` stage to combine a
+and `CreateTextSearchProvider` gives it to an agent (see [RAG in an agent](#rag-in-an-agent)). `HybridRrf` uses MongoDB's native `$rankFusion` stage to combine a
 Vector Search ANN input and a Search text input (weighted reciprocal-rank fusion) and requires **both** an
 embedding generator/dimensions and Search index/field configuration; `ValidateHybridSearchCapabilityAsync` is an
 opt-in seam validating MongoDB 8.0+ and both indexes without ever being called implicitly by `SearchAsync`.
@@ -521,8 +520,6 @@ await using var rag = new MongoDBRAGProvider(
     vectorOptions);
 
 IReadOnlyList<MongoDBRAGResult> results = await rag.SearchAsync("What color do widgets ship in?");
-
-var contextProvider = new MongoDBRAGContextProvider(rag);
 
 // FullText: no embedding generator required.
 var fullTextOptions = new MongoDBRAGProviderOptions
@@ -580,6 +577,41 @@ IReadOnlyList<MongoDBRAGResult> rerankedResults = await rerankRag.SearchAsync("W
 See `samples/RAGReranking` for a runnable side-by-side comparison of answer quality with and without reranking on
 the same knowledge base.
 
+### RAG in an agent
+
+`CreateTextSearchProvider` creates Agent Framework's own `TextSearchProvider` over a `MongoDBRAGProvider`. By default it
+searches before each model call. To let the model search when it needs to, give it the search as a tool:
+
+```csharp
+var agent = new ChatClientAgent(chatClient, new ChatClientAgentOptions
+{
+    AIContextProviders =
+    [
+        rag.CreateTextSearchProvider(
+            options =>
+            {
+                options.SearchTime = TextSearchProviderOptions.TextSearchBehavior.OnDemandFunctionCalling;
+                options.FunctionToolName = "search_help";
+                options.FunctionToolDescription = "Searches the help centre.";
+            },
+            loggerFactory),
+    ],
+});
+```
+
+- The model sees each passage as a line of JSON with its source name, URL and text, so it can cite the source, and a passage
+  cannot pose as another one. Set `ContextFormatter` for another format; each result's `RawRepresentation` is the
+  `MongoDBRAGResult`.
+- Only `http` and `https` source URLs are shown to the model.
+- A search before a model call also uses the last three things the user said, so a follow-up question finds something. They are
+  kept in the session. `RecentMessageMemoryLimit` changes that.
+- When a search before a model call fails, for any reason, the framework logs it to `loggerFactory` and the agent answers without
+  passages. To find a wrong option or index, call a `Validate*` method when the application starts. The log gets the whole
+  exception, which can name the server. A failed tool call is reported to the model instead; after a few in a row the run
+  fails.
+- An agent with two of these needs a different `StateKey` for each, and with tools a different `FunctionToolName`.
+
+See `samples/CustomerSupport` for an agent that uses the tool.
 
 This slice does not provision Vector Search or Search indexes itself; the target index/indexes must already exist
 before `MongoDBRAGProvider` connects. See [Index Management](#index-management) below for the separate facade that

@@ -20,9 +20,6 @@ public interface ISupportStore : IAsyncDisposable
     /// <summary>Returns the order only when it belongs to <paramref name="customerId"/>.</summary>
     Task<Order?> GetOrderAsync(string customerId, string orderNumber, CancellationToken cancellationToken = default);
 
-    /// <summary>Finds help-centre passages by meaning and by keyword.</summary>
-    Task<IReadOnlyList<HelpPassage>> SearchHelpAsync(string query, CancellationToken cancellationToken = default);
-
     /// <summary>Saves a new refund. Returns false when the order already has one that was not rejected.</summary>
     Task<bool> TryAddRefundAsync(Refund refund, CancellationToken cancellationToken = default);
 
@@ -52,6 +49,11 @@ public interface ISupportStore : IAsyncDisposable
 
     /// <summary>What each customer said in any conversation, recalled by meaning.</summary>
     AIContextProvider Memory { get; }
+
+    /// <summary>
+    /// Gives the model the tool <c>search_help</c>, which finds help-centre passages by meaning and by keyword.
+    /// </summary>
+    AIContextProvider Help { get; }
 
     /// <summary>The saved state of one conversation.</summary>
     IConversationState OpenConversation(string customerId, string conversationId);

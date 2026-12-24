@@ -118,6 +118,9 @@ type-derived `error_category` does), so a fail-open adapter's own additional log
 exception must likewise never format the exception's `Message`/`ToString()` into a log argument. Every provider's
 adapter fail-open path was audited for this and is covered by a sentinel-secret test (see below).
 
+RAG in an agent is the exception: the framework's `TextSearchProvider` does the logging, and it passes the whole exception to
+the `loggerFactory` given to `CreateTextSearchProvider`. A driver exception can name servers, so treat that log accordingly.
+
 ## Sentinel-secret redaction tests
 
 Each `*TelemetryTests.cs` file (`dotnet/tests/MongoDB.AgentFramework.Tests/Observability/`) includes at least one

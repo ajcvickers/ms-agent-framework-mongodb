@@ -105,7 +105,7 @@ foreach ($version in $Versions) {
 
         $row.stage = 'dependency-validation'
         $assetsPath = Join-Path $dotnetRoot 'src/MongoDB.AgentFramework/obj/project.assets.json'
-        foreach ($packageId in @('Microsoft.Agents.AI.Abstractions', 'Microsoft.Agents.AI.Workflows')) {
+        foreach ($packageId in @('Microsoft.Agents.AI', 'Microsoft.Agents.AI.Abstractions', 'Microsoft.Agents.AI.Workflows')) {
             $actual = Get-ResolvedPackageVersion -AssetsPath $assetsPath -PackageId $packageId
             if ($actual -cne $version) {
                 throw "$packageId resolved to '$actual', expected exactly '$version'."

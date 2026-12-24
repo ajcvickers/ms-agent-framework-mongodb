@@ -43,7 +43,7 @@ below rather than worked around.
   a project reference) into an isolated package cache and constructs every
   public feature area: Memory, Chat History, RAG (all four
   `MongoDBSearchMode` values -- `VectorAnn`/`VectorEnn`/`FullText`/
-  `HybridRrf` -- plus `MongoDBRAGContextProvider`), both Index Managers,
+  `HybridRrf` -- plus `CreateTextSearchProvider`), both Index Managers,
   Session Store, and Checkpoint Store (including
   `CheckpointManager.CreateJson`). Construction-only, no MongoDB I/O -- it
   does not require a live deployment. Multi-targets every shipped TFM

@@ -221,7 +221,7 @@ temporarily edits the test project and `Directory.Packages.props` and restores t
 
 ## Dependencies
 
-The library's runtime dependencies (`Microsoft.Agents.AI.Abstractions`, `Microsoft.Agents.AI.Workflows`,
+The library's runtime dependencies (`Microsoft.Agents.AI`, `Microsoft.Agents.AI.Abstractions`, `Microsoft.Agents.AI.Workflows`,
 `Microsoft.Extensions.AI.Abstractions`, `Microsoft.Extensions.Logging.Abstractions`, `MongoDB.Driver`, `System.Text.Json`,
 and for `net472` only `Microsoft.Bcl.AsyncInterfaces`, `System.Threading.Tasks.Extensions`,
 `System.Diagnostics.DiagnosticSource` and `Microsoft.Bcl.TimeProvider`) are bare versions in `Directory.Packages.props`. A bare version is a minimum with no upper bound: the floor is the oldest version
@@ -231,8 +231,8 @@ constraint. Apps can always take a newer or patched version themselves. There is
 
 1. A floor is the lowest version we test that has no known vulnerability.
 2. We test at the floors on every pull request. Every Monday,
-   `.github/workflows/dotnet-agent-framework-compatibility.yml` tests the latest stable and preview MAF (both
-   `Microsoft.Agents.AI.*` packages at one version), each with the latest stable `Microsoft.Extensions.AI.Abstractions`,
+   `.github/workflows/dotnet-agent-framework-compatibility.yml` tests the latest stable and preview MAF (all
+   `Microsoft.Agents.AI` packages at one version), each with the latest stable `Microsoft.Extensions.AI.Abstractions`,
    `Microsoft.Extensions.Logging.Abstractions` and `MongoDB.Driver`, and the latest stable `System.Text.Json` and `net472`-only packages. It
    sets them through the `AgentFrameworkVersion`, `ExtensionsAIVersion`, `ExtensionsLoggingVersion`,
    `MongoDBDriverVersion`, `BclAsyncInterfacesVersion`, `SystemTextJsonVersion`, `TasksExtensionsVersion`,

@@ -38,7 +38,7 @@ Each feature is a distinct, non-substitutable capability (README: "none substitu
 | --- | --- | --- | --- |
 | Semantic **Memory** (scoped vector recall + write-back) | `AIContextProvider` / `ContextProvider` | `MongoDBMemoryProvider` | `MongoDBMemoryContextProvider` |
 | Exact **Chat History** (ordered transcript) | `ChatHistoryProvider` / `HistoryProvider` | `MongoDBChatHistoryProvider` | `MongoDBHistoryProvider` |
-| **RAG** (read-only retrieval: vector ANN/ENN, full-text, hybrid `$rankFusion`) | context provider; .NET may compose the sealed `TextSearchProvider` | `MongoDBRAGProvider`, `MongoDBRAGContextProvider` | `MongoDBRAGContextProvider` |
+| **RAG** (read-only retrieval: vector ANN/ENN, full-text, hybrid `$rankFusion`) | context provider; .NET uses the framework's `TextSearchProvider` | `MongoDBRAGProvider` (`CreateTextSearchProvider`) | `MongoDBRAGContextProvider` |
 | **Session Store** (whole `AgentSession` snapshots) | Python: `SessionStore`. .NET: *no public contract exists upstream* | `MongoDBAgentSessionStore` | `MongoDBSessionStore` |
 | **Workflow Checkpoint Store** | .NET `JsonCheckpointStore`; Python `CheckpointStorage` | `MongoDBCheckpointStore` | `MongoDBCheckpointStorage` |
 | **Index management** (explicit provisioning of vector/search indexes) | none (MongoDB-specific facades) | `MongoDBMemoryIndexManager`, `MongoDBRAGIndexManager` | `index_provisioning` module |

@@ -1,5 +1,6 @@
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
+using MongoDB.AgentFramework.Tests.EndToEnd;
 using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.AgentFramework.Tests.Memory;
 using MongoDB.Bson;
@@ -222,13 +223,13 @@ public sealed class MongoDBRAGProviderOfflineTests
 
     private static async Task AssertSuppliesNothingAsync(MongoDBRAGProvider provider)
     {
-        AIContext context = await new MongoDBRAGContextProvider(provider).InvokingAsync(
-            new AIContextProvider.InvokingContext(
-                new StubAgent(), null, new AIContext { Messages = [new ChatMessage(ChatRole.User, "query")] }),
-            default);
+        var model = new RecordingChatClient("answer");
+        var agent = new ChatClientAgent(
+            model, new ChatClientAgentOptions { AIContextProviders = [provider.CreateTextSearchProvider()] });
 
-        Assert.Null(context.Instructions);
-        Assert.Equal("query", Assert.Single(context.Messages!).Text);
+        await agent.RunAsync("query");
+
+        Assert.Equal("query", Assert.Single(Assert.Single(model.Requests)).Text);
     }
 
     private static async Task WaitForTimerAsync(ObservedClock clock, TimeSpan dueTime)

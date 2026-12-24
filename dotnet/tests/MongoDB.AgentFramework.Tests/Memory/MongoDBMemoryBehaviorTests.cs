@@ -135,19 +135,13 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
     }
 
     [Fact]
-    public async Task StoreIgnoresMessagesTheRagContextProviderGenerated()
+    public async Task StoreIgnoresMessagesAContextProviderAdded()
     {
-        // A caller that passes an agent's request messages straight to StoreAsync includes the retrieved RAG context
-        // message (tagged _rag_generated); a retrieved chunk must never become a memory.
+        // A caller that passes an agent's request messages straight to StoreAsync includes what context providers added,
+        // such as the passages of a RAG search; a retrieved chunk must never become a memory.
         var embeddings = new RecordingEmbeddingGenerator();
         MongoDBMemoryProvider provider = CreateProvider(embeddings: embeddings, scope: UserScope);
-        var generated = new ChatMessage(ChatRole.User, "retrieved chunk text")
-        {
-            AdditionalProperties = new AdditionalPropertiesDictionary
-            {
-                [MongoDBRAGContextProvider.GeneratedTagKey] = true,
-            },
-        };
+        ChatMessage generated = FromAContextProvider("retrieved chunk text");
 
         await provider.StoreAsync([new ChatMessage(ChatRole.User, "blue preference"), generated], UserScope);
 
@@ -157,33 +151,21 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
     }
 
     [Fact]
-    public async Task StoreOfOnlyRagGeneratedMessagesReturnsNormallyAndStoresAndEmbedsNothing()
+    public async Task StoreOfOnlyContextProviderMessagesReturnsNormallyAndStoresAndEmbedsNothing()
     {
         var embeddings = new RecordingEmbeddingGenerator();
         MongoDBMemoryProvider provider = CreateProvider(embeddings: embeddings, scope: UserScope);
-        ChatMessage[] generated =
-        [
-            new(ChatRole.User, "retrieved chunk one")
-            {
-                AdditionalProperties = new AdditionalPropertiesDictionary
-                {
-                    [MongoDBRAGContextProvider.GeneratedTagKey] = true,
-                },
-            },
-            new(ChatRole.User, "retrieved chunk two")
-            {
-                AdditionalProperties = new AdditionalPropertiesDictionary
-                {
-                    [MongoDBRAGContextProvider.GeneratedTagKey] = true,
-                },
-            },
-        ];
+        ChatMessage[] generated = [FromAContextProvider("retrieved chunk one"), FromAContextProvider("retrieved chunk two")];
 
         await provider.StoreAsync(generated, UserScope);
 
         Assert.Empty(await AllDocumentsAsync());
         Assert.Empty(embeddings.Calls);
     }
+
+    // Marked the way the framework marks what a context provider adds to a run.
+    private static ChatMessage FromAContextProvider(string text) =>
+        new ChatMessage(ChatRole.User, text).WithAgentRequestMessageSource(AgentRequestMessageSourceType.AIContextProvider, "search");
 
     // ---- Search ----
 

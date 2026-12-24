@@ -1166,7 +1166,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
         message.AdditionalProperties?.ContainsKey("_memory_id") is true ||
         message.AdditionalProperties?.ContainsKey(GeneratedTagKey) is true ||
         message.AdditionalProperties?.ContainsKey("source_id") is true ||
-        message.AdditionalProperties?.ContainsKey(MongoDBRAGContextProvider.GeneratedTagKey) is true;
+        message.GetAgentRequestMessageSourceType() == AgentRequestMessageSourceType.AIContextProvider;
 
     private static BsonDocument ScopeDocument(MongoDBMemoryScope scope)
     {

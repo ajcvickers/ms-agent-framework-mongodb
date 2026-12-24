@@ -1,4 +1,5 @@
 using CustomerSupport.Stores;
+using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -55,6 +56,17 @@ public abstract class SupportStoreTest(SupportDatabase database) : IClassFixture
 
     protected static Task<SupportConversation> OpenAsync(ISupportStore store, IChatClient model, Customer customer, string id) =>
         SupportConversation.OpenAsync(model, store, new RefundService(store), customer, id);
+
+    /// <summary>Calls the tool the model is given, and returns what the model would read.</summary>
+    protected async Task<string> SearchHelpAsync(string question)
+    {
+        ChatClientAgent agent = new(new ScriptedModel());
+#pragma warning disable MAAI001 // For evaluation purposes only, like the rest of the context-provider plumbing.
+        AIContext context = await Store.Help.InvokingAsync(new AIContextProvider.InvokingContext(agent, null, new AIContext()));
+#pragma warning restore MAAI001
+        AIFunction search = Assert.IsAssignableFrom<AIFunction>(Assert.Single(context.Tools!));
+        return (await search.InvokeAsync(new AIFunctionArguments { ["userQuestion"] = question }))!.ToString()!;
+    }
 
     // Search indexes catch up with writes about a second later.
     protected static async Task<T> EventuallyAsync<T>(Func<Task<T>> read, Func<T, bool> done)

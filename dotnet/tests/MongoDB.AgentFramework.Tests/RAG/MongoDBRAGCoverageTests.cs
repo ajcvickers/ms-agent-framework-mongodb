@@ -344,8 +344,4 @@ public sealed class MongoDBRAGCoverageTests
         Assert.Throws<ObjectDisposedException>(() => vectorClient!.GetDatabase("d"));
         Assert.Throws<ObjectDisposedException>(() => fullTextClient!.GetDatabase("d"));
     }
-
-    [Fact]
-    public void ContextProviderRejectsANullProvider() =>
-        Assert.Throws<ArgumentNullException>(() => new MongoDBRAGContextProvider(null!));
 }

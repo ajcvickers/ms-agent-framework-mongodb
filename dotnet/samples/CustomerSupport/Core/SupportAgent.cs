@@ -48,7 +48,7 @@ public sealed class SupportConversation
                 Tools = Tools(store, refunds, customer.Id),
             },
             ChatHistoryProvider = store.History,
-            AIContextProviders = [store.Memory],
+            AIContextProviders = [store.Memory, store.Help],
         });
         return new SupportConversation(state, agent, await state.OpenSessionAsync(agent, cancellationToken).ConfigureAwait(false));
     }
@@ -95,12 +95,6 @@ public sealed class SupportConversation
                 (object?)await store.GetOrderAsync(customerId, orderNumber, cancellationToken).ConfigureAwait(false)
                     ?? "There is no such order on this account.",
             "get_order", "Gets one of the customer's orders."),
-        AIFunctionFactory.Create(
-            // Only the title and the text: a model that also sees an id or a URL may cite that instead of the title.
-            async ([Description("What to look for, in plain words.")] string query, CancellationToken cancellationToken) =>
-                (await store.SearchHelpAsync(query, cancellationToken).ConfigureAwait(false))
-                    .Select(static passage => new { passage.Title, passage.Text }).ToArray(),
-            "search_help", "Searches the help centre."),
         new ApprovalRequiredAIFunction(AIFunctionFactory.Create(
             async (string orderNumber, [Description("Why the customer wants the refund.")] string reason, CancellationToken cancellationToken) =>
                 (await refunds.RequestAsync(customerId, orderNumber, reason, cancellationToken).ConfigureAwait(false)).Message,

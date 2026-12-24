@@ -99,9 +99,10 @@ public sealed class ConversationTests(SupportDatabase database) : SupportStoreTe
     [Fact]
     public async Task TheModelSeesOnlyWhatItShouldCiteFromAHelpArticle()
     {
-        await EventuallyAsync(() => Store.SearchHelpAsync("broken spokes"), static found => found.Count > 0);
+        await EventuallyAsync(
+            () => SearchHelpAsync("broken spokes"), static found => found.Contains("Wheel warranty", StringComparison.Ordinal));
         var model = new ScriptedModel(
-            new FunctionCallContent("call-1", "search_help", new Dictionary<string, object?> { ["query"] = "broken spokes" }),
+            new FunctionCallContent("call-1", "search_help", new Dictionary<string, object?> { ["userQuestion"] = "broken spokes" }),
             new TextContent("Yes [Wheel warranty]"));
         SupportConversation conversation = await OpenAsync(Store, model, NewCustomer("Ines"), "a");
 

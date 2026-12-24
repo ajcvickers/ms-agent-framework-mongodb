@@ -29,8 +29,11 @@
       source tree. Its version is read from src/MongoDB.AgentFramework/MongoDB.AgentFramework.csproj.
     -->
     <PackageReference Include="MongoDB.AgentFramework" Version="$(LibraryPackageVersion)" />
-    <!-- Compatibility runs set this property so the packed package's actual two upstream contracts are pinned
+    <!-- Compatibility runs set this property so the packed package's actual upstream contracts are pinned
          in the consumer graph too; ordinary package verification leaves it empty and tests the declared range. -->
+    <PackageReference Include="Microsoft.Agents.AI"
+                      Version="$(AgentFrameworkVersion)"
+                      Condition="'$(AgentFrameworkVersion)' != ''" />
     <PackageReference Include="Microsoft.Agents.AI.Abstractions"
                       Version="$(AgentFrameworkVersion)"
                       Condition="'$(AgentFrameworkVersion)' != ''" />
