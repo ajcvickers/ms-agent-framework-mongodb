@@ -32,10 +32,8 @@ await using var store = new MongoDBAgentSessionStore(
 
 await store.EnsureIndexesAsync();
 
-// Microsoft.Agents.AI.Abstractions (researched at 1.13.0 through 1.16.0)
-// does not publish a concrete AIAgent, nor a session-hosting persistence contract: AgentSession is
-// serialized/deserialized only through the originating agent instance. DemoAgent below is the minimal
-// stand-in required to exercise that public serialization surface end-to-end.
+// Only the agent can turn its sessions into JSON and back, so the store takes it on every call. DemoAgent below is the
+// smallest one that can; an application passes its own agent.
 var agent = new DemoAgent();
 
 var bag = new AgentSessionStateBag();

@@ -14,57 +14,32 @@ rationale without overriding those specifications.
 [dotnet-contract-research.md](dotnet-contract-research.md) records the
 primary-source verification behind the design decision summarized here.
 
-## Compatibility status: blocked, not 1.0-complete
+## The framework's contract
 
-**`MongoDBAgentSessionStore` is compatibility-blocked and is not a complete
-implementation of the mapped slice's normative public-type requirement.**
-[Session Store](../../spec/features/persistence.md) and
-[implementation map slice 16](../../spec/implementation-map.md) require
-`MongoDBAgentSessionStore` to implement the supported public Agent Framework
-session-hosting contract. `Microsoft.Agents.AI.Abstractions` (resolved and
-verified at the pinned floor 1.13.0, and unchanged through the latest
-published 1.16.0) does not expose one -- see
-[dotnet-contract-research.md](dotnet-contract-research.md) for the full
-verification methodology and finding. This is an upstream framework gap, not
-a design choice this repository can resolve unilaterally: closing the
-specification's requirement needs either a `Microsoft.Agents.AI.Abstractions`
-release that publishes a session-hosting contract, or an accepted decision
-(not a self-accepted one -- see
-[ADR 0018](../../decisions/0018-version-gate-persistence-contracts.md), which
-remains `proposed`) to change the requirement itself.
+`MongoDBAgentSessionStore` derives from Agent Framework's `AgentSessionStore` (R-045, L-106,
+[ADR 0022](../../decisions/0022-be-the-frameworks-session-store.md)). `MongoDBAgentSessionStore.Framework.cs` implements that
+contract over the store's own methods, so both work on the same documents:
 
-Until then, this implementation ships as an **interim, narrow facade** over
-the public `AIAgent.SerializeSessionAsync`/`DeserializeSessionAsync`
-serialization surface, documented here as development-doc detail rather than
-as a change to the normative specification. It is isolated behind the
-internal `IAgentSessionCodec` seam specifically so a real adapter against a
-future published contract can replace it without changing the storage schema
-or any already-stored documents. Re-run the reflection methodology in
-[dotnet-contract-research.md](dotnet-contract-research.md) against any newly
-resolved `Microsoft.Agents.AI.Abstractions` version before treating this gap
-as closed.
+- **`GetSessionAsync`** is `GetAsync`, except that the session keeps the conversation id it was stored with when that
+  identity is the same user's and tenant's.
+- **`GetOrCreateSessionAsync`** sets the identity on a new session. Nothing is stored until it is saved.
+- **`SaveSessionAsync`** updates the stored session if it still comes from the save that this session object was loaded
+  from, and creates it when the session was new or has expired since. Every save, through any method, writes a random
+  `save_id`, which is what is compared: a version starts again when a session is deleted and created again. An attempt's id
+  is remembered before the write, so when its reply is lost the next save accepts what it stored. The ids are kept in a
+  table beside the session object, not in its state. A session that the store did not hand out, or that is saved under
+  another key, is stored without a check.
+- **`DeleteSessionAsync`** is `DeleteAsync` without a version.
 
-Because there is no framework contract to bind this facade's envelope shape
-to, the `Microsoft.Agents.AI.Abstractions` `PackageReference` is itself
-narrowed to the verified range `[1.13.0, 1.17.0)` (the next-minor exclusive
-upper bound above the last verified 1.16.0), and every constructor
-additionally inspects the *resolved* assembly version at runtime
-(`typeof(AIAgent).Assembly.GetName().Version`) and throws
-`MongoDBConfigurationException` for any version outside that same range --
-even if a consuming project's dependency resolution or a transitive
-reference somehow loads a version the `PackageReference` range did not
-prevent. An internal `Func<Version>` constructor seam lets tests inject an
-out-of-range version without loading multiple real assemblies side by side.
-If this range is widened after re-verifying against a newer
-`Microsoft.Agents.AI.Abstractions` release, both the `PackageReference` range
-and the two `MongoDBAgentSessionStore` version constants must be updated
-together.
+A key becomes an identity in `IdentityOf`: the partition `isolation` is the user, `agentId` must be the store's `AgentId`, and
+any other partition is refused. `MapSessionKey` replaces this. [dotnet-contract-research.md](dotnet-contract-research.md) is
+about versions of the framework that had no such contract.
 
 ## Public surface and ownership
 
 `MongoDBAgentSessionStore` in
 `dotnet/src/MongoDB.AgentFramework/Persistence/MongoDBAgentSessionStore.cs` is
-a plain `sealed class : IAsyncDisposable`. Its direct APIs are `GetAsync`,
+a `sealed class : AgentSessionStore, IAsyncDisposable`. The APIs of its own are `GetAsync`,
 `CreateAsync`, `SetAsync`, `DeleteAsync`, `ListAsync`, `EnsureIndexesAsync`, and
 `ValidateIndexesAsync`. `MongoDBAgentSessionStoreOptions` fixes the application
 and agent, plus optional default TTL and retrieval/persistence deadlines. The
@@ -96,14 +71,9 @@ concurrency errors.
 ## Lifecycle and data flow
 
 Every session is stored as exactly one document: there is no message log or
-event stream, only the latest authorized snapshot and its version. The
-internal `Internal.Persistence.IAgentSessionCodec` seam isolates
-"(de)serialize a session through an `AIAgent`" from the rest of the store; its
-only implementation today, `AIAgentSessionCodec`, wraps
-`AIAgent.SerializeSessionAsync`/`DeserializeSessionAsync`. A future package
-version that publishes a real session-hosting contract can add a new codec
-(or a parallel adapter over the same BSON envelope) without changing the
-store's public methods, its storage schema, or any already-stored documents.
+event stream, only the latest authorized snapshot and its version. The agent
+turns a session into JSON and back (`AIAgent.SerializeSessionAsync` and
+`DeserializeSessionAsync`).
 
 - **Logical expiry.** The TTL index deletes an expired session some time after
   its `expires_at`, so an expired document can still be stored. `GetAsync`,
@@ -244,6 +214,7 @@ Representative document:
   "user_id": "optional, null when absent",
   "session_id": "session-42",
   "version": 3,
+  "save_id": "a new random id for every save",
   "created_at": "UTC BSON date",
   "updated_at": "UTC BSON date",
   "expires_at": "optional UTC BSON date",

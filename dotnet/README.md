@@ -14,7 +14,7 @@ API surface, package metadata, and symbols/SourceLink are implemented.
 | RAG (Vector/FullText/HybridRrf) | Packageable | See [RAG contracts, typed filters, Vector Search (ANN/ENN), FullText, and HybridRrf](#rag-contracts-typed-filters-vector-search-annenn-fulltext-and-hybridrrf) below. |
 | Index Management | Packageable | See [Index Management](#index-management) below. |
 | Workflow Checkpoint Store | Packageable, complete | Derives from the real public `JsonCheckpointStore` extension point; see [Workflow Checkpoint Store](#workflow-checkpoint-store) below. |
-| Session Store | Packageable | Facade over the public `AIAgent` session-serialization surface; MAF 1.28 provides `AgentSessionStore` and adopting it is tracked as R-045. See [Session Store](#session-store) below. |
+| Session Store | Packageable | An Agent Framework `AgentSessionStore`, which the framework's web hosts can use. See [Session Store](#session-store) below. |
 
 ## Supported frameworks
 
@@ -234,14 +234,9 @@ build, use a new `MONGODB_HISTORY_SESSION_ID`: the sample reads before it clears
 
 ## Session Store
 
-`Microsoft.Agents.AI.Abstractions` (tested at MAF 1.28; see
-[contract verification](https://github.com/mongodb/mongo-maf-provider/blob/main/docs/development/persistence/dotnet-contract-research.md))
-provides a public (experimental) `AgentSessionStore` from MAF 1.22.0.
-`MongoDBAgentSessionStore` is currently a facade over the public
-`AIAgent.SerializeSessionAsync`/`DeserializeSessionAsync` serialization surface;
-deriving it from `AgentSessionStore` is tracked as R-045. The package depends
-on Agent Framework 1.28.0 or later; there is no upper bound and no runtime
-version check.
+`MongoDBAgentSessionStore` keeps the state of agent sessions, so a conversation can continue in another process. It is an
+Agent Framework `AgentSessionStore`, so the framework's web hosts can use it. That contract is experimental (`MAAI001`). The
+store also has methods of its own, for versions, an expiration for one session, and listing.
 
 ```csharp
 await using var store = new MongoDBAgentSessionStore(
@@ -274,6 +269,42 @@ MongoDBAgentSessionPage recent = await store.ListAsync("user-123", limit: 20);
 
 await store.DeleteAsync(identity, expectedVersion: updated.Version);
 ```
+
+### In a web host
+
+With `Microsoft.Agents.AI.Hosting` and one of its protocols (AG-UI, A2A or OpenAI Responses):
+
+```csharp
+builder.Services.AddHttpContextAccessor();
+builder.Services.UseClaimsBasedAgentIsolation();   // the signed-in user's id becomes the isolation key
+
+builder.AddAIAgent("assistant", (services, name) => CreateAgent(name))
+    .WithSessionStore(store);
+```
+
+- **Agent:** the name the agent is hosted by must be the store's `AgentId`, and every agent needs its own store. The hosts of
+  Agent Framework 1.28 do not say which agent a session belongs to, so there agents that share a store share sessions.
+- **User:** the isolation key becomes the session's user, so Chat History and Memory know it without more code. Without
+  isolation there is no user, and everyone who knows a session's id shares it.
+- **Tenant:** set `MapSessionKey` on the options to read a key differently, for example a tenant and a user from one
+  isolation key. By default a partition that the store does not know is an error.
+- **Two requests at once:** when two requests continue the same session, the first save wins and the second fails with
+  `MongoDBConcurrencyException`. The hosts save after the answer, so the user who lost has already seen it; the AG-UI host
+  then drops the connection. Send one message at a time in each conversation.
+- **OpenAI Responses:** the host stores a session for each response, so set `DefaultExpiration`. Responses that continue
+  each other share one Chat History, and so do two that continue the same earlier one: each sees the other's messages.
+- **Foundry hosting** is not supported. It adds a partition of its own, and creates new sessions itself, without an identity.
+
+To call the same methods yourself, make the key a host would make:
+
+```csharp
+AgentSessionStoreKey key = new AgentSessionStoreKey("conversation-42").WithPartition("isolation", userId);
+AgentSession session = await store.GetOrCreateSessionAsync(agent, key);
+await agent.RunAsync(message, session);
+await store.SaveSessionAsync(agent, key, session);
+```
+
+### What is stored
 
 Every stored document is a single versioned snapshot (not a message log): a
 canonical application/agent/session scope, optional tenant/user scope, an

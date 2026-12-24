@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Agents.AI;
 using Microsoft.Agents.AI.Workflows.Checkpointing;
+using Microsoft.Extensions.AI;
 
 namespace CustomerSupport;
 
@@ -55,8 +56,12 @@ public interface ISupportStore : IAsyncDisposable
     /// </summary>
     AIContextProvider Help { get; }
 
-    /// <summary>The saved state of one conversation.</summary>
-    IConversationState OpenConversation(string customerId, string conversationId);
+    /// <summary>The saved state of each conversation. In its keys, the partition <c>isolation</c> is the customer's id.</summary>
+    AgentSessionStore Sessions { get; }
+
+    /// <summary>What was said in one of the customer's conversations.</summary>
+    Task<IReadOnlyList<ChatMessage>> GetTranscriptAsync(
+        string customerId, string conversationId, CancellationToken cancellationToken = default);
 
     /// <summary>The customer's conversations, newest first.</summary>
     Task<IReadOnlyList<ConversationSummary>> GetConversationsAsync(
@@ -64,13 +69,3 @@ public interface ISupportStore : IAsyncDisposable
 }
 
 public sealed record ConversationSummary(string Id, DateTimeOffset UpdatedAt);
-
-public interface IConversationState
-{
-    /// <summary>The saved session, or a new one, that belongs to this customer and conversation.</summary>
-    Task<AgentSession> OpenSessionAsync(AIAgent agent, CancellationToken cancellationToken = default);
-
-    Task SaveSessionAsync(AIAgent agent, AgentSession session, CancellationToken cancellationToken = default);
-
-    Task<IReadOnlyList<Microsoft.Extensions.AI.ChatMessage>> GetTranscriptAsync(CancellationToken cancellationToken = default);
-}

@@ -115,6 +115,7 @@ Optional: a line or two, only if the title isn't enough.
 | [R-086](#r-086-recalled-memories-have-no-score-and-no-minimum-score) | Recalled memories have no score and no minimum score | minor |
 | [R-087](#r-087-concurrent-direct-memory-saves-fail) | Concurrent direct Memory saves fail | major |
 | [R-088](#r-088-abandoned-direct-saves-stay-in-memory) | Abandoned direct saves stay in memory | minor |
+| [R-089](#r-089-an-old-session-version-matches-after-a-delete) | An old session version matches after a delete | minor |
 
 ## Cross-cutting
 
@@ -458,6 +459,8 @@ No projection, so `RetrieveIndexAsync` fetches every checkpoint payload to read 
 
 **Update 2026-12-24 (L-102):** one store now serves every user, but `GetAsync`, `CreateAsync` and `SetAsync` still take the agent. Decide with R-045.
 
+**Closed 2026-12-24 (L-106):** the framework's own `AgentSessionStore` methods take the agent on every call too. Only the agent can turn its sessions into JSON and back.
+
 ### R-043: Runtime version check targets the wrong assembly
 
 **Severity:** minor
@@ -471,6 +474,8 @@ exist.
 
 MAF has shipped a public (experimental) `AgentSessionStore` in `Microsoft.Agents.AI.Abstractions` since 1.22.0, so the
 "no public session contract" premise behind R-043, the ADRs and the 1.0 blocker no longer holds.
+
+**Resolved 2026-12-24 (L-106, ADR 0022):** `MongoDBAgentSessionStore` derives from it. The support app uses the contract and no longer wraps the store.
 
 ### R-051: Checkpoint store misses the client-side standalone error
 
@@ -824,6 +829,12 @@ The framework hook always adds the `MaxResults` nearest memories, however far aw
 
 `SaveMessagesAsync` and Memory's `StoreAsync` keep the ids of a failed batch in the provider until the same batch succeeds, and nothing removes one that is never retried. With one provider for everyone (R-015), an outage can leave many, and every later direct save reads through them. Agent runs keep this in the session. **Suggested:** a limit, dropping the oldest.
 
+### R-089: An old session version matches after a delete
+
+**Severity:** minor
+
+Found by the review of R-045. A session's version starts at 1 again when it is deleted and created again, so `SetAsync` and `DeleteAsync` with an old `expectedVersion` can hit the new session. Saves through the framework's contract compare the random `save_id` instead. **Suggested:** make `Version` an opaque value that contains it.
+
 ### R-073: The real-server tests create and drop a database per test and contend on the shared container
 
 **Severity:** minor
@@ -1120,7 +1131,7 @@ sequenceDiagram
   participant A as AIAgent
   participant DB as MongoDB collection
 
-  Note over S: MAF never calls this store. The constructor rejects Microsoft.Agents.AI.Abstractions outside 1.13 to 1.16.
+  Note over S: MAF's web hosts call GetOrCreateSessionAsync and SaveSessionAsync, which use the same paths.
   App->>S: CreateAsync or SetAsync with agent and session
   S->>A: SerializeSessionAsync(session)
   A-->>S: JSON

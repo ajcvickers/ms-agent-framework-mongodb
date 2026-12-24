@@ -1,4 +1,6 @@
 #nullable enable
+MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions.MapSessionKey.get -> System.Func<Microsoft.Agents.AI.AgentSessionStoreKey!, MongoDB.AgentFramework.MongoDBSessionIdentity!>?
+MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions.MapSessionKey.init -> void
 const MongoDB.AgentFramework.MongoDBAgentSessionStore.FrameworkSerializationVersion = 1 -> int
 const MongoDB.AgentFramework.MongoDBAgentSessionStore.SchemaVersion = 2 -> int
 const MongoDB.AgentFramework.MongoDBChatHistoryProvider.FrameworkSerializationVersion = 1 -> int
@@ -550,6 +552,10 @@ override MongoDB.AgentFramework.MongoDBAgentSessionPage.ToString() -> string!
 override MongoDB.AgentFramework.MongoDBAgentSessionRecord.Equals(object? obj) -> bool
 override MongoDB.AgentFramework.MongoDBAgentSessionRecord.GetHashCode() -> int
 override MongoDB.AgentFramework.MongoDBAgentSessionRecord.ToString() -> string!
+override MongoDB.AgentFramework.MongoDBAgentSessionStore.DeleteSessionAsync(Microsoft.Agents.AI.AIAgent! agent, Microsoft.Agents.AI.AgentSessionStoreKey! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+override MongoDB.AgentFramework.MongoDBAgentSessionStore.GetOrCreateSessionAsync(Microsoft.Agents.AI.AIAgent! agent, Microsoft.Agents.AI.AgentSessionStoreKey! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Microsoft.Agents.AI.AgentSession!>
+override MongoDB.AgentFramework.MongoDBAgentSessionStore.GetSessionAsync(Microsoft.Agents.AI.AIAgent! agent, Microsoft.Agents.AI.AgentSessionStoreKey! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Microsoft.Agents.AI.AgentSession?>
+override MongoDB.AgentFramework.MongoDBAgentSessionStore.SaveSessionAsync(Microsoft.Agents.AI.AIAgent! agent, Microsoft.Agents.AI.AgentSessionStoreKey! key, Microsoft.Agents.AI.AgentSession! session, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 override MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions.Equals(object? obj) -> bool
 override MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions.GetHashCode() -> int
 override MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions.ToString() -> string!
