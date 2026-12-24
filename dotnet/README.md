@@ -47,7 +47,7 @@ goes for an agent used as a tool (`AsAIFunction`), unless you pass it a session 
 ## Semantic Memory
 
 `MongoDBMemoryProvider : AIContextProvider` recalls scoped conversation
-messages before an invocation and stores selected user, assistant, and system
+messages before an invocation and stores selected user and assistant
 text afterward. It is semantic recall, not exact chat-history replay or RAG.
 
 ```csharp
@@ -60,9 +60,10 @@ var memory = new MongoDBMemoryProvider(
     {
         ApplicationId = "my-app",
         MaxResults = 3,
-        NumCandidates = 30,
+        Retention = TimeSpan.FromDays(365),
     });
 
+await memory.EnsureIndexesAsync(); // Without these, nothing deletes expired memories.
 await memory.EnsureVectorSearchIndexAsync(waitUntilReady: true);
 ```
 
@@ -75,7 +76,8 @@ For other scopes, such as memories shared by a team, set `StateFactory` instead 
 scope and, if different, a search scope for each run.
 
 The model gets the recalled memories as one user message that starts with
-`ContextPrompt`; each entry has its date and original role.
+`ContextPrompt`; each entry has its date and original role. The closest `MaxResults` memories are recalled however far from
+the question they are; set `MinScore` to leave out the rest. What a good value is depends on the embedding model.
 The scope's tenant, application, agent, user and session are placed inside
 `$vectorSearch.filter`. An identity without a tenant recalls only memories stored without one.
 
@@ -85,10 +87,10 @@ The scope's tenant, application, agent, user and session are placed inside
   message.
 - `SearchAsync` supports ANN by default and ENN with `exact: true`.
 - `DeleteByIdAsync`, `ClearSessionAsync`, `ClearUserAsync`, and `ListAsync`
-  always require a durable authorization scope. A value left out of a `MongoDBMemoryScope` does not restrict anything:
-  without a tenant, it reaches the memories of every tenant.
-- `EnsureVectorSearchIndexAsync` is the only provisioning path;
-  `ValidateVectorSearchIndexAsync` is read-only.
+  always require a durable authorization scope. A user, agent, tenant or application left out of a `MongoDBMemoryScope`
+  matches only memories stored without one; set `AnyUser`, `AnyAgent` or `AnyTenant` to reach everyone's.
+- Only `EnsureIndexesAsync` and `EnsureVectorSearchIndexAsync` create indexes;
+  `ValidateIndexesAsync` and `ValidateVectorSearchIndexAsync` are read-only.
 
 Direct APIs surface stable `MongoDBIntegrationException` categories.
 Framework retrieval fails open only for operational retrieval/embedding

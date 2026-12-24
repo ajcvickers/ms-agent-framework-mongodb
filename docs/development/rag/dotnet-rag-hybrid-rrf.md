@@ -23,9 +23,9 @@ Search/Vector Search index **provisioning** remains out of scope (implementation
 1. Embeds the query text via the existing `EmbedAsync` (Hybrid is only reachable through the vector-family
    constructors, which always require an `IEmbeddingGenerator`/`vectorDimensions`, so this is never null on this
    path).
-2. Computes `vectorNumCandidates` (the existing `DefaultNumCandidates` heuristic, shared with `VectorAnn`),
-   `vectorCandidateLimit` (`_options.VectorCandidateLimit` or the same default), and `textCandidateLimit`
-   (`_options.TextCandidateLimit` or the same default) — Hybrid's two independent candidate-set sizes upstream of
+2. Computes `vectorCandidateLimit` (`_options.VectorCandidateLimit`, or 10 for each `TopK` and at least 100),
+   `textCandidateLimit` (`_options.TextCandidateLimit`, or the same default), and `vectorNumCandidates`
+   (`_options.NumCandidates`, or 20 for each document of `vectorCandidateLimit`) — Hybrid's two independent candidate-set sizes upstream of
    fusion, per rag.md's "input candidate limits SHOULD exceed final topK" guidance.
 3. Translates the mandatory filter **independently** for each branch: `RAGFilterTranslator.TranslateVectorFilter`
    for the vector input, `RAGFilterTranslator.TranslateSearchFilter` for the text input — the same translators
@@ -234,12 +234,11 @@ being reused.
 ## Vector candidate relationship validation
 
 `MongoDBRAGProviderOptions.Validate()` now additionally rejects `HybridRrf` options whose effective `NumCandidates`
-(the configured value, or `DefaultNumCandidates(TopK)` when unset) is less than the effective
+(the configured value; when unset it is derived from `VectorCandidateLimit` and always large enough) is less than the effective
 `VectorCandidateLimit` (the configured value, or its own default when unset): `$vectorSearch`'s ANN candidate pool
 must be at least as large as the number of vector candidates fed into `$rankFusion`, or the rank fusion input would
-be silently truncated. `DefaultNumCandidates` moved from a private `MongoDBRAGProvider` method to
-`internal static MongoDBRAGProviderOptions.DefaultNumCandidates(int topK)` so both the provider's pipeline builders
-and this validation share one definition. Covered by new `MongoDBRAGProviderOptionsTests` cases across explicit/
+be silently truncated. The defaults are in `MongoDBRAGProviderOptions.DefaultHybridLimit` and `Internal/AnnCandidates.cs`,
+so the provider's pipeline builders and this validation share one definition. Covered by new `MongoDBRAGProviderOptionsTests` cases across explicit/
 default/mixed-null combinations.
 
 ## Agents

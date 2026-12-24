@@ -82,9 +82,10 @@ internal alias never leaks into `RawDocument`.
 ### ANN candidate default
 
 When `NumCandidates` is not explicitly configured for `VectorAnn`, `MongoDBRAGProvider` computes
-`Math.Min(MaxNumCandidates, Math.Max(TopK * 10, 100))` — a conventional ANN heuristic (oversample by 10x, with a
-100-candidate floor so small `TopK` values still get a reasonable candidate pool) bounded by the same
-`MongoDBRAGProviderOptions.MaxNumCandidates` ceiling used for explicit configuration.
+`Math.Min(MaxNumCandidates, Math.Max(limit * 20, 100))` (`Internal/AnnCandidates.cs`, shared with Memory): 20 for each
+result, as MongoDB recommends, at least 100, and at most the `MongoDBRAGProviderOptions.MaxNumCandidates` allowed for
+explicit configuration. `limit` is the one of the `$vectorSearch` stage: `TopK`, or `RerankCandidateCount` when
+reranking. It was 10 for each `TopK` until 2026-12-24 (L-107).
 
 ## Result mapping
 

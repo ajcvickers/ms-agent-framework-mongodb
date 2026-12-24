@@ -67,29 +67,46 @@ internal static class RegularIndexes
             BsonDocument index = indexes.FirstOrDefault(candidate => candidate.GetValue("name", "") == name)
                 ?? throw new MongoDBIndexMissingException(
                     $"Required regular index '{name}' is missing; run EnsureIndexesAsync.");
-            if (!Matches(index, definition))
+            if (Difference(index, definition) is { } difference)
             {
                 throw new MongoDBIndexMismatchException(
-                    $"Regular index '{name}' does not match the required {feature} definition.");
+                    $"Regular index '{name}' does not match the required {feature} definition: {difference}.");
             }
         }
     }
 
-    private static bool Matches(BsonDocument index, CreateIndexModel<BsonDocument> definition)
+    /// <summary>The first property of the index that is not as defined, by its name in MongoDB.</summary>
+    private static string? Difference(BsonDocument index, CreateIndexModel<BsonDocument> definition)
     {
         var args = new RenderArgs<BsonDocument>(BsonDocumentSerializer.Instance, BsonSerializer.SerializerRegistry);
         var options = (CreateIndexOptions<BsonDocument>)definition.Options;
         BsonDocument keys = definition.Keys.Render(args);
-        return index.TryGetValue("key", out BsonValue actual) &&
-            actual.IsBsonDocument &&
-            // Names in order; the directions as numbers, because the legacy shell stores them as doubles.
-            actual.AsBsonDocument.Names.SequenceEqual(keys.Names, StringComparer.Ordinal) &&
-            actual.AsBsonDocument.Values.Select(Direction).SequenceEqual(keys.Values.Select(Direction)) &&
-            index.GetValue("unique", false).ToBoolean() == (options.Unique ?? false) &&
-            index.GetValue("sparse", false).ToBoolean() == (options.Sparse ?? false) &&
-            index.GetValue("partialFilterExpression", BsonNull.Value) ==
-                ((BsonValue?)options.PartialFilterExpression?.Render(args) ?? BsonNull.Value) &&
-            ExpiresAfter(index) == options.ExpireAfter?.TotalSeconds;
+        // Names in order; the directions as numbers, because the legacy shell stores them as doubles.
+        if (!index.TryGetValue("key", out BsonValue actual) ||
+            !actual.IsBsonDocument ||
+            !actual.AsBsonDocument.Names.SequenceEqual(keys.Names, StringComparer.Ordinal) ||
+            !actual.AsBsonDocument.Values.Select(Direction).SequenceEqual(keys.Values.Select(Direction)))
+        {
+            return "keys";
+        }
+
+        if (index.GetValue("unique", false).ToBoolean() != (options.Unique ?? false))
+        {
+            return "unique";
+        }
+
+        if (index.GetValue("sparse", false).ToBoolean() != (options.Sparse ?? false))
+        {
+            return "sparse";
+        }
+
+        if (index.GetValue("partialFilterExpression", BsonNull.Value) !=
+            ((BsonValue?)options.PartialFilterExpression?.Render(args) ?? BsonNull.Value))
+        {
+            return "partialFilterExpression";
+        }
+
+        return ExpiresAfter(index) == options.ExpireAfter?.TotalSeconds ? null : "expireAfterSeconds";
     }
 
     // Null for a text, hashed or other special key.
