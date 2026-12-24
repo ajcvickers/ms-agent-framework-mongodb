@@ -20,6 +20,12 @@ public sealed record MongoSupportStoreOptions
     public required byte[] CheckpointSigningKey { get; init; }
 
     public TimeSpan ConversationRetention { get; init; } = TimeSpan.FromDays(90);
+
+    /// <summary>
+    /// How close, from 0 to 1, what a customer said earlier must be to what they say now to be recalled. It depends on the
+    /// embedding model. Null recalls the closest ones however far they are.
+    /// </summary>
+    public double? MinMemoryScore { get; init; }
 }
 
 /// <summary>
@@ -116,6 +122,7 @@ public sealed class MongoSupportStore : ISupportStore
         {
             ApplicationId = ApplicationId,
             Retention = TimeSpan.FromDays(365),
+            MinScore = options.MinMemoryScore,
             // Only what the customer says: a model that recalls its own old answer repeats it instead of searching again.
             StorageInputResponseMessageFilter = static _ => [],
         });
@@ -133,6 +140,12 @@ public sealed class MongoSupportStore : ISupportStore
 
     public AIContextProvider Memory => _memory;
 
+    public RecalledMemory? AsRecalledMemory(AIContent content) =>
+        content is TextContent { AdditionalProperties: { } properties } text &&
+        properties.TryGetValue("_memory_score", out object? score) && score is double value
+            ? new RecalledMemory(text.Text.TrimStart('\n', '-', ' '), value)
+            : null;
+
     public AIContextProvider Help { get; }
 
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
@@ -146,6 +159,7 @@ public sealed class MongoSupportStore : ISupportStore
             helpIndexes.EnsureHybridAsync(waitUntilReady: true, cancellationToken: cancellationToken),
             _checkpoints.EnsureIndexesAsync(cancellationToken),
             _history.EnsureIndexesAsync(cancellationToken),
+            _memory.EnsureIndexesAsync(cancellationToken),
             _memory.EnsureVectorSearchIndexAsync(waitUntilReady: true, cancellationToken: cancellationToken),
             _sessions.EnsureIndexesAsync(cancellationToken),
             _orders.Indexes.CreateOneAsync(

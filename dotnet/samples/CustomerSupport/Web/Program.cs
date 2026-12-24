@@ -28,6 +28,7 @@ builder.Services.AddSingleton<ISupportStore>(services => new MongoSupportStore(
     new MongoSupportStoreOptions
     {
         EmbeddingDimensions = models.GetValue<int>("EmbeddingDimensions"),
+        MinMemoryScore = models.GetValue<double?>("MinMemoryScore"),
         CheckpointSigningKey = Encoding.UTF8.GetBytes(
             builder.Configuration["Checkpoints:SigningKey"] ?? throw new InvalidOperationException("Set Checkpoints:SigningKey.")),
     }));

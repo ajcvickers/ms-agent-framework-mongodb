@@ -42,6 +42,8 @@ public sealed class AtlasLocal : IAsyncLifetime
         DatabaseName = databaseName,
         EmbeddingDimensions = WordEmbeddings.Dimensions,
         CheckpointSigningKey = new byte[32],
+        // One shared word is enough for the stand-in embedder; none scores 0.5.
+        MinMemoryScore = 0.55,
     });
 
     private static string FindUp(string name)

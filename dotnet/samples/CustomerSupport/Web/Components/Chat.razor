@@ -40,6 +40,18 @@
             {
                 <div class="message assistant">Thinking…</div>
             }
+            @if (!_busy && _conversation?.Recalled is { Count: > 0 } recalled)
+            {
+                <details class="recalled">
+                    <summary>Remembered from earlier conversations (@recalled.Count)</summary>
+                    <ul>
+                        @foreach (RecalledMemory memory in recalled)
+                        {
+                            <li>@memory.Text <span class="score">@memory.Score.ToString("0.00")</span></li>
+                        }
+                    </ul>
+                </details>
+            }
             @foreach (ToolApprovalRequestContent request in _confirmations)
             {
                 <div class="confirm">

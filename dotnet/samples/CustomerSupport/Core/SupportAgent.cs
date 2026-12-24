@@ -41,7 +41,15 @@ public sealed class SupportConversation
         string conversationId,
         CancellationToken cancellationToken = default)
     {
-        var agent = new ChatClientAgent(chatClient, new ChatClientAgentOptions
+        SupportConversation? conversation = null;
+        // Reads the memories from what is sent to the model, so the app shows exactly what the model saw.
+        IChatClient observed = chatClient.AsBuilder().Use(async (messages, options, next, token) =>
+        {
+            ChatMessage[] sent = [.. messages];
+            conversation!.Recalled = [.. sent.SelectMany(static message => message.Contents).Select(store.AsRecalledMemory).OfType<RecalledMemory>()];
+            await next(sent, options, token).ConfigureAwait(false);
+        }).Build();
+        var agent = new ChatClientAgent(observed, new ChatClientAgentOptions
         {
             Id = "support",
             Name = "Support",
@@ -56,8 +64,11 @@ public sealed class SupportConversation
         // The same key a web host of the framework makes for a signed-in caller.
         AgentSessionStoreKey key = new AgentSessionStoreKey(conversationId).WithPartition("isolation", customer.Id);
         AgentSession session = await store.Sessions.GetOrCreateSessionAsync(agent, key, cancellationToken).ConfigureAwait(false);
-        return new SupportConversation(store, customer.Id, key, agent, session);
+        return conversation = new SupportConversation(store, customer.Id, key, agent, session);
     }
+
+    /// <summary>What the latest turn recalled from the customer's other conversations.</summary>
+    public IReadOnlyList<RecalledMemory> Recalled { get; private set; } = [];
 
     public Task<IReadOnlyList<ChatMessage>> GetTranscriptAsync(CancellationToken cancellationToken = default) =>
         _store.GetTranscriptAsync(_customerId, _key.SessionId, cancellationToken);
@@ -81,6 +92,7 @@ public sealed class SupportConversation
     private async IAsyncEnumerable<AgentResponseUpdate> RunAsync(
         ChatMessage message, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
+        Recalled = [];
         await foreach (AgentResponseUpdate update in _agent
             .RunStreamingAsync([message], _session, cancellationToken: cancellationToken).ConfigureAwait(false))
         {
