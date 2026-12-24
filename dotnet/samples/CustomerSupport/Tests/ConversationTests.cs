@@ -1,0 +1,112 @@
+using CustomerSupport.Stores;
+using Microsoft.Agents.AI;
+using Microsoft.Extensions.AI;
+
+namespace CustomerSupport.Tests;
+
+public sealed class ConversationTests(SupportDatabase database) : SupportStoreTest(database)
+{
+    [Fact]
+    public async Task AConversationContinuesAfterARestart()
+    {
+        Customer ines = NewCustomer("Ines");
+        SupportConversation conversation = await OpenAsync(Store, new ScriptedModel(new TextContent("Hello Ines")), ines, "a");
+        await conversation.SendAsync("My gravel bike is a Tarn 3").ToAgentResponseAsync();
+
+        await using MongoSupportStore restarted = Reopen();
+        var model = new ScriptedModel(new TextContent("A Tarn 3"));
+        SupportConversation reopened = await OpenAsync(restarted, model, ines, "a");
+        await reopened.SendAsync("Which bike do I have?").ToAgentResponseAsync();
+
+        Assert.Contains(model.Requests[0], static message => message.Text == "Hello Ines");
+        Assert.Equal(4, (await reopened.GetTranscriptAsync()).Count);
+        Assert.Equal("a", Assert.Single(await restarted.GetConversationsAsync(ines.Id)).Id);
+        Assert.Empty(await restarted.GetConversationsAsync(NewCustomer("Tomasz").Id));
+    }
+
+    [Fact]
+    public async Task ACustomersConversationsAreListedNewestFirstAndTheirIdsAreTheirOwn()
+    {
+        Customer ines = NewCustomer("Ines");
+        Customer tomasz = NewCustomer("Tomasz");
+        foreach ((Customer customer, string id, string text) in new[]
+                 { (ines, "a", "one"), (ines, "b", "two"), (tomasz, "a", "three"), (ines, "a", "four") })
+        {
+            SupportConversation conversation = await OpenAsync(Store, new ScriptedModel(new TextContent("ok")), customer, id);
+            await conversation.SendAsync(text).ToAgentResponseAsync();
+        }
+
+        Assert.Equal(["a", "b"], (await Store.GetConversationsAsync(ines.Id)).Select(static conversation => conversation.Id));
+        SupportConversation reopened = await OpenAsync(Store, new ScriptedModel(new TextContent("ok")), ines, "a");
+        Assert.Equal(["one", "ok", "four", "ok"], (await reopened.GetTranscriptAsync()).Select(static message => message.Text));
+    }
+
+    [Fact]
+    public async Task ANewConversationRecallsWhatTheCustomerSaidAndNobodyElses()
+    {
+        Customer ines = NewCustomer("Ines");
+        SupportConversation earlier = await OpenAsync(Store, new ScriptedModel(new TextContent("Then you need an 11-speed chain")), ines, "a");
+        await earlier.SendAsync("My gravel bike has an 11-speed cassette").ToAgentResponseAsync();
+
+        await EventuallyAsync(() => RecalledAsync(ines, "b"), static recalled => recalled);
+        Assert.False(await RecalledAsync(NewCustomer("Tomasz"), "c"));
+    }
+
+    [Fact]
+    public async Task ARefundInChatRunsOnlyAfterTheCustomerConfirmsEvenAcrossARestart()
+    {
+        var call = new FunctionCallContent("call-1", "request_refund", new Dictionary<string, object?> { ["orderNumber"] = "SW-1002", ["reason"] = "broken spokes" });
+        SupportConversation conversation = await OpenAsync(Store, new ScriptedModel(call), Ines, "a");
+        AgentResponse asked = await conversation.SendAsync("Please refund my wheels").ToAgentResponseAsync();
+        ToolApprovalRequestContent request = asked.Messages.SelectMany(static message => message.Contents).OfType<ToolApprovalRequestContent>().Single();
+
+        Assert.Empty(await Store.GetRefundsAsync(RefundStatus.AwaitingApproval));
+
+        await using MongoSupportStore restarted = Reopen();
+        var model = new ScriptedModel(new TextContent("A manager will look at it."));
+        SupportConversation reopened = await OpenAsync(restarted, model, Ines, "a");
+        Assert.Equal(request.RequestId, Assert.Single(await reopened.GetPendingConfirmationsAsync()).RequestId);
+        await reopened.ConfirmAsync(request, confirmed: true).ToAgentResponseAsync();
+        Assert.Empty(await reopened.GetPendingConfirmationsAsync());
+
+        Assert.Equal("SW-1002", Assert.Single(await restarted.GetRefundsAsync(RefundStatus.AwaitingApproval)).OrderNumber);
+        FunctionResultContent result = model.Requests[0].SelectMany(static message => message.Contents).OfType<FunctionResultContent>().Single();
+        Assert.Contains("waiting for a manager", result.Result?.ToString());
+    }
+
+    [Fact]
+    public async Task TheModelSeesOnlyWhatItShouldCiteFromAHelpArticle()
+    {
+        await EventuallyAsync(() => Store.SearchHelpAsync("broken spokes"), static found => found.Count > 0);
+        var model = new ScriptedModel(
+            new FunctionCallContent("call-1", "search_help", new Dictionary<string, object?> { ["query"] = "broken spokes" }),
+            new TextContent("Yes [Wheel warranty]"));
+        SupportConversation conversation = await OpenAsync(Store, model, NewCustomer("Ines"), "a");
+
+        await conversation.SendAsync("Does the warranty cover broken spokes?").ToAgentResponseAsync();
+
+        string result = model.Requests[1].SelectMany(static message => message.Contents).OfType<FunctionResultContent>().Single().Result!.ToString()!;
+        Assert.Contains("Wheel warranty", result, StringComparison.Ordinal);
+        Assert.DoesNotContain("wheel-warranty", result, StringComparison.Ordinal);
+    }
+
+    private async Task<bool> RecalledAsync(Customer customer, string conversationId)
+    {
+        var model = new ScriptedModel(new TextContent("ok"));
+        SupportConversation conversation = await OpenAsync(Store, model, customer, $"{conversationId}-{Guid.NewGuid():N}");
+        await conversation.SendAsync("Which cassette do I need a chain for?").ToAgentResponseAsync();
+        ChatMessage? recalled = model.Requests[0].SingleOrDefault(static message => message.Text.Contains("My gravel bike has an 11-speed cassette", StringComparison.Ordinal));
+        if (recalled is not null)
+        {
+            // Labelled and from the user, so the model does not take an old answer for the end of this conversation.
+            Assert.Equal(ChatRole.User, recalled.Role);
+            Assert.StartsWith("Relevant memories from earlier conversations", recalled.Text, StringComparison.Ordinal);
+            Assert.DoesNotContain(model.Requests[0], static message => message.Role == ChatRole.Assistant);
+
+            // Not what the assistant answered: a model repeats its old answer instead of searching the help centre again.
+            Assert.DoesNotContain("Then you need", recalled.Text, StringComparison.Ordinal);
+        }
+
+        return recalled is not null;
+    }
+}

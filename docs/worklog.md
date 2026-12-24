@@ -1512,6 +1512,21 @@ with `FakeTimeProvider`. Choices, made with the user:
 - **Mutation checks:** removing the version term from the replace filter, the continued version, the insert retry, the expiry guard on Get, the expiry guard on versioned Set, and the post-loop re-read each turn the matching tests red.
 - **Not verified:** `net472` at runtime; real Atlas.
 
+### L-092 · 2026-12-23 · decision · Customer support reference app; its needs can set library priorities
+
+- **Decision (user, 2026-12-23):** build a customer support app on MAF as our own work, MongoDB first and Postgres with pgvector second behind one store interface. Library work continues in parallel, and what the app needs from the library can be prioritized.
+- **Change:** `dotnet/samples/CustomerSupport`: the agent, the refund workflow, the store interface, the MongoDB store and its tests. It has its own solution and adds its app-only package versions in its own `Directory.Packages.props`, so the library's dependency policy does not move. No UI yet.
+- **Tests (real server):** hybrid help search, customers kept apart, one refund per order, a large refund approved or rejected after a restart, two managers at once, recovery of a refund whose process stopped, a conversation and a pending tool approval continued after a restart, memory recalled in a new conversation. The chat model and the embedder are scripted. Removing the ownership filter, the unique index, the memory user scope, the insert-only seed and the refund confirmation each turns its test red.
+- **Library findings:** R-081 (new); notes on R-015 and R-037. R-045 applies as well: the app wraps our session store because it is not an `AgentSessionStore`.
+- **Not verified:** a real model; real Atlas.
+
+### L-093 · 2026-12-23 · change · Customer support app: web UI and Aspire host
+
+- **Change:** a Blazor UI (chat with streamed replies, refund confirmation, refund approvals, help centre) and an Aspire 17 AppHost that starts Atlas Local in a persistent container. Any OpenAI-compatible endpoint works for the models; the default is LM Studio. Article titles are now in the full-text index. `YamlDotNet` is pinned over the version Aspire brings in (GHSA-r5w3-c3gf-w53h).
+- **Checked in a browser** with a scripted stand-in for the model server: a cited answer, a conversation reopened after a restart, a refund confirmation that survives a reload, and a large refund approved after a restart of the whole app.
+- **Library findings:** R-082 (new), and what R-030 does to a real request (note there).
+- **Not verified:** a real chat or embedding model; `dotnet run` on the AppHost past Aspire's certificate prompt (the built host was run directly over HTTP); real Atlas.
+
 ### L-094 · 2026-12-23 · change · Ensuring a search index creates a missing collection (R-081)
 
 - **Change:** the Memory and RAG Ensure methods create the collection when the server rejects the index because it does not exist (code 26), then try once more. Not tried up front: a provisioner that may manage search indexes but not create collections would start to fail. Create-only, update and validate are unchanged. The customer support app's own workaround is gone.
@@ -1547,6 +1562,13 @@ with `FakeTimeProvider`. Choices, made with the user:
 - **Which change did what (full suite, two frameworks at once, three runs each):** faster builds with 64 tests at once still failed every time; 16 tests at once with the default builds failed once, from the clock bug; both together never failed and had the shortest index waits.
 - **Not adopted:** a shorter change-stream wait in the search service (no clear gain), several containers per process, one shared index per class (R-073) and other timeouts: not needed.
 - **Verified:** repeated full runs on every framework at once, and pairs of `net11.0` runs, without a failure. The machine was less busy than in the runs that failed, so heavy load from other work is not covered by this. CI has not run it yet.
+
+### L-099 · 2026-12-23 · fix · The support app links the articles a real model cites (R-085 opened)
+
+- **Seen:** the first run with a real model (gpt-oss-20b on llama.cpp). It cited `【wheel-warranty】`, the article's id in its own kind of bracket, so the answer had no link.
+- **Change:** `search_help` gives the model only an article's title and text, so there is no id or URL to cite, and the app accepts both kinds of bracket.
+- **Worked as designed:** recall in a new conversation (R-030), the refund confirmation, and a refund approved after the app was restarted.
+- **Found:** a recalled old answer replaced a fresh search. Recorded as R-085, not hidden in the app.
 
 ### L-100 · 2026-12-23 · feat · An app can choose which messages Memory searches for and stores (R-085)
 

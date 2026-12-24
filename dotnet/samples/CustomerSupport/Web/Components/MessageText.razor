@@ -1,0 +1,17 @@
+@foreach ((string part, HelpArticle? cited) in Citations.Split(Text))
+{
+    if (cited is not null)
+    {
+        <a class="citation" href="@cited.Url">@part</a>
+    }
+    else
+    {
+        @part
+    }
+}
+
+@code {
+    /// <summary>Plain text in which [Article title] becomes a link to that help article.</summary>
+    [Parameter, EditorRequired]
+    public string Text { get; set; } = "";
+}

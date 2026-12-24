@@ -1,0 +1,68 @@
+using CustomerSupport.Stores;
+using Microsoft.Extensions.AI;
+using MongoDB.Bson;
+
+namespace CustomerSupport.Tests;
+
+/// <summary>One initialized database for the tests of a class: building search indexes takes most of a test's time.</summary>
+public sealed class SupportDatabase(AtlasLocal atlas) : IAsyncLifetime
+{
+    private readonly string _name = $"support_{Guid.NewGuid():N}";
+
+    public MongoSupportStore Store { get; private set; } = null!;
+
+    public async ValueTask InitializeAsync()
+    {
+        Store = Reopen();
+        await Store.InitializeAsync();
+    }
+
+    /// <summary>Opens the store as a restarted process would: only the database is shared with earlier instances.</summary>
+    public MongoSupportStore Reopen() => atlas.OpenStore(_name);
+
+    public Task ClearRefundsAsync() =>
+        atlas.Client.GetDatabase(_name).GetCollection<BsonDocument>("refunds").DeleteManyAsync(new BsonDocument());
+
+    public async ValueTask DisposeAsync()
+    {
+        await Store.DisposeAsync();
+        await atlas.Client.DropDatabaseAsync(_name);
+    }
+}
+
+/// <summary>What the app promises, on a real server. The classes run in parallel; the tests in a class share a database.</summary>
+public abstract class SupportStoreTest(SupportDatabase database) : IClassFixture<SupportDatabase>, IAsyncLifetime
+{
+    protected static readonly Customer Ines = DemoData.Customers[0];
+    protected static readonly Customer Tomasz = DemoData.Customers[1];
+
+    protected MongoSupportStore Store => database.Store;
+
+    public async ValueTask InitializeAsync() => await database.ClearRefundsAsync();
+
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+    protected MongoSupportStore Reopen() => database.Reopen();
+
+    /// <summary>A customer no other test has talked to, for tests about conversations and memories.</summary>
+    protected static Customer NewCustomer(string name) => new($"c-{Guid.NewGuid():N}", name);
+
+    protected static Task<SupportConversation> OpenAsync(ISupportStore store, IChatClient model, Customer customer, string id) =>
+        SupportConversation.OpenAsync(model, store, new RefundService(store), customer, id);
+
+    // Search indexes catch up with writes about a second later.
+    protected static async Task<T> EventuallyAsync<T>(Func<Task<T>> read, Func<T, bool> done)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            T value = await read();
+            if (done(value) || attempt == 40)
+            {
+                Assert.True(done(value), "The expected result did not appear in time.");
+                return value;
+            }
+
+            await Task.Delay(500);
+        }
+    }
+}

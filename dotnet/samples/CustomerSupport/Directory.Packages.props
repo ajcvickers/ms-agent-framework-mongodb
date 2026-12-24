@@ -1,0 +1,12 @@
+<Project>
+  <!-- The library's own versions, plus the packages only this app uses, so the library's dependency policy is untouched. -->
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Packages.props', '$(MSBuildThisFileDirectory)../'))" />
+  <ItemGroup>
+    <PackageVersion Include="Aspire.Hosting.AppHost" Version="17.0.2" />
+    <PackageVersion Include="Aspire.Hosting.Dotnet" Version="17.0.2" />
+    <PackageVersion Include="Microsoft.Agents.AI" Version="$(AgentFrameworkVersion)" />
+    <PackageVersion Include="Microsoft.Extensions.AI.OpenAI" Version="10.11.0" />
+    <!-- Pinned over Aspire 17.0.2, which brings in 18.1.0 (GHSA-r5w3-c3gf-w53h). Remove once Aspire moves past it. -->
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
+  </ItemGroup>
+</Project>

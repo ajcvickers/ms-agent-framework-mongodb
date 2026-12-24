@@ -1,0 +1,41 @@
+using CustomerSupport.Stores;
+
+namespace CustomerSupport.Tests;
+
+public sealed class StoreTests(SupportDatabase database) : SupportStoreTest(database)
+{
+    [Fact]
+    public async Task HelpSearchFindsTheArticleThatAnswersTheQuestion()
+    {
+        IReadOnlyList<HelpPassage> passages = await EventuallyAsync(
+            () => Store.SearchHelpAsync("Are cracked rims covered by the wheel warranty?"), static found => found.Count > 0);
+
+        Assert.Equal("wheel-warranty", passages[0].ArticleId);
+        Assert.Equal("/help/wheel-warranty", passages[0].Url);
+    }
+
+    [Fact]
+    public async Task InitializingAgainKeepsTheData()
+    {
+        IReadOnlyList<Order> before = await Store.GetOrdersAsync(Ines.Id);
+
+        await using MongoSupportStore restarted = Reopen();
+        await restarted.InitializeAsync();
+
+        IReadOnlyList<Order> after = await restarted.GetOrdersAsync(Ines.Id);
+        Assert.Equal(["SW-1001", "SW-1002", "SW-1003"], after.Select(static order => order.Number));
+        Assert.Equal(before.Select(static order => order.PlacedAt), after.Select(static order => order.PlacedAt));
+        Assert.Equal(54.00m, after[0].Total);
+    }
+
+    [Fact]
+    public async Task ACustomerCannotSeeOrRefundAnotherCustomersOrder()
+    {
+        Assert.Null(await Store.GetOrderAsync(Ines.Id, "SW-1004"));
+
+        RefundResult result = await new RefundService(Store).RequestAsync(Ines.Id, "SW-1004", "mine now");
+
+        Assert.Null(result.Refund);
+        Assert.NotNull(await Store.GetOrderAsync(Tomasz.Id, "SW-1004"));
+    }
+}

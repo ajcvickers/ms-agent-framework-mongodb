@@ -14,6 +14,8 @@ These projects complement the existing quickstarts under `dotnet/samples`. Each 
 | `ParentDocumentRAGQuickstart` | parent-document retrieval | scoped parent and child writes | deletes sample chunks unless `--keep-data`; always drops its temporary index |
 | `RAGReranking` | native `$rerank` reranking after hybrid retrieval, side by side with non-reranked results | scoped chunk writes, own ensured indexes | retains its chunks and indexes |
 
+`CustomerSupport` is a larger reference app, not a scenario sample: see [its README](CustomerSupport/README.md).
+
 ## Native reranking quickstart
 
 Requires MongoDB Atlas on MongoDB 9.0+ with Native Reranking enabled in Project Settings (not available on
