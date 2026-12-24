@@ -242,7 +242,7 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
         await EnsureQueryableIndexAsync(provider);
         await provider.StoreAsync([new ChatMessage(ChatRole.User, "blue one"), new ChatMessage(ChatRole.User, "blue two")], UserScope);
         Assert.Equal(2, (await SearchUntilAsync(provider, "blue", UserScope, expected: 2)).Count);
-        // As the Python package writes them to the same collection. The index follows the change of role with a delay,
+        // As a program other than this package could write it. The index follows the change of role with a delay,
         // but the document itself is read as it is now.
         BsonDocument planted = (await AllDocumentsAsync()).Single(document => document["content"] == "blue two");
         await Collection.UpdateOneAsync(

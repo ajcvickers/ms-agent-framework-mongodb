@@ -565,7 +565,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
         BsonDocument[] stages =
         [
             new("$vectorSearch", vectorSearch),
-            // This package stores none, but the Python one does. The index has no role field to filter on.
+            // This package stores none, but another writer may have. The index has no role field to filter on.
             new("$match", new BsonDocument("role", new BsonDocument("$ne", "system"))),
             new("$project", new BsonDocument
             {
@@ -786,8 +786,8 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
     }
 
     /// <summary>
-    /// Explicitly provisions the ordinary indexes, and the collection if that is missing: one that lists and clears read
-    /// only their own scope's memories through, and the TTL index that deletes memories once
+    /// Explicitly provisions the ordinary indexes, and the collection if that is missing: one that lists and clears find
+    /// a user's memories through, and the TTL index that deletes memories once
     /// <see cref="MongoDBMemoryProviderOptions.Retention"/> has passed. Without it nothing expires. The Vector Search
     /// index is separate: <see cref="EnsureVectorSearchIndexAsync"/>.
     /// </summary>

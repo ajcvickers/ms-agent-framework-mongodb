@@ -30,6 +30,7 @@ var retrievalScope = new MongoDBMemoryScope(applicationId: "quickstart", userId:
 await memory.StoreAsync(
     [new ChatMessage(ChatRole.User, "I prefer blue.")],
     storageScope);
+await memory.EnsureIndexesAsync();
 await memory.EnsureVectorSearchIndexAsync(waitUntilReady: true);
 IReadOnlyList<MongoDBMemorySearchResult> results = await PollUntilSearchableAsync(
     memory,

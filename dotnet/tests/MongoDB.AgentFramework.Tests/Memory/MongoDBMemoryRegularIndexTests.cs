@@ -63,9 +63,10 @@ public sealed class MongoDBMemoryRegularIndexTests : MemoryRealServerTestBase
         IndexKeysDefinition<BsonDocument> ttlKeys = Builders<BsonDocument>.IndexKeys.Ascending("expires_at");
         var dates = new BsonDocument("expires_at", new BsonDocument("$type", "date"));
 
-        await RejectsAsync(scopeKeys, new() { Name = ScopeIndex, Sparse = true });
-        await RejectsAsync(scopeKeys, new() { Name = ScopeIndex, Unique = true });
+        await RejectsAsync("sparse", scopeKeys, new() { Name = ScopeIndex, Sparse = true });
+        await RejectsAsync("unique", scopeKeys, new() { Name = ScopeIndex, Unique = true });
         await RejectsAsync(
+            "keys",
             Builders<BsonDocument>.IndexKeys.Ascending("user_id").Ascending("application_id").Ascending("_id"),
             new() { Name = ScopeIndex });
         // The legacy shell creates keys as doubles: the same index.
@@ -73,22 +74,24 @@ public sealed class MongoDBMemoryRegularIndexTests : MemoryRealServerTestBase
             new BsonDocument { { "application_id", 1.0 }, { "user_id", 1.0 }, { "_id", 1.0 } }, new() { Name = ScopeIndex });
         await AcceptsAsync(scopeKeys, new() { Name = ScopeIndex });
         await RejectsAsync(
-            ttlKeys, new() { Name = TtlIndex, ExpireAfter = TimeSpan.FromHours(1), PartialFilterExpression = dates });
-        await RejectsAsync(ttlKeys, new() { Name = TtlIndex, PartialFilterExpression = dates });
+            "expireAfterSeconds", ttlKeys, new() { Name = TtlIndex, ExpireAfter = TimeSpan.FromHours(1), PartialFilterExpression = dates });
+        await RejectsAsync("expireAfterSeconds", ttlKeys, new() { Name = TtlIndex, PartialFilterExpression = dates });
         // A narrower filter leaves documents that never expire.
-        await RejectsAsync(ttlKeys, new()
+        await RejectsAsync("partialFilterExpression", ttlKeys, new()
         {
             Name = TtlIndex,
             ExpireAfter = TimeSpan.Zero,
             PartialFilterExpression = new BsonDocument("role", "user"),
         });
 
-        async Task RejectsAsync(IndexKeysDefinition<BsonDocument> keys, CreateIndexOptions<BsonDocument> options)
+        async Task RejectsAsync(
+            string difference, IndexKeysDefinition<BsonDocument> keys, CreateIndexOptions<BsonDocument> options)
         {
             await Db.ReplaceIndexAsync(CollectionName, new CreateIndexModel<BsonDocument>(keys, options));
             MongoDBIndexMismatchException exception =
                 await Assert.ThrowsAsync<MongoDBIndexMismatchException>(() => provider.ValidateIndexesAsync());
-            Assert.Contains(options.Name, exception.Message, StringComparison.Ordinal);
+            Assert.Contains($"'{options.Name}'", exception.Message, StringComparison.Ordinal);
+            Assert.EndsWith($": {difference}.", exception.Message, StringComparison.Ordinal);
         }
 
         async Task AcceptsAsync(IndexKeysDefinition<BsonDocument> keys, CreateIndexOptions<BsonDocument> options)

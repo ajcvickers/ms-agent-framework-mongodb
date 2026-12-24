@@ -29,7 +29,7 @@ Chosen option: "an identity that the application sets on the session", because i
 
 - `MongoDBSessionIdentity` holds the session, the optional user and the optional tenant. `session.SetMongoDBIdentity(...)` sets it. The application and the agent stay in the options.
 - The identity is always the caller's. The Session Store replaces whatever was stored with the identity it was called with.
-- No provider guesses. A run without an identity fails, and so does Memory without a user. Memory without a tenant or an agent reads only memories stored without one.
+- No provider guesses. A run without an identity fails, and so does Memory without a user. Memory without a tenant or an agent reads only memories stored without one. Since 2026-12-24 (L-107) that holds for every `MongoDBMemoryScope`, for the user as well, and in the methods that are called directly; reaching everyone's is explicit (`AnyUser`, `AnyAgent`, `AnyTenant`).
 - Methods that are called directly take the identity, or for Memory a scope, as an argument.
 - Memory can still take a function (`StateFactory`), for memories that do not belong to one user.
 - The Session Store lists the most recently saved sessions first, for the user and tenant given in the call.

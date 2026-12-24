@@ -1628,3 +1628,15 @@ with `FakeTimeProvider`. Choices, made with the user:
 - **Not supported:** Foundry hosting, which creates sessions itself and so runs them without an identity.
 - **Support app:** uses the contract; its own version handling is gone.
 - **R-042 closed:** the framework's methods take the agent on every call as well.
+
+### L-107 · 2026-12-24 · decision · Memory reaches only what a scope names, expires, and recalls less noise (ABX-110, ABX-109, ABX-116, ABX-141, ABX-142, R-086, R-088)
+
+- **User decision:** a scope without a user matches only memories stored without one, and reaching everyone's is explicit, as `AnyUser`, `AnyAgent` and `AnyTenant`. ADR 0019 revised.
+- **Bug:** nothing created a TTL index for Memory, so `Retention` never deleted anything. `EnsureIndexesAsync` does, and `ValidateIndexesAsync` checks. All four stores now share one implementation (`RegularIndexes`), which compares an existing index with the definition it would create.
+- **System messages** are neither stored nor recalled: they are instructions, and recalled ones would come back as something that was said.
+- **Candidates:** 20 for each result, as MongoDB recommends, in Memory and RAG. Hybrid's two input limits keep the old default.
+- **Recall:** `MinScore`, and the score on each entry. There is no default, because the scale depends on the embedding model: in a small trial with the app's model, related and unrelated messages overlapped.
+- **Failed direct saves:** Memory and History keep the ids of the 1,000 most recent ones. An older one that is retried can be stored twice.
+- **Support app:** creates the indexes, recalls only from 0.77, and lists under an answer what was remembered with its score. Checked with real models: a question about chains recalled the cassette and not the address, and another customer got neither.
+- R-090 opened: a search service that is still starting is reported as an unsupported deployment.
+- **Existing databases:** call `EnsureIndexesAsync`. Memories stored with a user are no longer found by a scope without one.

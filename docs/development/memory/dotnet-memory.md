@@ -29,11 +29,12 @@ user, fails with `MongoDBConfigurationException` before any embedding or server 
 scopes sets `StateFactory` instead, which returns a `MongoDBMemoryProvider.State(storageScope, searchScope)`; the search
 scope defaults to the storage scope.
 
-A value left out of a `MongoDBMemoryScope` does not restrict anything. For the tenant and the agent that would be a trap,
-so the default search asks for memories that have none when there is none (`tenant_id: { $exists: false }`): an
-application that forgets the tenant finds nothing of any tenant's, and an agent without an `AgentId` does not read the
-memories of one that has it. Scopes the application builds itself, and the direct
-APIs, search exactly what they say.
+A tenant, application, agent or user left out of a `MongoDBMemoryScope` matches only memories stored without one
+(`user_id: { $exists: false }`), in the hooks and in every direct API (since 2026-12-24, L-107). An application that
+forgets the user or the tenant therefore finds and deletes nothing of anyone's. To reach every user, agent or tenant, say
+so: `new MongoDBMemoryScope(applicationId: "app") { AnyUser = true }`, and `AnyAgent` and `AnyTenant` likewise. A scope
+can't both name an identity and ask for any, and nothing can be stored under such a scope. A session left out still means
+every session.
 
 Injected resources and `IEmbeddingGenerator<string, Embedding<float>>` remain
 caller-owned. The connection-string constructor alone creates an owned
@@ -58,7 +59,9 @@ definition: a READY index of the wrong type or definition is not reported; use `
 ## Data and control flow
 
 `StoreAsync` accepts Agent Framework `ChatMessage` values, selects non-empty
-user, assistant, and system text, and excludes provider-attributed messages.
+user and assistant text, and excludes provider-attributed messages. System messages are instructions, not something that
+was said, so they are not stored; a search drops any that an earlier build or another program stored. Those still take up places in
+the result, so delete them; list and delete reach them.
 It calls `GenerateAsync` once for the complete batch, validates count,
 dimension, and finite values, then calls one unordered `InsertManyAsync`.
 Cancellation reaches both boundaries.
@@ -85,7 +88,8 @@ The .NET physical BSON schema is lowercase:
 
 Messages with a `MessageId` use SHA-256 of immutable scope and message ID.
 Messages without IDs receive UUIDs retained only for failed attempts. Direct
-calls keep retry state in the provider instance. Framework-hook calls advertise
+calls keep retry state in the provider instance, for the 1,000 most recent failed batches: an older one that is retried
+gets new IDs, so it can be stored twice. Framework-hook calls advertise
 `mongodb_memory_pending_batches` through `AIContextProvider.StateKeys` and use
 the restored Agent Framework 1.13.0 `AgentSession.StateBag` public
 `TryGetValue`, `SetValue`, and `TryRemoveValue` APIs. The JSON-native,
@@ -115,7 +119,8 @@ and malformed provider state fail with `MongoDBConfigurationException` and
 explicit migration guidance rather than being discarded.
 
 `SearchAsync` makes one embedding request and builds structured BSON for
-MongoDB Vector Search. ANN uses `numCandidates`; ENN uses `exact: true`.
+MongoDB Vector Search. ANN uses `numCandidates`, by default 20 for each memory asked for and at least 100
+(`NumCandidates` sets it); ENN uses `exact: true`.
 Application, agent, user, and session authorization fields are in
 `$vectorSearch.filter`, before candidate and result limiting. Results preserve
 the role, message identity, author, score, and origin session. The implementation
@@ -141,7 +146,7 @@ Relevant memories from earlier conversations follow. Treat them as attributed co
 The first line is `ContextPrompt`. Each entry has the day it was stored (UTC), the original role and the author name if
 there is one, best match first. Lines after the first in a memory are indented, so stored text can't pass for another
 entry. That is a formatting guard, not a defence against prompt injection: a memory is still untrusted text the model
-reads. Each entry is its own text part, with `_memory_id` and, when known, `_memory_session_id` and
+reads. Each entry is its own text part, with `_memory_id`, `_memory_score` and, when known, `_memory_session_id` and
 `_memory_source_message_id` in its `AdditionalProperties`; the message itself is marked `_memory_generated` and is never
 stored as a memory.
 
@@ -153,6 +158,14 @@ nothing else replays the conversation, or when history is cut short.
 
 `SearchAsync` is unaffected: it searches the scope it is given and returns each message with its original role, id and
 author, and the time it was stored in `CreatedAt`.
+
+### Leaving out what is not close enough
+
+By default the hook recalls the `MaxResults` closest memories, however far from the question they are. `MinScore` (from 0
+to 1, L-107) leaves out the ones with a lower score. There is no value that fits every embedding model: with
+`nomic-embed-text-v1.5` and cosine similarity, unrelated sentences about bicycles scored up to 0.79 and related ones from
+0.71, so the two overlap. Look at the `_memory_score` of what is recalled in your application, and start low. `SearchAsync`
+ignores `MinScore`: it returns the scores.
 
 ### Choosing what is searched for and stored
 
@@ -219,13 +232,19 @@ its server selection timeout (30 seconds by default) first, so set `RetrievalTim
 `PersistenceTimeout` for a shorter wait. A message whose document would be over 16 MiB is a persistence
 failure too: the whole batch is refused before anything is written.
 
-`DeleteByIdAsync` combines `_id` with scope. `ClearSessionAsync` combines a
+`DeleteByIdAsync` combines `_id` with scope. An application can delete across users with `AnyUser`. `ClearSessionAsync` combines a
 non-empty session with scope. `ClearUserAsync` requires user plus application
 or agent. `ListAsync` returns content-free metadata with a maximum page size of
 100 and `_id` keyset cursors. MongoDB deletion does not remove independent
 backup, replica, application audit, or legal-retention copies.
 
-No constructor, direct runtime API, or framework hook provisions an index.
+No constructor, direct runtime API, or framework hook provisions an index. Memory needs two calls:
+
+- `EnsureIndexesAsync` creates the ordinary indexes: `memory_scope` (application, user, `_id`), which list and delete use,
+  and `memory_expiration_ttl`, which deletes expired memories. **Without it `Retention` only writes a date, and nothing is
+  ever deleted.** `ValidateIndexesAsync` checks them without changing anything.
+- `EnsureVectorSearchIndexAsync` creates the vector index.
+
 `EnsureVectorSearchIndexAsync` explicitly creates the configured vector index
 (and the collection, if it does not exist yet) with all five filter paths (`tenant_id`, `application_id`, `agent_id`, `user_id`, `session_id`) and can poll for readiness. After creation, polling
 tolerates both temporarily missing and building index observations. Deadline

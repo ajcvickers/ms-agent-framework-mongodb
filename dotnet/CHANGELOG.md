@@ -43,6 +43,11 @@ establish a public API compatibility baseline in the SemVer sense -- see
   driver's `TimeoutException` or as a missing capability.
   The Memory and RAG `Ensure*` index methods create the collection when it does not exist yet, so they work on a new
   database; the create-only methods do not.
+- `MongoDBMemoryProvider.EnsureIndexesAsync` and `ValidateIndexesAsync`, for the ordinary indexes of the Memory collection.
+  Call the first: until now nothing created the TTL index, so `Retention` never deleted anything.
+- `MongoDBMemoryProviderOptions.MinScore` leaves memories that are not close enough out of an agent's context, and each
+  recalled entry carries its score as `_memory_score`.
+- `MongoDBMemoryScope.AnyUser`, `AnyAgent` and `AnyTenant` (see Changed).
 - `MongoDBRAGProviderOptions.DiagnoseEmptySearch` (default off) does the same for RAG: a search that returns nothing
   inspects the index or indexes its mode queries (vector, search, or both for hybrid) and logs a warning for one that is
   missing, not yet queryable or failed; it adds one `listSearchIndexes` call per inspected index to such searches.
@@ -161,6 +166,15 @@ establish a public API compatibility baseline in the SemVer sense -- see
 - `MongoDBChatHistoryProvider.ClearMessagesAsync` no longer deletes the `_kind: "reservation"` documents that pre-release builds wrote
   before saves used transactions: deleting them scanned the whole collection on every clear. Reads and indexes ignore them; delete
   them by hand if you want the space back.
+- A `MongoDBMemoryScope` that leaves out the user, agent, tenant or application now matches only memories stored without
+  one. It used to match everyone's, in deletes as well. Set `AnyUser`, `AnyAgent` or `AnyTenant` to reach them all.
+- `MongoDBMemoryProvider` no longer stores or recalls system messages. Ones stored earlier are not shown but still take up
+  places in a search, so delete them: `deleteMany({ role: "system" })`.
+- An approximate vector search considers 20 candidates for each result by default, in Memory and RAG, and at least 100. It
+  was 30 in all in Memory, and 10 for each result (at least 100) in RAG. With reranking, the results counted are those handed to the reranker.
+  `MongoDBMemoryProviderOptions.NumCandidates` is now `int?`; `null` means this default.
+- `MongoDBMemoryProvider` and `MongoDBChatHistoryProvider` keep the ids of the 1,000 most recent failed direct saves instead
+  of all of them.
 - `MongoDBMemoryProvider.StoreAsync` ignores messages that context providers added to a run, so retrieved chunks passed by a direct
   caller are not stored as memories.
 - `MongoDBAgentSessionStore` treats a logically expired session (its `expires_at` is not in the future) as absent

@@ -1,6 +1,7 @@
 using CustomerSupport.Stores;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
+using MongoDB.AgentFramework;
 using MongoDB.Bson;
 using MongoDB.Driver;
 
@@ -63,22 +64,18 @@ public sealed class ConversationTests(SupportDatabase database) : SupportStoreTe
         await earlier.SendAsync("My gravel bike has an 11-speed cassette").ToAgentResponseAsync();
         Assert.Empty(earlier.Recalled);
 
-        IReadOnlyList<RecalledMemory> recalled = await EventuallyAsync(
-            async () =>
-            {
-                SupportConversation later = await OpenAsync(Store, new ScriptedModel(new TextContent("ok")), ines, $"{Guid.NewGuid():N}");
-                // Matches both memories, so both are known to be searchable once two are recalled.
-                await later.SendAsync("cassette home").ToAgentResponseAsync();
-                return later.Recalled;
-            },
-            static recalled => recalled.Count(static memory => memory.Text.Contains("cassette") || memory.Text.Contains("six")) >= 2);
-        Assert.All(recalled, static memory => Assert.InRange(memory.Score, 0.55, 1));
+        // Not through a conversation: what it asks would become a memory too. With only two, both would fit in the answer, so
+        // only the minimum score can leave one out.
+        await EventuallyAsync(
+            () => ((MongoDBMemoryProvider)Store.Memory).SearchAsync("bike", new MongoDBMemoryScope("customer-support", userId: ines.Id)),
+            static found => found.Count == 2);
 
         SupportConversation asking = await OpenAsync(Store, new ScriptedModel(new TextContent("ok")), ines, "asking");
         await asking.SendAsync("Which cassette do I need a chain for?").ToAgentResponseAsync();
 
-        Assert.Contains(asking.Recalled, static memory => memory.Text.EndsWith("user: My gravel bike has an 11-speed cassette", StringComparison.Ordinal));
-        Assert.DoesNotContain(asking.Recalled, static memory => memory.Text.Contains("six", StringComparison.Ordinal));
+        RecalledMemory recalled = Assert.Single(asking.Recalled);
+        Assert.EndsWith("] user: My gravel bike has an 11-speed cassette", recalled.Text, StringComparison.Ordinal);
+        Assert.InRange(recalled.Score, 0.55, 1);
     }
 
     [Fact]

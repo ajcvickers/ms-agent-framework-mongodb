@@ -28,7 +28,6 @@ await using var memoryProvider = new MongoDBMemoryProvider(
     {
         ApplicationId = "memory-rag-sample",
         MaxResults = 3,
-        NumCandidates = 30,
         PersistenceFailFast = true,
     });
 
