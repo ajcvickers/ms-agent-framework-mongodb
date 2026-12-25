@@ -18,8 +18,15 @@ namespace MongoDB.AgentFramework;
 /// Stores scoped conversation messages and supplies semantic Memory through the
 /// public Agent Framework context-provider lifecycle.
 /// </summary>
+/// <remarks>
+/// Every stored memory has a <c>schema_version</c>. A search leaves out one of another version, but it can be listed and
+/// deleted.
+/// </remarks>
 public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
 {
+    /// <summary>The version of the stored memories. One without a version is from before there was one, and is the same.</summary>
+    public const int SchemaVersion = 1;
+
     // Not system: that is the application's instruction, not something anyone said, and recalled it could steer a later run.
     private static readonly HashSet<string> AllowedRoles =
         new(["user", "assistant"], StringComparer.Ordinal);
@@ -394,6 +401,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
             var document = new BsonDocument
             {
                 { "_id", id },
+                { "schema_version", SchemaVersion },
                 { "role", message.Role.Value },
                 { "content", message.Text },
                 { "created_at", now.UtcDateTime },
@@ -563,13 +571,14 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
             }),
             new("$project", new BsonDocument
             {
-                { "_id", 1 }, { "role", 1 }, { "message_id", 1 },
+                { "_id", 1 }, { "schema_version", 1 }, { "role", 1 }, { "message_id", 1 },
                 { "author_name", 1 }, { "session_id", 1 }, { "content", 1 }, { "created_at", 1 },
                 { "score", new BsonDocument("$meta", "vectorSearchScore") },
             }),
         ];
         List<MongoDBMemorySearchResult> results;
         int unreadable = 0;
+        BsonDocument? otherVersion = null;
         try
         {
             using IAsyncCursor<BsonDocument> cursor = await _collection
@@ -580,7 +589,12 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
             {
                 foreach (BsonDocument document in cursor.Current)
                 {
-                    if (IsReadable(document))
+                    if (!HasSupportedVersion(document))
+                    {
+                        otherVersion = document;
+                        unreadable++;
+                    }
+                    else if (IsReadable(document))
                     {
                         results.Add(MapSearchResult(document));
                     }
@@ -606,11 +620,15 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
         {
             if (results.Count == 0)
             {
-                throw new MongoDBMappingException("Memory result requires a supported role and text content.");
+                throw otherVersion is not null
+                    ? StoredVersion.Unsupported(
+                        otherVersion, SchemaVersion, "A stored memory", "Delete it with DeleteByIdAsync or ClearUserAsync.")
+                    : new MongoDBMappingException("Memory result requires a supported role and text content.");
             }
 
             _logger.LogWarning(
-                "MongoDB Memory left out {Count} memories it cannot read: their role is not user or assistant, or they have no text.",
+                "MongoDB Memory left out {Count} memories it cannot read: their role is not user or assistant, they have no text, " +
+                "or another version of the package stored them.",
                 unreadable);
         }
 
@@ -1240,6 +1258,9 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
 
         current.Add(segments[^1], value);
     }
+
+    private static bool HasSupportedVersion(BsonDocument document) =>
+        !document.Contains("schema_version") || StoredVersion.IsSupported(document, SchemaVersion);
 
     /// <summary>Whether this package could have stored the document. Another writer can put anything in the collection.</summary>
     private static bool IsReadable(BsonDocument document) =>

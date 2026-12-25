@@ -1,5 +1,6 @@
 {
   "_id" : "1ccab78991d28bbb2f41b81cc52902d4c6d87e53714fc02a29161e578aaa1955",
+  "schema_version" : { "$numberInt" : "1" },
   "role" : "user",
   "content" : "I ride a gravel bike",
   "created_at" : { "$date" : { "$numberLong" : "1798191000000" } },

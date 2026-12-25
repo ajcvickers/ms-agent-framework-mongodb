@@ -1683,3 +1683,11 @@ with `FakeTimeProvider`. Choices, made with the user:
 - **Session store:** `SetAsync` without an expected version tries again when it loses the race to insert. And of two requests that start the same session, the second save now fails also when both sessions are equal, as L-106 promises. The retry state used to make them differ; the support app's test for two windows found it.
 - **Tests:** one stored document of each kind as a file, written, read and continued. A separate program computed the same ids. The files showed that History's counter was an Int32 while every other sequence is an Int64; now it is one too.
 - **Not done:** Memory still has no `schema_version`. R-101 opened.
+
+### L-112 · 2026-12-25 · decision · Memories have a schema version (ADR 0023)
+
+- **User decision:** Memory gets a `schema_version` before the first release, like the other stores. It starts at 1. The user also accepted the behaviours of L-111.
+- **Another version:** a search leaves such a memory out with a warning, because an agent can go on without it. Only when nothing else was found does a direct search throw. Lists show it and deletes delete it.
+- **No version:** memories from earlier builds have none. They are read as version 1, because the rest of the document is the same.
+- **`VectorFieldName`** can't be `schema_version`.
+- The package README still said that History's version is 5. It is 6.

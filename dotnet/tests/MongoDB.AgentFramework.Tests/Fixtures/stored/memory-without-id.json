@@ -1,5 +1,6 @@
 {
   "_id" : "57908e04b6a7c37e877b724d932749f2d9fb49a625b0c0f325bc10b79857113b",
+  "schema_version" : { "$numberInt" : "1" },
   "role" : "assistant",
   "content" : "Noted: a gravel bike",
   "created_at" : { "$date" : { "$numberLong" : "1798191000000" } },

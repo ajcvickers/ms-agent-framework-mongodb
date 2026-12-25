@@ -11,6 +11,7 @@ public sealed class MongoDBMemoryConfigurationTests
     [InlineData("content.embedding")]
     [InlineData("user_id.vector")]
     [InlineData("tenant_id")]
+    [InlineData("schema_version")]
     public void OptionsRejectVectorPathThatOverlapsCanonicalField(string path)
     {
         var options = new MongoDBMemoryProviderOptions { ApplicationId = "app", VectorFieldName = path };
