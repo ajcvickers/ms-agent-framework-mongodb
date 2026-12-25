@@ -7,6 +7,7 @@ using MongoDB.AgentFramework.Internal;
 using MongoDB.AgentFramework.Internal.IndexManagement;
 using MongoDB.AgentFramework.Internal.Observability;
 using MongoDB.Bson;
+using MongoDB.Bson.IO;
 using MongoDB.Driver;
 
 namespace MongoDB.AgentFramework;
@@ -36,6 +37,12 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
     /// <see cref="SearchIndexValidationCacheDuration"/>'s "no forced extra round trip per query" design.
     /// </summary>
     private static readonly TimeSpan HybridCapabilityValidationCacheDuration = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// How much of a text the framework's provider searches for. About a quarter as many tokens in English, and about as
+    /// many in Chinese: within the usual 8,192 of an embedding model either way.
+    /// </summary>
+    private const int MaxSearchTextLength = 4_000;
 
     /// <summary>
     /// How long a successful <see cref="ValidateRerankCapabilityAsync"/> result is trusted, mirroring
@@ -70,7 +77,20 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
     private readonly OwnedResource<IMongoClient>? _client;
     private readonly ILogger<MongoDBRAGProvider> _logger;
     private (DateTimeOffset ValidatedAt, bool RequireReady)? _searchIndexValidation;
-    private (DateTimeOffset ValidatedAt, bool RequireReady)? _hybridCapabilityValidation;
+    private HybridValidation? _hybridCapabilityValidation;
+
+    /// <summary>What a Hybrid check asks of the state of both indexes, from least to most.</summary>
+    private enum IndexReadiness
+    {
+        None,
+
+        /// <summary>The index answers searches. It also does while a newer version of it is being built.</summary>
+        Queryable,
+        Ready,
+    }
+
+    // A class, so that concurrent searches read and write it whole.
+    private sealed record HybridValidation(DateTimeOffset ValidatedAt, IndexReadiness Readiness);
     private DateTimeOffset? _rerankCapabilityValidatedAt;
 
     /// <summary>
@@ -570,7 +590,8 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
     /// <param name="requireReady">
     /// When <c>true</c> (the default), also requires both indexes to report <c>READY</c>/queryable status. A
     /// cached result only satisfies this when it was itself validated with <paramref name="requireReady"/>
-    /// <c>: true</c>, so a prior lenient check can never silently satisfy a later readiness-requiring one.
+    /// <c>: true</c>, so a prior lenient check can never silently satisfy a later readiness-requiring one. The check
+    /// before a search asks only that both indexes are queryable: they also are while a changed index is being rebuilt.
     /// </param>
     /// <param name="refresh">When <c>true</c>, bypasses the cache and re-inspects the server and both indexes.</param>
     /// <param name="cancellationToken">A token used to cancel the check.</param>
@@ -591,17 +612,24 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
         bool requireReady = true,
         bool refresh = false,
         CancellationToken cancellationToken = default) =>
+        CheckHybridSearchCapabilityAsync(
+            requireReady ? IndexReadiness.Ready : IndexReadiness.None, refresh, cancellationToken);
+
+    private Task CheckHybridSearchCapabilityAsync(
+        IndexReadiness readiness,
+        bool refresh,
+        CancellationToken cancellationToken) =>
         MongoDBTelemetry.TrackAsync(
             _logger,
             MongoDBTelemetryFeature.Rag,
             MongoDBTelemetryOperation.ValidateIndex,
             MongoDBTelemetryMode.HybridRrf,
-            () => ValidateHybridSearchCapabilityInnerAsync(requireReady, refresh, cancellationToken),
+            () => ValidateHybridSearchCapabilityInnerAsync(readiness, refresh, cancellationToken),
             static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
             cancellationToken);
 
     private async Task ValidateHybridSearchCapabilityInnerAsync(
-        bool requireReady,
+        IndexReadiness readiness,
         bool refresh,
         CancellationToken cancellationToken)
     {
@@ -609,7 +637,7 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
 
         if (!refresh &&
             _hybridCapabilityValidation is { } cached &&
-            (cached.RequireReady || !requireReady) &&
+            cached.Readiness >= readiness &&
             TimeProvider.GetUtcNow() - cached.ValidatedAt < HybridCapabilityValidationCacheDuration)
         {
             return;
@@ -627,7 +655,9 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
             cancellationToken).ConfigureAwait(false) ??
             throw new MongoDBIndexMissingException(
                 $"Vector Search index '{_options.VectorIndexName}' does not exist; create it explicitly.");
-        VectorSearchIndexEquivalence.Validate(vectorIndex, VectorIndexDefinition, requireReady);
+        VectorSearchIndexEquivalence.Validate(
+            vectorIndex, VectorIndexDefinition, requireReady: readiness == IndexReadiness.Ready);
+        RequireQueryable(vectorIndex, "Vector Search", _options.VectorIndexName);
 
         BsonDocument searchIndex = await MongoDBSearchIndexes.FindAsync(
             _collection.SearchIndexes,
@@ -637,7 +667,8 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
             throw new MongoDBIndexMissingException(
                 $"Search index '{_options.SearchIndexName}' does not exist; create it explicitly.");
         SearchIndexComparisonResult searchResult = SearchIndexEquivalence.Validate(
-            searchIndex, SearchIndexDefinition, requireReady);
+            searchIndex, SearchIndexDefinition, requireReady: readiness == IndexReadiness.Ready);
+        RequireQueryable(searchIndex, "Search", _options.SearchIndexName);
 
         // A dynamic Search mapping cannot be statically checked per referenced field (see
         // SearchIndexEquivalence.Compare), so a result covering unverified mandatory-filter fields is never
@@ -648,7 +679,15 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
         // that is no longer statically verifiable.
         _hybridCapabilityValidation = searchResult.DynamicMappingFieldsUnverified
             ? null
-            : (TimeProvider.GetUtcNow(), requireReady);
+            : new(TimeProvider.GetUtcNow(), readiness);
+
+        void RequireQueryable(BsonDocument index, string kind, string name)
+        {
+            if (readiness == IndexReadiness.Queryable && !index.GetValue("queryable", false).ToBoolean())
+            {
+                throw new MongoDBIndexNotReadyException($"{kind} index '{name}' is not queryable.");
+            }
+        }
     }
 
     /// <summary>
@@ -769,6 +808,8 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
     /// </param>
     /// <returns>A provider that uses this instance for as long as the agent runs; it does not dispose it.</returns>
     /// <remarks>
+    /// Of a text longer than 4,000 characters only the end is searched for. <see cref="SearchAsync(string, CancellationToken)"/>
+    /// itself takes any length.
     /// Only <c>http</c> and <c>https</c> source URLs are passed on, percent-encoded. The complete <see cref="MongoDBRAGResult"/> is each
     /// search result's <see cref="TextSearchProvider.TextSearchResult.RawRepresentation"/>, for a formatter of your own.
     /// </remarks>
@@ -793,9 +834,26 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
             // A message without text, such as an image, leaves nothing to search for.
             async (query, cancellationToken) => string.IsNullOrWhiteSpace(query)
                 ? []
-                : (await SearchAsync(query, cancellationToken).ConfigureAwait(false)).Select(MongoDBRAGPassages.ToSearchResult),
+                : (await SearchAsync(EndOf(query), cancellationToken).ConfigureAwait(false))
+                    .Select(MongoDBRAGPassages.ToSearchResult),
             options,
             loggerFactory);
+    }
+
+    /// <summary>
+    /// The end of a text that is too long to search for, which is the end of the latest question. An embedding model
+    /// refuses a pasted log or contract and full-text search finds nothing for it, and it would stay among the last
+    /// questions for three more turns.
+    /// </summary>
+    private static string EndOf(string query)
+    {
+        if (query.Length <= MaxSearchTextLength)
+        {
+            return query;
+        }
+
+        int start = query.Length - MaxSearchTextLength;
+        return query[(char.IsLowSurrogate(query[start]) ? start + 1 : start)..];
     }
 
     /// <summary>
@@ -885,7 +943,8 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
         // keeps this from costing a network round trip on every call.
         if (_options.SearchMode == MongoDBSearchMode.HybridRrf)
         {
-            await ValidateHybridSearchCapabilityAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+            await CheckHybridSearchCapabilityAsync(IndexReadiness.Queryable, refresh: false, cancellationToken)
+                .ConfigureAwait(false);
         }
 
         // The same fail-fast design as Hybrid's pre-check: a deployment too old for $rerank (or one where the
@@ -906,6 +965,8 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
         };
 
         List<MongoDBRAGResult> results;
+        int unreadable = 0;
+        MongoDBMappingException? firstUnreadable = null;
         try
         {
             using IAsyncCursor<BsonDocument> cursor = await _collection
@@ -914,7 +975,22 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
             results = [];
             while (await cursor.MoveNextAsync(cancellationToken).ConfigureAwait(false))
             {
-                results.AddRange(cursor.Current.Select(MapResult));
+                foreach (BsonDocument document in cursor.Current)
+                {
+                    string id, text;
+                    try
+                    {
+                        (id, text) = ReadChunk(document);
+                    }
+                    catch (MongoDBMappingException exception)
+                    {
+                        unreadable++;
+                        firstUnreadable ??= exception;
+                        continue;
+                    }
+
+                    results.Add(MapResult(document, id, text));
+                }
             }
         }
         catch (OperationCanceledException)
@@ -943,6 +1019,19 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
         catch (MongoException exception)
         {
             throw new MongoDBRetrievalException("MongoDB RAG retrieval failed.", exception);
+        }
+
+        if (firstUnreadable is not null)
+        {
+            // Nothing readable at all: the configured field names are probably wrong, and an empty result would hide that.
+            if (results.Count == 0)
+            {
+                throw firstUnreadable;
+            }
+
+            _logger.LogWarning(
+                "MongoDB RAG left out {Count} documents it cannot read: they have no id, or no text in the configured field.",
+                unreadable);
         }
 
         if (_options.DiagnoseEmptySearch)
@@ -1359,7 +1448,8 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
                 _vectorDimensions);
             return [.. normalized.Select(static vector => vector.ToArray())];
         }
-        catch (OperationCanceledException)
+        // An HTTP client whose own timeout passes also throws this, and then nobody cancelled.
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
         }
@@ -1373,7 +1463,16 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
         }
     }
 
-    private MongoDBRAGResult MapResult(BsonDocument document)
+    private (string Id, string Text) ReadChunk(BsonDocument document)
+    {
+        string id = MapId(FieldPath.Resolve(document, _options.IdFieldName));
+        BsonValue text = FieldPath.Resolve(document, _options.ChunkTextFieldName);
+        return text.IsString
+            ? (id, text.AsString)
+            : throw new MongoDBMappingException($"Field '{_options.ChunkTextFieldName}' must be a string.");
+    }
+
+    private MongoDBRAGResult MapResult(BsonDocument document, string id, string text)
     {
         double score = MapScore(document);
         // Strip the internal reserved aliases from the fetched document itself (not a copy) before it becomes the public
@@ -1390,15 +1489,6 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
         }
 
         double? rerankScore = MapRerankScore(scoreDetails);
-
-        BsonValue idValue = FieldPath.Resolve(document, _options.IdFieldName);
-        string id = MapId(idValue);
-        BsonValue textValue = FieldPath.Resolve(document, _options.ChunkTextFieldName);
-        if (!textValue.IsString)
-        {
-            throw new MongoDBMappingException(
-                $"Field '{_options.ChunkTextFieldName}' must be a string.");
-        }
 
         string? sourceName = OptionalString(document, _options.SourceNameFieldName);
         string? sourceUrl = OptionalString(document, _options.SourceUrlFieldName);
@@ -1417,7 +1507,7 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
 
         return new MongoDBRAGResult(
             id,
-            textValue.AsString,
+            text,
             score,
             sourceName,
             sourceUrl,
@@ -1499,8 +1589,12 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
         BsonType.Int32 => value.AsInt32.ToString(CultureInfo.InvariantCulture),
         BsonType.Int64 => value.AsInt64.ToString(CultureInfo.InvariantCulture),
         BsonType.Double => value.AsDouble.ToString(CultureInfo.InvariantCulture),
-        _ => throw new MongoDBMappingException(
-            $"Field '{value.BsonType}' cannot be mapped to a result identifier."),
+        BsonType.Binary when value.AsBsonBinaryData.SubType == BsonBinarySubType.UuidStandard =>
+            value.AsBsonBinaryData.ToGuid().ToString(),
+        BsonType.Null or BsonType.Undefined => throw new MongoDBMappingException(
+            $"A '{value.BsonType}' value cannot be mapped to a result identifier."),
+        // Settings of our own: the default ones belong to the application, which can change them.
+        _ => value.ToJson(new JsonWriterSettings { OutputMode = JsonOutputMode.RelaxedExtendedJson }),
     };
 
     private static string? OptionalString(BsonDocument document, string? fieldPath)

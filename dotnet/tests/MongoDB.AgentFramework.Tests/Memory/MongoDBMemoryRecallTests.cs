@@ -1,6 +1,9 @@
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Time.Testing;
 using MongoDB.AgentFramework.Tests.Infrastructure;
+using MongoDB.Bson;
+using MongoDB.Driver;
 
 #pragma warning disable MAAI001
 
@@ -170,6 +173,68 @@ public sealed class MongoDBMemoryRecallTests : MemoryRealServerTestBase
 
         Assert.Equal(ChatRole.Assistant, result.Message.Role);
         Assert.InRange(result.Message.CreatedAt!.Value, before, DateTimeOffset.UtcNow.AddSeconds(1));
+    }
+
+    // Another writer's documents, in scope and with a vector, but not something this package stores.
+    [Theory]
+    [InlineData("tool", "blue result")]
+    [InlineData("user", " ")]
+    [InlineData("user", null)]
+    [InlineData(null, "blue nobody")]
+    public async Task AMemoryThatCannotBeReadIsLeftOut(string? role, string? content)
+    {
+        MongoDBMemoryProvider provider = await CreateSearchableProviderAsync(
+            new(Customer), (Customer, [new ChatMessage(ChatRole.User, "blue mine"), new ChatMessage(ChatRole.User, "blue other")]));
+        BsonDocument other = (await AllDocumentsAsync()).Single(static document => document["content"] == "blue other");
+        await Collection.UpdateOneAsync(
+            new BsonDocument("_id", other["_id"]),
+            new BsonDocument("$set", new BsonDocument
+            {
+                { "role", (BsonValue?)role ?? BsonNull.Value }, { "content", (BsonValue?)content ?? 5 },
+            }));
+        await EventuallyOnlyAsync(provider, "blue mine");
+
+        // Nothing readable is left: a run goes on without memories, and a direct caller hears about it.
+        await Collection.DeleteOneAsync(new BsonDocument("content", "blue mine"));
+        await EventuallyOnlyAsync(provider);
+        await Assert.ThrowsAsync<MongoDBMappingException>(() => provider.SearchAsync("blue", Customer));
+    }
+
+    // Deleting is the TTL index's work: it can be a minute late, and the application may not have created it.
+    [Fact]
+    public async Task AnExpiredMemoryIsNotRecalled()
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        MongoDBMemoryProvider provider = await CreateSearchableProviderAsync(
+            new(Customer), options => options.Retention = TimeSpan.FromDays(1), (Customer, [new ChatMessage(ChatRole.User, "blue short")]));
+        provider.TimeProvider = clock;
+        await using var keeping = new MongoDBMemoryProvider(
+            Collection, new RecordingEmbeddingGenerator(), Dimensions, new MongoDBMemoryProviderOptions { ApplicationId = "app" });
+        await keeping.StoreAsync([new ChatMessage(ChatRole.User, "blue forever")], Customer);
+        Assert.Equal(2, (await SearchUntilAsync(provider, "blue", Customer, expected: 2)).Count);
+
+        clock.Advance(TimeSpan.FromDays(1) + TimeSpan.FromMinutes(1));
+
+        Assert.Equal("blue forever", Assert.Single(await provider.SearchAsync("blue", Customer)).Message.Text);
+        Assert.Equal(["blue forever"], RecalledTexts(await InvokeAsync(provider, "blue now")));
+    }
+
+    /// <summary>Until the index has caught up a search still finds the old version of a changed document.</summary>
+    private static async Task EventuallyOnlyAsync(MongoDBMemoryProvider provider, params string[] expected)
+    {
+        DateTime deadline = DateTime.UtcNow + TimeSpan.FromSeconds(30);
+        while (true)
+        {
+            AIContext context = await InvokeAsync(provider, "blue now");
+            string[] recalled = context.Messages!.Count() == 1 ? [] : [.. RecalledTexts(context)];
+            if (recalled.SequenceEqual(expected))
+            {
+                return;
+            }
+
+            Assert.True(DateTime.UtcNow < deadline, $"Still recalled: {string.Join(", ", recalled)}");
+            await Task.Delay(TimeSpan.FromMilliseconds(250));
+        }
     }
 
     private Task<MongoDBMemoryProvider> CreateSearchableProviderAsync(
