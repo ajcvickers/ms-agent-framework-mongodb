@@ -159,14 +159,14 @@ public sealed class MongoDBChatHistoryIntegrationTests : IAsyncLifetime
     {
         IMongoCollection<MongoDB.Bson.BsonDocument> collection = _db.Collection(CollectionName);
         await using var writer = new MongoDBChatHistoryProvider(collection, RealOptions(maxMessages: 50));
-        await using var reader = new MongoDBChatHistoryProvider(collection, RealOptions(maxMessages: 2));
+        await using var reader = new MongoDBChatHistoryProvider(collection, RealOptions(maxMessages: 3));
         await writer.EnsureIndexesAsync();
         ChatMessage[] messages = LosslessMessageFixtures.Create();
         await writer.SaveMessagesAsync(new("window"), messages);
 
         IReadOnlyList<ChatMessage> restored = await reader.GetMessagesAsync(new("window"));
 
-        LosslessMessageFixtures.AssertExact(messages.Skip(messages.Length - 2).ToArray(), restored);
+        LosslessMessageFixtures.AssertExact(messages.Skip(messages.Length - 3).ToArray(), restored);
     }
 
     [Fact]
