@@ -121,16 +121,33 @@ public sealed class MongoDBRAGProviderOfflineTests
     }
 
     [Fact(Timeout = 30_000)]
-    public async Task AnEmbedderThatCancelsPropagatesOperationCanceledRatherThanWrappingIt()
+    public async Task ACallerWhoCancelsDuringEmbeddingGetsOperationCanceledRatherThanAWrappedError()
     {
-        var embeddings = new RecordingEmbeddingGenerator { Cancel = true };
+        using var cancel = new CancellationTokenSource();
+        var embeddings = new RecordingEmbeddingGenerator { Cancel = cancel };
         (MongoDBRAGProvider provider, FaultInjector injector) = CreateProviderOverInjector(embeddings);
         await using MongoDBRAGProvider _ = provider;
 
-        Exception exception = await Assert.ThrowsAnyAsync<Exception>(() => provider.SearchAsync("query"));
+        Exception exception = await Assert.ThrowsAnyAsync<Exception>(() => provider.SearchAsync("query", cancel.Token));
 
         Assert.IsAssignableFrom<OperationCanceledException>(exception);
         Assert.IsNotType<MongoDBEmbeddingException>(exception);
+        Assert.Empty(injector.Calls);
+    }
+
+    // What HttpClient throws when its own timeout passes. As a cancellation it would end the agent's run: the framework
+    // answers without passages after any other failure.
+    [Fact]
+    public async Task AnEmbeddingTimeoutIsAnEmbeddingError()
+    {
+        var embeddings = new RecordingEmbeddingGenerator { FailWith = new TaskCanceledException("timed out", new TimeoutException()) };
+        (MongoDBRAGProvider provider, FaultInjector injector) = CreateProviderOverInjector(embeddings);
+        await using MongoDBRAGProvider _ = provider;
+
+        MongoDBEmbeddingException exception =
+            await Assert.ThrowsAsync<MongoDBEmbeddingException>(() => provider.SearchAsync("query"));
+
+        Assert.IsType<TaskCanceledException>(exception.InnerException);
         Assert.Empty(injector.Calls);
     }
 

@@ -566,7 +566,15 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
         [
             new("$vectorSearch", vectorSearch),
             // This package stores none, but another writer may have. The index has no role field to filter on.
-            new("$match", new BsonDocument("role", new BsonDocument("$ne", "system"))),
+            // An expired memory may still be there: the TTL index is late, or the application never created it.
+            new("$match", new BsonDocument
+            {
+                { "role", new BsonDocument("$ne", "system") },
+                {
+                    "expires_at",
+                    new BsonDocument("$not", new BsonDocument("$lte", TimeProvider.GetUtcNow().UtcDateTime))
+                },
+            }),
             new("$project", new BsonDocument
             {
                 { "_id", 1 }, { "role", 1 }, { "message_id", 1 },
@@ -575,6 +583,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
             }),
         ];
         List<MongoDBMemorySearchResult> results;
+        int unreadable = 0;
         try
         {
             using IAsyncCursor<BsonDocument> cursor = await _collection
@@ -583,7 +592,17 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
             results = [];
             while (await cursor.MoveNextAsync(cancellationToken).ConfigureAwait(false))
             {
-                results.AddRange(cursor.Current.Select(MapSearchResult));
+                foreach (BsonDocument document in cursor.Current)
+                {
+                    if (IsReadable(document))
+                    {
+                        results.Add(MapSearchResult(document));
+                    }
+                    else
+                    {
+                        unreadable++;
+                    }
+                }
             }
         }
         catch (OperationCanceledException)
@@ -595,6 +614,18 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
             throw new MongoDBRetrievalException(
                 "MongoDB Memory retrieval failed.",
                 exception);
+        }
+
+        if (unreadable > 0)
+        {
+            if (results.Count == 0)
+            {
+                throw new MongoDBMappingException("Memory result requires a supported role and text content.");
+            }
+
+            _logger.LogWarning(
+                "MongoDB Memory left out {Count} memories it cannot read: their role is not user or assistant, or they have no text.",
+                unreadable);
         }
 
         if (_options.DiagnoseEmptySearch)
@@ -978,26 +1009,17 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
                 ? new AIContext()
                 : new AIContext { Messages = [MapContextMessage(results)] };
         }
-        catch (OperationCanceledException)
+        catch (Exception exception) when (IsMemoryFailure(exception))
         {
-            throw;
-        }
-        catch (MongoDBRetrievalException)
-        {
-            _logger.LogWarning("MongoDB Memory adapter retrieval failed.");
-            return new AIContext();
-        }
-        catch (MongoDBEmbeddingException)
-        {
-            _logger.LogWarning("MongoDB Memory adapter retrieval failed.");
-            return new AIContext();
-        }
-        catch (MongoDBTimeoutException)
-        {
-            _logger.LogWarning("MongoDB Memory adapter retrieval failed.");
+            _logger.LogWarning("MongoDB Memory adapter retrieval failed: {Reason}.", FailureReason.Describe(exception));
             return new AIContext();
         }
     }
+
+    /// <summary>What the agent can go on without: a failure of the database, the model or a stored document, never cancellation.</summary>
+    private static bool IsMemoryFailure(Exception exception) =>
+        exception is MongoDBRetrievalException or MongoDBPersistenceException or MongoDBEmbeddingException
+            or MongoDBTimeoutException or MongoDBMappingException;
 
     /// <summary>
     /// One labelled user message for all recalled memories. The framework puts it after the caller's input, so a recalled
@@ -1066,36 +1088,9 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
                 cancellationToken)
                 .ConfigureAwait(false);
         }
-        catch (OperationCanceledException)
+        catch (Exception exception) when (!_options.PersistenceFailFast && IsMemoryFailure(exception))
         {
-            throw;
-        }
-        catch (MongoDBPersistenceException)
-        {
-            if (_options.PersistenceFailFast)
-            {
-                throw;
-            }
-
-            _logger.LogWarning("MongoDB Memory adapter persistence failed.");
-        }
-        catch (MongoDBEmbeddingException)
-        {
-            if (_options.PersistenceFailFast)
-            {
-                throw;
-            }
-
-            _logger.LogWarning("MongoDB Memory adapter persistence failed.");
-        }
-        catch (MongoDBTimeoutException)
-        {
-            if (_options.PersistenceFailFast)
-            {
-                throw;
-            }
-
-            _logger.LogWarning("MongoDB Memory adapter persistence failed.");
+            _logger.LogWarning("MongoDB Memory adapter persistence failed: {Reason}.", FailureReason.Describe(exception));
         }
     }
 
@@ -1130,7 +1125,8 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
                 return vector;
             }).ToArray();
         }
-        catch (OperationCanceledException)
+        // An HTTP client whose own timeout passes also throws this, and then nobody cancelled.
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
         }
@@ -1264,16 +1260,15 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
         current.Add(segments[^1], value);
     }
 
+    /// <summary>Whether this package could have stored the document. Another writer can put anything in the collection.</summary>
+    private static bool IsReadable(BsonDocument document) =>
+        OptionalString(document, "role") is { } role && AllowedRoles.Contains(role) &&
+        !string.IsNullOrWhiteSpace(OptionalString(document, "content"));
+
     private static MongoDBMemorySearchResult MapSearchResult(BsonDocument document)
     {
-        string role = document.GetValue("role", "").AsString;
-        string content = document.GetValue("content", "").AsString;
-        if (!AllowedRoles.Contains(role) || string.IsNullOrWhiteSpace(content))
-        {
-            throw new MongoDBMappingException(
-                "Memory result requires a supported role and text content.");
-        }
-
+        string role = document["role"].AsString;
+        string content = document["content"].AsString;
         string id = document.GetValue("_id", "").ToString() ?? string.Empty;
         string? sessionId = OptionalString(document, "session_id");
         var message = new ChatMessage(new ChatRole(role), content)

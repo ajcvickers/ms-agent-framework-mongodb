@@ -1,4 +1,6 @@
+using Microsoft.Extensions.Logging;
 using MongoDB.AgentFramework.Tests.Infrastructure;
+using MongoDB.AgentFramework.Tests.Observability;
 using MongoDB.Bson;
 
 namespace MongoDB.AgentFramework.Tests.RAG;
@@ -67,17 +69,46 @@ public sealed class MongoDBRAGMappingRealServerTests : RAGRealServerTestBase
     }
 
     [Fact(Timeout = 60_000)]
-    public async Task AnIdOfAnUnsupportedTypeIsAMappingError()
+    public async Task AnyOtherIdIsReadable()
     {
-        MongoDBMappingException exception = await SearchStoredFailingAsync(Stored(true, "chunk"));
+        Guid guid = Guid.NewGuid();
 
-        Assert.Contains("identifier", exception.Message);
+        IReadOnlyList<MongoDBRAGResult> results = await SearchStoredAsync(
+            Options(), 3,
+            Stored(new BsonBinaryData(guid, GuidRepresentation.Standard), "guid"),
+            Stored(new BsonDocument { { "source", "a" }, { "part", 2 } }, "document"),
+            Stored(true, "boolean"));
+
+        Assert.Equal(guid.ToString(), Assert.Single(results, static result => result.Text == "guid").Id);
+        Assert.Equal("""{ "source" : "a", "part" : 2 }""", Assert.Single(results, static result => result.Text == "document").Id);
+        Assert.Equal("true", Assert.Single(results, static result => result.Text == "boolean").Id);
     }
 
+    // One bad document must not hide the good ones from every question that finds it.
     [Fact(Timeout = 60_000)]
-    public async Task ANonStringChunkTextFieldIsAMappingError()
+    public async Task ADocumentThatCannotBeReadIsLeftOut()
     {
-        MongoDBMappingException exception = await SearchStoredFailingAsync(Stored("chunk-1", 5));
+        BsonDocument noText = Stored("no-text", "x");
+        noText.Remove("text");
+        var logger = new RecordingLogger<MongoDBRAGProvider>();
+        await SeedAsync(noText, Stored("number", 5), Stored(BsonNull.Value, "no id"), Stored("good", "chunk"));
+        await ProvisionAsync(vector: true, search: false);
+        await using MongoDBRAGProvider provider = CreateProvider(Options(), logger: logger);
+
+        IReadOnlyList<MongoDBRAGResult> results = await RAGSearchHelpers.SearchUntilCountAsync(provider, "query", 1, Deadline);
+
+        Assert.Equal("good", Assert.Single(results).Id);
+        RecordedLogEntry warning = logger.Entries.Last(static entry => entry.Message.Contains("left out", StringComparison.Ordinal));
+        Assert.Equal(LogLevel.Warning, warning.Level);
+        Assert.Contains("3", warning.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("no-text", warning.Message, StringComparison.Ordinal);
+    }
+
+    // When nothing can be read, the configured field names are probably wrong, and an empty result would hide that.
+    [Fact(Timeout = 60_000)]
+    public async Task ASearchThatFindsOnlyUnreadableDocumentsFails()
+    {
+        MongoDBMappingException exception = await SearchStoredFailingAsync(Stored("one", 5), Stored("two", 6));
 
         Assert.Contains("'text' must be a string", exception.Message);
     }

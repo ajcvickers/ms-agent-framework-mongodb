@@ -50,6 +50,63 @@ public sealed class MongoDBRAGHybridSearchTests : RAGRealServerTestBase
         return (results, RAGSearchHelpers.AggregateStages(recorder));
     }
 
+    // The server keeps answering from the old version of an index while it builds the new one (about 3 s on Atlas Local
+    // 9.0.9, longer for real data), so a changed index must not stop every search until it is ready.
+    [Theory(Timeout = 90_000)]
+    [InlineData("BUILDING")]
+    [InlineData("STALE")]
+    public async Task ASearchWorksWhileTheIndexesAreBeingRebuilt(string status)
+    {
+        MongoDBRAGProvider provider = (await CreateProviderSeeingAsync(status, vectorQueryable: true, searchQueryable: true)).Provider;
+        await using MongoDBRAGProvider _ = provider;
+
+        Assert.Equal("chunk-1", Assert.Single(await provider.SearchAsync("blue widgets")).Id);
+
+        // The explicit check still says that they are not ready: the search's own check does not count as that one.
+        await Assert.ThrowsAsync<MongoDBIndexNotReadyException>(() => provider.ValidateHybridSearchCapabilityAsync());
+    }
+
+    [Theory(Timeout = 90_000)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task ASearchFailsWhenAnIndexCannotAnswer(bool vectorQueryable, bool searchQueryable)
+    {
+        (MongoDBRAGProvider provider, FaultInjector injector) =
+            await CreateProviderSeeingAsync("BUILDING", vectorQueryable, searchQueryable);
+        await using MongoDBRAGProvider _ = provider;
+
+        await Assert.ThrowsAsync<MongoDBIndexNotReadyException>(() => provider.SearchAsync("blue widgets"));
+
+        Assert.Equal(0, injector.CallCount("AggregateAsync"));
+    }
+
+    /// <summary>
+    /// A provider over real, settled indexes and one chunk that sees both indexes listed in another state. The server
+    /// can't be held in the state, so every listing is replaced by the real one with these values.
+    /// </summary>
+    private async Task<(MongoDBRAGProvider Provider, FaultInjector Injector)> CreateProviderSeeingAsync(
+        string status, bool vectorQueryable, bool searchQueryable)
+    {
+        await SeedAsync(Chunk("chunk-1"));
+        await ProvisionAsync(vector: true, search: true);
+        await using MongoDBRAGProvider settled = CreateProvider(Options());
+        await RAGSearchHelpers.SearchUntilCountAsync(settled, "blue widgets", 1, Deadline);
+        BsonDocument[] indexes = [.. await RAGSearchHelpers.ListIndexesAsync(Collection)];
+        BsonDocument vector = indexes.Single(static index => index["type"] == "vectorSearch");
+        BsonDocument search = indexes.Single(static index => index["type"] == "search");
+        vector["status"] = search["status"] = status;
+        vector["queryable"] = vectorQueryable;
+        search["queryable"] = searchQueryable;
+
+        var injector = FaultInjector.Over(Collection);
+        for (int call = 1; call <= 4; call++)
+        {
+            injector.ReplaceResult("SearchIndexes.ListAsync", call, RAGIndexDocuments.Listing(call % 2 == 1 ? vector : search));
+        }
+
+        return (CreateProvider(Options(), collection: injector.Collection), injector);
+    }
+
     [Fact(Timeout = 90_000)]
     public async Task HybridSearchLeadsWithRankFusionAndPlacesIndependentFiltersInBothInputs()
     {

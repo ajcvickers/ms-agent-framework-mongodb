@@ -110,6 +110,50 @@ public sealed class MongoDBRAGTextSearchProviderTests : RAGRealServerTestBase
         Assert.Equal(["one", "one\ntwo", "one\ntwo\nthree", "one\ntwo\nthree\nfour", "two\nthree\nfour\nfive"], embeddings.Calls.Select(Assert.Single));
     }
 
+    // A pasted log or contract: too much for an embedding model, and it stays among the last questions for three more turns.
+    [Fact(Timeout = 60_000)]
+    public async Task OnlyTheEndOfAVeryLongTextIsSearchedFor()
+    {
+        var embeddings = new RecordingEmbeddingGenerator();
+        await using MongoDBRAGProvider rag = CreateProvider(Options(), embeddings);
+        string pasted = string.Concat(Enumerable.Repeat("\U0001F600", 5_000)) + " end of it.";
+
+        await RunAsync(new RecordingChatClient("reply"), rag.CreateTextSearchProvider(), pasted, "what is blue?");
+
+        string[] searched = [.. embeddings.Calls.Select(Assert.Single)];
+        Assert.All(searched, static text => Assert.InRange(text.Length, 3_900, 4_000));
+        // Whole characters only.
+        Assert.All(searched, static text => Assert.StartsWith("\U0001F600", text, StringComparison.Ordinal));
+        Assert.EndsWith(" end of it.", searched[0], StringComparison.Ordinal);
+        Assert.EndsWith(" end of it.\nwhat is blue?", searched[1], StringComparison.Ordinal);
+
+        // The direct search takes what it is given.
+        await rag.SearchAsync(pasted);
+        Assert.Equal(pasted, Assert.Single(embeddings.Calls[^1]));
+    }
+
+    // Full-text search has a limit of its own.
+    [Fact(Timeout = 90_000)]
+    [FreshDatabase("It creates and waits for a search index.")]
+    public async Task AVeryLongQuestionStillFindsPassagesByTheirWords()
+    {
+        await SeedAsync(Chunk("chunk-1", "widgets", QueryEmbedding, "tenant-a"));
+        await ProvisionAsync(vector: false, search: true);
+        await using MongoDBRAGProvider rag = CreateFullTextProvider(new MongoDBRAGProviderOptions
+        {
+            SearchMode = MongoDBSearchMode.FullText,
+            MandatoryFilter = MongoDBRAGFilter.Equal("tenant_id", "tenant-a"),
+        });
+        await RAGSearchHelpers.SearchUntilCountAsync(rag, "widgets", 1, Deadline);
+        var model = new RecordingChatClient("answer");
+
+        await RunAsync(
+            model, rag.CreateTextSearchProvider(),
+            string.Join(' ', Enumerable.Range(0, 20_000).Select(static n => $"w{n}")) + " widgets");
+
+        Assert.Single(Passages(Assert.Single(model.Requests)));
+    }
+
     [Fact(Timeout = 90_000)]
     [FreshDatabase("It creates and waits for a vector search index.")]
     public async Task TheModelCanSearchWhenItNeedsTo()

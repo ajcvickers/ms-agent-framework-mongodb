@@ -357,11 +357,12 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
     public async Task CancellationFromEmbeddingPropagates()
     {
         FaultInjector injector = FaultInjector.Over(Collection);
-        var embeddings = new RecordingEmbeddingGenerator { Cancel = true };
+        using var cancel = new CancellationTokenSource();
+        var embeddings = new RecordingEmbeddingGenerator { Cancel = cancel };
         MongoDBMemoryProvider provider = CreateProvider(injector.Collection, embeddings, UserScope);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => provider.SearchAsync("blue", UserScope));
+            () => provider.SearchAsync("blue", UserScope, cancellationToken: cancel.Token));
 
         // The search was cancelled while embedding: it never reached the server.
         Assert.Equal(0, injector.CallCount(Aggregate));

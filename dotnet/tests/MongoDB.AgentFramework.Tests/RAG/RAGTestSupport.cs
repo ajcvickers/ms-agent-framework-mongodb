@@ -19,7 +19,8 @@ internal sealed class RecordingEmbeddingGenerator :
 
     private int _started;
 
-    public bool Cancel { get; set; }
+    /// <summary>When set, the caller cancels this while the model works.</summary>
+    public CancellationTokenSource? Cancel { get; set; }
 
     public TimeSpan Delay { get; set; }
 
@@ -41,9 +42,10 @@ internal sealed class RecordingEmbeddingGenerator :
     {
         Interlocked.Increment(ref _started);
         cancellationToken.ThrowIfCancellationRequested();
-        if (Cancel)
+        if (Cancel is not null)
         {
-            throw new OperationCanceledException(cancellationToken);
+            Cancel.Cancel();
+            cancellationToken.ThrowIfCancellationRequested();
         }
 
         if (FailWith is { } failure)

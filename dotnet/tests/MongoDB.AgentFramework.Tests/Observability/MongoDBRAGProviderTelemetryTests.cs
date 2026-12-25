@@ -270,15 +270,16 @@ public sealed class MongoDBRAGProviderEmbeddingTelemetryTests
     }
 
     [Fact(Timeout = 30_000)]
-    public async Task SearchAsync_WhenTheEmbedderCancels_RecordsCancelledNotFailed()
+    public async Task SearchAsync_WhenTheCallerCancelsDuringEmbedding_RecordsCancelledNotFailed()
     {
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
+        using var cancel = new CancellationTokenSource();
         (MongoDBRAGProvider provider, FaultInjector injector) =
-            CreateProvider(new MongoDB.AgentFramework.Tests.RAG.RecordingEmbeddingGenerator { Cancel = true });
+            CreateProvider(new MongoDB.AgentFramework.Tests.RAG.RecordingEmbeddingGenerator { Cancel = cancel });
         await using MongoDBRAGProvider _ = provider;
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => provider.SearchAsync("query"));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => provider.SearchAsync("query", cancel.Token));
 
         Assert.Empty(injector.Calls);
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
