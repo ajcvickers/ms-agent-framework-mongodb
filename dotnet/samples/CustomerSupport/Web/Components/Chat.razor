@@ -1,4 +1,5 @@
 @page "/"
+@implements IDisposable
 @inject ISupportStore Store
 @inject IChatClient ChatClient
 @inject RefundService Refunds
@@ -14,17 +15,27 @@
                 <option value="@customer.Id">@customer.Name</option>
             }
         </select>
-        <button @onclick="() => OpenAsync(NewId())" disabled="@_busy">New conversation</button>
+        <button @onclick="() => SelectAsync(NewId())" disabled="@_busy">New conversation</button>
         <h2>Conversations</h2>
         <ul>
             @foreach (ConversationSummary conversation in _conversations)
             {
                 <li>
                     <button class="link @(conversation.Id == _conversationId ? "current" : null)" disabled="@_busy"
-                            @onclick="() => OpenAsync(conversation.Id)">@conversation.UpdatedAt.ToLocalTime().ToString("d MMM, HH:mm:ss")</button>
+                            @onclick="() => SelectAsync(conversation.Id)">@conversation.UpdatedAt.ToLocalTime().ToString("d MMM, HH:mm:ss")</button>
                 </li>
             }
         </ul>
+        @if (_confirmReset)
+        {
+            <p>Delete every conversation, memory and refund of all customers, and date the orders from today?</p>
+            <button @onclick="ResetAsync" disabled="@_busy">Delete everything</button>
+            <button class="secondary" @onclick="() => _confirmReset = false">Keep</button>
+        }
+        else
+        {
+            <button class="secondary" @onclick="() => _confirmReset = true" disabled="@_busy">Reset demo data</button>
+        }
     </aside>
     <section>
         <div class="scroll"><div class="messages" aria-live="polite">
@@ -36,7 +47,7 @@
             {
                 <div class="message @line.Role"><MessageText Text="@line.Text" /></div>
             }
-            @if (_busy && _messages.LastOrDefault()?.Role != "assistant")
+            @if (_turn is not null && _messages.LastOrDefault()?.Role != "assistant")
             {
                 <div class="message assistant">Thinking…</div>
             }
@@ -52,13 +63,27 @@
                     </ul>
                 </details>
             }
-            @foreach (ToolApprovalRequestContent request in _confirmations)
+            @if (!_busy)
             {
-                <div class="confirm">
-                    <p>Request a refund for order <strong>@Argument(request, "orderNumber")</strong>? Reason: @Argument(request, "reason")</p>
-                    <button @onclick="() => ConfirmAsync(request, true)" disabled="@_busy">Request refund</button>
-                    <button class="secondary" @onclick="() => ConfirmAsync(request, false)" disabled="@_busy">Cancel</button>
-                </div>
+                @foreach (ToolApprovalRequestContent request in _confirmations)
+                {
+                    <div class="confirm">
+                        <p>Request a refund for order <strong>@Argument(request, "orderNumber")</strong>? Reason: @Argument(request, "reason")</p>
+                        @if (_answers.TryGetValue(request.RequestId, out bool confirmed))
+                        {
+                            <p>@(confirmed ? "Confirmed" : "Cancelled"). Answer the other request to continue.</p>
+                        }
+                        else
+                        {
+                            <button @onclick="() => ConfirmAsync(request, true)">Request refund</button>
+                            <button class="secondary" @onclick="() => ConfirmAsync(request, false)">Cancel</button>
+                        }
+                    </div>
+                }
+            }
+            @if (_notice is not null)
+            {
+                <p class="notice" role="status">@_notice</p>
             }
             @if (_error is not null)
             {
@@ -68,6 +93,10 @@
         <form @onsubmit="SendAsync">
             <input @ref="_input" @bind="_text" @bind:event="oninput" aria-label="Message" placeholder="Write a message" autocomplete="off"
                    disabled="@(_busy || _confirmations.Count > 0)" />
+            @if (_turn is not null)
+            {
+                <button type="button" class="secondary" @onclick="() => _turn?.Cancel()">Stop</button>
+            }
             <button type="submit" disabled="@(_busy || _confirmations.Count > 0 || string.IsNullOrWhiteSpace(_text))">Send</button>
         </form>
     </section>
@@ -77,6 +106,7 @@
     private sealed record Line(string Role, string Text);
 
     private readonly List<Line> _messages = [];
+    private readonly Dictionary<string, bool> _answers = [];
     private IReadOnlyList<Customer> _customers = [];
     private IReadOnlyList<ConversationSummary> _conversations = [];
     private IReadOnlyList<ToolApprovalRequestContent> _confirmations = [];
@@ -85,16 +115,20 @@
     private string _conversationId = "";
     private string _text = "";
     private string? _error;
+    private string? _notice;
     private ElementReference _input;
     private bool _focusInput;
     private bool _busy = true;
+    private bool _confirmReset;
+    private bool _disposed;
+    private CancellationTokenSource? _turn;
 
-    protected override async Task OnInitializedAsync()
+    protected override Task OnInitializedAsync() => LoadAsync(async () =>
     {
         _customers = await Store.GetCustomersAsync();
         _customer = _customers[0];
         await OpenLatestAsync();
-    }
+    });
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -106,10 +140,43 @@
         }
     }
 
-    private async Task ChangeCustomerAsync(ChangeEventArgs change)
+    // Leaving the page stops the turn. Nothing of it is stored then, so the model would be working for nobody.
+    public void Dispose()
+    {
+        _disposed = true;
+        _turn?.Cancel();
+    }
+
+    private Task ChangeCustomerAsync(ChangeEventArgs change) => _busy ? Task.CompletedTask : LoadAsync(() =>
     {
         _customer = _customers.Single(customer => customer.Id == (string?)change.Value);
+        return OpenLatestAsync();
+    });
+
+    private Task SelectAsync(string conversationId) => _busy ? Task.CompletedTask : LoadAsync(() => OpenAsync(conversationId));
+
+    private Task ResetAsync() => _busy ? Task.CompletedTask : LoadAsync(async () =>
+    {
+        _confirmReset = false;
+        await Store.ResetAsync();
         await OpenLatestAsync();
+    });
+
+    private async Task LoadAsync(Func<Task> load)
+    {
+        _busy = true;
+        _error = _notice = null;
+        try
+        {
+            await load();
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "Loading failed.");
+            _error = "This could not be loaded. Please try again.";
+        }
+
+        _busy = false;
     }
 
     private async Task OpenLatestAsync()
@@ -118,72 +185,114 @@
         await OpenAsync(_conversations.Count > 0 ? _conversations[0].Id : NewId());
     }
 
-    private async Task OpenAsync(string conversationId)
+    private Task OpenAsync(string conversationId)
     {
-        _busy = true;
         _conversationId = conversationId;
-        _conversation = await SupportConversation.OpenAsync(ChatClient, Store, Refunds, _customer!, conversationId);
-        _error = null;
-        await ShowTranscriptAsync();
-        _busy = false;
+        _conversation = new SupportConversation(ChatClient, Store, Refunds, _customer!, conversationId);
+        return ShowTranscriptAsync();
     }
 
-    private Task SendAsync()
+    // The disabled attributes reach the browser with the next render, so an event can still arrive while a turn runs.
+    private async Task SendAsync()
     {
         string text = _text.Trim();
+        if (_busy || _conversation is not { } conversation || text.Length == 0)
+        {
+            return;
+        }
+
         _text = "";
         _messages.Add(new Line("user", text));
-        return RunAsync(_conversation!.SendAsync(text));
-    }
-
-    private Task ConfirmAsync(ToolApprovalRequestContent request, bool confirmed)
-    {
-        _confirmations = [];
-        return RunAsync(_conversation!.ConfirmAsync(request, confirmed));
-    }
-
-    private async Task RunAsync(IAsyncEnumerable<Microsoft.Agents.AI.AgentResponseUpdate> updates)
-    {
-        _busy = true;
-        _error = null;
-        string reply = "";
-        try
+        await RunAsync(conversation, token => conversation.SendAsync(text, token));
+        if (!conversation.Stored)
         {
-            await foreach (var update in updates)
+            _text = text;
+            if (_confirmations.Count > 0)
             {
-                if (update.Text.Length == 0)
-                {
-                    continue;
-                }
+                _error = "Please answer the request above first.";
+            }
+        }
+    }
 
-                if (reply.Length > 0)
-                {
-                    _messages.RemoveAt(_messages.Count - 1);
-                }
+    private async Task ConfirmAsync(ToolApprovalRequestContent request, bool confirmed)
+    {
+        if (_busy || _conversation is not { } conversation)
+        {
+            return;
+        }
 
-                reply += update.Text;
-                _messages.Add(new Line("assistant", reply));
-                StateHasChanged();
+        _answers[request.RequestId] = confirmed;
+        if (_confirmations.All(pending => _answers.ContainsKey(pending.RequestId)))
+        {
+            await RunAsync(conversation, token => conversation.ConfirmAsync(_answers, token));
+        }
+    }
+
+    /// <summary>Runs a turn and shows what the database holds afterwards.</summary>
+    private async Task RunAsync(
+        SupportConversation conversation, Func<CancellationToken, IAsyncEnumerable<Microsoft.Agents.AI.AgentResponseUpdate>> turn)
+    {
+        string? error = null;
+        _busy = true;
+        _error = _notice = null;
+        using (var stop = new CancellationTokenSource())
+        {
+            _turn = stop;
+            try
+            {
+                string reply = "";
+                await foreach (var update in turn(stop.Token))
+                {
+                    if (update.Text.Length == 0)
+                    {
+                        continue;
+                    }
+
+                    if (reply.Length > 0)
+                    {
+                        _messages.RemoveAt(_messages.Count - 1);
+                    }
+
+                    reply += update.Text;
+                    _messages.Add(new Line("assistant", reply));
+                    StateHasChanged();
+                }
+            }
+            catch (Exception exception) when (stop.IsCancellationRequested)
+            {
+                Logger.LogInformation(exception, "A turn was stopped.");
+            }
+            catch (Exception exception)
+            {
+                Logger.LogError(exception, "A turn failed.");
+                error = "Something went wrong and the reply was not finished. Please try again.";
             }
 
-            await ShowTranscriptAsync();
-            _conversations = await Store.GetConversationsAsync(_customer!.Id);
-        }
-        catch (Exception exception)
-        {
-            Logger.LogError(exception, "A turn failed.");
-            _error = "Something went wrong and the reply was not finished. Please try again.";
+            _turn = null;
         }
 
-        _busy = false;
+        if (_disposed)
+        {
+            return;
+        }
+
+        // Also after a failure: a confirmation it did not answer has to be asked again.
+        await LoadAsync(async () =>
+        {
+            await ShowTranscriptAsync();
+            _conversations = await Store.GetConversationsAsync(_customer!.Id);
+        });
+        _error ??= error;
+        _notice = conversation.ContinuedElsewhere ? "This conversation was also continued in another window. Both are shown here." : null;
         _focusInput = true;
     }
 
     // What is on screen after a turn is what the database holds, the same as after a restart.
     private async Task ShowTranscriptAsync()
     {
+        IReadOnlyList<ChatMessage> transcript = await _conversation!.GetTranscriptAsync();
         _messages.Clear();
-        foreach (ChatMessage message in await _conversation!.GetTranscriptAsync())
+        foreach (ChatMessage message in transcript)
         {
             if (message.Text.Trim() is { Length: > 0 } text && (message.Role == ChatRole.User || message.Role == ChatRole.Assistant))
             {
@@ -191,7 +300,8 @@
             }
         }
 
-        _confirmations = await _conversation.GetPendingConfirmationsAsync();
+        _answers.Clear();
+        _confirmations = SupportConversation.PendingConfirmations(transcript);
     }
 
     private static string NewId() => Guid.NewGuid().ToString("N");

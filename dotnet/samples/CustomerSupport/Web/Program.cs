@@ -27,12 +27,14 @@ builder.Services.AddSingleton<ISupportStore>(services => new MongoSupportStore(
     services.GetRequiredService<IEmbeddingGenerator<string, Embedding<float>>>(),
     new MongoSupportStoreOptions
     {
+        EmbeddingModel = models["Embedding"]!,
         EmbeddingDimensions = models.GetValue<int>("EmbeddingDimensions"),
         MinMemoryScore = models.GetValue<double?>("MinMemoryScore"),
         CheckpointSigningKey = Encoding.UTF8.GetBytes(
             builder.Configuration["Checkpoints:SigningKey"] ?? throw new InvalidOperationException("Set Checkpoints:SigningKey.")),
     }));
-builder.Services.AddSingleton(services => new RefundService(services.GetRequiredService<ISupportStore>()));
+builder.Services.AddSingleton(services => new RefundService(
+    services.GetRequiredService<ISupportStore>(), logger: services.GetRequiredService<ILogger<RefundService>>()));
 builder.Services.AddSingleton<StoreSetup>();
 builder.Services.AddHostedService(static services => services.GetRequiredService<StoreSetup>());
 

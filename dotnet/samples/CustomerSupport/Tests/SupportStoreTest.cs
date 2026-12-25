@@ -20,7 +20,8 @@ public sealed class SupportDatabase(AtlasLocal atlas) : IAsyncLifetime
     }
 
     /// <summary>Opens the store as a restarted process would: only the database is shared with earlier instances.</summary>
-    public MongoSupportStore Reopen() => atlas.OpenStore(_name);
+    public MongoSupportStore Reopen(WordEmbeddings? embeddings = null, string model = "words") =>
+        atlas.OpenStore(_name, embeddings ?? new WordEmbeddings(), model);
 
     /// <summary>The collection itself, as someone with a database tool sees it.</summary>
     public IMongoCollection<BsonDocument> Collection(string name) => atlas.Client.GetDatabase(_name).GetCollection<BsonDocument>(name);
@@ -49,13 +50,16 @@ public abstract class SupportStoreTest(SupportDatabase database) : IClassFixture
 
     protected IMongoCollection<BsonDocument> Collection(string name) => database.Collection(name);
 
-    protected MongoSupportStore Reopen() => database.Reopen();
+    protected MongoSupportStore Reopen(WordEmbeddings? embeddings = null, string model = "words") => database.Reopen(embeddings, model);
 
     /// <summary>A customer no other test has talked to, for tests about conversations and memories.</summary>
     protected static Customer NewCustomer(string name) => new($"c-{Guid.NewGuid():N}", name);
 
-    protected static Task<SupportConversation> OpenAsync(ISupportStore store, IChatClient model, Customer customer, string id) =>
-        SupportConversation.OpenAsync(model, store, new RefundService(store), customer, id);
+    protected static SupportConversation Open(ISupportStore store, IChatClient model, Customer customer, string id) =>
+        new(model, store, new RefundService(store), customer, id);
+
+    protected static FunctionCallContent RefundCall(string callId, string orderNumber) => new(
+        callId, "request_refund", new Dictionary<string, object?> { ["orderNumber"] = orderNumber, ["reason"] = "broken spokes" });
 
     /// <summary>Calls the tool the model is given, and returns what the model would read.</summary>
     protected async Task<string> SearchHelpAsync(string question)

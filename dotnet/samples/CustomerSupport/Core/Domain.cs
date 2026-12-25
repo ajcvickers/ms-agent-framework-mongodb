@@ -21,6 +21,9 @@ public enum RefundStatus
     /// <summary>Saved, but its workflow has not reached a decision or a pause yet.</summary>
     Requested,
     AwaitingApproval,
+
+    /// <summary>Decided, and not paid yet.</summary>
+    Approved,
     Refunded,
     Rejected,
 }
