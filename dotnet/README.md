@@ -637,7 +637,8 @@ var agent = new ChatClientAgent(chatClient, new ChatClientAgentOptions
   `MongoDBRAGResult`.
 - Only `http` and `https` source URLs are shown to the model.
 - A search before a model call also uses the last three things the user said, so a follow-up question finds something. They are
-  kept in the session. `RecentMessageMemoryLimit` changes that.
+  kept in the session. `RecentMessageMemoryLimit` changes that. Of a very long text, such as a pasted log, only the last 4,000
+  characters are searched for.
 - When a search before a model call fails, for any reason, the framework logs it to `loggerFactory` and the agent answers without
   passages. To find a wrong option or index, call a `Validate*` method when the application starts. The log gets the whole
   exception, which can name the server. A failed tool call is reported to the model instead; after a few in a row the run
@@ -695,13 +696,13 @@ MongoDBIndexComparison comparison = await runtime.ValidateIndexAsync();
 Every `Get*`/`List*`/`Validate*` method never mutates MongoDB; only `Create*`/`Ensure*`/`Update*`/`Drop*` do, and only
 when explicitly called -- never from a constructor or a framework lifecycle hook. `Create*` is a strict, non-idempotent
 create-only operation (throws `MongoDBIndexAlreadyExistsException` if the index already exists); `Ensure*` is the
-idempotent reconciliation operation shown above (creates if missing, updates if mismatched) and is what a deployment
-retry loop should call. Both always re-inspect and validate the index's final state after any create/update attempt,
-so a rival concurrent creator winning with an incompatible definition is still caught. Comparison is semantic and
+idempotent operation shown above and is what a deployment retry loop should call: it creates a missing index and never
+changes an existing one, which can have analyzers or fields of its own. An index that does not match is a
+`MongoDBIndexMismatchException` that says what differs; `Update*` replaces its whole definition. Both validate the index
+afterwards, so a rival concurrent creator winning with an incompatible definition is still caught. Comparison is semantic and
 order-insensitive, and distinguishes an actionable mismatch (`MongoDBIndexComparison.Mismatches`) from a merely
 informational compatible difference (`CompatibleDifferences`). A terminal `Failed` build is never automatically
-retried or repaired -- it surfaces immediately as `MongoDBIndexFailedException`, never enters the polling loop, and
-`Ensure*` never treats it as something to auto-update. `WaitUntilReadyAsync`/`Ensure*(waitUntilReady: true)` poll
+retried or repaired -- it surfaces immediately as `MongoDBIndexFailedException` and never enters the polling loop. `WaitUntilReadyAsync`/`Ensure*(waitUntilReady: true)` poll
 with a bounded, cancellable exponential backoff whose per-attempt deadline bounds even a hung underlying call,
 distinguishing the caller's own cancellation from the bounded timeout. A connected identity lacking
 index-management privileges raises `MongoDBIndexPrivilegeException` distinctly from a generic deployment error.

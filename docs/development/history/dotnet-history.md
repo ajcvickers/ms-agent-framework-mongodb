@@ -279,6 +279,10 @@ be a replica set, sharded cluster or `mongos` (a single-node replica set, includ
 additionally needs index-management privileges. Retention is physical expiry while
 `MaxMessages` only bounds model-visible history.
 
+A conversation whose start is cut, by `MaxMessages`, `MaxAge` or expiry, never starts with a tool result whose call was cut, or
+with a confirmation whose request was: a model service that refuses those would refuse every later turn too (R-091). Those messages are
+left out as well, so a load can return fewer than `MaxMessages`, and none when the limit is smaller than one tool exchange.
+
 The .NET payload is not claimed physically interoperable with Python. Observable
 scope, latest-N, ordering, and retry behavior share
 `python/tests/contracts/fixtures/history_contract.json`. The canonical scope

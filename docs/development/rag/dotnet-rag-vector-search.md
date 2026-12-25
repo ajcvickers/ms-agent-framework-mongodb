@@ -93,9 +93,11 @@ reranking. It was 10 for each `TopK` until 2026-12-24 (L-107).
 `Internal.FieldPath`:
 
 - **Id** — resolved with the throwing `FieldPath.Resolve` (a missing ID is a mapping defect, not an optional field)
-  and converted from its BSON type (`String`, `ObjectId`, `Int32`, `Int64`, `Double`) to a `string`; any other BSON
-  type throws `MongoDBMappingException`.
-- **Text** — resolved with `FieldPath.Resolve`; a non-string value throws `MongoDBMappingException`.
+  and converted to a `string`: strings, numbers, `ObjectId` and `Guid` (UUID) as usual, any other type as its JSON. Null is
+  a mapping defect.
+- **Text** — resolved with `FieldPath.Resolve`; a non-string value is a mapping defect.
+- **A document whose id or text cannot be read** is left out with a warning that says how many. If every document found is like
+  that, the field names are probably wrong, and the search throws `MongoDBMappingException`.
 - **Score** — read from the reserved `Internal.FieldPath.ReservedScoreAlias` (`_ragScore`) field and validated by
   `MapScore`: a missing field, a non-numeric BSON type, or a non-finite (`NaN`/`Infinity`) numeric value all throw
   `MongoDBMappingException` rather than silently defaulting to `0.0` — a fabricated score would corrupt result
@@ -169,10 +171,12 @@ Cite the source of each passage you use, with its URL when it has one.
   link that the model puts it in.
 - **What is searched for:** the question and the last three things the user said (`RecentMessageMemoryLimit`), so that a
   follow-up finds something. The framework keeps those three in the session, so a saved session has them. With the
-  tool nothing is kept, because the model writes the search text.
+  tool nothing is kept, because the model writes the search text. Only the last 4,000 characters are searched for: embedding
+  models refuse a very long text, full-text search finds nothing for it, and it would stay among the last three things for three
+  more turns.
 - **Nothing found:** no message, or "Nothing was found." as the tool's result.
 - **A failed search** before a model call is logged to `loggerFactory`, whatever the reason, and the agent answers without
-  passages. That includes a wrong option or index, and a chunk whose text is not a string, so call a `Validate*` method at
+  passages. That includes a wrong option or index, and field names that match no document, so call a `Validate*` method at
   startup. The framework logs the whole exception, which can name the server. A failed tool call is not logged there: the
   model gets "Error: Function failed.", and after a few failures in a row the framework's function calling throws the exception
   out of the run. Cancelling the run cancels the search and is not a failure.

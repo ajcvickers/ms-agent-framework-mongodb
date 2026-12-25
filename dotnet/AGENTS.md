@@ -153,10 +153,8 @@ about a second (use the `MemoryRealServerTestBase` helpers; RAG's equivalents ar
 
 - `updateSearchIndex` on a vector index: rejected on 8.3.2 (code 2, '"mappings" is required'), accepted on 9.0.9 (the
   definition is replaced, the index is BUILDING with `queryable: true` for about 3 s, then READY; the same holds for a
-  search index update on 9.0.9). Five tests branch on `TestServerVersion.AcceptsVectorSearchIndexUpdate` (R-063): Memory
-  `EnsureUpdatesWhenExistingIndexDoesNotMatchDefinition` and `UpdateReplacesDefinitionOfAnExistingIndexOnlyWhenExplicitlyCalled`,
-  RAG `EnsureVectorHandlesAnUpdateOfAStaleIndexAsTheServerAnswersIt` (on 9.x it replaces the post-update listing to prove the
-  re-inspection catches a stale result), `EnsureVectorUpdatesWhenExistingIndexDoesNotMatchDefinition` and
+  search index update on 9.0.9). Two tests branch on `TestServerVersion.AcceptsVectorSearchIndexUpdate` (R-063): Memory
+  `UpdateReplacesDefinitionOfAnExistingIndexOnlyWhenExplicitlyCalled` and RAG
   `UpdateVectorReplacesDefinitionOfAnExistingIndexOnly`. On 8.3.2 they assert the rejection; on 9.x the success path. The
   tests choose the branch from the server version read from `buildInfo`; a `MONGODB_URI` deployment is assumed to accept
   vector updates (real Atlas does), so an Atlas Local older than 9 reached through `MONGODB_URI` would take the success
@@ -168,8 +166,8 @@ about a second (use the `MemoryRealServerTestBase` helpers; RAG's equivalents ar
   `AHitForgetsTheProblemSoALaterDropWarnsAgain` waits until a search finds nothing.
 - A search index with `dynamic: { typeSet: ... }` is FAILED on 9.0.9 unless the type set is defined in `typeSets` (8.3.2
   accepted it): `ValidateSkipsFieldEnumerationForADynamicMappingExpressedAsAnObject` defines it.
-- After an update to a search index the index is BUILDING with `queryable: true` for about 3 s on 9.0.9, and the provider
-  requires READY: `ValidateClearsAPriorCachedSuccessWhenRefreshFindsAnUnverifiableDynamicMapping` waits for READY.
+- After an update to a search index the index is BUILDING with `queryable: true` for about 3 s on 9.0.9, and
+  `ValidateHybridSearchCapabilityAsync` requires READY (a search does not): `ValidateClearsAPriorCachedSuccessWhenRefreshFindsAnUnverifiableDynamicMapping` waits for READY.
 - `$rerank` is rejected (code 40324) on both. 8.3.2 reports a version below 9, so the provider's gate throws before sending
   it; `latest` reports 9.x, so the gate passes on the real version and the aggregate reaches the server.
   `ValidateRerankCapabilityFailsClearlyBelowMongoDB9` replaces `buildInfo` with an 8.x version, so it does not depend on the
@@ -269,8 +267,8 @@ A vulnerable floor fails restore (NuGetAudit, NU1901-NU1904, as errors) and the 
   replace a call's result (`ReplaceResult`, `ReplaceResultFromCall`). It also covers search-index calls
   (`SearchIndexes.<Method>`). `ReplaceResult`/`ReplaceResultFromCall` may substitute only a result the server can't be
   made to produce on demand: an unacknowledged `DeleteResult`, a FAILED or long-BUILDING index listing, an empty
-  "not yet listed"/"vanished" listing for races, a listing that is still stale after a successful search-index update,
-  a READY-but-not-queryable or STALE listing (`MongoDBRAGDiagnoseEmptySearchTests`), an old or unparsable server version
+  "not yet listed"/"vanished" listing for races,
+  a READY-but-not-queryable or STALE listing (`MongoDBRAGDiagnoseEmptySearchTests`, `MongoDBRAGHybridSearchTests`), an old or unparsable server version
   (`Database.RunCommandAsync`, `buildInfo`), or an index definition the server refuses to hold (a malformed shape it
   rejects at create). It never fakes a success, and each use carries a comment naming what
   it simulates. A hook may also alter a call's argument to force a failure that the real driver or server then reports,

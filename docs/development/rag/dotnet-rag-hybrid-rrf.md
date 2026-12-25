@@ -137,6 +137,9 @@ CancellationToken)` seam, mirroring `ValidateSearchIndexAsync`'s
   below). A dynamic Search mapping cannot be statically verified per field, so it is accepted **without** being
   treated as verified.
 - `requireReady` (default `true`) requires both indexes to report queryable/`READY`.
+- The check before a search asks only that both indexes report `queryable: true`, whatever their status, except FAILED (R-067). An
+  index that was changed keeps answering from its old version while the new one is built. The explicit check still says it is
+  not ready, and does not accept the search's cached result.
 - `SearchAsync` now calls this method itself before every `HybridRrf` aggregation (first call validates; a
   successful, fully-field-verified result is cached for `HybridCapabilityValidationCacheDuration` (30 seconds), so a
   query does not pay the extra round trips on every call). It remains additionally callable directly as an
