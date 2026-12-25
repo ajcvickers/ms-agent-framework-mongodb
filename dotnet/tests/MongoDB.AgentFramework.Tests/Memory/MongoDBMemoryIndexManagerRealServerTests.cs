@@ -329,6 +329,8 @@ public sealed class MongoDBMemoryIndexManagerRealServerTests : MemoryRealServerT
             () => manager.EnsureIndexAsync());
 
         Assert.Contains("found type 'search'", exception.Message, StringComparison.OrdinalIgnoreCase);
+        // Replacing the definition would not change the type, so the message must not suggest it.
+        Assert.DoesNotContain("Update", exception.Message, StringComparison.Ordinal);
         Assert.Equal(0, injector.CallCount("SearchIndexes.UpdateAsync"));
         Assert.Equal(0, injector.CallCount("SearchIndexes.CreateOneAsync"));
     }

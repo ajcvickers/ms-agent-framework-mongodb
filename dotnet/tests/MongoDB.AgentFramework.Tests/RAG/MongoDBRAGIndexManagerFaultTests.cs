@@ -10,16 +10,15 @@ namespace MongoDB.AgentFramework.Tests.RAG;
 
 /// <summary>
 /// <see cref="MongoDBRAGIndexManager"/> tests that need a state a real Atlas Local server can't be made to produce on
-/// demand: a rival caller that wins a create race, an index stuck BUILDING or FAILED, a stale listing, a privilege or
+/// demand: a rival caller that wins a create race, an index stuck BUILDING or FAILED, a privilege or
 /// server error, a poll that never returns. Every call goes through a <see cref="FaultInjector"/> over a real collection,
-/// so the real server stays behind every call. The only server state ever replaced is an index listing (BUILDING,
-/// FAILED, stale), and each use says what it simulates.
+/// so the real server stays behind every call. The only server state ever replaced is an index listing (BUILDING or
+/// FAILED), and each use says what it simulates.
 /// </summary>
 /// <remarks>
 /// Differences from the hand-written double these tests used before (the notes on each test add the specifics): a new
 /// index lists at once as PENDING; a rival create must really differ from the manager's definition, because Atlas Local
-/// treats an identical duplicate create as a no-op (a differing one is code 68); Atlas Local before 9 never accepts a vector index
-/// update (R-063); the fake clock only moves between real calls.
+/// treats an identical duplicate create as a no-op (a differing one is code 68); the fake clock only moves between real calls.
 /// </remarks>
 [Trait("Category", "Integration")]
 [Trait("Category", "integration-index-management")]
@@ -269,93 +268,13 @@ public sealed class MongoDBRAGIndexManagerFaultTests : RAGRealServerTestBase
         Assert.Equal(0, injector.CallCount(Update));
     }
 
-    // ---- Update. The server decides what a vector index update does (R-063), so these tests branch on its version.
-    // Atlas Local 8.3.2 (mongot 1.69.0) rejects every vector updateSearchIndex ('Command updateSearchIndex failed:
-    // "mappings" is required.'), so there a vector update that "succeeds but leaves the definition stale" can't happen
-    // and the test proves the rejection surfaces and leaves the index alone. Atlas Local 9.0.9 (mongot 1.80.0) and real
-    // Atlas accept the update, so there the update really happens and the test replaces the post-update listing with the
-    // old definition (as the search index's test below does) to prove the manager's re-inspection catches a stale result.
-
-    [Fact]
-    public async Task EnsureVectorHandlesAnUpdateOfAStaleIndexAsTheServerAnswersIt()
-    {
-        TestServerVersion version = await TestServerVersion.GetAsync();
-        await CreateRealVectorAsync(VectorDef(dimensions: 99));
-        var injector = FaultInjector.Over(Collection);
-        MongoDBRAGIndexManager manager = CreateManager(injector.Collection);
-
-        if (!version.AcceptsVectorSearchIndexUpdate)
-        {
-            // Observed on Atlas Local 8.3.2: the server rejects the update, and the manager reports it.
-            MongoDBPersistenceException exception =
-                await Assert.ThrowsAsync<MongoDBPersistenceException>(() => manager.EnsureVectorSearchIndexAsync());
-
-            Assert.IsAssignableFrom<MongoException>(exception.InnerException);
-            Assert.Equal(1, injector.CallCount(Update));
-            Assert.Equal(0, injector.CallCount(Create));
-            Assert.Contains("99", (await RealIndexAsync(VectorName))["latestDefinition"].ToJson());
-            return;
-        }
-
-        // Observed on Atlas Local 9.0.9: the update succeeds. Call 2 of the listing (the manager's re-inspection after the
-        // update) is given the old definition again, as if the update had not taken effect: a real listing shows the new
-        // one at once, so a stale result can't be produced on demand.
-        injector.ReplaceResult(List, 2, Listing(RAGIndexDocuments.ValidVectorIndex(VectorName, "embedding", 99)));
-
-        MongoDBIndexMismatchException mismatch =
-            await Assert.ThrowsAsync<MongoDBIndexMismatchException>(() => manager.EnsureVectorSearchIndexAsync());
-
-        Assert.Contains("99", mismatch.Message);
-        Assert.Equal(1, injector.CallCount(Update));
-        Assert.Equal(0, injector.CallCount(Create));
-        // The update really happened (it is the listing that was replaced): the real index now has the manager's 3 dimensions.
-        BsonDocument listed = await WaitForRealIndexAsync(VectorName, status: "READY");
-        Assert.Equal(3, listed["latestDefinition"]["fields"][0]["numDimensions"].ToInt32());
-    }
-
-    /// <summary>Polls the real listing until <paramref name="name"/> reports <paramref name="status"/>; bounded.</summary>
-    private async Task<BsonDocument> WaitForRealIndexAsync(string name, string status)
-    {
-        DateTime stop = DateTime.UtcNow + IndexDeadline;
-        while (true)
-        {
-            BsonDocument? index = (await RAGSearchHelpers.ListIndexesAsync(Collection)).FirstOrDefault(i => i["name"] == name);
-            if (index is not null && index["status"] == status)
-            {
-                return index;
-            }
-
-            Assert.True(DateTime.UtcNow < stop, $"Search index '{name}' did not reach {status} within {IndexDeadline.TotalSeconds:0} s.");
-            await Task.Delay(TimeSpan.FromMilliseconds(250));
-        }
-    }
-
-    [Fact]
-    public async Task EnsureSearchThrowsMismatchWhenTheIndexStillDoesNotMatchAfterUpdating()
-    {
-        await CreateRealSearchAsync(FieldMappings(("other_text", "string")));
-        var injector = FaultInjector.Over(Collection);
-        // Simulates a stale listing: call 1 (the lookup) is real and sees the stale definition, the real update then
-        // succeeds, and call 2 (the re-inspection) is given the old definition again, as if the update had not taken
-        // effect. The server's own listing would show the new definition, so this can't be produced on demand.
-        injector.ReplaceResult(List, 2, Listing(RAGIndexDocuments.ValidSearchIndex(SearchName, textFieldNames: ["other_text"])));
-        MongoDBRAGIndexManager manager = CreateManager(injector.Collection, vector: false, search: true);
-
-        await Assert.ThrowsAsync<MongoDBIndexMismatchException>(() => manager.EnsureSearchIndexAsync());
-
-        Assert.Equal(1, injector.CallCount(Update));
-        Assert.Equal(0, injector.CallCount(Create));
-        // The update really happened (it is the listing that was replaced): the real index now maps the manager's field.
-        Assert.Contains("\"text\"", (await RealIndexAsync(SearchName))["latestDefinition"].ToJson());
-    }
-
     // ---- Wrong index type: a real index of the other type under the same name (Atlas Local allows it).
 
     [Fact]
     public async Task EnsureVectorThrowsMismatchForWrongIndexTypeWithoutAttemptingUpdate()
     {
         // An existing index of the wrong type ("search" instead of the expected "vectorSearch") must never be
-        // treated as something Ensure can automatically reconcile via UpdateAsync.
+        // updated by Ensure.
         await CreateRealSearchAsync(new BsonDocument("dynamic", true), VectorName);
         var injector = FaultInjector.Over(Collection);
         MongoDBRAGIndexManager manager = CreateManager(injector.Collection);
@@ -364,6 +283,8 @@ public sealed class MongoDBRAGIndexManagerFaultTests : RAGRealServerTestBase
             () => manager.EnsureVectorSearchIndexAsync());
 
         Assert.Contains("found type 'search'", exception.Message, StringComparison.OrdinalIgnoreCase);
+        // Replacing the definition would not change the type, so the message must not suggest it.
+        Assert.DoesNotContain("Update", exception.Message, StringComparison.Ordinal);
         Assert.Equal(0, injector.CallCount(Update));
         Assert.Equal(0, injector.CallCount(Create));
     }
@@ -372,7 +293,7 @@ public sealed class MongoDBRAGIndexManagerFaultTests : RAGRealServerTestBase
     public async Task EnsureSearchThrowsMismatchForWrongIndexTypeWithoutAttemptingUpdate()
     {
         // An existing index of the wrong type ("vectorSearch" instead of the expected "search") must never be
-        // treated as something Ensure can automatically reconcile via UpdateAsync.
+        // updated by Ensure.
         await Collection.SearchIndexes.CreateOneAsync(new CreateSearchIndexModel(
             SearchName,
             SearchIndexType.VectorSearch,
@@ -385,6 +306,8 @@ public sealed class MongoDBRAGIndexManagerFaultTests : RAGRealServerTestBase
             () => manager.EnsureSearchIndexAsync());
 
         Assert.Contains("found type 'vectorsearch'", exception.Message, StringComparison.OrdinalIgnoreCase);
+        // Replacing the definition would not change the type, so the message must not suggest it.
+        Assert.DoesNotContain("Update", exception.Message, StringComparison.Ordinal);
         Assert.Equal(0, injector.CallCount(Update));
         Assert.Equal(0, injector.CallCount(Create));
     }
@@ -478,12 +401,12 @@ public sealed class MongoDBRAGIndexManagerFaultTests : RAGRealServerTestBase
         await CreateRealVectorAsync();
         await CreateRealSearchAsync();
         var injector = FaultInjector.Over(Collection);
-        // Calls 1 and 2 (the vector index's lookup and re-inspection) are real. Calls 3 and 4 simulate the vector index
-        // BUILDING for two polls, call 5 is real (READY). From call 6 on the search index is simulated BUILDING for ever:
+        // Call 1 (the vector index's lookup) is real. Calls 2 and 3 simulate the vector index
+        // BUILDING for two polls, call 4 is real (READY). From call 5 on the search index is simulated BUILDING for ever:
         // the real one is queryable, and the server can't be held in a BUILDING state for a chosen time.
+        injector.ReplaceResult(List, 2, Listing(BuildingVector()));
         injector.ReplaceResult(List, 3, Listing(BuildingVector()));
-        injector.ReplaceResult(List, 4, Listing(BuildingVector()));
-        injector.ReplaceResultFromCall(List, 6, Listing(BuildingSearch()));
+        injector.ReplaceResultFromCall(List, 5, Listing(BuildingSearch()));
         var clock = new ObservedClock();
         MongoDBRAGIndexManager manager = CreateManager(injector.Collection, search: true);
         manager.TimeProvider = clock;
@@ -510,8 +433,8 @@ public sealed class MongoDBRAGIndexManagerFaultTests : RAGRealServerTestBase
         // The search index was actually polled with the remaining budget (the last NotReady is the inner exception); the
         // "budget already exhausted" branch would carry a plain TimeoutException instead.
         Assert.IsAssignableFrom<MongoDBIndexNotReadyException>(exception.InnerException);
-        // 5 inspections for the vector index and its wait, 2 for the search lookup, then exactly one search poll.
-        Assert.Equal(8, injector.CallCount(List));
+        // 4 inspections for the vector index and its wait, 1 for the search lookup, then exactly one search poll.
+        Assert.Equal(6, injector.CallCount(List));
         Assert.Equal(0, injector.CallCount(Create));
         Assert.Equal(0, injector.CallCount(Update));
     }
@@ -844,14 +767,14 @@ public sealed class MongoDBRAGIndexManagerFaultTests : RAGRealServerTestBase
     [Fact(Timeout = 60_000)]
     public async Task EnsureHybridReportsTheSharedDeadlineAsExhaustedWhenTheVectorWaitUsedTheWholeBudget()
     {
-        // The vector index exists and is queryable, so its wait succeeds on the first poll (listing calls 1 and 2 are the lookup and re-inspection, call 3 the poll). The
+        // The vector index exists and is queryable, so its wait succeeds on the first poll (listing call 1 is the lookup, call 2 the poll). The
         // clock reads one hour later from then on: the vector wait consumed the whole 30 s shared budget, so the search index
         // is never inspected and the manager must report the exhausted deadline (a plain TimeoutException context), not poll.
         await CreateRealVectorAsync();
         var clock = new LeapingClock();
         var injector = FaultInjector.Over(Collection);
         // The leap is set after the real polling listing has completed, so no real call is in flight while the clock moves.
-        injector.OnCallCompleted(List, 3, () =>
+        injector.OnCallCompleted(List, 2, () =>
         {
             clock.Leap(TimeSpan.FromHours(1));
             return Task.CompletedTask;
@@ -866,8 +789,8 @@ public sealed class MongoDBRAGIndexManagerFaultTests : RAGRealServerTestBase
         Assert.Contains(SearchName, exception.Message);
         Assert.Contains("already exhausted", exception.Message);
         Assert.IsType<TimeoutException>(exception.InnerException);
-        // Only the vector index was inspected (lookup, re-inspection, wait poll); the search index was never touched.
-        Assert.Equal(3, injector.CallCount(List));
+        // Only the vector index was inspected (lookup, wait poll); the search index was never touched.
+        Assert.Equal(2, injector.CallCount(List));
         Assert.Equal(0, injector.CallCount(Create));
         Assert.Equal(0, injector.CallCount(Update));
         Assert.DoesNotContain(await RAGSearchHelpers.ListIndexesAsync(Collection), index => index["name"] == SearchName);

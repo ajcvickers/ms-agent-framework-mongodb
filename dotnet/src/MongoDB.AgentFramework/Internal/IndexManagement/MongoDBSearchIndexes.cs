@@ -229,31 +229,30 @@ internal static class MongoDBSearchIndexes
     }
 
     /// <summary>
-    /// The explicit reconciliation operation (docs/spec/features/index-management.md's <c>ensure expected
-    /// definition</c>): creates the index if missing (and its collection, see <see cref="CreateAsync"/>), or updates it if <paramref name="canReconcile"/> reports the
-    /// existing index is safe to automatically reconcile and <paramref name="isCompatible"/> reports it does not
-    /// match. An existing index <paramref name="canReconcile"/> reports as <em>not</em> safe to reconcile (a
-    /// terminal <c>Failed</c> build, or an index of the wrong type -- see <see cref="CanReconcile"/>) is never
-    /// touched by an automatic create/update here: the state machine requires repairing either to be an explicit,
-    /// separate operation (<c>Drop*</c> then <c>Create*</c>, or <c>Update*</c>), never something Ensure silently
-    /// attempts on the caller's behalf (see <see cref="MongoDBIndexFailedException"/>). After any create/update
-    /// attempt -- including a create that raced a concurrent caller to an "already exists" no-op, and including
-    /// leaving a blocked index untouched -- this always re-inspects the index and calls
-    /// <paramref name="validateFinal"/> on its final state before returning it, regardless of whether the caller
-    /// will additionally poll for readiness, so a rival concurrent caller having created an incompatible
-    /// definition (or a pre-existing Failed/wrong-type index) is still caught rather than silently accepted or
-    /// auto-repaired.
+    /// Creates the index if it is missing (and its collection, see <see cref="CreateAsync"/>), and then validates whatever
+    /// is there: an index that existed, the new one, or one that another caller created first. It never changes an existing
+    /// index. That index can have settings this package does not know (analyzers, more fields, quantization), and an update
+    /// replaces the whole definition, so changing one stays the caller's decision.
     /// </summary>
+    /// <param name="collection">The collection the index belongs to.</param>
+    /// <param name="indexName">The index name.</param>
+    /// <param name="type">The type of a created index.</param>
+    /// <param name="definitionDocument">The definition of a created index.</param>
+    /// <param name="checkIndexType">Returns the index's type when it is not the expected one, otherwise null.</param>
+    /// <param name="validateFinal">Throws when the index does not match or its build failed.</param>
+    /// <param name="updateMethod">The public method that replaces the definition, for the message about an index that differs.</param>
+    /// <param name="mapCreateException">Maps a failed create.</param>
+    /// <param name="mapInspectionException">Maps a failed listing.</param>
+    /// <param name="cancellationToken">Cancels the calls.</param>
     public static async Task<BsonDocument> EnsureAsync(
         IMongoCollection<BsonDocument> collection,
         string indexName,
         SearchIndexType type,
         BsonDocument definitionDocument,
-        Func<BsonDocument, bool> canReconcile,
-        Func<BsonDocument, bool> isCompatible,
+        Func<BsonDocument, string?> checkIndexType,
         Action<BsonDocument> validateFinal,
+        string updateMethod,
         Func<MongoException, Exception> mapCreateException,
-        Func<MongoException, Exception> mapUpdateException,
         Func<MongoException, Exception> mapInspectionException,
         CancellationToken cancellationToken)
     {
@@ -267,30 +266,23 @@ internal static class MongoDBSearchIndexes
                 new CreateSearchIndexModel(indexName, type, definitionDocument),
                 mapCreateException,
                 cancellationToken).ConfigureAwait(false);
-        }
-        else if (canReconcile(index) && !isCompatible(index))
-        {
-            await UpdateAsync(manager, indexName, definitionDocument, mapUpdateException, cancellationToken)
+            index = await RequireReinspectedAsync(manager, indexName, mapInspectionException, cancellationToken)
                 .ConfigureAwait(false);
         }
 
-        BsonDocument finalIndex = await RequireReinspectedAsync(
-            manager, indexName, mapInspectionException, cancellationToken).ConfigureAwait(false);
-        validateFinal(finalIndex);
-        return finalIndex;
-    }
+        try
+        {
+            validateFinal(index);
+        }
+        catch (MongoDBIndexMismatchException exception) when (checkIndexType(index) is null)
+        {
+            throw new MongoDBIndexMismatchException(
+                $"{exception.Message.TrimEnd('.')}. An existing index is never changed here, because it may have settings of its own: " +
+                $"change it yourself, or call {updateMethod} to replace its whole definition.");
+        }
 
-    /// <summary>
-    /// Whether an existing, already-inspected index is in a state <see cref="EnsureAsync"/> may safely reconcile
-    /// automatically: it must report the expected index type (<paramref name="checkIndexType"/> returning
-    /// <see langword="null"/>) and must not be in a terminal <see cref="MongoDBIndexStatus.Failed"/> build state.
-    /// Both a wrong-type index and a Failed index are always left untouched by Ensure's automatic create/update --
-    /// inspecting whether the *definition* happens to still match is irrelevant for either, since neither will
-    /// ever become ready on its own and both require an explicit, separate repair (drop and recreate, or an
-    /// explicit update) rather than an automatic one performed on the caller's behalf.
-    /// </summary>
-    public static bool CanReconcile(BsonDocument index, Func<BsonDocument, string?> checkIndexType) =>
-        checkIndexType(index) is null && Classify(index) != MongoDBIndexStatus.Failed;
+        return index;
+    }
 
     /// <summary>Re-finds an index that a create/update attempt was just made against, failing actionably if it vanished.</summary>
     private static async Task<BsonDocument> RequireReinspectedAsync(
