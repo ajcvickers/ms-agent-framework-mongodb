@@ -33,6 +33,9 @@ Chosen option: "Fail open for operational errors only in agent hooks." Public se
 through the framework's `TextSearchProvider`, which logs every error except cancellation and goes on without passages. Direct
 searches and validation still throw.
 
+**.NET (2026-12-25, L-108):** in the Memory hooks, an embedding model that times out and stored memories that cannot be read are
+operational errors. A cancellation is only what the caller's token asked for.
+
 ### Consequences
 
 - Good, because transient retrieval failures need not prevent model invocation.

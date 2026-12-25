@@ -24,8 +24,8 @@ establish a public API compatibility baseline in the SemVer sense -- see
   `MongoDBChatHistoryProviderOptions`, `UserId` and `TenantId` on `MongoDBAgentSessionStoreOptions`, the session ids that
   methods took, and the state factory that `MongoDBMemoryProvider` constructors took (now
   `MongoDBMemoryProviderOptions.StateFactory`, for scopes other than the default ones). An existing database needs its
-  indexes updated: Memory's has a new filter field, `tenant_id` (use `MongoDBMemoryIndexManager.EnsureIndexAsync`, or drop and
-  create the index; `EnsureVectorSearchIndexAsync` reports the old one as a mismatch), and the Session Store has a new index
+  indexes updated: Memory's has a new filter field, `tenant_id` (use `MongoDBMemoryIndexManager.UpdateIndexAsync`, or drop and
+  create the index; the `Ensure*` methods report the old one as a mismatch), and the Session Store has a new index
   (`EnsureIndexesAsync` creates it).
 - `MongoDBMemoryProvider` (`AIContextProvider`) and `MongoDBMemoryIndexManager`
   for scoped semantic conversation recall over MongoDB Vector Search.
@@ -110,6 +110,18 @@ establish a public API compatibility baseline in the SemVer sense -- see
   `dotnet-agent-framework-compatibility.yml`.
 
 ### Changed
+
+- The `Ensure*` methods of `MongoDBMemoryIndexManager` and `MongoDBRAGIndexManager` never change an existing index. One that
+  does not match is a `MongoDBIndexMismatchException` that says what differs; call an `Update*` method to replace it. They
+  used to replace its whole definition, with any analyzer or fields of its own.
+- When `MaxMessages`, `MaxAge` or expiry cuts a conversation, `MongoDBChatHistoryProvider` no longer returns a start that
+  a model service may refuse: a tool result without its call, or a confirmation without its request.
+- An embedding model that times out no longer fails the agent run as a cancellation: it is a `MongoDBEmbeddingException`.
+- Memory and RAG leave out a stored document they cannot read, with a warning, instead of failing the search. A search that
+  finds nothing else still throws `MongoDBMappingException`. RAG accepts ids of any type but null, `Guid` included.
+- Memory does not recall expired memories, and its warnings about a failed recall or save name the cause.
+- Of a very long text, `MongoDBRAGProvider.CreateTextSearchProvider` searches for the last 4,000 characters.
+- Hybrid searches keep working while one of their indexes is being rebuilt.
 
 - Target frameworks are now `net11.0`, `net10.0`, `net8.0` and `net472`; the
   `net9.0` target is dropped (.NET 9 is out of support). Apps on .NET 9 use

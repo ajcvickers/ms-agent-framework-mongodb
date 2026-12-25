@@ -62,7 +62,7 @@ these are the specification's explicitly distinct **create** / **update** /
 | `GetIndexAsync` / `GetVectorSearchIndexAsync` / `GetSearchIndexAsync` | No | `null` if the named index does not exist. |
 | `ValidateIndexAsync` / `ValidateVectorSearchIndexAsync` / `ValidateSearchIndexAsync` / `ValidateHybridAsync` | No | Read-only comparison; see below. |
 | `CreateIndexAsync` / `CreateVectorSearchIndexAsync` / `CreateSearchIndexAsync` / `CreateHybridAsync` | Yes, explicit | **Create-only**: throws `MongoDBIndexAlreadyExistsException` if the index already exists (checked both before the driver call and again if a concurrent creator wins the create race). |
-| `EnsureIndexAsync` / `EnsureVectorSearchIndexAsync` / `EnsureSearchIndexAsync` / `EnsureHybridAsync` | Yes, explicit | **Reconciliation**: creates if missing (creating the collection too if the server reports it missing), updates if an existing index does not match the definition, then optionally waits. Idempotent under concurrent callers. |
+| `EnsureIndexAsync` / `EnsureVectorSearchIndexAsync` / `EnsureSearchIndexAsync` / `EnsureHybridAsync` | Yes, explicit | Creates if missing (creating the collection too if the server reports it missing), then optionally waits. **Never changes an existing index**: one that does not match throws `MongoDBIndexMismatchException`, which says what differs. Idempotent under concurrent callers. |
 | `UpdateIndexAsync` / `UpdateVectorSearchIndexAsync` / `UpdateSearchIndexAsync` | Yes, explicit | Replaces an *existing* index's definition; a missing index is an error, never silently created. |
 | `WaitUntilReadyAsync` / `WaitUntilVectorSearchIndexReadyAsync` / `WaitUntilSearchIndexReadyAsync` | No | Polls only; never creates. |
 | `DropIndexAsync` / `DropVectorSearchIndexAsync` / `DropSearchIndexAsync` | Yes, explicit | Already-absent is a successful no-op. |
@@ -79,17 +79,18 @@ hook, or a provider's direct retrieval/storage path.
 when something was already there (`MongoDBIndexAlreadyExistsException`)
 rather than silently proceeding, whether that was discovered by a pre-check
 or by the driver call itself racing a concurrent creator. `EnsureIndexAsync`
-is the opposite: it is the idempotent reconciliation operation a deployment
-retry loop should call -- missing becomes created, mismatched becomes
-updated, and an existing compatible index is left alone.
+is the idempotent operation a deployment retry loop should call: a missing
+index is created, and an existing one is checked and left alone.
 
-Regardless of which branch ran (create, update, or neither), and regardless
-of `waitUntilReady`, both operations **always re-inspect the index and
-validate its final state before returning**. This closes a race a
-same-attempt validation would miss: if a rival concurrent caller won the
-create race with an *incompatible* definition, the mandatory re-inspection
-still catches it as `MongoDBIndexMismatchException` rather than silently
-accepting whatever the race left behind.
+`Ensure*` never updates (R-096). An update replaces the whole definition, and
+an existing index can have settings that this package does not know: an
+analyzer, more fields, quantization. An index that lacks something needed is
+a `MongoDBIndexMismatchException` that lists the differences; change the index
+yourself, or call `Update*` to replace its definition with this package's.
+
+Both operations validate what is there before returning, whatever
+`waitUntilReady` says, and re-inspect after a create. So an index that another
+caller created first with an *incompatible* definition is caught.
 
 ### Failed builds are never automatically retried or repaired
 
@@ -97,9 +98,7 @@ A `status: "FAILED"` index is a terminal, non-transient outcome. Both
 `Validate*`'s final check and `BoundedExponentialPolling`'s `isTransient`
 predicate treat it as immediately actionable: `WaitUntilReadyAsync` throws
 `MongoDBIndexFailedException` after exactly one inspection, never entering
-the retry loop, and `EnsureIndexAsync` never attempts an automatic update
-merely because the existing (failed) index's *definition* still matches --
-repairing a failed build is always an explicit, separate operation
+the retry loop. Repairing a failed build is always an explicit, separate operation
 (`Drop*` then `Create*`, or `Update*`).
 
 
@@ -221,10 +220,6 @@ example the last `MongoDBIndexNotReadyException`) as `MongoDBTimeoutException`'s
 inner exception rather than replacing it with a generic, less useful
 `TimeoutException`.
 
-`EnsureIndexAsync`/`EnsureVectorSearchIndexAsync`/`EnsureSearchIndexAsync` is
-the reconciliation operation: it updates a mismatched existing definition
-automatically (see "Create vs. Ensure" above) -- callers that want a
-non-reconciling, fail-if-different check should use `Validate*` instead.
 `Ensure*` is idempotent under concurrent callers: `MongoDBSearchIndexes.CreateAsync`
 treats a concurrent creator having already created the identically named
 index (server error 68) as a successful no-op rather than surfacing an
@@ -287,8 +282,7 @@ constructor and ownership tests. Atlas Local 8.3.2 rejects `updateSearchIndex` f
 a vector index and 9.0.9 accepts it, so the Memory update tests branch on the
 server version: on 8.3.2 they assert the manager's request and the server's
 rejection, on 9.x the request, the replaced definition in the listing and a
-READY index; the re-validation after a *successful* update that left the
-definition stale is not covered for Memory. Concurrent `Ensure` has a test
+READY index. Concurrent `Ensure` has a test
 (`ConcurrentEnsureCallsAllSucceedWithExactlyOneWinningCreate`): on Atlas Local
 the loser of overlapping creates of the same index gets "duplicate index names
 for the same collection", which the helper now recognises as already-exists
@@ -298,14 +292,12 @@ for the same collection", which the helper now recognises as already-exists
 server double left is `RAG/RerankDoubles.cs`, for `$rerank`, which Atlas Local
 rejects. They cover every operation's missing/present/mismatch/compatible-difference/
 not-ready/failed paths, `Create*`'s non-idempotent already-exists behavior
-(both pre-check and create-race), `Ensure*`'s update-on-mismatch and
-mandatory post-attempt re-validation for the Search index (including a rival
-concurrent creator winning with an *incompatible* definition; Atlas Local
-8.3.2 rejects a vector-index update and 9.0.9 accepts it, R-063, so for the vector
-index the update tests branch on the server version: the request and the server's
-rejection on 8.3.2, the request, the replaced definition and a READY index on
-9.x, and the re-inspection after a *successful* vector update that left the
-definition stale is tested on 9.x by replacing the post-update listing), a terminal `Failed` index never
+(both pre-check and create-race), `Ensure*` leaving an existing index alone,
+matching or not, and catching a rival concurrent creator that wins with an
+*incompatible* definition, `Update*` (Atlas Local 8.3.2 rejects a vector-index
+update and 9.0.9 accepts it, R-063, so the vector update tests branch on the
+server version: the request and the server's rejection on 8.3.2, the request,
+the replaced definition and a READY index on 9.x), a terminal `Failed` index never
 being polled/retried (asserted via the attempt counters equaling one),
 privilege-vs-capability error distinction, idempotent concurrent
 `Ensure`/`Drop` under real `Task.WhenAll` races, and `WaitUntilReadyAsync`

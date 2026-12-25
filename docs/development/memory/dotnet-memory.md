@@ -222,10 +222,16 @@ need a persisted position and content comparison that Memory does not otherwise 
 
 Direct store, search, deletion, listing, validation, and provisioning preserve
 driver failures as inner exceptions in stable integration categories.
-Cancellation and configuration/mapping/index failures are never suppressed.
+Cancellation and configuration/index failures are never suppressed.
 At the framework boundary, operational retrieval and embedding failures return
-empty additional context with content-free logging. Operational persistence
-fails open by default; `PersistenceFailFast` propagates it.
+empty additional context. Operational persistence
+fails open by default; `PersistenceFailFast` propagates it. The warning names the exception types and
+the server's error code, never a message.
+An embedding model whose own timeout passes also throws `OperationCanceledException`. Unless the caller's token is
+cancelled, that is an embedding failure (`MongoDBEmbeddingException`), not a cancellation.
+A stored memory that cannot be read (a role other than user or assistant, or no text) is left out of a search with a warning. If
+nothing else was found, a direct search throws `MongoDBMappingException`, and an agent run goes on without memories.
+A search also skips memories that have expired but are still there.
 A deployment that can't be reached counts as operational: the driver reports a failed server
 selection as a `TimeoutException`, which is translated like a `MongoException`. The driver waits up to
 its server selection timeout (30 seconds by default) first, so set `RetrievalTimeout` and

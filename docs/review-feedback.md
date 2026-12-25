@@ -117,6 +117,14 @@ Optional: a line or two, only if the title isn't enough.
 | [R-088](#r-088-abandoned-direct-saves-stay-in-memory) | Abandoned direct saves stay in memory | minor |
 | [R-089](#r-089-an-old-session-version-matches-after-a-delete) | An old session version matches after a delete | minor |
 | [R-090](#r-090-index-setup-blames-the-deployment-while-the-search-service-is-starting) | Index setup blames the deployment while the search service is starting | minor |
+| [R-091](#r-091-a-shortened-conversation-can-start-with-a-tool-result) | A shortened conversation can start with a tool result | major |
+| [R-092](#r-092-an-embedding-timeout-ends-the-agent-run) | An embedding timeout ends the agent run | major |
+| [R-093](#r-093-one-unreadable-document-fails-every-search-that-finds-it) | One unreadable document fails every search that finds it | major |
+| [R-094](#r-094-memory-failures-are-logged-without-a-cause) | Memory failures are logged without a cause | minor |
+| [R-095](#r-095-expired-memories-are-recalled-until-the-ttl-index-deletes-them) | Expired memories are recalled until the TTL index deletes them | minor |
+| [R-096](#r-096-ensure-replaces-an-index-that-differs) | Ensure replaces an index that differs | major |
+| [R-097](#r-097-a-very-long-message-switches-rag-off-for-several-turns) | A very long message switches RAG off for several turns | minor |
+| [R-098](#r-098-session-and-checkpoint-filters-leave-out-the-shard-key) | Session and checkpoint filters leave out the shard key | minor |
 
 ## Cross-cutting
 
@@ -259,6 +267,38 @@ context.
 
 No extraction, consolidation or replacement of stale facts. The spec chooses this but gives no reason.
 
+### R-092: An embedding timeout ends the agent run
+
+**Severity:** major
+
+`HttpClient` reports its own timeout as a `TaskCanceledException`. Memory and RAG rethrew every `OperationCanceledException`, and so does the framework, so a slow embedding model failed the run instead of being skipped. Reproduced.
+
+**Resolved 2026-12-25 (L-108):** it is a cancellation only when the caller's token is cancelled, and otherwise a `MongoDBEmbeddingException`.
+
+### R-093: One unreadable document fails every search that finds it
+
+**Severity:** major
+
+A memory with another role or without text, and a RAG chunk without text in the configured field, failed the whole search, and in Memory the agent run. Reproduced for Memory. A `Guid` id made every RAG document unreadable.
+
+**Resolved 2026-12-25 (L-108):** the document is left out with a warning. If all are unreadable, the search still throws, because then the configuration is probably wrong. RAG ids of any type but null are accepted.
+
+### R-094: Memory failures are logged without a cause
+
+**Severity:** minor
+
+The warning said only that retrieval or persistence failed.
+
+**Resolved 2026-12-25 (L-108):** it names the exception types and the server's error code, but no message.
+
+### R-095: Expired memories are recalled until the TTL index deletes them
+
+**Severity:** minor
+
+The TTL monitor runs once a minute, and an application may not have created the index at all.
+
+**Resolved 2026-12-25 (L-108):** a search skips them. They still take up places among the results until they are deleted.
+
 ## Chat history
 
 ### R-015: Chat History ignores AgentSession
@@ -369,6 +409,14 @@ Found by an external review (L-060). `MongoDBChatHistoryProvider.EnsureIndexesAs
 **Resolved 2026-12-14 (L-061):** both catch `MongoException or TimeoutException` and map to `MongoDBPersistenceException` and
 `MongoDBRetrievalException`, with a Docker-free test over `LazyCollection`.
 
+### R-091: A shortened conversation can start with a tool result
+
+**Severity:** major
+
+`MaxMessages`, `MaxAge` and expiry cut between any two messages, so a load can start with a tool result whose call was cut off, or with a confirmation whose request was. Reproduced. OpenAI-style model services are reported to refuse such a request (not checked here); a failed turn stores nothing, so every later turn would fail as well.
+
+**Resolved 2026-12-25 (L-108):** such messages are left out at the start. A complete conversation is returned as stored.
+
 ## RAG (vector, full-text, hybrid)
 
 ### R-026: RAG injects results as Tool-role messages
@@ -415,6 +463,9 @@ rejection always gets the reranking message, which is false for HybridRrf. No te
 while `DiagnoseEmptySearch` (Memory and RAG) judges the same index by its `queryable` flag and calls it healthy. A STALE index still answers queries. Decide which is right (a stale but queryable index
 probably should not block Hybrid searches) and make the two agree; untested either way.
 
+**Resolved 2026-12-25 (L-108):** a Hybrid search needs only `queryable: true`. Checked on Atlas Local 9.0.9: after a Search index was updated, it was BUILDING and queryable for about 3 seconds, every Hybrid search
+in that time was refused, and with the change they all work. The explicit `Validate*` call still requires READY.
+
 ### R-068: RAG citation URLs have no scheme allow-list
 
 **Severity:** minor
@@ -424,6 +475,14 @@ citation `Url`, and on Unix a rooted path like `/docs/a` parses as `file:///docs
 unsafe scheme. Decide whether to allow only `http` and `https` (and what to do with the rest: drop the URL, keep the title). Untested for invalid values other than "not a url".
 
 **Resolved 2026-12-24 (L-105):** only `http` and `https` URLs reach the model; the source name stays. `SearchAsync` returns the stored value.
+
+### R-097: A very long message switches RAG off for several turns
+
+**Severity:** minor
+
+The search before a model call embeds the whole text. A pasted log is too long for an embedding model, and in a test a full-text search for 20,000 words found nothing. The framework keeps the last three user messages for the search, so the next turns fail too.
+
+**Resolved 2026-12-25 (L-108):** the last 4,000 characters are searched for. `SearchAsync` takes any length.
 
 ## Session and checkpoint persistence
 
@@ -642,6 +701,14 @@ that never changes the result. Default off, so no extra call. Memory only (RAG h
 **RAG resolved 2026-12-15 (L-074):** `MongoDBRAGProviderOptions.DiagnoseEmptySearch`, the same option for the RAG modes (the index or indexes the mode queries, separate state per index kind, the Hybrid pre-check
 already throws for a missing or not-ready index so the diagnosis covers a regression inside its cache window).
 
+### R-098: Session and checkpoint filters leave out the shard key
+
+**Severity:** minor
+
+Read in the code, not run on a sharded cluster. The unique indexes allow only a shard key that starts with their first fields, but session reads and writes filtered on `_id` and the identity without `scope_discriminator`, and the checkpoint counter on `_id` only. Such a query goes to every shard, and before MongoDB 7.1 an upsert like the counter's is refused.
+
+**Resolved 2026-12-25 (L-108):** the filters carry those fields, as History's do. Not run on a sharded cluster.
+
 ## Index management
 
 ### R-017: Memory provider has an index-creation method
@@ -676,6 +743,14 @@ On a new database `MongoDBMemoryProvider.EnsureVectorSearchIndexAsync` throws `M
 The Memory and RAG index managers and the RAG `Validate*` methods translate only `MongoException` (`MongoDBSearchIndexes`, `RequireServerVersionAsync`), so when no server can be reached the driver's `TimeoutException` escapes, not one of the package's exceptions. These are setup calls that should fail, so only the type is wrong. Found with R-077; read in the code, not reproduced.
 
 **Resolved 2026-12-23 (L-097):** a new public `MongoDBConnectionException`, also for a lost connection, which was reported as a missing capability (RAG) or as a retrieval or persistence failure (Memory). Reproduced first for every index method.
+
+### R-096: Ensure replaces an index that differs
+
+**Severity:** major
+
+`Ensure*` of both index managers updated an existing index that lacked something, which replaces its whole definition. A hand-made index lost its analyzer and its other fields. Reproduced.
+
+**Resolved 2026-12-25 (L-108):** `Ensure*` creates or checks. A difference is an error that lists it and names the `Update*` method.
 
 ## Ingestion and samples
 

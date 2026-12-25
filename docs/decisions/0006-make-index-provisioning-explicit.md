@@ -29,6 +29,9 @@ MongoDB Search and Vector Search index creation is asynchronous, privileged, and
 
 Chosen option: "One internal index manager with explicit validate and ensure operations." Validation is read-only; mutation and bounded readiness polling occur only through explicit provisioning calls.
 
+**.NET (2026-12-25, L-108):** ensure creates a missing index and never changes an existing one, because an update replaces the
+whole definition and would lose settings that this package does not know. Replacing it is a separate, explicit update call.
+
 ### Consequences
 
 - Good, because runtime identities need fewer privileges.

@@ -1640,3 +1640,14 @@ with `FakeTimeProvider`. Choices, made with the user:
 - **Support app:** creates the indexes, recalls only from 0.77, and lists under an answer what was remembered with its score. Checked with real models: a question about chains recalled the cassette and not the address, and another customer got neither.
 - R-090 opened: a search service that is still starting is reported as an unsupported deployment.
 - **Existing databases:** call `EnsureIndexesAsync`. Memories stored with a user are no longer found by a scope without one.
+
+### L-108 · 2026-12-25 · fix · Bugs found by the deep review that need no new API (R-091 to R-098, R-067)
+
+- **History:** a shortened conversation no longer starts with a tool result or a confirmation that belongs to a message before it.
+- **Memory:** an embedding timeout and unreadable stored memories no longer fail the run, expired memories are not recalled, and warnings name the cause.
+- **RAG:** the same for an embedding timeout and unreadable documents, ids of any type but null, and the last 4,000 characters of a long text are searched for.
+- **Index managers (behavior change):** `Ensure*` never changes an existing index. ADR 0006 has a .NET note, and so does ADR 0010 on what counts as operational.
+- **Hybrid:** searches go on while an index is rebuilt. Atlas Local really refused them before the change.
+- **Session and Checkpoint stores:** filters carry the shard key. Not run on a sharded cluster.
+- **Tests:** those that expected `Ensure*` to update, and a cancellation nobody asked for to end the run, now expect the opposite.
+- **Left for later:** the refused resend and the ids that depend on a JSON setting, because fixing them changes stored formats.
