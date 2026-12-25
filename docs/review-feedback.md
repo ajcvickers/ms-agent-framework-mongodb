@@ -125,6 +125,8 @@ Optional: a line or two, only if the title isn't enough.
 | [R-096](#r-096-ensure-replaces-an-index-that-differs) | Ensure replaces an index that differs | major |
 | [R-097](#r-097-a-very-long-message-switches-rag-off-for-several-turns) | A very long message switches RAG off for several turns | minor |
 | [R-098](#r-098-session-and-checkpoint-filters-leave-out-the-shard-key) | Session and checkpoint filters leave out the shard key | minor |
+| [R-099](#r-099-a-confirmation-is-lost-for-good-when-its-session-is-not-saved) | A confirmation is lost for good when its session is not saved | major |
+| [R-100](#r-100-the-support-app-does-not-survive-failures-two-windows-or-a-new-embedding-model) | The support app does not survive failures, two windows or a new embedding model | major |
 
 ## Cross-cutting
 
@@ -709,6 +711,14 @@ Read in the code, not run on a sharded cluster. The unique indexes allow only a 
 
 **Resolved 2026-12-25 (L-108):** the filters carry those fields, as History's do. Not run on a sharded cluster.
 
+### R-099: A confirmation is lost for good when its session is not saved
+
+**Severity:** major
+
+Found with the customer support app (2026-12-25), reproduced on Atlas Local with Agent Framework 1.28. When a tool needs approval, History stores the request, but the framework accepts an answer only if the session's own state remembers the request. History is saved first and the session last. If the session save is lost, because another request saved the session first, the process stopped or the write failed, every later turn of that conversation throws "ToolApprovalRequestContent found ... no matching ToolApprovalResponseContent". By default the second of two overlapping saves fails (ADR 0022), so two windows are enough. Reproduced by two overlapping turns and by deleting the session; not with a crash.
+
+The app replaces the stored session when the turn asked for a confirmation. That does not help after a crash, or when both turns asked for one. Decide with the session conflict setting: users of a host cannot do what the app does. A related surprise, in the framework: a message sent while a request is pending silently declines it.
+
 ## Index management
 
 ### R-017: Memory provider has an index-creation method
@@ -754,7 +764,15 @@ The Memory and RAG index managers and the RAG `Validate*` methods translate only
 
 ## Ingestion and samples
 
-_Not yet reviewed._
+Only the support app has been reviewed.
+
+### R-100: The support app does not survive failures, two windows or a new embedding model
+
+**Severity:** major
+
+From the deep review of 2026-12-24. Two refunds in one answer: confirming one silently declined the other. A failed confirmation, or a second window, left a conversation that could not go on. A refund was paid before the decision was stored, and one that got stuck waited for a restart. The agent could not see refunds. A new embedding model made search return noise or kept the app from starting. The demo could be shown once.
+
+**Resolved 2026-12-25 (L-109).** The review's claim that any other tool call beside `request_refund` breaks a conversation was wrong: it works, and a test now covers it.
 
 ## Tests
 

@@ -36,7 +36,13 @@ Things to try as Ines:
 4. Say "My gravel bike has an 11-speed cassette". Start a new conversation and ask which chain to buy. Under the answer, the page shows what was remembered and how close it was.
 5. Open the `customer_support` database in Compass. The conversation in `chat_history`, its session in `agent_sessions` and the refund workflow in `workflow_checkpoints` are ordinary documents. `{ "message.contents.text": /warranty/ }` finds the question you asked.
 
-The database container keeps running between starts. Remove it to start over.
+6. Open the same conversation in a second window and write in both.
+
+**Reset demo data** on the chat page deletes every conversation, memory and refund, and dates the orders from today again. The database container keeps running between starts.
+
+No money moves: `RefundService` takes a function that calls a payment service, and the app passes none. A refund is approved in the database first and paid after that. If the app stops in between, or the payment fails, it tries again within a minute or two, so a payment function must use the refund's id as its idempotency key.
+
+When `Models__Embedding` or its dimensions change, the next start embeds the help articles and the memories again. `Models__MinMemoryScore` still has to be chosen for the new model.
 
 Choosing a customer stands in for signing in; the app has no authentication.
 
@@ -46,7 +52,7 @@ The Postgres store is not built yet.
 
 ## Tests
 
-The tests start Atlas Local in Docker. The chat model and the embedder are scripted, so no API key is needed.
+The tests start Atlas Local in Docker. The chat model and the embedder are scripted, so no API key is needed. The pages are tested with bUnit, without a browser. To use an Atlas Local that is already running, set `CUSTOMER_SUPPORT_TESTS_URI`; the tests create and drop their own databases in it.
 
 ```powershell
 dotnet test samples\CustomerSupport\Tests\CustomerSupport.Tests.csproj

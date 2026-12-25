@@ -46,6 +46,14 @@ public sealed class StoreTests(SupportDatabase database) : SupportStoreTest(data
     }
 
     [Fact]
+    public async Task ARestartWithTheSameModelEmbedsNothing()
+    {
+        await using MongoSupportStore restarted = Reopen(new WordEmbeddings(failure: new HttpRequestException("The embedding server is gone.")));
+
+        await restarted.InitializeAsync();
+    }
+
+    [Fact]
     public async Task ResettingTheDemoStartsItOver()
     {
         var model = new ScriptedModel(new TextContent("ok"));
