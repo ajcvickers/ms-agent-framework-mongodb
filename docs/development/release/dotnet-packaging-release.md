@@ -238,18 +238,12 @@ subsequent removal or breaking signature change against `Unshipped` still
 fails the build today (RS0016/RS0017), so the safety net is active
 immediately, not only after 1.0.
 
-Two Roslyn PublicApiAnalyzer rules, RS0026 (multiple overloads with optional
-parameters) and RS0027 (public API with optional parameter(s) should have the
-most parameters amongst its public overloads), are suppressed project-wide in
-`dotnet/src/MongoDB.AgentFramework/.editorconfig`. This codebase's documented,
-tested convention (see `PublicConstructorBaselineTests.cs`) is to add a new
-*sibling* constructor overload with a required trailing `ILogger<T>`
-parameter rather than widen an existing constructor with an optional
-parameter, specifically to preserve binary compatibility for callers using
-positional arguments against the existing overloads. RS0026/RS0027 assume the
-opposite convention and would otherwise force a design change unrelated to
-this packaging slice; the suppression is scoped to exactly these two rules
-with the rationale recorded inline.
+Until 2026-12-25 two PublicApiAnalyzer rules, RS0026 and RS0027 (overloads with
+optional parameters), were suppressed for the whole project, because every
+constructor had a sibling with a logger. Each type has one constructor now
+([ADR 0024](../../decisions/0024-create-everything-from-a-database-and-own-nothing.md)),
+and the only exception left is RS0026 around the two `MongoDBRAGFilter.Range`
+overloads.
 
 ## Reproducible, deterministic packing
 

@@ -139,12 +139,82 @@ public sealed class ConstructorTests
         MongoDBMemoryProviderOptions options = Memory.With(static o => o.VectorDimensions = 4);
         var provider = new MongoDBMemoryProvider(Database, new RecordingEmbeddingGenerator(), options);
 
+        MongoDBRAGProviderOptions ragOptions = Rag.With(static o => o.VectorDimensions = 4);
+        var rag = new MongoDBRAGProvider(Database, new RecordingEmbeddingGenerator(), ragOptions);
+
         options.VectorDimensions = 3;
         options.MaxResults = 0;
+        ragOptions.SearchMode = (MongoDBSearchMode)9;
 
         MongoDBEmbeddingException exception = await Assert.ThrowsAsync<MongoDBEmbeddingException>(
             () => provider.SearchAsync("bike", new MongoDBMemoryScope("app", userId: "user")));
         Assert.Contains("4", exception.Message, StringComparison.Ordinal);
+        await Assert.ThrowsAsync<MongoDBEmbeddingException>(() => rag.SearchAsync("bike"));
+    }
+
+    [Fact]
+    public void EveryOptionIsCopied()
+    {
+        Func<IEnumerable<ChatMessage>, IEnumerable<ChatMessage>> a = static m => m, b = static m => m, c = static m => m;
+        TimeSpan first = TimeSpan.FromMinutes(1), second = TimeSpan.FromMinutes(2), third = TimeSpan.FromMinutes(3);
+
+        AllCopied(static o => o.Copy(), new MongoDBChatHistoryProviderOptions
+        {
+            CollectionName = "c", ApplicationId = "app", AgentId = "agent", MaxMessages = 7, MaxAge = TimeSpan.FromHours(1),
+            Retention = first, RetrievalTimeout = second, PersistenceTimeout = third,
+            ProvideOutputMessageFilter = a, StorageInputRequestMessageFilter = b, StorageInputResponseMessageFilter = c,
+        });
+        AllCopied(static o => o.Copy(), new MongoDBAgentSessionStoreOptions
+        {
+            CollectionName = "c", ApplicationId = "app", AgentId = "agent",
+            Retention = first, RetrievalTimeout = second, PersistenceTimeout = third,
+            MapSessionKey = static _ => new MongoDBSessionIdentity("session"),
+        });
+        AllCopied(static o => o.Copy(), new MongoDBCheckpointStoreOptions
+        {
+            CollectionName = "c", TenantId = "tenant", WorkflowId = "workflow",
+            Retention = first, RetrievalTimeout = second, PersistenceTimeout = third,
+        });
+        // StateFactory and the ids exclude each other, so it takes two to set everything.
+        AllCopied(
+            static o => o.Copy(),
+            new MongoDBMemoryProviderOptions
+            {
+                ApplicationId = "app", AgentId = "agent", CollectionName = "c", VectorIndexName = "i", VectorFieldName = "f",
+                VectorDimensions = 4, MaxResults = 7, NumCandidates = 70, MinScore = 0.5, Exact = true,
+                Similarity = MongoDBVectorSimilarity.Euclidean, ContextPrompt = "p", IncludeCurrentSession = true,
+                SearchInputMessageFilter = a, StorageInputRequestMessageFilter = b, StorageInputResponseMessageFilter = c,
+                PersistenceFailFast = true, Retention = first, RetrievalTimeout = second, PersistenceTimeout = third,
+                DiagnoseEmptySearch = true,
+            },
+            new MongoDBMemoryProviderOptions { StateFactory = static _ => new(new MongoDBMemoryScope("app")) });
+        AllCopied(static o => o.Copy(), new MongoDBRAGProviderOptions
+        {
+            CollectionName = "c", SearchMode = MongoDBSearchMode.HybridRrf, VectorIndexName = "v", SearchIndexName = "s",
+            VectorFieldName = "f", VectorDimensions = 4, SearchTextFieldNames = ["t"], IdFieldName = "id",
+            ChunkTextFieldName = "chunk", SourceNameFieldName = "name", SourceUrlFieldName = "url", MetadataFieldNames = ["m"],
+            MaxResults = 7, NumCandidates = 80, VectorWeight = 2, TextWeight = 3, VectorCandidateLimit = 60,
+            TextCandidateLimit = 61, EnableReranking = true, RerankModel = "rerank-3", RerankCandidateCount = 50,
+            IncludeScoreDetails = true, MandatoryFilter = MongoDBRAGFilter.Equal("tenant", "t"), RetrievalTimeout = second,
+            DiagnoseEmptySearch = true,
+        });
+
+        static void AllCopied<T>(Func<T, T> copy, params T[] examples)
+            where T : new()
+        {
+            var defaults = new T();
+            foreach (PropertyInfo property in typeof(T).GetProperties())
+            {
+                // An option that is added later has to be added to an example, or this fails.
+                Assert.True(
+                    examples.Any(o => !Equals(property.GetValue(o), property.GetValue(defaults))),
+                    $"No example sets {typeof(T).Name}.{property.Name}.");
+                foreach (T example in examples.Where(o => !Equals(property.GetValue(o), property.GetValue(defaults))))
+                {
+                    Assert.Equal(property.GetValue(example), property.GetValue(copy(example)));
+                }
+            }
+        }
     }
 
     [Fact]
@@ -223,5 +293,32 @@ public sealed class ConstructorCollectionTests
 
         List<string> names = await (await db.Database.ListCollectionNamesAsync()).ToListAsync();
         Assert.Equal(expected, names.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task ChangingTheOptionsLaterDoesNotChangeWhereThingsAreStored()
+    {
+        await using RealDatabase db = await RealDatabase.ForTestAsync(GetType());
+        var identity = new MongoDBSessionIdentity("session");
+        var agent = new Persistence.FakeSessionAgent();
+        var historyOptions = new MongoDBChatHistoryProviderOptions { ApplicationId = "app", AgentId = "agent" };
+        var sessionOptions = new MongoDBAgentSessionStoreOptions { ApplicationId = "app", AgentId = "agent" };
+        var checkpointOptions = new MongoDBCheckpointStoreOptions { WorkflowId = "workflow" };
+        var history = new MongoDBChatHistoryProvider(db.Database, historyOptions);
+        var sessions = new MongoDBAgentSessionStore(db.Database, sessionOptions);
+        var checkpoints = new MongoDBCheckpointStore(db.Database, checkpointOptions);
+
+        (historyOptions.ApplicationId, sessionOptions.ApplicationId, checkpointOptions.WorkflowId) = ("other", "other", "other");
+        await history.SaveMessagesAsync(identity, [new ChatMessage(ChatRole.User, "hello")]);
+        await sessions.CreateAsync(identity, new Persistence.TestSession(), agent);
+        await checkpoints.SaveCheckpointAsync("session", "checkpoint", System.Text.Json.JsonSerializer.SerializeToElement("value"));
+
+        Assert.Empty(await new MongoDBChatHistoryProvider(db.Database, historyOptions).GetMessagesAsync(identity));
+        Assert.Single(await history.GetMessagesAsync(identity));
+        historyOptions.ApplicationId = sessionOptions.ApplicationId = "app";
+        checkpointOptions.WorkflowId = "workflow";
+        Assert.Single(await new MongoDBChatHistoryProvider(db.Database, historyOptions).GetMessagesAsync(identity));
+        Assert.NotNull(await new MongoDBAgentSessionStore(db.Database, sessionOptions).GetAsync(identity, agent));
+        Assert.NotNull(await new MongoDBCheckpointStore(db.Database, checkpointOptions).LoadCheckpointAsync("session", "checkpoint"));
     }
 }

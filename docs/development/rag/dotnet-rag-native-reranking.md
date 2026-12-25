@@ -27,11 +27,11 @@ Verified against MongoDB's public documentation before implementation:
 `MongoDBRAGProviderOptions` gains:
 
 - `EnableReranking` (default `false`) — the single opt-in switch.
-- `RerankModel` (default `rerank-2.5`, exposed as `DefaultRerankModel`) — the Voyage AI model name passed to
+- `RerankModel` (default `rerank-2.5`) — the Voyage AI model name passed to
   `$rerank`. Chosen over `rerank-3` because it does not require a dedicated M10+ cluster.
-- `RerankCandidateCount` (default `TopK`, max `MaxRerankCandidates` = 1000) — the pre-rerank candidate count,
-  mapped to `numDocsToRerank`. Validation requires it to be at least `TopK` (`$rerank` never expands its input,
-  so a smaller value would silently cap results below the configured `TopK`).
+- `RerankCandidateCount` (default `MaxResults`, at most 1,000) — the pre-rerank candidate count,
+  mapped to `numDocsToRerank`. Validation requires it to be at least `MaxResults` (`$rerank` never expands its input,
+  so a smaller value would silently cap results below the configured `MaxResults`).
 - `EnableReranking: true` is rejected for `VectorEnn`: exact search is a full scan whose contract returns exactly
   `limit` results, so the pipeline cannot over-fetch the candidate pool a reranker needs. Setting
   `RerankModel`/`RerankCandidateCount` while reranking is disabled is likewise rejected (fail-fast rather than

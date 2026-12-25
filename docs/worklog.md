@@ -1695,7 +1695,7 @@ with `FakeTimeProvider`. Choices, made with the user:
 ### L-113 · 2026-12-25 · decision · One constructor for each type, consistent options, and nothing to dispose (R-021, R-025, R-040)
 
 - **ADR 0024** supersedes ADR 0005 for .NET. First part of step 6 of the plan; one setup call, dependency injection and a smaller API follow in their own branches.
-- **Constructors:** 52 became 7, each from an `IMongoDatabase`. No type is disposable: disposing a `MongoClient` closes no connections, so owning one had no effect.
+- **Constructors:** 52 became 7, each from an `IMongoDatabase`. No type is disposable: disposing a `MongoClient` closes no connections, so owning one had no effect. Checked with driver 3.14.1 on Atlas Local: two clients with the same settings shared their connections, which were all still open 15 seconds after both were disposed, and a third client used them.
 - **Options:** classes with setters, copied when the provider is created. The collection name and the number of dimensions are options.
 - **Renamed:** `DefaultExpiration` to `Retention`, `TopK` to `MaxResults`, Memory's `IndexName` to `VectorIndexName`, History's `StoreInput...Filter` to `StorageInput...Filter`. `Similarity` is an enum.
 - **Signing key gone:** a checkpoint page token only says where a page ended.

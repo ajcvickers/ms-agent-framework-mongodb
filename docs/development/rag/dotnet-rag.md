@@ -39,9 +39,9 @@ All types live under `dotnet/src/MongoDB.AgentFramework/RAG/`:
   deferred to the .NET vector/full-text/hybrid slices, which will place the complete `MongoDBRAGResult` in
   `TextSearchResult.RawRepresentation` per the RAG specification.
 - `MongoDBRAGProviderOptions` — mode-specific defaults and validation for the search-mode option contract
-  (index names, field mappings, `TopK`, `NumCandidates`, hybrid fusion weights, and the caller-configured
+  (collection and index names, field mappings, `VectorDimensions`, `MaxResults`, `NumCandidates`, hybrid fusion weights, and the caller-configured
   `MandatoryFilter`). `NumCandidates` must be unset for `VectorEnn` (exact search) and `FullText`, and when set for
-  `VectorAnn`/`HybridRrf` it must be within `[1, MaxNumCandidates]` and at least `TopK`. `HybridRrf` requires at
+  `VectorAnn`/`HybridRrf` it must be from 1 through 10,000 and at least `MaxResults`. `HybridRrf` requires at
   least one of `VectorWeight`/`TextWeight` to be greater than zero; both weights must always be finite and
   non-negative. `Copy()` validates and returns an independent snapshot with its own defensively copied lists, so a
   caller cannot mutate an options instance (or a list it passed in) after handing it to a future provider.
@@ -83,7 +83,7 @@ each public seam:
   branch) into both outputs.
 - `MongoDBRAGResultTests` — immutability of the raw document and metadata against later external mutation, and
   source-attribution round-tripping.
-- `MongoDBRAGProviderOptionsTests` — mode-specific defaults, the `NumCandidates`/`exact` exclusivity rules, `TopK`
+- `MongoDBRAGProviderOptionsTests` — mode-specific defaults, the `NumCandidates`/`exact` exclusivity rules, `MaxResults`
   and candidate bounds, hybrid weight validation, field-path validation, and `Copy()` snapshot independence.
 
 Run:

@@ -4,18 +4,16 @@ This document records the TLS and network-access guidance required by
 [observability-security.md](../../spec/observability-security.md)'s "Require TLS-capable production connection
 strings and document Atlas network-access requirements" for implementation-map
 [slice 19](../../spec/implementation-map.md). This project does not implement its own TLS handling: every
-provider/store accepts an `IMongoClient`/connection string and delegates entirely to `MongoDB.Driver`'s own
+provider/store takes an `IMongoDatabase` and delegates entirely to `MongoDB.Driver`'s own
 connection and TLS negotiation. This document is therefore deployment guidance, not a description of new code.
 
 ## Why this project has no TLS-specific code
 
-Every constructor overload across `MongoDBMemoryProvider`, `MongoDBRAGProvider`, `MongoDBChatHistoryProvider`,
-`MongoDBAgentSessionStore`, and `MongoDBCheckpointStore` accepts either an already-constructed
-`IMongoClient`/`IMongoDatabase`/`IMongoCollection` (the recommended production path, letting the host application
-own connection-string parsing and TLS configuration) or, for convenience overloads, a connection string that is
-handed unmodified to `MongoClient`'s own constructor. Neither path adds, strips, or overrides TLS-related
-connection-string options -- `MongoDB.Driver` alone is responsible for negotiating TLS, certificate validation,
-and any client-certificate/mTLS configuration a connection string or `MongoClientSettings` requests.
+Every provider, store and index manager is created from an `IMongoDatabase`
+([ADR 0024](../../decisions/0024-create-everything-from-a-database-and-own-nothing.md)), so the
+application creates the `MongoClient` and owns connection-string parsing and TLS configuration. Nothing here adds, strips,
+or overrides TLS-related options -- `MongoDB.Driver` alone is responsible for negotiating TLS, certificate validation, and
+any client-certificate/mTLS configuration a connection string or `MongoClientSettings` requests.
 
 ## Production connection-string requirements
 
@@ -32,7 +30,7 @@ and any client-certificate/mTLS configuration a connection string or `MongoClien
   [telemetry](dotnet-telemetry.md) documents both confirm connection strings are never logged.
 - When a deployment requires a client certificate (mTLS) or a custom certificate authority, configure it through
   `MongoClientSettings.SslSettings`/the connection string's `tlsCertificateKeyFile`/`tlsCAFile` options before
-  constructing the `IMongoClient` this project's constructors accept; this project does not need, and does not
+  constructing the `MongoClient` whose database this project's constructors take; this project does not need, and does not
   provide, its own certificate-loading mechanism.
 
 ## Atlas network-access requirements
@@ -55,5 +53,4 @@ and any client-certificate/mTLS configuration a connection string or `MongoClien
   or credential -- verified by the sentinel-secret redaction tests described in
   [dotnet-telemetry.md](dotnet-telemetry.md) and by the repository-wide secret scan added in
   `.github/workflows/dotnet-security.yml`.
-- Constructors that accept a connection string never log it, even at a diagnostic/debug level, and never include
-  it in a thrown exception's message.
+- No constructor takes a connection string (`ConstructorTests`).

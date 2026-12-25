@@ -23,37 +23,15 @@ and reuses this document's result-mapping, cancellation, and citation sections u
 ## Public surface
 
 - `MongoDBRAGProvider` (`dotnet/src/MongoDB.AgentFramework/RAG/MongoDBRAGProvider.cs`) — a sealed,
-  `IAsyncDisposable` provider with four constructor overloads mirroring `MongoDBMemoryProvider` exactly: injected
-  `IMongoDatabase`, injected `IMongoCollection<BsonDocument>`, injected `IMongoClient`, and a connection-string
-  constructor. Injected clients/databases/collections/embedding generators remain caller-owned; only a client
-  created by the connection-string constructor is disposed by `DisposeAsync` (`OwnsClient` reports this). Unlike
-  Memory, `MongoDBRAGProviderOptions` is a required constructor parameter — RAG has no scope/state concept, and
-  `SearchMode` has no sensible default.
+  provider with one constructor: an `IMongoDatabase`, an embedding generator (`null` is allowed for `FullText`), the options
+  and an optional `ILoggerFactory` ([ADR 0024](../../decisions/0024-create-everything-from-a-database-and-own-nothing.md)).
+  `CollectionName` is required, `SearchMode` defaults to `VectorAnn`, and the number of dimensions is `VectorDimensions` or
+  else what the embedding generator reports. The options are copied and checked at once. Nothing is disposable.
 - `SearchAsync(string query, CancellationToken cancellationToken = default)` — the sole direct retrieval seam. It
   embeds `query` with the caller-provided `IEmbeddingGenerator<string, Embedding<float>>`, builds and executes a
   `$vectorSearch`-first aggregation pipeline, and returns an immutable `IReadOnlyList<MongoDBRAGResult>`.
 - `CreateTextSearchProvider(configure, loggerFactory)` — creates the framework's `TextSearchProvider` over `SearchAsync`
   for an agent; see [below](#agents-createtextsearchprovider).
-
-## Connection-string constructor exception safety
-
-The connection-string constructor validates every argument that does not require a MongoDB client (`options` —
-including calling `MongoDBRAGProviderOptions.Validate()` directly, not only implicitly through the chained
-collection constructor's `Copy()` — `vectorDimensions`, `embeddingGenerator`, `databaseName`, `collectionName`)
-**before** creating one, so a validation failure never creates a client with nothing left to dispose it. Calling
-`Validate()` directly matters because the chained collection constructor only validates `options` indirectly
-through `Copy()` (which calls `Validate()` internally), and that call happens after `Connect` has already handed
-off an owned, live client — an invalid-but-non-null `options` (for example, an out-of-range `TopK`) would otherwise
-still reach the client factory before failing. Only after all of this validation succeeds does the private
-`Connect` helper create the owned client and resolve the database/collection; if that later step throws (for
-example, the driver rejecting a database/collection name), `Connect` disposes the just-created client itself before
-rethrowing — no `MongoDBRAGProvider` instance is ever returned to the caller in that case, so the constructor is the
-only place that can prevent the leak. An internal-only constructor overload accepting a `Func<string, IMongoClient>?
-clientFactory` (mirroring `MongoClientFactory.FromConnectionString`'s existing override parameter) lets
-`MongoDBRAGProviderLifecycleTests` substitute a client whose `GetDatabase` call fails, or assert the factory is
-never invoked at all for an argument/options validation failure, proving both without needing a live MongoDB
-deployment. `Validate()` is read-only, so calling it once in `Connect` and again inside `Copy()` is redundant but
-harmless — it does not change what gets validated or how many times `options` itself is mutated (never).
 
 ## ANN/ENN pipeline
 
@@ -63,7 +41,7 @@ for the `$vectorSearch` stage itself (per the specification's "typed builders fo
 BSON for the two trailing stages the driver has no dedicated builder for:
 
 1. `$vectorSearch` — `index` (`VectorIndexName`), `path` (`VectorFieldName`), `queryVector` (the embedded query),
-   `limit` (`TopK`), `filter` (the translated `MandatoryFilter`, entirely omitted when there is no effective filter),
+   `limit` (`MaxResults`), `filter` (the translated `MandatoryFilter`, entirely omitted when there is no effective filter),
    and either `numCandidates` (ANN) or `exact: true` (ENN, with `numCandidates` always omitted — the two are mutually
    exclusive by construction; `RAGPipelineBuilder.BuildVectorSearchPipeline` throws
    `MongoDBConfigurationException` if both are supplied). The mandatory filter is placed **inside** this stage, not
@@ -83,9 +61,9 @@ internal alias never leaks into `RawDocument`.
 
 When `NumCandidates` is not explicitly configured for `VectorAnn`, `MongoDBRAGProvider` computes
 `Math.Min(MaxNumCandidates, Math.Max(limit * 20, 100))` (`Internal/AnnCandidates.cs`, shared with Memory): 20 for each
-result, as MongoDB recommends, at least 100, and at most the `MongoDBRAGProviderOptions.MaxNumCandidates` allowed for
-explicit configuration. `limit` is the one of the `$vectorSearch` stage: `TopK`, or `RerankCandidateCount` when
-reranking. It was 10 for each `TopK` until 2026-12-24 (L-107).
+result, as MongoDB recommends, at least 100, and at most the 10,000 allowed for
+explicit configuration. `limit` is the one of the `$vectorSearch` stage: `MaxResults`, or `RerankCandidateCount` when
+reranking. It was 10 for each result until 2026-12-24 (L-107).
 
 ## Result mapping
 
@@ -196,11 +174,8 @@ Tests live under `dotnet/tests/MongoDB.AgentFramework.Tests/RAG/` and were writt
 - `RAGPipelineBuilderTests` — exact ANN/ENN `$vectorSearch` stage shape, filter omission, `exact`/`numCandidates`
   mutual exclusivity, stage ordering, and asserts the pipeline has exactly two stages with **no** trailing
   `$project` stage, so the complete document survives to `MapResult`.
-- `MongoDBRAGProviderLifecycleTests` — constructor ownership (injected vs. connection-string), vector-dimension
-  validation, invalid-options rejection, null-argument rejection across all four constructors, argument and
-  **options** validation running before a client is created (proven with an internal `clientFactory` test seam
-  that must never be invoked, including for an invalid-but-non-null `options` such as an out-of-range `TopK`), and
-  disposal of the owned client when a later step (resolving the database/collection) fails.
+- `ConstructorTests` — null arguments, a missing collection name, invalid options, where the number of dimensions comes from,
+  and that the options are a snapshot.
 - `MongoDBRAGVectorSearchTests` (with `MongoDBRAGProviderSearchFaultTests`, `MongoDBRAGProviderOfflineTests` and `MongoDBRAGScoreMappingTests`) — ANN/ENN filter-in-stage placement, `numCandidates`/`limit`/`exact` wiring,
   capability gating before any embedding/network call, empty-query rejection, embedding dimension/finiteness
   validation, missing-ID/missing-text mapping errors (each fixture now includes a valid `_ragScore` so the test

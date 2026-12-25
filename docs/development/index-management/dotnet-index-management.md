@@ -8,7 +8,7 @@ and ADR rationale
 [0016](../../decisions/0016-keep-index-facades-in-runtime-packages.md). The
 ADRs remain proposed and do not override the specification.
 
-## Public boundary and ownership
+## Public boundary
 
 Two explicit, feature-specific facades live in the runtime package:
 
@@ -23,24 +23,10 @@ Two explicit, feature-specific facades live in the runtime package:
   `MongoDBSearchMode.HybridRrf`. At least one definition is required; hybrid
   operations (`EnsureHybridAsync`/`ValidateHybridAsync`) require both.
 
-Both facades are independently constructible from a database, collection, or
-client (all caller-owned) or from a connection string (the facade then owns
-and disposes the client it creates) -- the same database/collection/client/
-connection-string constructor family already used by `MongoDBMemoryProvider`
-and `MongoDBRAGProvider`, so a facade never requires a full provider or an
-embedding generator. `OwnsClient` reports which case applies. `DisposeAsync`
-only ever closes a client the facade itself created; an injected client is
-never disposed.
-
-The connection-string constructor validates every argument and definition
-that does not itself require a MongoDB client (definitions, names, hybrid's
-"at least one definition" requirement) entirely *before* creating the owned
-client, so a validation failure never creates -- and therefore never needs
-to dispose -- a client. Resolving the database/collection off that client is
-still a real, network-dependent step that can itself throw; if it does, the
-same private connect helper that just created the client disposes it
-immediately, since no facade instance is ever returned to the caller to do
-so otherwise.
+Both facades are created from an `IMongoDatabase`, a collection name, the
+definition or definitions, and an optional `ILoggerFactory`, so a facade never
+requires a full provider or an embedding generator. Nothing is disposable
+([ADR 0024](../../decisions/0024-create-everything-from-a-database-and-own-nothing.md)).
 
 This independent constructibility is what lets a facade instance play the
 "provisioner" role from ADR 0006/0016: a deployment-time principal, distinct
@@ -278,7 +264,7 @@ no server double: `MongoDBMemoryIndexManagerRealServerTests.cs` and
 `FaultInjector` for what the server can't be made to produce (a rival creator, a
 FAILED or BUILDING index, privilege errors, a hung poll); only an index listing
 is ever replaced. `MongoDBMemoryIndexManagerTests.cs` keeps the Docker-free
-constructor and ownership tests. Atlas Local 8.3.2 rejects `updateSearchIndex` for
+constructor tests. Atlas Local 8.3.2 rejects `updateSearchIndex` for
 a vector index and 9.0.9 accepts it, so the Memory update tests branch on the
 server version: on 8.3.2 they assert the manager's request and the server's
 rejection, on 9.x the request, the replaced definition in the listing and a
@@ -311,10 +297,9 @@ type only. `.../BoundedExponentialPollingTests.cs` covers the shared polling
 loop directly: transient retry/backoff, non-transient fail-fast, the stable
 last-transient-exception preserved as timeout context, caller-cancellation-
 vs-timeout distinction, and a per-attempt deadline bounding a hung attempt
-that never itself observes cancellation. `Memory/MongoDBMemoryIndexManagerLifecycleTests.cs`
-and `RAG/MongoDBRAGIndexManagerLifecycleTests.cs` cover the connection-string
-constructor's validate-before-connect ordering and owned-client disposal on
-a later validation failure, mirroring the existing provider lifecycle tests.
+that never itself observes cancellation. `ConstructorTests.cs` covers the
+constructors, and `RAG/MongoDBRAGIndexManagerLifecycleTests.cs` what the RAG
+facade refuses when a definition is missing.
 
 The provisioner-then-runtime integration tests
 (`Memory/MongoDBMemoryIndexManagerIntegrationTests.cs`,

@@ -35,14 +35,14 @@ A key becomes an identity in `IdentityOf`: the partition `isolation` is the user
 any other partition is refused. `MapSessionKey` replaces this. [dotnet-contract-research.md](dotnet-contract-research.md) is
 about versions of the framework that had no such contract.
 
-## Public surface and ownership
+## Public surface
 
 `MongoDBAgentSessionStore` in
 `dotnet/src/MongoDB.AgentFramework/Persistence/MongoDBAgentSessionStore.cs` is
-a `sealed class : AgentSessionStore, IAsyncDisposable`. The APIs of its own are `GetAsync`,
+a `sealed class : AgentSessionStore`. The APIs of its own are `GetAsync`,
 `CreateAsync`, `SetAsync`, `DeleteAsync`, `ListAsync`, `EnsureIndexesAsync`, and
 `ValidateIndexesAsync`. `MongoDBAgentSessionStoreOptions` fixes the application
-and agent, plus optional default TTL and retrieval/persistence deadlines. The
+and agent, plus optional default TTL (`Retention`) and retrieval/persistence deadlines. The
 session, user (optional) and tenant (optional) are a `MongoDBSessionIdentity`
 that every call takes, so one store serves every user
 ([ADR 0019](../../decisions/0019-take-identity-from-the-session.md)). A session
@@ -53,16 +53,11 @@ session passed in is not changed. `GetAsync`, `CreateAsync`, and `SetAsync` requ
 `DeleteAsync` and `ListAsync` do not, because they never deserialize session
 content.
 
-Injected clients, databases, and collections remain caller-owned. The
-connection-string constructor creates one owned `MongoClient`, disposed
-exactly once by `DisposeAsync`. Construction validates options, the resolved
-framework assembly version, and required database/collection text entirely
-*before* creating that owned client, so a validation failure never creates
-(and therefore never needs to dispose) a client; if a later construction step
-that does require the client (resolving the database/collection) fails, the
-constructor disposes the already-created client itself before rethrowing,
-since no `MongoDBAgentSessionStore` instance ever exists to do so.
-Construction otherwise neither contacts MongoDB nor creates indexes. All APIs
+The constructor takes an `IMongoDatabase`, the options and an optional
+`ILoggerFactory`; `CollectionName` is an option
+([ADR 0024](../../decisions/0024-create-everything-from-a-database-and-own-nothing.md)).
+Nothing is disposable.
+Construction neither contacts MongoDB nor creates indexes. All APIs
 pass `CancellationToken` to the driver. Optional operation deadlines raise
 `MongoDBTimeoutException`; caller cancellation remains cancellation. Driver
 failures preserve their cause in stable retrieval, persistence, or
@@ -108,7 +103,7 @@ turns a session into JSON and back (`AIAgent.SerializeSessionAsync` and
     `expires_at` exactly (millisecond-normalized) -- identical content with a
     *different* explicit intended expiry is a genuine conflict, not a retry,
     and throws.
-  - If the caller passed no `expiresAt` and `DefaultExpiration` is configured,
+  - If the caller passed no `expiresAt` and `Retention` is configured,
     the effective expiry is computed fresh from "now" on every call, so a
     retry's freshly recomputed default will almost never equal the originally
     persisted timestamp exactly. The call instead converges whenever the
@@ -255,10 +250,7 @@ default/explicit/absent TTL, list pagination/ordering/expiration filtering,
 schema/framework version rejection on both read and every mutation path
 (proving no mutation occurs and that the failure is distinguishable from a
 not-found result or a CAS conflict), opaque non-trimmed `session_id` handling
-(whitespace-only rejection; leading/trailing-space distinctness), resolved
-framework assembly version gating (supported/below-floor/at-or-above-ceiling),
-owned-client construction exception safety (validation-before-client-creation
-and disposal-after-later-failure), cancellation propagation, invalid
+(whitespace-only rejection; leading/trailing-space distinctness), cancellation propagation, invalid
 version-token rejection, and index provisioning/validation. The
 credential-gated `integration-persistence` test uses an
 `af_persistence_dotnet_test_` collection and targeted `finally` cleanup, and

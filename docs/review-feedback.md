@@ -169,6 +169,8 @@ All 200 awaits use it today, but nothing stops the next one from leaving it out.
 Disposal is really synchronous (`OwnedResource` wraps `IMongoClient.Dispose()`), and a DI container disposed
 synchronously throws for types that only implement `IAsyncDisposable`.
 
+**Resolved 2026-12-25 (L-113):** nothing is disposable any more. Disposing a `MongoClient` closes no connections, so owning one had no effect.
+
 ### R-022: Simplify the index polling loop
 
 **Severity:** minor
@@ -192,6 +194,8 @@ It is copied into five classes.
 
 Each connection-string constructor creates its own client and connection pool. With R-015, that means one per
 conversation.
+
+**Resolved 2026-12-25 (L-113):** no constructor takes a connection string. The description was wrong about the pool: clients with the same settings share their connections.
 
 ### R-034: Memory and RAG queries join all messages
 
@@ -225,6 +229,8 @@ No `AddMongoDB...` extensions and no `IOptions` binding.
 **Severity:** major
 
 Up to 8 per type (four connection sources times two logger variants), all permanent public API.
+
+**Resolved 2026-12-25 (L-113):** one per type, from an `IMongoDatabase`.
 
 ### R-041: No customization seams
 
