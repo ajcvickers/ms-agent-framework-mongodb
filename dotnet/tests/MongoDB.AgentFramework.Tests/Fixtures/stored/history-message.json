@@ -1,0 +1,34 @@
+{
+  "_id" : "c5a7e564fb6db75730af367720f2269ff0c7586e20402dd6c5c48624e5b35760",
+  "_kind" : "message",
+  "schema_version" : { "$numberInt" : "6" },
+  "stable_message_id" : "call-1#6bfbe3743fee0d979c64d5058ddd130f301d8c70459b0a6e5b941c811ef48162",
+  "message_id" : "call-1",
+  "role" : "assistant",
+  "message" : {
+    "authorName" : "Ada",
+    "createdAt" : "2026-12-25T09:30:00+00:00",
+    "role" : "assistant",
+    "contents" : [{
+        "$type" : "functionCall",
+        "name" : "order",
+        "arguments" : {
+          "count" : { "$numberInt" : "2" },
+          "cents" : { "$numberLong" : "5000000000" },
+          "weight" : { "$numberDecimal" : "1.50" }
+        },
+        "informationalOnly" : false,
+        "callId" : "tool-1"
+      }],
+    "messageId" : "call-1"
+  },
+  "scope_discriminator" : "2489ba148ef2b3e1c997c819c0efb95cf5575def2f0ae70c970c96fb347553ae",
+  "tenant_id" : "tenant",
+  "application_id" : "app",
+  "agent_id" : "agent",
+  "user_id" : "user",
+  "session_id" : "session",
+  "sequence" : { "$numberLong" : "1" },
+  "created_at" : { "$date" : { "$numberLong" : "1798191000000" } },
+  "expires_at" : { "$date" : { "$numberLong" : "4951791000000" } }
+}

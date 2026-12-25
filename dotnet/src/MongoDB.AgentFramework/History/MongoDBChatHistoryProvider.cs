@@ -806,7 +806,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
         CancellationToken cancellationToken)
     {
         UpdateDefinition<BsonDocument> update = Builders<BsonDocument>.Update
-            .Inc("sequence", count)
+            .Inc("sequence", (long)count)
             .SetOnInsert("_kind", "sequence")
             .SetOnInsert("schema_version", SchemaVersion);
         foreach (BsonElement element in scope)

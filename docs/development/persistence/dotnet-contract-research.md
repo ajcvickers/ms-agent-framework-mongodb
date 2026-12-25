@@ -136,14 +136,9 @@ mapped slice:
   changing the store's storage schema, its BSON envelope, or any already-stored
   documents.
 - If a future package version changes the `AgentSession` JSON shape in an
-  incompatible way, `MongoDBAgentSessionStore` will still refuse to load,
-  update, or delete mismatched documents: every stored envelope carries
-  `schema_version` and `framework_version` markers, and any operation against
-  a document whose markers do not match the version this build understands
-  throws a migration-guidance exception (see
-  [dotnet-session-store-migration.md](dotnet-session-store-migration.md))
-  rather than attempting a lossy or silent migration, and without mutating the
-  incompatible document.
+  incompatible way, its own deserializer reports that. The store checks only
+  the `schema_version` of its envelope (since L-111; see
+  [dotnet-session-store-migration.md](dotnet-session-store-migration.md)).
 - The package additionally pins and runtime-verifies the resolved
   `Microsoft.Agents.AI.Abstractions` version (see "Runtime version
   enforcement" below); a caller running against an unverified version gets an

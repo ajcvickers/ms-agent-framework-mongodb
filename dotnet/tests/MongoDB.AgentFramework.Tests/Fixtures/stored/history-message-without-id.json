@@ -1,0 +1,24 @@
+{
+  "_id" : "72874612eff680a0071a1bf4d22d514fd2758e198350271a15ce5e814f3dc5ec",
+  "_kind" : "message",
+  "schema_version" : { "$numberInt" : "6" },
+  "stable_message_id" : "~id:1bca0717a6514811a8378af793941cd6",
+  "message_id" : null,
+  "role" : "assistant",
+  "message" : {
+    "role" : "assistant",
+    "contents" : [{
+        "$type" : "text",
+        "text" : "Two are on their way."
+      }]
+  },
+  "scope_discriminator" : "2489ba148ef2b3e1c997c819c0efb95cf5575def2f0ae70c970c96fb347553ae",
+  "tenant_id" : "tenant",
+  "application_id" : "app",
+  "agent_id" : "agent",
+  "user_id" : "user",
+  "session_id" : "session",
+  "sequence" : { "$numberLong" : "2" },
+  "created_at" : { "$date" : { "$numberLong" : "1798191000000" } },
+  "expires_at" : { "$date" : { "$numberLong" : "4951791000000" } }
+}

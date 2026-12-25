@@ -1,0 +1,22 @@
+{
+  "_id" : "4d375a03002c5a3cd777f15471718abef8e743d0f6d19e256824c40f2e06e42e",
+  "scope_discriminator" : "2489ba148ef2b3e1c997c819c0efb95cf5575def2f0ae70c970c96fb347553ae",
+  "application_id" : "app",
+  "agent_id" : "agent",
+  "session_id" : "session",
+  "tenant_id" : "tenant",
+  "user_id" : "user",
+  "created_at" : { "$date" : { "$numberLong" : "1798191000000" } },
+  "expires_at" : { "$date" : { "$numberLong" : "4951791000000" } },
+  "save_id" : "eaed6a3eb4604a05b53953984853d976",
+  "schema_version" : { "$numberInt" : "2" },
+  "session" : {
+    "cart" : {
+      "item" : "lamp",
+      "count" : { "$numberInt" : "2" },
+      "price" : { "$numberDecimal" : "1.50" }
+    }
+  },
+  "updated_at" : { "$date" : { "$numberLong" : "1798191000000" } },
+  "version" : { "$numberLong" : "1" }
+}

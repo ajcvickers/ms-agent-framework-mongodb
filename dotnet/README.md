@@ -97,9 +97,8 @@ Direct APIs surface stable `MongoDBIntegrationException` categories.
 Framework retrieval fails open only for operational retrieval/embedding
 failures. Framework persistence fails open by default and can be made
 fail-fast with `PersistenceFailFast`. Cancellation always propagates.
-Fallback IDs used by framework persistence retries are versioned in
-`AgentSession.StateBag` under the provider's advertised `StateKeys`, so they
-survive session serialization and provider recreation.
+The same person saying the same thing in the same conversation is one memory,
+however often it is stored; a repeat only moves its expiry on.
 
 Injected clients, databases, collections, and embedding generators remain
 caller-owned. Only a client created by the connection-string constructor is
@@ -334,14 +333,10 @@ provisioning operation; `ValidateIndexesAsync` is read-only. `ListAsync` lists o
 saved first, and excludes those whose `expires_at` has already passed. Without a user it lists the sessions stored
 without one, never everyone's.
 
-Every `CreateAsync`/`SetAsync`/`DeleteAsync` mutation filter also requires the
-stored document's `schema_version`/`framework_version` to match this build's
-supported markers. A scoped record that exists but carries an incompatible
-marker is detected read-only, before any mutation is attempted, and raises a
-migration exception distinct from a not-found result or a compare-and-swap
-conflict; see the
-[.NET Session Store migration guide](https://github.com/mongodb/mongo-maf-provider/blob/main/docs/development/persistence/dotnet-session-store-migration.md)
-for the required manual remediation (there is no automated migration).
+A session that another version of this package stored in a different format (its
+`schema_version`) is not read: the exception names both versions. `DeleteAsync` deletes
+it, and `SetAsync` without an expected version replaces it. There is no migration; see
+[what to do](https://github.com/mongodb/mongo-maf-provider/blob/main/docs/development/persistence/dotnet-session-store-migration.md).
 
 Injected clients, databases, and collections remain caller-owned; only a
 client created by the connection-string constructor is disposed by the store,
@@ -473,13 +468,10 @@ returns `null`. `CreateCheckpointAsync` still applies the configured
 `CancellationToken` to observe an external one -- a hung write fails with a
 stable `MongoDBTimeoutException` rather than blocking the caller indefinitely.
 
-Every save/load/delete filter also requires the stored document's
-`schema_version` to match this build's supported constant. A scoped
-checkpoint that exists but carries an incompatible marker is detected
-read-only, before any mutation is attempted, and raises a migration
-exception; see the
-[.NET Workflow Checkpoint Store migration guide](https://github.com/mongodb/mongo-maf-provider/blob/main/docs/development/persistence/dotnet-checkpoint-store-migration.md)
-for the required manual remediation (there is no automated migration).
+A checkpoint that another version of this package stored in a different format (its
+`schema_version`) is not read: the exception names both versions. `DeleteCheckpointAsync`
+deletes it. There is no migration; see
+[what to do](https://github.com/mongodb/mongo-maf-provider/blob/main/docs/development/persistence/dotnet-checkpoint-store-migration.md).
 
 Injected clients, databases, and collections remain caller-owned; only a
 client created by the connection-string constructor is disposed by the

@@ -92,6 +92,36 @@ public sealed class MongoDBChatHistoryResendTests : HistoryRealServerTestBase
         Assert.Equal([1L, 2L, 3L], (await MessageDocumentsAsync()).Select(static d => d["sequence"].AsInt64));
     }
 
+    // The driver runs a transaction again after a transient error, and the first run may have been committed after all. The
+    // hook stands in for that run: the same documents are stored when this one inserts them.
+    [Fact]
+    public async Task ATransactionThatWasCommittedAndRunsAgainStoresAMessageWithoutAnIdOnce()
+    {
+        await PrepareAsync();
+        FaultInjector injector = FaultInjector.Over(Collection).OnCall(
+            "InsertManyAsync",
+            1,
+            args => Collection.InsertManyAsync(
+                args.OfType<IEnumerable<BsonDocument>>().First().Select(static d => d.DeepClone().AsBsonDocument).ToArray()));
+        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
+
+        await provider.SaveMessagesAsync(new("session"), [User("question"), Assistant("answer", "a")]);
+
+        Assert.Equal(["question", "answer"], await TextsAsync(provider));
+    }
+
+    [Fact]
+    public async Task MessagesWithoutAnIdAreNotLookedUp()
+    {
+        await PrepareAsync();
+        FaultInjector injector = FaultInjector.Over(Collection);
+        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
+
+        await provider.SaveMessagesAsync(new("session"), [User("question"), Assistant("answer")]);
+
+        Assert.Equal(["FindOneAndUpdateAsync", "InsertManyAsync"], injector.Calls);
+    }
+
     // The other writer's document took a sequence number without raising the counter, so this save meets both kinds of
     // duplicate: first the message, then the number.
     [Fact]

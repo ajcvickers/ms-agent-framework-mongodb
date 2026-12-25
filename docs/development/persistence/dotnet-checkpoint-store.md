@@ -108,9 +108,8 @@ before opening a transaction, so a purely idempotent retry -- the common case
   re-fetches the winner's document and applies the same converge-or-conflict
   comparison, without having burned a sequence value (the whole allocation
   and insert aborted together in one transaction).
-- If the colliding/raced document carries an incompatible `schema_version`,
-  the call throws the migration exception below instead of ever comparing
-  content.
+- If the colliding/raced document has another `schema_version`, the call
+  throws, as described below, and never compares content.
 - This design requires a deployment that supports multi-document
   transactions (a replica set, sharded cluster, or `mongos`). A standalone
   `mongod` rejects transaction usage either client-side, with the driver's
@@ -172,14 +171,11 @@ that scope) is applied to every query **before** any sort, limit, or delete
 is executed -- there is no code path that sorts, limits, or deletes across
 scopes and filters authorization afterward.
 
-Every mutation and lookup filter requires an exact match on this build's
-`schema_version` constant, not just the identity scope. A scoped document
-that exists but was written by an incompatible schema version is always
-detected **read-only, before any mutation is attempted** -- never partially
-updated or deleted -- and raises `MongoDBMappingException` with a message
-that states the expected schema version and links
-[dotnet-checkpoint-store-migration.md](dotnet-checkpoint-store-migration.md)
-verbatim.
+A checkpoint of another `schema_version` is not read: loading, listing or
+saving over it throws `MongoDBMappingException`, which names both versions,
+and changes nothing. `DeleteCheckpointAsync` works on any version. See
+[the rule](../../decisions/0023-give-stored-ids-and-versions-one-rule.md) and
+[what to do](dotnet-checkpoint-store-migration.md).
 
 The complete framework-produced checkpoint JSON is stored as a document that
 can be read and queried, or as its JSON text when a document could not give

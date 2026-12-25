@@ -1672,3 +1672,14 @@ with `FakeTimeProvider`. Choices, made with the user:
 - **Sessions:** the hosts of 1.29 say which agent a session belongs to, so agents that share a store by mistake get an error instead of each other's sessions (ADR 0022).
 - **CI:** no .NET 8 runtime, the weekly matrix covers `net10.0`, and the package smoke test runs on `net10.0`.
 - **Compatibility runs:** GitHub runs scheduled workflows from the default branch only, so the weekly run does not test this stack. Until it is merged, run `dotnet/scripts/verify-agent-framework-compatibility.ps1` by hand after each Agent Framework release.
+
+### L-111 · 2026-12-25 · decision · Stored ids and versions have one rule, and nothing is kept in the session (R-028, R-031, R-088)
+
+- **ADR 0023.** ADR 0008 and 0018 revised. This is the format to release with.
+- **Ids:** a hash of length-prefixed values. The old ones went through `ToJson`, which a global driver setting changes, or put `|` between values, so a session id could imitate another tenant's scope in Memory.
+- **History (schema version 6):** a message with an id is stored once, one without is always new. Agent Framework 1.29 hands a batch over once and never again after a failure, so the retry state protected nothing. It is gone, and with it the "partly stored" error that broke a conversation when a client sent a turn again.
+- **Memory:** a message without an id is identified by scope, role, author and text. This reverses L-089, which feared losing repeats and their retention: a repeat now moves the expiry on, and one memory is enough for a search.
+- **Versions:** a document of another version is not read, but it can be deleted, cleared and replaced. `framework_version` is gone; nothing ever raised it.
+- **Session store:** `SetAsync` without an expected version tries again when it loses the race to insert.
+- **Tests:** one stored document of each kind as a file, written, read and continued. A separate program computed the same ids. The files showed that History's counter was an Int32 while every other sequence is an Int64; now it is one too.
+- **Not done:** Memory still has no `schema_version`. R-101 opened.
