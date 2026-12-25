@@ -1015,7 +1015,12 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
         CancellationToken cancellationToken)
     {
         string counterId = SequenceCounterDocumentId(scope, sessionId);
-        FilterDefinition<BsonDocument> filter = Builders<BsonDocument>.Filter.Eq("_id", counterId);
+        // More than the _id, so a sharded collection can target the upsert: before MongoDB 7.1 it has to (as in History).
+        FilterDefinition<BsonDocument> filter =
+            Builders<BsonDocument>.Filter.Eq("_id", counterId) &
+            Builders<BsonDocument>.Filter.Eq("tenant_id", scope["tenant_id"]) &
+            Builders<BsonDocument>.Filter.Eq("workflow_id", scope["workflow_id"]) &
+            Builders<BsonDocument>.Filter.Eq("session_id", sessionId);
         UpdateDefinition<BsonDocument> update = Builders<BsonDocument>.Update
             .Inc("sequence_value", 1L)
             .SetOnInsert("doc_type", SequenceCounterDocType)
