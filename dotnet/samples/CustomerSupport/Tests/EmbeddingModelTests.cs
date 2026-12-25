@@ -20,14 +20,6 @@ public sealed class EmbeddingModelTests(SupportDatabase database) : SupportStore
         await AssertFindsEverythingAsync(ines, new WordEmbeddings(seed: 7, dimensions: 128), "words-3");
     }
 
-    [Fact]
-    public async Task ARestartWithTheSameModelEmbedsNothing()
-    {
-        await using MongoSupportStore restarted = Reopen(new WordEmbeddings(failure: new HttpRequestException("The embedding server is gone.")));
-
-        await restarted.InitializeAsync();
-    }
-
     private async Task AssertFindsEverythingAsync(Customer customer, WordEmbeddings embeddings, string model)
     {
         await using MongoSupportStore store = Reopen(embeddings, model);

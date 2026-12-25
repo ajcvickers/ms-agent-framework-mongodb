@@ -4,6 +4,7 @@ using CustomerSupport.Tests;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
 using Microsoft.Extensions.AI;
+using MongoDB.Bson;
 using MongoDB.Driver;
 
 [assembly: AssemblyFixture(typeof(AtlasLocal))]
@@ -35,6 +36,26 @@ public sealed class AtlasLocal : IAsyncLifetime
             .Build();
         await _container.StartAsync();
         Client = new MongoClient($"mongodb://127.0.0.1:{_container.GetMappedPublicPort(27017)}/?directConnection=true");
+        await WaitForSearchAsync();
+    }
+
+    // On a busy machine the container is healthy before its search service accepts connections.
+    private async Task WaitForSearchAsync()
+    {
+        IMongoDatabase database = Client.GetDatabase("search_warm_up");
+        await database.CreateCollectionAsync("documents");
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                await (await database.GetCollection<BsonDocument>("documents").SearchIndexes.ListAsync()).ToListAsync();
+                return;
+            }
+            catch (MongoCommandException) when (attempt < 120)
+            {
+                await Task.Delay(500);
+            }
+        }
     }
 
     public async ValueTask DisposeAsync()

@@ -1651,3 +1651,14 @@ with `FakeTimeProvider`. Choices, made with the user:
 - **Session and Checkpoint stores:** filters carry the shard key. Not run on a sharded cluster.
 - **Tests:** those that expected `Ensure*` to update, and a cancellation nobody asked for to end the run, now expect the opposite.
 - **Left for later:** the refused resend and the ids that depend on a JSON setting, because fixing them changes stored formats.
+
+### L-109 · 2026-12-25 · fix · The support app's bugs from the deep review (R-100; R-099 opened)
+
+- **Conversation:** all confirmations of one answer are answered in one turn, and a missing answer is an error. The session is loaded for each turn. A message is refused while a confirmation is pending, because the framework would take it for a refusal.
+- **Two windows at once:** both turns are kept and the page says so. The first saved session stays, unless the later turn asked for a confirmation (R-099).
+- **Refunds:** new status `Approved`. The decision is stored before paying, and only the caller whose decision was stored pays. Once a minute the app finishes refunds that got stuck. The unique index has a new name because its filter changed; the old one in existing databases is harmless.
+- **Agent:** the order tools say what happened to a refund, and so does the answer to a second request.
+- **Embedding model:** its name and dimensions are stored. A change embeds articles and memories again and rebuilds the vector indexes.
+- **Pages:** guards against double events, a Stop button, errors shown instead of a dead page, a reset button. Leaving the page stops the turn; nothing of a stopped turn is stored, but a refund it already requested stays.
+- **Tests:** bUnit for the pages. It brings in `Microsoft.Extensions.Validation` 10.0.13, so the app pins 10.0.16 (GHSA-rqwp-67g9-2w53). `CUSTOMER_SUPPORT_TESTS_URI` runs the tests on a server that is already running.
+- **Not done:** deleting `ISupportStore`, a fixed database port, and the conversation list's limit of 50. They are not bugs, or belong to later steps.
