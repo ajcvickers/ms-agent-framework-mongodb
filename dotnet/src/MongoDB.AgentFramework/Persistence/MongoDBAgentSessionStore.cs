@@ -1135,8 +1135,10 @@ public sealed partial class MongoDBAgentSessionStore : IAsyncDisposable
         Builders<BsonDocument>.Filter.Eq("agent_id", dimensions["agent_id"]) &
         Builders<BsonDocument>.Filter.Eq("user_id", dimensions["user_id"]);
 
+    // scope_discriminator is there for a sharded collection: the unique index allows only a shard key that starts with it.
     private static FilterDefinition<BsonDocument> IdentityFilter(BsonDocument scope) =>
         Builders<BsonDocument>.Filter.Eq("_id", ScopedId(scope)) &
+        Builders<BsonDocument>.Filter.Eq("scope_discriminator", scope["scope_discriminator"]) &
         ScopeFilter(scope) &
         Builders<BsonDocument>.Filter.Eq("session_id", scope["session_id"]);
 
