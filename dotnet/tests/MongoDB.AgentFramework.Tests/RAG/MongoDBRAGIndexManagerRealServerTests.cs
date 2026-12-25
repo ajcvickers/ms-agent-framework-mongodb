@@ -362,85 +362,68 @@ public sealed class MongoDBRAGIndexManagerRealServerTests : RAGRealServerTestBas
         await AssertNoMutationsAsync(injector, SearchName);
     }
 
+    // An index someone made by hand can have settings this package knows nothing about. Ensure must not lose them.
     [Fact]
-    public async Task EnsureSearchUpdatesWhenExistingIndexDoesNotMatchDefinition()
+    public async Task EnsureNeverChangesAnExistingSearchIndex()
     {
-        await CreateRealSearchAsync(FieldMappings(("other_text", "string")));
-        var injector = FaultInjector.Over(Collection);
-        string? updatedName = null;
-        BsonDocument? updatedDefinition = null;
-        injector.OnCall(Update, 1, args =>
+        var mappings = new BsonDocument
         {
-            updatedName = (string)args[0]!;
-            updatedDefinition = (BsonDocument)args[1]!;
-            return Task.CompletedTask;
-        });
+            { "dynamic", false },
+            { "fields", new BsonDocument("other_text", new BsonDocument { { "type", "string" }, { "analyzer", "lucene.english" } }) },
+        };
+        await CreateRealSearchAsync(mappings);
+        var injector = FaultInjector.Over(Collection);
         MongoDBRAGIndexManager manager = CreateManager(vector: false, search: true, collection: injector.Collection);
 
-        MongoDBIndexInfo info = await manager.EnsureSearchIndexAsync();
+        MongoDBIndexMismatchException exception =
+            await Assert.ThrowsAsync<MongoDBIndexMismatchException>(() => manager.EnsureSearchIndexAsync());
 
-        Assert.Equal(1, injector.CallCount(Update));
-        Assert.Equal(SearchName, updatedName);
-        Assert.Equal(SearchIndexEquivalence.BuildDefinition(SearchDef()), updatedDefinition);
-        Assert.Equal(0, injector.CallCount(Create));
-        // Real server vs double: the double returned Ready; the updated search index is Building (not queryable) again at
-        // once. updateSearchIndex on a search index is accepted (the listing's latestVersion is not a reliable signal, so
-        // the check below reads the definition).
-        Assert.Equal(SearchName, info.Name);
-        Assert.True(
-            info.Status is MongoDBIndexStatus.Building or MongoDBIndexStatus.Ready,
-            $"Unexpected status {info.Status}.");
-        // The real server applied the update: the listed definition now maps the configured text field.
-        BsonDocument listed = await RAGSearchHelpers.WaitForIndexAsync(Collection, SearchName, queryable: true, IndexDeadline);
-        Assert.True(listed["latestDefinition"]["mappings"]["fields"].AsBsonDocument.Contains("text"));
+        // It says what is missing and which call replaces the index.
+        Assert.Contains("'text'", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("UpdateSearchIndexAsync", exception.Message, StringComparison.Ordinal);
+        await AssertNoMutationsAsync(injector, SearchName);
+        BsonDocument listed = Assert.Single(await RAGSearchHelpers.ListIndexesAsync(Collection));
+        Assert.Equal("lucene.english", listed["latestDefinition"]["mappings"]["fields"]["other_text"]["analyzer"]);
     }
 
-    // The server decides what a vector index update does (R-063): Atlas Local 8.3.2 rejects it, Atlas Local 9.0.9 and real
-    // Atlas accept it.
     [Fact]
-    public async Task EnsureVectorUpdatesWhenExistingIndexDoesNotMatchDefinition()
+    public async Task EnsureNeverChangesAnExistingVectorIndex()
     {
-        TestServerVersion version = await TestServerVersion.GetAsync();
         await CreateRealVectorAsync(VectorDef(dimensions: 99));
         var injector = FaultInjector.Over(Collection);
-        string? updatedName = null;
-        BsonDocument? updatedDefinition = null;
-        injector.OnCall(Update, 1, args =>
-        {
-            updatedName = (string)args[0]!;
-            updatedDefinition = (BsonDocument)args[1]!;
-            return Task.CompletedTask;
-        });
         MongoDBRAGIndexManager manager = CreateManager(collection: injector.Collection);
 
-        if (!version.AcceptsVectorSearchIndexUpdate)
+        MongoDBIndexMismatchException exception =
+            await Assert.ThrowsAsync<MongoDBIndexMismatchException>(() => manager.EnsureVectorSearchIndexAsync());
+
+        Assert.Contains("99", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("UpdateVectorSearchIndexAsync", exception.Message, StringComparison.Ordinal);
+        await AssertNoMutationsAsync(injector, VectorName);
+        BsonDocument listed = Assert.Single(await RAGSearchHelpers.ListIndexesAsync(Collection));
+        Assert.Equal(99, listed["latestDefinition"]["fields"][0]["numDimensions"].ToInt32());
+    }
+
+    // More than what is needed is fine: Ensure succeeds and leaves the index as it is.
+    [Fact]
+    public async Task EnsureAcceptsASearchIndexWithSettingsOfItsOwn()
+    {
+        await CreateRealSearchAsync(new BsonDocument
         {
-            // Observed on Atlas Local 8.3.2: the stale index (dimensions 99) is reconciled by an update, never by a create,
-            // and the server rejects the update (MongoCommandException 'Command updateSearchIndex failed: "mappings" is
-            // required.', surfaced as MongoDBPersistenceException "MongoDB RAG index update failed for 'facade_vector'.").
-            MongoDBPersistenceException exception =
-                await Assert.ThrowsAsync<MongoDBPersistenceException>(() => manager.EnsureVectorSearchIndexAsync());
+            { "dynamic", false },
+            {
+                "fields", new BsonDocument
+                {
+                    { "text", new BsonDocument { { "type", "string" }, { "analyzer", "lucene.english" } } },
+                    { "title", new BsonDocument("type", "string") },
+                }
+            },
+        });
+        var injector = FaultInjector.Over(Collection);
+        MongoDBRAGIndexManager manager = CreateManager(vector: false, search: true, collection: injector.Collection);
 
-            Assert.IsAssignableFrom<MongoException>(exception.InnerException);
-        }
-        else
-        {
-            // Observed on Atlas Local 9.0.9: the update succeeds, and Ensure's re-inspection sees the new definition, so it
-            // returns (not Ready yet: the updated index is BUILDING for a few seconds) instead of throwing a mismatch.
-            MongoDBIndexInfo info = await manager.EnsureVectorSearchIndexAsync();
+        Assert.Equal(SearchName, (await manager.EnsureSearchIndexAsync()).Name);
 
-            Assert.Equal(VectorName, info.Name);
-            Assert.NotEqual(MongoDBIndexStatus.Failed, info.Status);
-            BsonDocument listed = await WaitForReadyVectorAsync(VectorName, dimensions: 3);
-            Assert.True(listed["queryable"].ToBoolean());
-            // Validate (which requires Ready) now accepts the index.
-            await manager.ValidateVectorSearchIndexAsync();
-        }
-
-        Assert.Equal(1, injector.CallCount(Update));
-        Assert.Equal(0, injector.CallCount(Create));
-        Assert.Equal(VectorName, updatedName);
-        Assert.Equal(VectorSearchIndexEquivalence.BuildDefinition(VectorDef()), updatedDefinition);
+        await AssertNoMutationsAsync(injector, SearchName);
     }
 
     /// <summary>

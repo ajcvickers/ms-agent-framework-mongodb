@@ -469,12 +469,13 @@ public sealed class MongoDBRAGIndexManager : IAsyncDisposable
 
     /// <summary>
     /// Creates the configured Vector Search index if missing (and the collection, if that is missing too), and
-    /// optionally waits until queryable.
+    /// optionally waits until queryable. It never changes an existing index: one that does not match is an error that
+    /// says what differs, and <see cref="UpdateVectorSearchIndexAsync"/> replaces it.
     /// </summary>
     /// <exception cref="MongoDBConfigurationException"><see cref="VectorDefinition"/> is not configured.</exception>
-    /// <exception cref="MongoDBIndexMismatchException">The final index still does not match <see cref="VectorDefinition"/>.</exception>
+    /// <exception cref="MongoDBIndexMismatchException">The index does not match <see cref="VectorDefinition"/>.</exception>
     /// <exception cref="MongoDBIndexFailedException">The index reports a terminal build failure.</exception>
-    /// <exception cref="MongoDBIndexPrivilegeException">The connected identity lacks index-creation/update privileges.</exception>
+    /// <exception cref="MongoDBIndexPrivilegeException">The connected identity lacks index-creation privileges.</exception>
     /// <exception cref="MongoDBTimeoutException"><paramref name="waitUntilReady"/> is <see langword="true"/> and the deadline elapsed.</exception>
     public Task<MongoDBIndexInfo> EnsureVectorSearchIndexAsync(
         bool waitUntilReady = false,
@@ -501,9 +502,9 @@ public sealed class MongoDBRAGIndexManager : IAsyncDisposable
             definition.IndexName,
             SearchIndexType.VectorSearch,
             VectorSearchIndexEquivalence.BuildDefinition(definition),
-            index => MongoDBSearchIndexes.CanReconcile(index, VectorSearchIndexEquivalence.CheckIndexType),
-            index => VectorSearchIndexEquivalence.Compare(MongoDBSearchIndexes.GetDefinition(index), definition).IsCompatible,
+            VectorSearchIndexEquivalence.CheckIndexType,
             index => ValidateVector(index, definition, requireReady: false),
+            nameof(UpdateVectorSearchIndexAsync),
             () => WaitUntilVectorSearchIndexReadyCoreAsync(timeout, pollInterval, cancellationToken),
             waitUntilReady,
             cancellationToken);
@@ -511,12 +512,13 @@ public sealed class MongoDBRAGIndexManager : IAsyncDisposable
 
     /// <summary>
     /// Creates the configured Search index if missing (and the collection, if that is missing too), and optionally
-    /// waits until queryable.
+    /// waits until queryable. It never changes an existing index, which can have analyzers and fields of its own: one that
+    /// does not match is an error that says what differs, and <see cref="UpdateSearchIndexAsync"/> replaces it.
     /// </summary>
     /// <exception cref="MongoDBConfigurationException"><see cref="SearchDefinition"/> is not configured.</exception>
-    /// <exception cref="MongoDBIndexMismatchException">The final index still does not match <see cref="SearchDefinition"/>.</exception>
+    /// <exception cref="MongoDBIndexMismatchException">The index does not match <see cref="SearchDefinition"/>.</exception>
     /// <exception cref="MongoDBIndexFailedException">The index reports a terminal build failure.</exception>
-    /// <exception cref="MongoDBIndexPrivilegeException">The connected identity lacks index-creation/update privileges.</exception>
+    /// <exception cref="MongoDBIndexPrivilegeException">The connected identity lacks index-creation privileges.</exception>
     /// <exception cref="MongoDBTimeoutException"><paramref name="waitUntilReady"/> is <see langword="true"/> and the deadline elapsed.</exception>
     public Task<MongoDBIndexInfo> EnsureSearchIndexAsync(
         bool waitUntilReady = false,
@@ -543,9 +545,9 @@ public sealed class MongoDBRAGIndexManager : IAsyncDisposable
             definition.IndexName,
             SearchIndexType.Search,
             SearchIndexEquivalence.BuildDefinition(definition),
-            index => MongoDBSearchIndexes.CanReconcile(index, SearchIndexEquivalence.CheckIndexType),
-            index => SearchIndexEquivalence.Compare(MongoDBSearchIndexes.GetDefinition(index), definition).Comparison.IsCompatible,
+            SearchIndexEquivalence.CheckIndexType,
             index => ValidateSearch(index, definition, requireReady: false),
+            nameof(UpdateSearchIndexAsync),
             () => WaitUntilSearchIndexReadyCoreAsync(timeout, pollInterval, cancellationToken),
             waitUntilReady,
             cancellationToken);
@@ -564,6 +566,7 @@ public sealed class MongoDBRAGIndexManager : IAsyncDisposable
     /// wait) records exactly one telemetry activity/log.
     /// </summary>
     /// <exception cref="MongoDBConfigurationException">Either definition is not configured.</exception>
+    /// <exception cref="MongoDBIndexMismatchException">An existing index does not match. It is never changed.</exception>
     /// <exception cref="MongoDBTimeoutException"><paramref name="waitUntilReady"/> is <see langword="true"/> and the shared deadline elapsed.</exception>
     public Task EnsureHybridAsync(
         bool waitUntilReady = false,
@@ -799,9 +802,9 @@ public sealed class MongoDBRAGIndexManager : IAsyncDisposable
         string indexName,
         SearchIndexType type,
         BsonDocument definitionDocument,
-        Func<BsonDocument, bool> canReconcile,
-        Func<BsonDocument, bool> isCompatible,
+        Func<BsonDocument, string?> checkIndexType,
         Action<BsonDocument> validateFinal,
+        string updateMethod,
         Func<Task<MongoDBIndexInfo>> waitUntilReadyAsync,
         bool waitUntilReady,
         CancellationToken cancellationToken)
@@ -811,11 +814,10 @@ public sealed class MongoDBRAGIndexManager : IAsyncDisposable
             indexName,
             type,
             definitionDocument,
-            canReconcile,
-            isCompatible,
+            checkIndexType,
             validateFinal,
+            updateMethod,
             exception => MapMutationException(exception, indexName, "create"),
-            exception => MapMutationException(exception, indexName, "update"),
             MapInspectionException,
             cancellationToken).ConfigureAwait(false);
 

@@ -287,29 +287,18 @@ public sealed class MongoDBMemoryIndexManager : IAsyncDisposable
     }
 
     /// <summary>
-    /// Creates the configured index if missing (and the collection, if that is missing too), or updates it if an existing index does not match
-    /// <see cref="Definition"/> (docs/spec/features/index-management.md's <c>ensure expected definition</c>
-    /// operation: explicit create/update plus optional bounded polling), then optionally waits for it to become
-    /// queryable. A concurrent caller's create racing this one to the same end state is a successful no-op. This
-    /// never treats a terminal <c>Failed</c> build, or an index of the wrong type, as something to automatically
-    /// repair -- neither is inspected against <see cref="Definition"/> to decide whether an update is needed, both
-    /// are always left untouched, and both are always surfaced as an actionable, explicit-repair-required error
-    /// (see <see cref="MongoDBIndexFailedException"/>/<see cref="MongoDBIndexMismatchException"/>) rather than a
-    /// silent automatic update attempt. Regardless of <paramref name="waitUntilReady"/>, this always re-inspects
-    /// and validates the index's final state after any create/update attempt (including a create that raced a
-    /// concurrent caller to an "already exists" no-op, and including leaving a Failed/wrong-type index
-    /// untouched), so a rival concurrent caller having created an incompatible definition is still caught rather
-    /// than silently accepted. When <paramref name="waitUntilReady"/> is <see langword="true"/>, the internal wait
-    /// runs uninstrumented so this whole ensure-then-wait sequence still records exactly one telemetry
-    /// activity/log, not a duplicate nested one for the wait.
+    /// Creates the index if it is missing (and its collection, if that is missing too), validates it, and optionally waits
+    /// until it is queryable. It never changes an existing index, which can have settings of its own: one that does not
+    /// match is an error that says what differs, and <see cref="UpdateIndexAsync"/> replaces it. Safe to call from several
+    /// places at once: an index that another caller created first is validated in the same way.
     /// </summary>
     /// <param name="waitUntilReady">When <see langword="true"/>, polls with bounded exponential backoff until queryable.</param>
     /// <param name="timeout">The bounded polling deadline. Defaults to 60 seconds.</param>
     /// <param name="pollInterval">The initial polling interval, doubling up to a 30-second cap. Defaults to 1 second.</param>
-    /// <param name="cancellationToken">A token used to cancel creation, update, and polling.</param>
-    /// <exception cref="MongoDBIndexMismatchException">The final index still does not match <see cref="Definition"/>.</exception>
+    /// <param name="cancellationToken">A token used to cancel creation and polling.</param>
+    /// <exception cref="MongoDBIndexMismatchException">The index does not match <see cref="Definition"/>.</exception>
     /// <exception cref="MongoDBIndexFailedException">The index reports a terminal build failure.</exception>
-    /// <exception cref="MongoDBIndexPrivilegeException">The connected identity lacks index-creation/update privileges.</exception>
+    /// <exception cref="MongoDBIndexPrivilegeException">The connected identity lacks index-creation privileges.</exception>
     /// <exception cref="MongoDBTimeoutException"><paramref name="waitUntilReady"/> is <see langword="true"/> and the deadline elapsed before the index became queryable.</exception>
     public Task<MongoDBIndexInfo> EnsureIndexAsync(
         bool waitUntilReady = false,
@@ -336,11 +325,10 @@ public sealed class MongoDBMemoryIndexManager : IAsyncDisposable
             Definition.IndexName,
             SearchIndexType.VectorSearch,
             VectorSearchIndexEquivalence.BuildDefinition(Definition),
-            index => MongoDBSearchIndexes.CanReconcile(index, VectorSearchIndexEquivalence.CheckIndexType),
-            index => VectorSearchIndexEquivalence.Compare(MongoDBSearchIndexes.GetDefinition(index), Definition).IsCompatible,
+            VectorSearchIndexEquivalence.CheckIndexType,
             index => Validate(index, requireReady: false),
+            nameof(UpdateIndexAsync),
             MapCreateException,
-            MapUpdateException,
             MapInspectionException,
             cancellationToken).ConfigureAwait(false);
 

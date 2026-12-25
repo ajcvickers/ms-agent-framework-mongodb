@@ -145,17 +145,6 @@ public sealed class MongoDBSearchIndexesTests
         Assert.Equal(new BsonDocument(), MongoDBSearchIndexes.GetDefinition(new BsonDocument()));
     }
 
-    [Fact]
-    public void CanReconcileNeedsTheExpectedTypeAndAnIndexThatHasNotFailed()
-    {
-        BsonDocument building = new("status", "BUILDING");
-        BsonDocument failed = new("status", "FAILED");
-
-        Assert.True(MongoDBSearchIndexes.CanReconcile(building, _ => null));
-        Assert.False(MongoDBSearchIndexes.CanReconcile(building, _ => "wrong type"));
-        Assert.False(MongoDBSearchIndexes.CanReconcile(failed, _ => null));
-    }
-
     // ---- Calling the server: what is swallowed, what is mapped, what passes through ----
 
     [Theory]
