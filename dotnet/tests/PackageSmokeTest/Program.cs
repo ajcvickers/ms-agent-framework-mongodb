@@ -12,8 +12,8 @@
 // never calls a method that would perform network I/O (EnsureIndexesAsync, StoreAsync, SearchAsync, CreateAsync,
 // etc.); those remain covered by this repository's own skip-cleanly-without-credentials integration tests.
 //
-// This project multi-targets every TFM MongoDB.AgentFramework ships except net472 (net11.0/net10.0/net8.0);
-// verify-agent-framework-compatibility.ps1 runs `dotnet run -f net8.0` against a fresh consumer package cache,
+// This project multi-targets every TFM MongoDB.AgentFramework ships except net472 (net11.0/net10.0);
+// verify-agent-framework-compatibility.ps1 runs `dotnet run -f net10.0` against a fresh consumer package cache,
 // proving the packed package actually restores and runs, not just compiles.
 #pragma warning disable MAAI001 // AIContextProvider is an evaluation-purposes-only API in this package version.
 

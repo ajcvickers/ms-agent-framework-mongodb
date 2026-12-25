@@ -15,9 +15,7 @@ public sealed record MongoDBAgentSessionStoreOptions
 
     /// <summary>
     /// Gets the required agent authorization identifier. In a web host of the framework, it is the name the agent is hosted
-    /// by, and every agent needs a store of its own: the hosts of Agent Framework 1.28 do not say which agent a session
-    /// belongs to, so agents that share a store there would share sessions. Later ones do, and the store then refuses a session
-    /// of another agent.
+    /// by, and every agent needs a store of its own: the store refuses a session of another agent.
     /// </summary>
     public required string AgentId { get; init; }
 

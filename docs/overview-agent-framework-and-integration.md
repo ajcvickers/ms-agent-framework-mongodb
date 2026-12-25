@@ -46,7 +46,7 @@ Each feature is a distinct, non-substitutable capability (README: "none substitu
 Design rules worth knowing (ADRs 0003, 0005, 0006, 0007, 0010):
 
 - **Public contracts only.** Adapters may not reach into non-public MAF surfaces.
-- **Version floors.** .NET depends on Agent Framework `1.28.0` or later, with no upper bound and no runtime version
+- **Version floors.** .NET depends on Agent Framework `1.29.0` or later, with no upper bound and no runtime version
   check (D3/D4, L-021/L-022). Python pins `agent-framework-core>=1.13,<2`.
 - **Index provisioning is explicit.** Runtime providers validate indexes but never create them; creation is a
   separate, separately-privileged step.
@@ -63,7 +63,7 @@ names and serialization types). A
 single codebase cannot implement both, so the repository holds **two independent, idiomatic implementations**:
 
 ```
-dotnet/   MongoDB.AgentFramework        (NuGet; net8.0 / net9.0 / net10.0; MongoDB.Driver)
+dotnet/   MongoDB.AgentFramework        (NuGet; net10.0 / net11.0 / net472; MongoDB.Driver)
 python/   agent_framework_mongodb       (PyPI name agent-framework-mongodb; Python >=3.10; pymongo)
 ```
 
@@ -139,7 +139,7 @@ Relationship to MAF's own pieces:
    place spec and code disagree on a design-level point.
 2. **Cross-language Memory/History interop** is unproven by design. If wanted, add serialization fixtures first
    (ADR 0009's stated precondition).
-3. **Compatibility ranges differ** between the two packages (.NET `>=1.28.0`, minimum-only since L-021; Python
+3. **Compatibility ranges differ** between the two packages (.NET `>=1.29.0`, minimum-only since L-021; Python
    `>=1.13,<2` and observed working with core 1.26).
 4. **Repo URL metadata** still points at `mongo/ms-agent-framework-mongodb`, not `mongodb-developer/...`.
 5. **Verify the MAF background** in section 1 against current upstream docs before publishing this externally;

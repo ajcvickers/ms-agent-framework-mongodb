@@ -48,10 +48,10 @@ Chosen option: "Derive from `AgentSessionStore`, and keep its own methods", with
   The AG-UI host then drops the connection of the request that lost, instead of sending an error event.
 - Bad, because two responses that continue the same earlier one share its History, so each sees the other's messages. The
   framework wants such branches kept apart; only their session state is.
-- Bad, because 1.28's hosts do not say which agent a session belongs to, so agents that share one store there share
-  sessions unnoticed. Every agent needs its own store. From 1.29 on, a session of another agent is refused.
+- Neutral: every agent needs its own store, and a session of another agent is refused. The hosts name the agent since 1.29,
+  which is the oldest version we support (L-110).
 - Bad, because the contract is experimental. If a framework version adds an abstract member, the class cannot be loaded
-  until we ship an update. The weekly compatibility build shows it.
+  until we ship an update. The weekly compatibility build shows it, once this code is on the default branch, where GitHub runs it.
 - Neutral: `isolation` is the hosts' name for that partition and not a public constant. If it changes, requests fail with
   a message that names the new partition; they do not fall back to a shared session.
 - Neutral: the framework's methods take the agent on every call, as ours do (R-042).

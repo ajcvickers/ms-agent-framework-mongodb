@@ -74,7 +74,7 @@ public sealed class MongoDBAgentSessionStoreFrameworkTests : IAsyncLifetime
     [Fact]
     public async Task AKeyWithoutAnAgentIsForTheStoresAgent()
     {
-        // Agent Framework 1.28's hosts leave the agent out of the key; 1.29's add it.
+        // The framework's hosts name the agent; code that makes its own key may leave it out.
         AgentSessionStore store = CreateStore();
 
         await store.SaveSessionAsync(_agent, new AgentSessionStoreKey("thread-1"), SessionWith("hello"));

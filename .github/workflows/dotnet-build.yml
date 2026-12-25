@@ -45,13 +45,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # The SDK comes from global.json and runs the net11.0 tests; the test projects also target net10.0 and net8.0.
+      # The SDK comes from global.json and runs the net11.0 tests; the test projects also target net10.0.
       - name: Setup .NET
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: dotnet/global.json
           dotnet-version: |
-            8.0.x
             10.0.x
 
       - name: Restore
@@ -73,7 +72,7 @@ jobs:
 
       # One target framework for the integration tests: three test processes plus three Atlas Local containers at once
       # starve a 4 vCPU runner (whole groups of unrelated tests time out together). The unit tests above run on every
-      # framework, and dotnet-atlas-local-matrix.yml runs the integration tests on net10.0 and net8.0 weekly, one at a time.
+      # framework, and dotnet-atlas-local-matrix.yml runs the integration tests on net10.0 weekly.
       # AF_TEST_PREWARM_ATLAS starts Atlas Local (and warms its search service) before any test runs: when Atlas Local
       # starts lazily, its cold start (image pull plus container start) is counted against the first tests' 30 s and
       # 60 s timeouts. The unit test steps leave it unset, so they never need Docker.
@@ -113,7 +112,6 @@ jobs:
         with:
           global-json-file: dotnet/global.json
           dotnet-version: |
-            8.0.x
             10.0.x
 
       - name: Restore

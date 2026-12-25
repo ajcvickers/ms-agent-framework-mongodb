@@ -2,14 +2,14 @@
 set -o errexit  # Exit the script with error if any of the commands fail
 
 # The SDK version comes from global.json so that CI and local builds use the same one. The test projects run on
-# net11.0, which the SDK provides, and on net10.0 and net8.0, whose runtimes are installed alongside it. On Windows
+# net11.0, which the SDK provides, and on net10.0, whose runtime is installed alongside it. On Windows
 # they also run on net472, using the host's .NET Framework; its reference assemblies come from a package that restore
 # downloads.
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 # Test target frameworks other than the SDK's own, whose runtimes the tests need.
-TEST_RUNTIME_CHANNELS=("10.0" "8.0")
+TEST_RUNTIME_CHANNELS=("10.0")
 
 # DOTNET_SDK_PATH is set by Evergreen (outside the checkout, so MSBuild globbing can't pick it up). This script runs
 # from dotnet/, so the default is two levels up, outside the repository.

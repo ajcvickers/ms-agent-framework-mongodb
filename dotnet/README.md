@@ -18,7 +18,8 @@ API surface, package metadata, and symbols/SourceLink are implemented.
 
 ## Supported frameworks
 
-The package targets `net11.0`, `net10.0`, `net8.0` and `net472` (.NET Framework 4.7.2 and later). There is no
+The package targets `net11.0`, `net10.0` and `net472` (.NET Framework 4.7.2 and later). .NET 8 and 9 are not supported,
+because Agent Framework 1.29 dropped them. There is no
 .NET Standard target: `MongoDB.Driver` 3.x does not ship one that this package could use.
 
 ## Whose conversation is it?
@@ -284,8 +285,8 @@ builder.AddAIAgent("assistant", (services, name) => CreateAgent(name))
     .WithSessionStore(store);
 ```
 
-- **Agent:** the name the agent is hosted by must be the store's `AgentId`, and every agent needs its own store. The hosts of
-  Agent Framework 1.28 do not say which agent a session belongs to, so there agents that share a store share sessions.
+- **Agent:** the name the agent is hosted by must be the store's `AgentId`, and every agent needs its own store. The store
+  refuses a session of another agent.
 - **User:** the isolation key becomes the session's user, so Chat History and Memory know it without more code. Without
   isolation there is no user, and everyone who knows a session's id shares it.
 - **Tenant:** set `MapSessionKey` on the options to read a key differently, for example a tenant and a user from one
@@ -370,12 +371,12 @@ and the
 
 ## Workflow Checkpoint Store
 
-`Microsoft.Agents.AI.Workflows` (tested at MAF 1.28; see
+`Microsoft.Agents.AI.Workflows` (tested at MAF 1.29; see
 [contract verification](https://github.com/mongodb/mongo-maf-provider/blob/main/docs/development/persistence/dotnet-checkpoint-contract-research.md))
 publishes a real public checkpoint-storage extension point,
 `Microsoft.Agents.AI.Workflows.Checkpointing.JsonCheckpointStore`, and
 `MongoDBCheckpointStore` derives from it directly and implements all three
-required abstract hooks. The package depends on Agent Framework 1.28.0 or
+required abstract hooks. The package depends on Agent Framework 1.29.0 or
 later; there is no upper bound and no runtime version check.
 
 ```csharp

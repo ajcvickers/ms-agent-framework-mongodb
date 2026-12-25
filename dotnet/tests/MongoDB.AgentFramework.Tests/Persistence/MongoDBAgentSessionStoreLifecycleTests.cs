@@ -25,7 +25,7 @@ public sealed class MongoDBAgentSessionStoreLifecycleTests
     public void ConstructorAcceptsTheResolvedAgentFrameworkAssembly()
     {
         // No runtime Agent Framework version gate (D4): the store constructs against whatever
-        // Microsoft.Agents.AI.Abstractions version the app resolves -- here the 1.28 floor.
+        // Microsoft.Agents.AI.Abstractions version the app resolves -- here the 1.29 floor.
         Version? resolved = typeof(Microsoft.Agents.AI.AIAgent).Assembly.GetName().Version;
         Assert.True(resolved >= new Version(1, 28, 0, 0), $"Resolved Microsoft.Agents.AI.Abstractions {resolved}");
 

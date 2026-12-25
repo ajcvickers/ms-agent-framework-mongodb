@@ -8,24 +8,24 @@
       versions with -p:AgentFrameworkVersion=<version>, -p:ExtensionsAIVersion=<version> and so on, without editing
       this file. A plain restore, build or pack uses the floors below.
     -->
-    <AgentFrameworkVersion Condition="'$(AgentFrameworkVersion)' == ''">1.28.0</AgentFrameworkVersion>
-    <ExtensionsAIVersion Condition="'$(ExtensionsAIVersion)' == ''">10.11.0</ExtensionsAIVersion>
-    <ExtensionsLoggingVersion Condition="'$(ExtensionsLoggingVersion)' == ''">10.0.13</ExtensionsLoggingVersion>
+    <AgentFrameworkVersion Condition="'$(AgentFrameworkVersion)' == ''">1.29.0</AgentFrameworkVersion>
+    <ExtensionsAIVersion Condition="'$(ExtensionsAIVersion)' == ''">11.0.1</ExtensionsAIVersion>
+    <ExtensionsLoggingVersion Condition="'$(ExtensionsLoggingVersion)' == ''">11.0.0</ExtensionsLoggingVersion>
     <MongoDBDriverVersion Condition="'$(MongoDBDriverVersion)' == ''">3.14.1</MongoDBDriverVersion>
     <!--
       net472 only: the BCL packages the library compiles against on .NET Framework, at the versions
-      Microsoft.Agents.AI.Abstractions/Workflows 1.28.0 depend on for net472 (their nuspecs). Floors and
+      Microsoft.Agents.AI.Abstractions/Workflows 1.29.0 depend on for net472 (their nuspecs). Floors and
       overridable like the others, so the weekly run can raise them with MEAI/Logging (which need newer ones).
-      System.Text.Json is a direct reference on every TFM and, with Microsoft.Bcl.AsyncInterfaces (which it requires at the same
-      version), sits at 10.0.16 for GHSA-jhxf-6qff-p2jg (L-048), above what MAF needs.
-      The exception is Microsoft.Bcl.TimeProvider: our own direct reference (the internal TimeProvider seam), not
+      System.Text.Json and Microsoft.Bcl.AsyncInterfaces (which it requires at the same version) sit at 11.0.1, above
+      what MAF needs, because 11.0.0 is vulnerable (GHSA-jhxf-6qff-p2jg, GHSA-mr7c-36pq-2g89).
+      The other exception is Microsoft.Bcl.TimeProvider: our own direct reference (the internal TimeProvider seam), not
       one MAF requires. 8.0.1 is the lowest version Microsoft.Extensions.TimeProvider.Testing 8.10.0 accepts on net472,
       so a lower floor would never be tested.
     -->
-    <BclAsyncInterfacesVersion Condition="'$(BclAsyncInterfacesVersion)' == ''">10.0.16</BclAsyncInterfacesVersion>
-    <SystemTextJsonVersion Condition="'$(SystemTextJsonVersion)' == ''">10.0.16</SystemTextJsonVersion>
+    <BclAsyncInterfacesVersion Condition="'$(BclAsyncInterfacesVersion)' == ''">11.0.1</BclAsyncInterfacesVersion>
+    <SystemTextJsonVersion Condition="'$(SystemTextJsonVersion)' == ''">11.0.1</SystemTextJsonVersion>
     <TasksExtensionsVersion Condition="'$(TasksExtensionsVersion)' == ''">4.6.3</TasksExtensionsVersion>
-    <DiagnosticSourceVersion Condition="'$(DiagnosticSourceVersion)' == ''">10.0.13</DiagnosticSourceVersion>
+    <DiagnosticSourceVersion Condition="'$(DiagnosticSourceVersion)' == ''">11.0.0</DiagnosticSourceVersion>
     <BclTimeProviderVersion Condition="'$(BclTimeProviderVersion)' == ''">8.0.1</BclTimeProviderVersion>
   </PropertyGroup>
   <ItemGroup>

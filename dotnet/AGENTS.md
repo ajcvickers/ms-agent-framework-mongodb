@@ -207,10 +207,10 @@ PACKAGE_VERSION=<same version> bash dotnet/evergreen/run-smoke-tests.sh  # integ
 bash dotnet/evergreen/atlas-local-image.tests.sh             # shell test of the image-pin helper (no Docker; local only, no workflow runs it)
 ```
 
-CI runs the integration tests on `net11.0` only (the GitHub build and Evergreen's `run-tests.sh`): three target frameworks at
-once start three Atlas Local containers and three test processes, which starved the 4 vCPU hosts (whole groups of unrelated
+CI runs the integration tests on `net11.0` only (the GitHub build and Evergreen's `run-tests.sh`): several target frameworks at
+once start as many Atlas Local containers and test processes, which starved the 4 vCPU hosts (whole groups of unrelated
 tests timed out together, R-071, R-074). The unit tests still run on every framework, the weekly `dotnet-atlas-local-matrix.yml`
-runs the integration tests on `net10.0` and `net8.0` (one job each), and `run-smoke-tests.sh` still runs every framework of the
+runs the integration tests on `net10.0`, and `run-smoke-tests.sh` still runs every framework of the
 test project against the packed package. Locally `dotnet test MongoDB.AgentFramework.slnx` still runs every framework.
 
 JUnit results go to `dotnet/artifacts/test-results/`, packages to `dotnet/artifacts/nuget/`. The smoke script
@@ -220,8 +220,8 @@ temporarily edits the test project and `Directory.Packages.props` and restores t
 ## Dependencies
 
 The library's runtime dependencies (`Microsoft.Agents.AI`, `Microsoft.Agents.AI.Abstractions`, `Microsoft.Agents.AI.Workflows`,
-`Microsoft.Extensions.AI.Abstractions`, `Microsoft.Extensions.Logging.Abstractions`, `MongoDB.Driver`, `System.Text.Json`,
-and for `net472` only `Microsoft.Bcl.AsyncInterfaces`, `System.Threading.Tasks.Extensions`,
+`Microsoft.Extensions.AI.Abstractions`, `Microsoft.Extensions.Logging.Abstractions`, `MongoDB.Driver`,
+and for `net472` only `System.Text.Json`, `Microsoft.Bcl.AsyncInterfaces`, `System.Threading.Tasks.Extensions`,
 `System.Diagnostics.DiagnosticSource` and `Microsoft.Bcl.TimeProvider`) are bare versions in `Directory.Packages.props`. A bare version is a minimum with no upper bound: the floor is the oldest version
 we compile and test against, and what apps get by default, since NuGet picks the lowest version that satisfies every
 constraint. Apps can always take a newer or patched version themselves. There is no runtime version check. Policy (D3,
@@ -240,14 +240,14 @@ constraint. Apps can always take a newer or patched version themselves. There is
    ignored for these packages (`.github/dependabot.yml`); test and build packages still get them.
 
 A floor can't be lower than what another floor requires transitively: restore fails with NU1605 (a package downgrade,
-an error here). Today Agent Framework 1.28.0 requires `Microsoft.Extensions.AI.Abstractions` 10.11.0 and
-`Microsoft.Extensions.Logging.Abstractions` 10.0.13, which set those two floors; the `System.Text.Json` and `net472`-only floors are the
-versions Agent Framework 1.28.0 requires on `net472` (10.0.13, and 4.6.3 for `System.Threading.Tasks.Extensions`), except
-where a security fix has raised them (`Microsoft.Bcl.AsyncInterfaces` and `System.Text.Json` are at 10.0.16, L-048), and except
+an error here). Today Agent Framework 1.29.0 requires `Microsoft.Extensions.AI.Abstractions` 11.0.1 and
+`Microsoft.Extensions.Logging.Abstractions` 11.0.0, which set those two floors; the `System.Text.Json` and `net472`-only floors are the
+versions Agent Framework 1.29.0 requires on `net472` (11.0.0, and 4.6.3 for `System.Threading.Tasks.Extensions`), except
+where a security fix has raised them (`Microsoft.Bcl.AsyncInterfaces` and `System.Text.Json` are at 11.0.1, L-110), and except
 `Microsoft.Bcl.TimeProvider` (8.0.1): our own reference, and the lowest version `Microsoft.Extensions.TimeProvider.Testing`
-8.10.0 accepts on `net472`, so a lower floor would never be tested. The `System.Text.Json` floor holds on `net8.0` and
-`net472`; on `net10.0` and later NuGet prunes the reference because it is part of the runtime, so the runtime's patch
-level decides there.
+8.10.0 accepts on `net472`, so a lower floor would never be tested. `System.Text.Json` is referenced on `net472` only. On
+`net10.0` and later it is part of the runtime, whose patch level decides; a reference to 11.x would make every `net10.0` app
+carry the package.
 
 A vulnerable floor fails restore (NuGetAudit, NU1901-NU1904, as errors) and the audit in
 `.github/workflows/dotnet-security.yml`. To ship a security fix:
@@ -296,14 +296,14 @@ A vulnerable floor fails restore (NuGetAudit, NU1901-NU1904, as errors) and the 
   management; `PackageReference`s are versionless). Shared build settings in `Directory.Build.props`, which also
   strong-names the assembly with the checked-in `MongoDB.Driver.snk` (the MongoDB C# driver's key, public key token
   `94992a530f44e321`). Never change or remove that key: it is part of the assembly identity.
-- Library features: `src/MongoDB.AgentFramework/<Feature>/`. The library targets `net11.0;net10.0;net8.0;net472`.
+- Library features: `src/MongoDB.AgentFramework/<Feature>/`. The library targets `net11.0;net10.0;net472`.
 - `net472` compiles against internal shims in `src/LegacySupport/` (compiler attributes and BCL
   members such as `ArgumentNullException.ThrowIfNull` as C# 14 extension members), wired by
   `eng/LegacySupport.props` and compiled only for `net472`. Use a modern BCL API freely; if the `net472` build
   breaks, add a shim there rather than `#if` in feature code. Test-only shims: `tests/MongoDB.AgentFramework.Tests/LegacySupport/`.
   `TimeProvider` on `net472` comes from `Microsoft.Bcl.TimeProvider`; in library code use `TimeProviderExtensions`
   (`CreateDeadlineSource`, `DelayAsync`), not `new CancellationTokenSource(timeout, provider)` or `Task.Delay(delay, provider, token)`.
-- Tests are xUnit v3 on VSTest. `tests/MongoDB.AgentFramework.Tests` targets `net11.0;net10.0;net8.0`, plus
+- Tests are xUnit v3 on VSTest. `tests/MongoDB.AgentFramework.Tests` targets `net11.0;net10.0`, plus
   `net472` on Windows only (`$(NetFrameworkTfm)`, `tests/Directory.Build.props`); `tests/IngestionSamples.Tests`
   targets `net11.0;net10.0`. To compile the `net472` tests on macOS/Linux (they can't run there), pass
   `-p:NetFrameworkTfm=net472`.
