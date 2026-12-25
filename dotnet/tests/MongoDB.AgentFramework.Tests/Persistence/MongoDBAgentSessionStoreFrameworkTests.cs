@@ -170,14 +170,17 @@ public sealed class MongoDBAgentSessionStoreFrameworkTests : IAsyncLifetime
         Assert.Equal("first", ValueOf(await store.GetSessionAsync(_agent, Key("thread-1"))));
     }
 
-    [Fact]
-    public async Task OnlyOneOfTwoNewSessionsWithTheSameIdIsSaved()
+    // Two turns can leave equal sessions behind: what was said is in the History.
+    [Theory]
+    [InlineData("second")]
+    [InlineData("first")]
+    public async Task OnlyOneOfTwoNewSessionsWithTheSameIdIsSaved(string value)
     {
         AgentSessionStore store = CreateStore();
         AgentSession first = await store.GetOrCreateSessionAsync(_agent, Key("thread-1"));
         AgentSession second = await store.GetOrCreateSessionAsync(_agent, Key("thread-1"));
         SetValue(first, "first");
-        SetValue(second, "second");
+        SetValue(second, value);
 
         await store.SaveSessionAsync(_agent, Key("thread-1"), first);
         await Assert.ThrowsAsync<MongoDBConcurrencyException>(
