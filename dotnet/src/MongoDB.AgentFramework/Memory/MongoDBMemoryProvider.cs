@@ -23,8 +23,6 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
     // Not system: that is the application's instruction, not something anyone said, and recalled it could steer a later run.
     private static readonly HashSet<string> AllowedRoles =
         new(["user", "assistant"], StringComparer.Ordinal);
-    private static readonly IReadOnlyList<string> ProviderStateKeys =
-        ["mongodb_memory_pending_batches"];
 
     /// <summary>Marks the message that carries recalled memories, so it is never stored as a memory itself.</summary>
     internal const string GeneratedTagKey = "_memory_generated";
@@ -45,7 +43,6 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
             }),
     ];
 
-    private const int RetryStateVersion = 1;
     private const int ProblemNone = 0;
     private const int ProblemMissing = 1;
     private const int ProblemNotQueryable = 2;
@@ -67,10 +64,6 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
     private readonly MongoDBVectorSearchIndexDefinition _indexDefinition;
     private readonly OwnedResource<IMongoClient>? _client;
     private readonly ILogger<MongoDBMemoryProvider> _logger;
-    private readonly object _retryLock = new();
-    private readonly RetryState _directRetryState = new();
-    private readonly AbandonedSaves _abandonedDirectSaves = new();
-    private readonly HashSet<string> _activeRetryAttempts = [];
 
     /// <summary>Defines immutable storage and retrieval scopes for an invocation.</summary>
     public sealed class State
@@ -335,34 +328,26 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
     public bool OwnsClient => _client?.OwnsValue is true;
 
     /// <inheritdoc />
-    public override IReadOnlyList<string> StateKeys => ProviderStateKeys;
+    public override IReadOnlyList<string> StateKeys => [];
 
     /// <summary>Batch-embeds and stores eligible messages under an explicit scope.</summary>
+    /// <remarks>
+    /// A message is stored once in a scope: by its <see cref="ChatMessage.MessageId"/>, or without one by its role, author
+    /// and text. Storing it again changes nothing but <c>expires_at</c>, which moves to a full
+    /// <see cref="MongoDBMemoryProviderOptions.Retention"/> from now, and never back.
+    /// </remarks>
+    /// <returns>How many messages were new.</returns>
     public Task<int> StoreAsync(
         IEnumerable<ChatMessage> messages,
         MongoDBMemoryScope scope,
         CancellationToken cancellationToken = default) =>
-        StoreCoreAsync(messages, scope, sessionState: null, cancellationToken);
-
-    private Task<int> StoreFrameworkAsync(
-        IEnumerable<ChatMessage> messages,
-        MongoDBMemoryScope scope,
-        AgentSessionStateBag? sessionState,
-        CancellationToken cancellationToken) =>
-        StoreCoreAsync(messages, scope, sessionState, cancellationToken);
-
-    private Task<int> StoreCoreAsync(
-        IEnumerable<ChatMessage> messages,
-        MongoDBMemoryScope scope,
-        AgentSessionStateBag? sessionState,
-        CancellationToken cancellationToken) =>
         MongoDBTelemetry.TrackAsync(
             _logger,
             MongoDBTelemetryFeature.Memory,
             MongoDBTelemetryOperation.Persist,
             mode: null,
             () => WithDeadlineAsync(
-                token => StoreCoreInnerAsync(messages, scope, sessionState, token),
+                token => StoreInnerAsync(messages, scope, token),
                 _options.PersistenceTimeout,
                 "MongoDB Memory persistence deadline exceeded.",
                 cancellationToken),
@@ -372,41 +357,40 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
                 CandidateBucket: null),
             cancellationToken);
 
-    private async Task<int> StoreCoreInnerAsync(
+    private async Task<int> StoreInnerAsync(
         IEnumerable<ChatMessage> messages,
         MongoDBMemoryScope scope,
-        AgentSessionStateBag? sessionState,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(messages);
         ArgumentNullException.ThrowIfNull(scope);
         scope.RequireStorable();
-        ChatMessage[] eligible = messages.Where(IsEligible).ToArray();
-        if (eligible.Length == 0)
+        IReadOnlyDictionary<string, string> scopeFields = scope.ToFields();
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        var memories = new List<(string Id, ChatMessage Message)>();
+        foreach (ChatMessage message in messages.Where(IsEligible))
+        {
+            string id = MemoryId(scopeFields, message);
+            if (ids.Add(id))
+            {
+                memories.Add((id, message));
+            }
+        }
+
+        if (memories.Count == 0)
         {
             return 0;
         }
 
         float[][] vectors = await EmbedAsync(
-            eligible.Select(static message => message.Text!),
+            memories.Select(static memory => memory.Message.Text!),
             cancellationToken).ConfigureAwait(false);
         DateTimeOffset now = DateTimeOffset.UtcNow;
-        IReadOnlyDictionary<string, string> scopeFields = scope.ToFields();
-        string fingerprint = BatchFingerprint(eligible, scopeFields);
-        string?[] fallbackKeys = eligible
-            .Select((message, index) =>
-                string.IsNullOrWhiteSpace(message.MessageId) ? FallbackKey(message, scopeFields, index) : null)
-            .ToArray();
-        RetryAttempt? retryAttempt = fallbackKeys.Any(static key => key is not null)
-            ? BeginRetryAttempt(fingerprint, fallbackKeys.OfType<string>(), sessionState)
-            : null;
-        var documents = new BsonDocument[eligible.Length];
-        for (int index = 0; index < eligible.Length; index++)
+        DateTime? expiresAt = _options.Retention is { } retention ? now.Add(retention).UtcDateTime : null;
+        var documents = new BsonDocument[memories.Count];
+        for (int index = 0; index < memories.Count; index++)
         {
-            ChatMessage message = eligible[index];
-            string id = fallbackKeys[index] is { } key
-                ? retryAttempt!.Ids[key]
-                : Hash($"{StableScope(scopeFields)}|message={message.MessageId}");
+            (string id, ChatMessage message) = memories[index];
             var document = new BsonDocument
             {
                 { "_id", id },
@@ -426,58 +410,60 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
                 document.Add("author_name", message.AuthorName);
             }
 
-            if (_options.Retention is { } retention)
+            if (expiresAt is { } expires)
             {
-                document.Add("expires_at", now.Add(retention).UtcDateTime);
+                document.Add("expires_at", expires);
+            }
+
+            // The driver would refuse such a document with a FormatException, possibly after sending part of the batch.
+            int size = BsonDocumentLimits.Measure(document);
+            if (size > BsonDocumentLimits.MaxDocumentBytes)
+            {
+                throw BsonDocumentLimits.Oversized("A Memory message", size);
             }
 
             documents[index] = document;
         }
 
-        if (retryAttempt is not null)
-        {
-            PersistRetryAttempt(retryAttempt, sessionState);
-        }
-
         try
         {
-            // The driver would refuse such a document with a FormatException, possibly after sending part of the batch.
-            foreach (BsonDocument document in documents)
+            try
             {
-                int size = BsonDocumentLimits.Measure(document);
-                if (size > BsonDocumentLimits.MaxDocumentBytes)
+                await _collection.InsertManyAsync(
+                    documents,
+                    new InsertManyOptions { IsOrdered = false },
+                    cancellationToken).ConfigureAwait(false);
+                return documents.Length;
+            }
+            catch (MongoBulkWriteException<BsonDocument> exception)
+                when (exception.WriteErrors.Count > 0 &&
+                      exception.WriteErrors.All(static error => error.Code == 11000) &&
+                      exception.WriteConcernError is null)
+            {
+                if (expiresAt is { } expires)
                 {
-                    throw BsonDocumentLimits.Oversized("A Memory message", size);
+                    await KeepUntilAsync(
+                        exception.WriteErrors.Select(error => documents[error.Index]["_id"]),
+                        expires,
+                        cancellationToken).ConfigureAwait(false);
                 }
-            }
 
-            await _collection.InsertManyAsync(
-                documents,
-                new InsertManyOptions { IsOrdered = false },
-                cancellationToken).ConfigureAwait(false);
-            FinishRetryAttempt(retryAttempt, sessionState, succeeded: true);
-            return documents.Length;
-        }
-        catch (MongoBulkWriteException<BsonDocument> exception)
-            when (exception.WriteErrors.Count > 0 &&
-                  exception.WriteErrors.All(static error => error.Code == 11000) &&
-                  exception.WriteConcernError is null)
-        {
-            FinishRetryAttempt(retryAttempt, sessionState, succeeded: true);
-            return documents.Length - exception.WriteErrors.Count;
-        }
-        catch (Exception exception)
-        {
-            // Whatever ended the attempt, the next one must reuse its ids: the write may have reached the server.
-            FinishRetryAttempt(retryAttempt, sessionState, succeeded: false);
-            if (exception is MongoException or TimeoutException)
-            {
-                throw new MongoDBPersistenceException("MongoDB Memory persistence failed.", exception);
+                return documents.Length - exception.WriteErrors.Count;
             }
-
-            throw;
+        }
+        catch (Exception exception) when (exception is MongoException or TimeoutException)
+        {
+            throw new MongoDBPersistenceException("MongoDB Memory persistence failed.", exception);
         }
     }
+
+    /// <summary>Makes stored memories expire no earlier than this. One without a date is kept for good, and stays so.</summary>
+    private Task KeepUntilAsync(IEnumerable<BsonValue> ids, DateTime expiresAt, CancellationToken cancellationToken) =>
+        _collection.UpdateManyAsync(
+            Builders<BsonDocument>.Filter.In("_id", ids) &
+                Builders<BsonDocument>.Filter.Type("expires_at", BsonType.DateTime),
+            Builders<BsonDocument>.Update.Max("expires_at", expiresAt),
+            cancellationToken: cancellationToken);
 
     /// <summary>Searches Memory with mandatory scope filters inside <c>$vectorSearch</c>.</summary>
     public Task<IReadOnlyList<MongoDBMemorySearchResult>> SearchAsync(
@@ -1081,12 +1067,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
             context.RequestMessages.Concat(context.ResponseMessages ?? []);
         try
         {
-            await StoreFrameworkAsync(
-                messages,
-                state.StorageScope,
-                context.Session?.StateBag,
-                cancellationToken)
-                .ConfigureAwait(false);
+            await StoreAsync(messages, state.StorageScope, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (!_options.PersistenceFailFast && IsMemoryFailure(exception))
         {
@@ -1310,278 +1291,35 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
             ? value.AsString
             : null;
 
-    private static string BatchFingerprint(
-        IReadOnlyList<ChatMessage> messages,
-        IReadOnlyDictionary<string, string> scope)
+    /// <summary>
+    /// The names and values of the fields that identify a memory: its scope, then the message id, or without one the role,
+    /// the author and the text.
+    /// </summary>
+    private static string MemoryId(IReadOnlyDictionary<string, string> scope, ChatMessage message)
     {
-        var builder = new StringBuilder();
-        foreach ((string key, string value) in scope.OrderBy(static pair => pair.Key))
+        var values = new List<string> { "memory" };
+        foreach ((string name, string value) in scope.OrderBy(static field => field.Key, StringComparer.Ordinal))
         {
-            builder.Append(key).Append('=').Append(value).Append('\n');
+            values.AddRange([name, value]);
         }
 
-        for (int index = 0; index < messages.Count; index++)
+        if (!string.IsNullOrWhiteSpace(message.MessageId))
         {
-            ChatMessage message = messages[index];
-            builder.Append(index).Append('|').Append(message.Role.Value).Append('|')
-                .Append(message.MessageId).Append('|').Append(message.Text).Append('\n');
-        }
-
-        return Hash(builder.ToString());
-    }
-
-    /// <summary>Identifies a message without an id within its batch, to find the id an earlier attempt gave it.</summary>
-    private static string FallbackKey(ChatMessage message, IReadOnlyDictionary<string, string> scope, int ordinal) =>
-        Hash(string.Create(
-            CultureInfo.InvariantCulture,
-            $"{StableScope(scope)}|{message.Role.Value}|{message.Text}|{ordinal}"));
-
-    private static string StableScope(IReadOnlyDictionary<string, string> scope) =>
-        string.Join(
-            "|",
-            scope.OrderBy(static pair => pair.Key)
-                .Select(static pair => $"{pair.Key}={pair.Value}"));
-
-    private RetryAttempt BeginRetryAttempt(
-        string fingerprint,
-        IEnumerable<string> fallbackKeys,
-        AgentSessionStateBag? sessionState)
-    {
-        lock (_retryLock)
-        {
-            RetryState state = LoadRetryState(sessionState);
-            NormalizeRetryState(state);
-            if (!state.Batches!.TryGetValue(fingerprint, out RetryBatch? batch))
-            {
-                batch = new();
-                state.Batches.Add(fingerprint, batch);
-            }
-
-            Dictionary<string, string> ids = batch.Failed!.Count == 0
-                ? []
-                : batch.Failed[0];
-            if (batch.Failed.Count > 0)
-            {
-                batch.Failed.RemoveAt(0);
-            }
-
-            // Chosen before the attempt is visible: other calls on this provider read every attempt's ids under this lock.
-            foreach (string key in fallbackKeys)
-            {
-                if (!ids.ContainsKey(key))
-                {
-                    ids.Add(key, Guid.NewGuid().ToString());
-                }
-            }
-
-            string attemptId = Guid.NewGuid().ToString();
-            batch.InFlight!.Add(attemptId, ids);
-            _activeRetryAttempts.Add(attemptId);
-            return new(fingerprint, attemptId, ids, state);
-        }
-    }
-
-    private void PersistRetryAttempt(
-        RetryAttempt attempt,
-        AgentSessionStateBag? sessionState)
-    {
-        lock (_retryLock)
-        {
-            ValidateIdMap(attempt.Ids, "in-flight attempt");
-            SaveRetryState(sessionState, attempt.State);
-        }
-    }
-
-    private void FinishRetryAttempt(
-        RetryAttempt? attempt,
-        AgentSessionStateBag? sessionState,
-        bool succeeded)
-    {
-        if (attempt is null)
-        {
-            return;
-        }
-
-        lock (_retryLock)
-        {
-            RetryState state = LoadRetryState(sessionState);
-            NormalizeRetryState(state);
-            _activeRetryAttempts.Remove(attempt.AttemptId);
-            if (!state.Batches!.TryGetValue(attempt.Fingerprint, out RetryBatch? batch))
-            {
-                return;
-            }
-
-            batch.InFlight!.Remove(attempt.AttemptId);
-            if (!succeeded)
-            {
-                batch.Failed!.Add(attempt.Ids);
-            }
-
-            if (batch.Failed!.Count == 0 && batch.InFlight.Count == 0)
-            {
-                state.Batches.Remove(attempt.Fingerprint);
-            }
-
-            if (sessionState is null)
-            {
-                LimitAbandonedDirectSaves(state, attempt.Fingerprint, batch);
-            }
-
-            SaveRetryState(sessionState, state);
-        }
-    }
-
-    private void LimitAbandonedDirectSaves(RetryState state, string fingerprint, RetryBatch batch)
-    {
-        if (batch.Failed!.Count == 0)
-        {
-            _abandonedDirectSaves.Remove(fingerprint);
-        }
-        else if (_abandonedDirectSaves.Add(fingerprint) is { } oldest &&
-            state.Batches!.TryGetValue(oldest, out RetryBatch? forgotten))
-        {
-            forgotten.Failed!.Clear();
-            if (forgotten.InFlight!.Count == 0)
-            {
-                state.Batches.Remove(oldest);
-            }
-        }
-    }
-
-    private RetryState LoadRetryState(AgentSessionStateBag? sessionState)
-    {
-        if (sessionState is null)
-        {
-            return _directRetryState;
-        }
-
-        try
-        {
-            if (!sessionState.TryGetValue(
-                    ProviderStateKeys[0],
-                    out RetryState? state))
-            {
-                return new();
-            }
-
-            ValidateRetryState(state);
-            return state!;
-        }
-        catch (MongoDBConfigurationException)
-        {
-            throw;
-        }
-        catch (Exception exception) when (
-            exception is JsonException or InvalidOperationException or NotSupportedException)
-        {
-            throw InvalidRetryState(
-                "the stored value cannot be deserialized",
-                exception);
-        }
-    }
-
-    private void NormalizeRetryState(RetryState state)
-    {
-        ValidateRetryState(state);
-        foreach (RetryBatch batch in state.Batches!.Values)
-        {
-            foreach ((string attemptId, Dictionary<string, string> ids) in
-                     batch.InFlight!.ToArray())
-            {
-                if (!_activeRetryAttempts.Contains(attemptId))
-                {
-                    batch.Failed!.Add(ids);
-                    batch.InFlight!.Remove(attemptId);
-                }
-            }
-        }
-    }
-
-    private static void ValidateRetryState(RetryState? state)
-    {
-        if (state is null || state.Version != RetryStateVersion || state.Batches is null)
-        {
-            throw InvalidRetryState(
-                "the version is unsupported or required fields are missing");
-        }
-
-        foreach ((string fingerprint, RetryBatch? batch) in state.Batches)
-        {
-            if (string.IsNullOrWhiteSpace(fingerprint) ||
-                batch?.Failed is null ||
-                batch.InFlight is null)
-            {
-                throw InvalidRetryState("a batch has an invalid shape");
-            }
-
-            foreach (Dictionary<string, string>? ids in batch.Failed)
-            {
-                ValidateIdMap(ids, "failed attempt");
-            }
-
-            foreach ((string attemptId, Dictionary<string, string>? ids) in batch.InFlight)
-            {
-                if (string.IsNullOrWhiteSpace(attemptId))
-                {
-                    throw InvalidRetryState("an in-flight attempt ID is empty");
-                }
-
-                ValidateIdMap(ids, "in-flight attempt");
-            }
-        }
-    }
-
-    private static void ValidateIdMap(
-        Dictionary<string, string>? ids,
-        string location)
-    {
-        if (ids is null ||
-            ids.Count == 0 ||
-            ids.Any(static pair =>
-                string.IsNullOrWhiteSpace(pair.Key) ||
-                string.IsNullOrWhiteSpace(pair.Value)))
-        {
-            throw InvalidRetryState($"{location} contains invalid fallback IDs");
-        }
-    }
-
-    private static void SaveRetryState(
-        AgentSessionStateBag? sessionState,
-        RetryState state)
-    {
-        if (sessionState is null)
-        {
-            return;
-        }
-
-        if (state.Batches!.Count == 0)
-        {
-            sessionState.TryRemoveValue(ProviderStateKeys[0]);
+            values.AddRange(["message_id", message.MessageId!]);
         }
         else
         {
-            sessionState.SetValue(ProviderStateKeys[0], state);
+            values.AddRange(["role", message.Role.Value]);
+            if (!string.IsNullOrWhiteSpace(message.AuthorName))
+            {
+                values.AddRange(["author_name", message.AuthorName!]);
+            }
+
+            values.AddRange(["content", message.Text]);
         }
-    }
 
-    private static MongoDBConfigurationException InvalidRetryState(
-        string detail,
-        Exception? innerException = null)
-    {
-        const string guidance =
-            "MongoDB Memory provider session retry state is invalid and cannot be migrated. " +
-            "Migration guidance: clear 'mongodb_memory_pending_batches' or restore a supported state version.";
-        return innerException is null
-            ? new MongoDBConfigurationException($"{guidance} Detail: {detail}.")
-            : new MongoDBConfigurationException(
-                $"{guidance} Detail: {detail}.",
-                innerException);
+        return StoredId.Create([.. values]);
     }
-
-    private static string Hash(string value) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)))
-            .ToLowerInvariant();
 
     private async Task<T> WithDeadlineAsync<T>(
         Func<CancellationToken, Task<T>> operation,
@@ -1605,25 +1343,5 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
         {
             throw new MongoDBTimeoutException(message, exception);
         }
-    }
-
-    private sealed record RetryAttempt(
-        string Fingerprint,
-        string AttemptId,
-        Dictionary<string, string> Ids,
-        RetryState State);
-
-    private sealed class RetryState
-    {
-        public int Version { get; set; } = RetryStateVersion;
-
-        public Dictionary<string, RetryBatch>? Batches { get; set; } = [];
-    }
-
-    private sealed class RetryBatch
-    {
-        public List<Dictionary<string, string>>? Failed { get; set; } = [];
-
-        public Dictionary<string, Dictionary<string, string>>? InFlight { get; set; } = [];
     }
 }

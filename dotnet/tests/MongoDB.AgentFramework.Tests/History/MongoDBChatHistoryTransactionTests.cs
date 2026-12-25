@@ -116,10 +116,8 @@ public sealed class MongoDBChatHistoryTransactionTests : IAsyncLifetime
                 .Select(d => d["sequence"].ToInt64()));
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task LostCommitReplyRetryConverges(bool explicitIds)
+    [Fact]
+    public async Task LostCommitReplyRetryConverges()
     {
         IMongoCollection<BsonDocument> real = _db.Collection(CollectionName);
         await using var setup = new MongoDBChatHistoryProvider(real, Options());
@@ -127,9 +125,8 @@ public sealed class MongoDBChatHistoryTransactionTests : IAsyncLifetime
         // The injector (no rules) only logs the calls under the lost commit reply.
         var injector = FaultInjector.Over(real);
         await using var provider = new MongoDBChatHistoryProvider(LostCommitReply.Wrap(injector.Collection), Options());
-        ChatMessage[] batch = explicitIds
-            ? [new(ChatRole.User, "a") { MessageId = "a" }, new(ChatRole.Assistant, "b") { MessageId = "b" }]
-            : [new(ChatRole.User, "a"), new(ChatRole.Assistant, "b")];
+        ChatMessage[] batch =
+            [new(ChatRole.User, "a") { MessageId = "a" }, new(ChatRole.Assistant, "b") { MessageId = "b" }];
 
         MongoDBPersistenceException lost =
             await Assert.ThrowsAsync<MongoDBPersistenceException>(() => provider.SaveMessagesAsync(new("lost"), batch));
@@ -147,10 +144,7 @@ public sealed class MongoDBChatHistoryTransactionTests : IAsyncLifetime
         Assert.Equal([1L, 2L], stored.Select(d => d["sequence"].ToInt64()));
         Assert.Equal(2, stored.Select(d => d["stable_message_id"].AsString).Distinct().Count());
         Assert.Equal(["a", "b"], (await provider.GetMessagesAsync(new("lost"))).Select(m => m.Text));
-        if (explicitIds)
-        {
-            Assert.Equal(["a", "b"], stored.Select(d => d["message_id"].AsString));
-        }
+        Assert.Equal(["a", "b"], stored.Select(d => d["message_id"].AsString));
 
         BsonDocument counter = await real.Find(Builders<BsonDocument>.Filter.Eq("_kind", "sequence")).SingleAsync();
         Assert.Equal(2L, counter["sequence"].ToInt64());
@@ -284,23 +278,6 @@ public sealed class MongoDBChatHistoryTransactionTests : IAsyncLifetime
         await provider.SaveMessagesAsync(new("rc"), [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
 
         Assert.Equal(1, await provider.ClearMessagesAsync(new("rc")));
-    }
-
-    [Fact]
-    public async Task PartlyStoredBatchIsAConflict()
-    {
-        IMongoCollection<BsonDocument> collection = _db.Collection(CollectionName);
-        await using var provider = new MongoDBChatHistoryProvider(collection, Options());
-        await provider.EnsureIndexesAsync();
-        await provider.SaveMessagesAsync(new("partial"), [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
-
-        MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(
-            () => provider.SaveMessagesAsync(
-                new("partial"),
-                [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }, new ChatMessage(ChatRole.User, "b") { MessageId = "b" }]));
-
-        Assert.Contains("partly stored", exception.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(1, await CountAsync(collection, "message"));
     }
 
     [Fact]

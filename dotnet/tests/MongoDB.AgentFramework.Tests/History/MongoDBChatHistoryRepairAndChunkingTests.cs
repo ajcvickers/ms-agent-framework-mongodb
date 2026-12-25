@@ -150,10 +150,10 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
         Assert.Equal(10, (await provider.GetMessagesAsync(new("s"))).Count);
     }
 
-    // the chunked pre-check. Re-saves of batches spanning chunks are idempotent, and "partly stored" is detected
-    // whichever chunk holds the stored or the new identities.
+    // the chunked pre-check. Re-saves of batches spanning chunks are idempotent, and a stored message is found whichever
+    // chunk it is in.
     [Fact]
-    public async Task PreCheckChunksAreIdempotentAndDetectPartlyStoredBatchesInAnyChunk()
+    public async Task PreCheckChunksAreIdempotentAndFindStoredMessagesInAnyChunk()
     {
         IMongoCollection<BsonDocument> real = _db.Collection(CollectionName);
         await using var provider = new MongoDBChatHistoryProvider(real, Options() with { MaxMessages = 10_000 });
@@ -173,12 +173,11 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
         ChatMessage[] storedInFirstChunk = Batch(new[] { "m1" }.Concat(Enumerable.Range(0, 5_000).Select(i => $"p{i}")));
         foreach (ChatMessage[] batch in new[] { storedInSecondChunk, storedInFirstChunk })
         {
-            MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(
-                () => provider.SaveMessagesAsync(new("chunks"), batch));
-            Assert.Contains("partly stored", exception.Message, StringComparison.OrdinalIgnoreCase);
+            await provider.SaveMessagesAsync(new("chunks"), batch);
         }
 
-        Assert.Equal(15_001, await CountAsync(real, "message"));
+        Assert.Equal(25_001, await CountAsync(real, "message"));
+        Assert.Equal(25_001L, (await real.Find(Kind("sequence")).SingleAsync())["sequence"].ToInt64());
     }
 
     // several writers that all hit the deleted counter repair it and all commit, contiguously.
@@ -324,7 +323,7 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
             [
                 "FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync", "FindAsync",
                 "FindAsync", "FindOneAndUpdateAsync", "FindOneAndUpdateAsync",
-                "FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync",
+                "FindOneAndUpdateAsync", "InsertManyAsync",
             ],
             injector.Calls);
         Assert.Equal(["a", "b", "c", "d"], (await provider.GetMessagesAsync(new("s"))).Select(m => m.MessageId));
@@ -358,7 +357,7 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
             [
                 "FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync", "FindAsync",
                 "FindAsync",
-                "FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync",
+                "FindOneAndUpdateAsync", "InsertManyAsync",
             ],
             injector.Calls);
         BsonDocument stored = await real.Find(Kind("message")).SingleAsync();
@@ -416,7 +415,7 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
             [
                 "FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync", "FindAsync",
                 "FindAsync", "FindOneAndUpdateAsync",
-                "FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync",
+                "FindOneAndUpdateAsync", "InsertManyAsync",
             ],
             injector.Calls);
         Assert.Equal(["a", "b", "c", "q", "d"], (await other.GetMessagesAsync(new("s"))).Select(m => m.MessageId));
@@ -482,47 +481,30 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
 
         await provider.SaveMessagesAsync(new("s"), Batch(["b"]));
 
-        // pre-check, post-duplicate re-read, repair's highest-sequence read, retry's pre-check
-        Assert.Equal(4, finds.Count);
+        // pre-check, post-duplicate re-read, repair's highest-sequence read
+        Assert.Equal(3, finds.Count);
         Assert.Contains(finds, find => find.Contains("sort"));
         Assert.All(finds, find => Assert.NotEqual(
             "secondary",
             find.GetValue("$readPreference", new BsonDocument()).AsBsonDocument.GetValue("mode", "").AsString));
     }
 
-    // id-less messages saved through the framework keep their position identities through the repaired path, and the
-    // state keeps only the cursor once the repaired save commits.
     [Fact]
-    public async Task FrameworkSaveOfIdlessMessagesThroughARepairCommitsAndKeepsOnlyTheCursor()
+    public async Task IdlessMessagesAreSavedThroughARepair()
     {
         IMongoCollection<BsonDocument> real = _db.Collection(CollectionName);
         await using var provider = new MongoDBChatHistoryProvider(real, Options());
         await provider.EnsureIndexesAsync();
         await provider.SaveMessagesAsync(new("s"), Batch(["a", "b"]));
         await real.DeleteOneAsync(Kind("sequence"));
-        var session = new MongoDBChatHistoryTransactionEdgeCaseTests.EdgeCaseSession("s");
 
-        await provider.InvokedAsync(
-            new ChatHistoryProvider.InvokedContext(
-                new MongoDBChatHistoryTransactionEdgeCaseTests.EdgeCaseAgent(),
-                session,
-                [new ChatMessage(ChatRole.User, "q")],
-                [new ChatMessage(ChatRole.Assistant, "r")]),
-            default);
+        await provider.SaveMessagesAsync(
+            new("s"), [new ChatMessage(ChatRole.User, "q"), new ChatMessage(ChatRole.Assistant, "r")]);
 
-        // After the committed save only the cursor (lineage and next position) stays; no batch is pending.
-        System.Text.Json.JsonElement state = session.StateBag.Serialize().GetProperty(provider.StateKeys.Single());
-        Assert.Equal(2, session.StateBag.Count);
-        Assert.Empty(state.GetProperty("batches").EnumerateObject());
-        Assert.Equal(2L, state.GetProperty("next").GetInt64());
-        string lineage = state.GetProperty("lineage").GetString()!;
         List<BsonDocument> stored = await real.Find(Kind("message"))
             .Sort(Builders<BsonDocument>.Sort.Ascending("sequence")).ToListAsync();
         Assert.Equal([1L, 2, 3, 4], stored.Select(d => d["sequence"].ToInt64()));
-        Assert.Equal(
-            [MongoDBChatHistoryProvider.PositionMessageId(lineage, 0), MongoDBChatHistoryProvider.PositionMessageId(lineage, 1)],
-            stored.Skip(2).Select(d => d["stable_message_id"].AsString));
-        Assert.Equal(["a", "b", null, null], (await provider.GetMessagesAsync(new("s"))).Select(m => m.MessageId));
+        Assert.Equal(["a", "b", "q", "r"], (await provider.GetMessagesAsync(new("s"))).Select(m => m.Text));
     }
 
     private static ChatMessage[] Batch(IEnumerable<string> ids) =>

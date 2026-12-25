@@ -14,7 +14,6 @@ public sealed class MongoDBMemoryConcurrentStoreTests : MemoryRealServerTestBase
         const int Batches = 10;
         await using MongoDBMemoryProvider provider = CreateProvider();
 
-        // The messages with ids come first, so that a store is still working out its ids when another one starts.
         await Task.WhenAll(Enumerable.Range(0, Users).Select(user => Task.Run(async () =>
         {
             var scope = new MongoDBMemoryScope("app", userId: $"user-{user}");

@@ -473,64 +473,16 @@ public sealed class MongoDBMemoryProviderOfflineTests
         Assert.Empty(injector.Calls);
     }
 
-    // One provider serves everyone, so an outage must not leave every failed save in it for good (R-088).
-    [Fact]
-    public async Task OnlyTheMostRecentFailedStoresKeepTheirIds()
-    {
-        const int kept = AbandonedSaves.Max;
-        string[] ids = [];
-        (MongoDBMemoryProvider provider, _, _) = Create(rules: rules =>
-        {
-            for (int call = 1; call <= kept + 4; call++)
-            {
-                rules.OnCall(Insert, call, args => { ids = IdsOf(args); throw Offline(); });
-            }
-        });
-        string oldest = await FailAsync("oldest");
-        string second = await FailAsync("second");
-        for (int i = 2; i <= kept; i++)
-        {
-            await FailAsync($"message {i}");
-        }
-
-        // One more than is kept. The second is now the oldest one kept: this attempt reuses its id and makes it the newest.
-        Assert.Equal(second, await FailAsync("second"));
-        Assert.NotEqual(oldest, await FailAsync("oldest"));
-        Assert.Equal(second, await FailAsync("second"));
-
-        async Task<string> FailAsync(string text)
-        {
-            await Assert.ThrowsAsync<MongoDBPersistenceException>(
-                () => provider.StoreAsync([new ChatMessage(ChatRole.User, text)], Scope));
-            return Assert.Single(ids);
-        }
-    }
-
-    [Fact]
-    public async Task ACancelledStoreKeepsItsIdsForTheNextAttemptToo()
-    {
-        var attempts = new List<string[]>();
-        (MongoDBMemoryProvider provider, _, _) = Create(rules: rules =>
-        {
-            rules.OnCall(Insert, 1, args => { attempts.Add(IdsOf(args)); throw new OperationCanceledException(); });
-            rules.OnCall(Insert, 2, args => { attempts.Add(IdsOf(args)); throw Offline(); });
-        });
-        ChatMessage[] messages = [new(ChatRole.User, "same")];
-
-        await Assert.ThrowsAsync<OperationCanceledException>(() => provider.StoreAsync(messages, Scope));
-        await Assert.ThrowsAsync<MongoDBPersistenceException>(() => provider.StoreAsync(messages, Scope));
-
-        Assert.Equal(attempts[0], attempts[1]);
-    }
-
-    [Fact]
-    public async Task AMessageWithAnIdGetsTheSameDocumentIdOnEveryAttemptAndAcrossProviders()
+    [Theory]
+    [InlineData("msg-1")]
+    [InlineData(null)]
+    public async Task AMessageGetsTheSameDocumentIdOnEveryAttemptAndAcrossProviders(string? messageId)
     {
         var attempts = new List<string[]>();
         void Rules(FaultInjector rules) => rules.OnCall(Insert, 1, args => { attempts.Add(IdsOf(args)); throw Offline(); });
         (MongoDBMemoryProvider first, _, _) = Create(Rules);
         (MongoDBMemoryProvider second, _, _) = Create(Rules);
-        ChatMessage[] messages = [new(ChatRole.User, "same") { MessageId = "msg-1" }];
+        ChatMessage[] messages = [new(ChatRole.User, "same") { MessageId = messageId }];
 
         await Assert.ThrowsAsync<MongoDBPersistenceException>(() => first.StoreAsync(messages, Scope));
         await Assert.ThrowsAsync<MongoDBPersistenceException>(() => second.StoreAsync(messages, Scope));
@@ -541,94 +493,6 @@ public sealed class MongoDBMemoryProviderOfflineTests
         await Assert.ThrowsAsync<MongoDBPersistenceException>(
             () => third.Provider.StoreAsync(messages, new MongoDBMemoryScope(userId: "someone-else")));
         Assert.NotEqual(attempts[0], attempts[2]);
-    }
-
-    [Fact]
-    public async Task AnAttemptAnotherProviderLeftInFlightIsTakenOverByTheNextAttempt()
-    {
-        // Provider A starts storing and is then stuck (its process, in real life, died). Its attempt stays recorded in
-        // the shared session state as in flight. Provider B does not know that attempt, so it treats it as abandoned
-        // and reuses its ids, which is what makes a lost write safe to retry.
-        var session = new TestSession();
-        string[]? stuckIds = null;
-        string[]? takenOverIds = null;
-        (MongoDBMemoryProvider stuck, FaultInjector stuckInjector, _) = Create(rules: rules =>
-            rules.OnCall(Insert, 1, async args =>
-            {
-                stuckIds = IdsOf(args);
-                await Task.Delay(Timeout.Infinite, args.OfType<CancellationToken>().Last());
-            }));
-        (MongoDBMemoryProvider taker, _, _) = Create(rules: rules =>
-            rules.OnCall(Insert, 1, args => { takenOverIds = IdsOf(args); throw Offline(); }));
-        using var cancel = new CancellationTokenSource();
-
-        try
-        {
-            Task stuckStore = stuck.InvokedAsync(Invoked(session), cancel.Token).AsTask();
-            await stuckInjector.WaitUntilReachedAsync(Insert, 1, stuckStore);
-            await taker.InvokedAsync(Invoked(session), default); // the failure is swallowed (fail-open)
-
-            Assert.NotNull(stuckIds);
-            Assert.Equal(stuckIds, takenOverIds);
-
-            cancel.Cancel();
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => stuckStore);
-        }
-        finally
-        {
-            // Release the hook that waits on the token for ever, even when an assertion above failed.
-            cancel.Cancel();
-        }
-    }
-
-    [Fact]
-    public async Task AnAttemptStillInFlightInTheSameProviderIsNotTakenOver()
-    {
-        var session = new TestSession();
-        string[]? first = null;
-        string[]? second = null;
-        (MongoDBMemoryProvider provider, FaultInjector injector, _) = Create(rules =>
-        {
-            rules.OnCall(Insert, 1, async args =>
-            {
-                first = IdsOf(args);
-                await HangGuard.WaitAsync(rules.Reached(Insert, 2), "the second attempt to reach its insert");
-                throw Offline();
-            });
-            rules.OnCall(Insert, 2, args => { second = IdsOf(args); throw Offline(); });
-        });
-
-        await Task.WhenAll(
-            provider.InvokedAsync(Invoked(session), default).AsTask(),
-            provider.InvokedAsync(Invoked(session), default).AsTask());
-
-        Assert.Equal(2, injector.CallCount(Insert));
-        Assert.NotEqual(first!, second!);
-    }
-
-    // ---- Stored retry state that is not valid is refused, never repaired ----
-
-    [Theory]
-    [InlineData("""{"version":1,"batches":{" ":{"failed":[],"inFlight":{}}}}""")]
-    [InlineData("""{"version":1,"batches":{"fp":{"failed":null,"inFlight":{}}}}""")]
-    [InlineData("""{"version":1,"batches":{"fp":{"failed":[],"inFlight":null}}}""")]
-    [InlineData("""{"version":1,"batches":{"fp":null}}""")]
-    [InlineData("""{"version":1,"batches":{"fp":{"failed":[],"inFlight":{" ":{"a":"b"}}}}}""")]
-    [InlineData("""{"version":1,"batches":{"fp":{"failed":[{}],"inFlight":{}}}}""")]
-    [InlineData("""{"version":1,"batches":{"fp":{"failed":[{"a":" "}],"inFlight":{}}}}""")]
-    [InlineData("""{"version":1,"batches":{"fp":{"failed":[],"inFlight":{"attempt":null}}}}""")]
-    public async Task RetryStateWithAnInvalidShapeIsRejectedBeforeTheServerIsCalled(string stateJson)
-    {
-        (MongoDBMemoryProvider provider, FaultInjector injector, _) = Create();
-        var session = new TestSession(AgentSessionStateBag.Deserialize(
-            System.Text.Json.JsonDocument.Parse($$"""{"mongodb_memory_pending_batches":{{stateJson}}}""").RootElement));
-
-        MongoDBConfigurationException exception = await Assert.ThrowsAsync<MongoDBConfigurationException>(
-            async () => await provider.InvokedAsync(Invoked(session), default));
-
-        Assert.Contains("mongodb_memory_pending_batches", exception.Message, StringComparison.Ordinal);
-        Assert.Empty(injector.Calls);
-        Assert.Equal(1, session.StateBag.Count);
     }
 
     // ---- The framework lifecycle ----

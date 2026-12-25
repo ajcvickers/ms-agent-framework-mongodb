@@ -4,7 +4,6 @@ using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.Bson;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 
 #pragma warning disable MAAI001
 
@@ -19,61 +18,6 @@ namespace MongoDB.AgentFramework.Tests.History;
 public sealed class MongoDBChatHistoryInputValidationTests
 {
     private readonly FaultInjector _injector = FaultInjector.Over(LazyCollection.Create());
-
-    [Theory]
-    [InlineData(99, false)]
-    [InlineData(2, false)]
-    [InlineData(1, true)]
-    public async Task FrameworkRejectsUnsupportedOrMalformedRetryState(
-        int version,
-        bool malformed)
-    {
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
-        var session = new TestSession();
-        session.StateBag.SetValue(
-            provider.StateKeys.Single(),
-            malformed
-                ? new { Version = version, Batches = new[] { "invalid" } }
-                : (object)new { Version = version, Batches = new { } });
-        session = new TestSession(
-            AgentSessionStateBag.Deserialize(session.StateBag.Serialize()));
-
-        MongoDBConfigurationException exception =
-            await Assert.ThrowsAsync<MongoDBConfigurationException>(
-                async () => await provider.InvokedAsync(
-                    Invoked(session, "retry me"),
-                    default));
-
-        Assert.Contains("migration", exception.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(2, session.StateBag.Count);
-        Assert.Empty(_injector.Calls);
-    }
-
-    [Fact]
-    public async Task FrameworkRejectsAmbiguousVersionOneRetryState()
-    {
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
-        var session = new TestSession();
-        session.StateBag.SetValue(
-            provider.StateKeys.Single(),
-            new
-            {
-                Version = 1,
-                Batches = new Dictionary<string, object>(),
-            });
-        session = new TestSession(
-            AgentSessionStateBag.Deserialize(session.StateBag.Serialize()));
-
-        MongoDBConfigurationException exception =
-            await Assert.ThrowsAsync<MongoDBConfigurationException>(
-                async () => await provider.InvokedAsync(
-                    Invoked(session, "retry me"),
-                    default));
-
-        Assert.Contains("migration", exception.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(2, session.StateBag.Count);
-        Assert.Empty(_injector.Calls);
-    }
 
     // Nothing is guessed: a run whose session has no identity, or that has no session, fails with what to call.
     [Theory]
@@ -114,45 +58,6 @@ public sealed class MongoDBChatHistoryInputValidationTests
             () => provider.SaveMessagesAsync(null!, [new ChatMessage(ChatRole.User, "no")]));
         await Assert.ThrowsAsync<ArgumentNullException>(() => provider.ClearMessagesAsync(null!));
 
-        Assert.Empty(_injector.Calls);
-    }
-
-    // The retry state an older or tampered session carries is validated before the save's first server call; each
-    // malformed shape is a configuration failure with migration guidance, never a NullReferenceException or a written
-    // message with an empty identity. The state goes in as raw JSON because the state bag drops null properties.
-    [Theory]
-    [InlineData("""{"version":3,"batches":{"fp":null}}""", "a batch has an invalid shape")]
-    [InlineData("""{"version":3,"batches":{"fp":{"failed":null,"inFlight":{}}}}""", "a batch has an invalid shape")]
-    [InlineData("""{"version":3,"batches":{"fp":{"failed":[],"inFlight":null}}}""", "a batch has an invalid shape")]
-    [InlineData("""{"version":3,"batches":{" ":{"failed":[],"inFlight":{}}}}""", "a batch has an invalid shape")]
-    [InlineData("""{"version":3,"batches":{"fp":{"failed":[],"inFlight":{"":{}}}}}""", "an in-flight attempt ID is empty")]
-    [InlineData("""{"version":3,"lineage":"l","next":1,"batches":{"fp":{"failed":[{"lineage":"l","base":0}],"inFlight":{"":{}}}}}""", "an in-flight attempt ID is empty")]
-    [InlineData("""{"version":3,"lineage":"l","next":1,"batches":{"fp":{"failed":[],"inFlight":{"a":{"lineage":"l","base":-1}}}}}""", "in-flight attempt contains an invalid position")]
-    [InlineData("""{"version":3,"lineage":"l","next":1,"batches":{"fp":{"failed":[{"lineage":"l","base":-1}],"inFlight":{}}}}""", "failed attempt contains an invalid position")]
-    [InlineData("""{"version":3,"batches":{"fp":{"failed":[null],"inFlight":{}}}}""", "failed attempt contains an invalid position")]
-    [InlineData("""{"version":3,"batches":null}""", "the version is unsupported or required fields are missing")]
-    [InlineData("""{"version":3,"lineage":" ","batches":{}}""", "the position cursor is invalid")]
-    [InlineData("""{"version":3,"next":-1,"lineage":"l","batches":{}}""", "the position cursor is invalid")]
-    [InlineData("""{"version":3,"next":5,"batches":{}}""", "the position cursor is invalid")]
-    [InlineData("""{"version":3,"lineage":"l","next":1,"batches":{"fp":{"failed":[{"lineage":"l","base":1}],"inFlight":{}}}}""", "an attempt reserves a position beyond the cursor")]
-    [InlineData("""{"version":3,"lineage":"l","next":1,"batches":{"fp":{"failed":[],"inFlight":{"a":{"lineage":"l","base":1}}}}}""", "an attempt reserves a position beyond the cursor")]
-    [InlineData("""{"version":3,"lineage":"l","next":1,"batches":{"fp":{"failed":[{"base":0}],"inFlight":{}}}}""", "failed attempt contains an invalid position")]
-    [InlineData("""{"version":3,"lineage":"l","next":1,"batches":{"fp":{"failed":[{"lineage":" ","base":0}],"inFlight":{}}}}""", "failed attempt contains an invalid position")]
-    [InlineData("""{"version":3,"lineage":"l","next":1,"batches":{"fp":{"failed":[],"inFlight":{"a":{"lineage":"l"}}}}}""", "in-flight attempt contains an invalid position")]
-    public async Task FrameworkRejectsAMalformedVersionThreeRetryState(string state, string detail)
-    {
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
-        var session = new TestSession();
-        session.StateBag.SetValue(provider.StateKeys.Single(), JsonNode.Parse(state));
-        session = new TestSession(AgentSessionStateBag.Deserialize(session.StateBag.Serialize()));
-
-        MongoDBConfigurationException exception = await Assert.ThrowsAsync<MongoDBConfigurationException>(
-            async () => await provider.InvokedAsync(Invoked(session, "retry me"), default));
-
-        Assert.Contains("Migration guidance", exception.Message, StringComparison.Ordinal);
-        Assert.Contains($"Detail: {detail}.", exception.Message, StringComparison.Ordinal);
-        // The rejected state is kept (not dropped or replaced), and nothing was sent.
-        Assert.Equal(2, session.StateBag.Count);
         Assert.Empty(_injector.Calls);
     }
 
@@ -274,39 +179,6 @@ public sealed class MongoDBChatHistoryInputValidationTests
 
         // Nothing was sent, so nothing was written.
         Assert.Empty(_injector.Calls);
-    }
-
-    [Fact]
-    public async Task DuplicateMessageIdsInOneBatchAreRejectedBeforeAnyWrite()
-    {
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
-
-        MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(
-            () => provider.SaveMessagesAsync(
-                new("session"),
-                [new ChatMessage(ChatRole.User, "a") { MessageId = "dup" }, new ChatMessage(ChatRole.User, "a") { MessageId = "dup" }]));
-
-        Assert.Contains("duplicate message ID", exception.Message, StringComparison.OrdinalIgnoreCase);
-        // No read, no transaction, no write.
-        Assert.Empty(_injector.Calls);
-    }
-
-    // R-054: the identity is the id and the content, so one id with different content is not a duplicate. The batch
-    // passes the check and reaches the (absent) server, which fails it for another reason.
-    [Fact]
-    public async Task SameIdWithDifferentContentInOneBatchIsNotADuplicate()
-    {
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
-        using var cancelled = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
-
-        Exception? thrown = await Record.ExceptionAsync(() => provider.SaveMessagesAsync(
-            new("session"),
-            [new ChatMessage(ChatRole.User, "a") { MessageId = "dup" }, new ChatMessage(ChatRole.User, "b") { MessageId = "dup" }],
-            cancelled.Token));
-
-        Assert.DoesNotContain("duplicate message ID", thrown?.Message ?? string.Empty, StringComparison.OrdinalIgnoreCase);
-        // The batch got past the duplicate check and reached the (absent) server.
-        Assert.NotEmpty(_injector.Calls);
     }
 
     [Fact]

@@ -33,9 +33,7 @@ namespace MongoDB.AgentFramework;
 /// checkpoints in ascending <c>sequence</c> order, so the latest checkpoint is the index's last element.
 /// </para>
 /// <para>
-/// Stored documents carry an explicit <c>schema_version</c> marker; a document written by an unsupported schema
-/// version is never read, updated, or deleted -- see
-/// docs/development/persistence/dotnet-checkpoint-store-migration.md for the required manual remediation.
+/// Every stored checkpoint has a <c>schema_version</c>. One of another version is not read, but it can be deleted.
 /// </para>
 /// </remarks>
 public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposable
@@ -664,28 +662,15 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
             {
                 try
                 {
-                    FilterDefinition<BsonDocument> filter = IdentityFilter(scope, sessionId, checkpointId) &
-                        Builders<BsonDocument>.Filter.Eq("schema_version", SchemaVersion);
-                    DeleteResult result = await _collection.DeleteOneAsync(filter, token).ConfigureAwait(false);
+                    DeleteResult result = await _collection.DeleteOneAsync(
+                        IdentityFilter(scope, sessionId, checkpointId), token).ConfigureAwait(false);
                     if (!result.IsAcknowledged)
                     {
                         throw new MongoDBPersistenceException(
                             "MongoDB Workflow Checkpoint Store delete was not acknowledged.");
                     }
 
-                    if (result.DeletedCount > 0)
-                    {
-                        return true;
-                    }
-
-                    BsonDocument? existing = await FindOneAsync(IdentityFilter(scope, sessionId, checkpointId), token)
-                        .ConfigureAwait(false);
-                    if (existing is not null && !HasCompatibleSchema(existing))
-                    {
-                        throw IncompatibleSchemaException();
-                    }
-
-                    return false;
+                    return result.DeletedCount > 0;
                 }
                 catch (OperationCanceledException)
                 {
@@ -995,10 +980,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
             return null;
         }
 
-        if (!HasCompatibleSchema(existing))
-        {
-            throw IncompatibleSchemaException();
-        }
+        ValidateSchemaVersion(existing);
 
         if (ContentEquals(existing, storedPayload, parentCheckpointId))
         {
@@ -1265,24 +1247,12 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
         };
     }
 
-    private static void ValidateSchemaVersion(BsonDocument document)
-    {
-        if (!HasCompatibleSchema(document))
-        {
-            throw IncompatibleSchemaException();
-        }
-    }
-
-    private static bool HasCompatibleSchema(BsonDocument document) =>
-        document.TryGetValue("schema_version", out BsonValue schema) &&
-        schema.IsInt32 && schema.AsInt32 == SchemaVersion;
-
-    private static MongoDBMappingException IncompatibleSchemaException() =>
-        new(
-            "The stored checkpoint at this authorized identity was written with an unsupported schema_version " +
-            "for this build (expected schema_version " + SchemaVersion.ToString(CultureInfo.InvariantCulture) +
-            "). No read, update, or delete was attempted against it. Follow the manual remediation in " +
-            "docs/development/persistence/dotnet-checkpoint-store-migration.md before retrying.");
+    private static void ValidateSchemaVersion(BsonDocument document) =>
+        StoredVersion.Require(
+            document,
+            SchemaVersion,
+            "The stored checkpoint",
+            "Delete it with DeleteCheckpointAsync, or use another collection.");
 
     private static MongoDBConcurrencyException ConflictException(Exception? innerException = null)
     {
@@ -1351,42 +1321,10 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
         exception is MongoCommandException { Code: 11000 or 11001 };
 
     private static string CheckpointDocumentId(BsonDocument scope, string sessionId, string checkpointId) =>
-        Hash(FrameFields("checkpoint", scope["scope_discriminator"].AsString, sessionId, checkpointId));
+        StoredId.Create("checkpoint", scope["scope_discriminator"].AsString, sessionId, checkpointId);
 
     private static string SequenceCounterDocumentId(BsonDocument scope, string sessionId) =>
-        Hash(FrameFields("sequence_counter", scope["scope_discriminator"].AsString, sessionId));
-
-    private static string Hash(byte[] framedValue) =>
-        Convert.ToHexString(SHA256.HashData(framedValue)).ToLowerInvariant();
-
-    /// <summary>
-    /// Canonically frames an ordered sequence of string components as length-prefixed binary -- never
-    /// delimiter-joined text -- before hashing or signing. Session, checkpoint, and parent-checkpoint
-    /// identifiers are arbitrary caller-controlled opaque strings that may contain any character, including any
-    /// delimiter (for example a literal <c>|</c>) this store might otherwise have chosen to join components
-    /// with; delimiter-joining would let a crafted identifier make two logically distinct component sequences
-    /// collide onto the same document ID, cache key, or signed payload. Each component is instead framed as a
-    /// big-endian 4-byte UTF-8 byte length followed by its exact UTF-8 bytes, which is unambiguous and injective
-    /// regardless of component content.
-    /// </summary>
-    private static byte[] FrameFields(params string[] components)
-    {
-        using var stream = new MemoryStream();
-        foreach (string component in components)
-        {
-            WriteLengthPrefixed(stream, Encoding.UTF8.GetBytes(component));
-        }
-
-        return stream.ToArray();
-    }
-
-    private static void WriteLengthPrefixed(Stream stream, byte[] bytes)
-    {
-        Span<byte> length = stackalloc byte[4];
-        BinaryPrimitives.WriteUInt32BigEndian(length, (uint)bytes.Length);
-        stream.Write(length);
-        stream.Write(bytes);
-    }
+        StoredId.Create("sequence_counter", scope["scope_discriminator"].AsString, sessionId);
 
     private static void WriteOptionalLengthPrefixed(Stream stream, string? value)
     {
@@ -1397,16 +1335,16 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
         }
 
         stream.WriteByte(1);
-        WriteLengthPrefixed(stream, Encoding.UTF8.GetBytes(value));
+        StoredId.Write(stream, value);
     }
 
     private static string CanonicalScopeDiscriminator(string? tenantId, string workflowId)
     {
         using var stream = new MemoryStream();
-        WriteLengthPrefixed(stream, Encoding.UTF8.GetBytes("workflow-scope"));
+        StoredId.Write(stream, "workflow-scope");
         WriteOptionalLengthPrefixed(stream, tenantId);
-        WriteLengthPrefixed(stream, Encoding.UTF8.GetBytes(workflowId));
-        return Convert.ToHexString(SHA256.HashData(stream.ToArray())).ToLowerInvariant();
+        StoredId.Write(stream, workflowId);
+        return StoredId.Hash(stream.ToArray());
     }
 
     /// <summary>
@@ -1467,8 +1405,8 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
     {
         using var stream = new MemoryStream();
         stream.WriteByte(ContinuationTokenFormatVersion);
-        WriteLengthPrefixed(stream, Encoding.UTF8.GetBytes(scopeDiscriminator));
-        WriteLengthPrefixed(stream, Encoding.UTF8.GetBytes(sessionId));
+        StoredId.Write(stream, scopeDiscriminator);
+        StoredId.Write(stream, sessionId);
         Span<byte> sequenceBytes = stackalloc byte[8];
         BinaryPrimitives.WriteInt64BigEndian(sequenceBytes, lastSequence);
         stream.Write(sequenceBytes);
@@ -1542,7 +1480,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
     private byte[] DeriveTokenKey(string scopeDiscriminator) =>
         HMACSHA256.HashData(
             _continuationTokenSigningKey,
-            FrameFields(
+            StoredId.Frame(
                 "checkpoint-continuation-token",
                 ContinuationTokenFormatVersion.ToString(CultureInfo.InvariantCulture),
                 scopeDiscriminator));

@@ -128,7 +128,7 @@ public sealed class MongoDBChatHistoryProviderTelemetryTests : HistoryRealServer
     public async Task SaveMessagesAsync_WhenDriverThrowsWithSentinelSecret_NeverLeaksSecretAndClassifiesPersistence()
     {
         await PrepareAsync();
-        // The pre-check and the counter run on the real server; the insert, inside the transaction, fails with the
+        // The counter runs on the real server; the insert, inside the transaction, fails with the
         // secret in the driver exception's message.
         var injector = FaultInjector.Over(Collection)
             .FailBefore("InsertManyAsync", 1, OfflineException(SentinelSecret));
@@ -143,7 +143,7 @@ public sealed class MongoDBChatHistoryProviderTelemetryTests : HistoryRealServer
         // The secret is in the exception the caller gets, so the test proves telemetry drops it rather than never
         // seeing it.
         Assert.Contains(SentinelSecret, exception.InnerException!.Message, StringComparison.Ordinal);
-        Assert.Equal(["FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync"], injector.Calls);
+        Assert.Equal(["FindOneAndUpdateAsync", "InsertManyAsync"], injector.Calls);
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
         Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("outcome"));
         Assert.Equal("persistence", activity.GetTagItem("error_category"));

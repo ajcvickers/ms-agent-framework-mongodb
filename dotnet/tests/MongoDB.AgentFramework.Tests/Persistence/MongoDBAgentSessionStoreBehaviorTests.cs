@@ -62,7 +62,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         Assert.Equal("1", created.Version);
         BsonDocument stored = Assert.Single(await DocumentsAsync());
         Assert.Equal(MongoDBAgentSessionStore.SchemaVersion, stored["schema_version"].AsInt32);
-        Assert.Equal(1, stored["framework_version"].AsInt32);
+        Assert.False(stored.Contains("framework_version"));
 
         // Stored as a document people can read, and exact: a bigint beyond double precision and a decimal's trailing
         // zeros are kept.
@@ -527,15 +527,31 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         await Assert.ThrowsAsync<MongoDBMappingException>(() => store.GetAsync(new("session-13"), agent));
     }
 
+    // The server does not repeat an upsert that loses the race to insert, so the store has to.
     [Fact]
-    public async Task UnsupportedFrameworkVersionIsRejectedWithActionableException()
+    public async Task SetsWithoutAnExpectedVersionNeverConflictWithEachOther()
+    {
+        var store = CreateStore();
+        var agent = new FakeSessionAgent();
+
+        for (int round = 0; round < 20; round++)
+        {
+            var identity = new MongoDBSessionIdentity($"raced-{round}");
+            await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => store.SetAsync(identity, new TestSession(), agent)));
+
+            Assert.Equal("8", (await store.GetAsync(identity, agent))!.Version);
+        }
+    }
+
+    [Fact]
+    public async Task FieldsThisPackageDoesNotKnowAreIgnored()
     {
         var store = CreateStore();
         var agent = new FakeSessionAgent();
         await store.CreateAsync(new("session-14"), new TestSession(), agent);
         await SetStoredFieldAsync("framework_version", 999);
 
-        await Assert.ThrowsAsync<MongoDBMappingException>(() => store.GetAsync(new("session-14"), agent));
+        Assert.NotNull(await store.GetAsync(new("session-14"), agent));
     }
 
     [Fact]
@@ -589,19 +605,23 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         Assert.Equal(snapshot, await StoredBytesAsync());
     }
 
-    [Fact]
-    public async Task SetAsyncUpsertWithIncompatibleExistingSchemaThrowsMigrationExceptionWithoutMutating()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(999)]
+    public async Task ASetWithoutAnExpectedVersionReplacesASessionOfAnotherSchemaVersion(int stored)
     {
         var store = CreateStore();
         var agent = new FakeSessionAgent();
         await store.CreateAsync(new("session-18"), new TestSession(), agent);
-        await SetStoredFieldAsync("schema_version", 999);
-        byte[] snapshot = await StoredBytesAsync();
+        await SetStoredFieldAsync("schema_version", stored);
+        var bag = new AgentSessionStateBag();
+        bag.SetValue("value", "new");
 
-        await Assert.ThrowsAsync<MongoDBMappingException>(() =>
-            store.SetAsync(new("session-18"), new TestSession(), agent));
+        await store.SetAsync(new("session-18"), new TestSession(bag), agent);
 
-        Assert.Equal(snapshot, await StoredBytesAsync());
+        MongoDBAgentSessionRecord? loaded = await store.GetAsync(new("session-18"), agent);
+        Assert.Equal("new", loaded!.Session.StateBag.GetValue<string>("value"));
+        Assert.Equal("2", loaded.Version);
     }
 
     [Fact]
@@ -610,7 +630,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         var store = CreateStore();
         var agent = new FakeSessionAgent();
         MongoDBAgentSessionRecord created = await store.CreateAsync(new("session-19"), new TestSession(), agent);
-        await SetStoredFieldAsync("framework_version", 999);
+        await SetStoredFieldAsync("schema_version", 999);
         byte[] snapshot = await StoredBytesAsync();
 
         await Assert.ThrowsAsync<MongoDBMappingException>(() =>
@@ -619,23 +639,30 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         Assert.Equal(snapshot, await StoredBytesAsync());
     }
 
-    [Fact]
-    public async Task DeleteAsyncWithIncompatibleExistingSchemaThrowsMigrationExceptionWithoutMutating()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("1")]
+    public async Task ASessionOfAnotherSchemaVersionCanBeDeleted(string? expectedVersion)
     {
         var store = CreateStore();
-        var agent = new FakeSessionAgent();
-        await store.CreateAsync(new("session-20"), new TestSession(), agent);
+        await store.CreateAsync(new("session-20"), new TestSession(), new FakeSessionAgent());
         await SetStoredFieldAsync("schema_version", 999);
-        byte[] snapshot = await StoredBytesAsync();
 
-        await Assert.ThrowsAsync<MongoDBMappingException>(() => store.DeleteAsync(new("session-20")));
-        Assert.Equal(snapshot, await StoredBytesAsync());
+        Assert.True(await store.DeleteAsync(new("session-20"), expectedVersion));
 
-        // The migration check must fire before any CAS-version comparison too -- an incompatible document is
-        // never safely deletable regardless of whether the caller supplied an expectedVersion.
-        await Assert.ThrowsAsync<MongoDBMappingException>(() =>
-            store.DeleteAsync(new("session-20"), expectedVersion: "1"));
-        Assert.Equal(snapshot, await StoredBytesAsync());
+        Assert.Empty(await _db.DocumentsAsync(CollectionName));
+    }
+
+    [Fact]
+    public async Task DeletingASessionOfAnotherSchemaVersionStillChecksTheExpectedVersion()
+    {
+        var store = CreateStore();
+        await store.CreateAsync(new("session-20"), new TestSession(), new FakeSessionAgent());
+        await SetStoredFieldAsync("schema_version", 999);
+
+        await Assert.ThrowsAsync<MongoDBConcurrencyException>(() => store.DeleteAsync(new("session-20"), expectedVersion: "2"));
+
+        Assert.Single(await _db.DocumentsAsync(CollectionName));
     }
 
     [Fact]
@@ -1531,24 +1558,6 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
 
     [Theory]
     [MemberData(nameof(DriverReadFailures))]
-    public async Task ADriverFailureReadingTheExistingSessionAfterAnUpsertConflictIsAPersistenceFailure(
-        Exception failure)
-    {
-        await CreateStore().CreateAsync(new("session-x"), new TestSession(), new FakeSessionAgent());
-        await SetStoredFieldAsync("schema_version", 999);
-        FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
-            .FailBefore("FindAsync", 1, failure);
-
-        MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(() =>
-            CreateStore(collection: injector.Collection)
-                .SetAsync(new("session-x"), new TestSession(), new FakeSessionAgent()));
-
-        Assert.Same(failure, exception.InnerException);
-        Assert.Equal(["FindOneAndUpdateAsync", "FindAsync"], injector.Calls);
-    }
-
-    [Theory]
-    [MemberData(nameof(DriverReadFailures))]
     public async Task ADriverFailureReadingTheExistingSessionAfterAVersionMismatchOnSetIsAPersistenceFailure(
         Exception failure)
     {
@@ -1586,7 +1595,6 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
 
     [Theory]
     [InlineData("create")]
-    [InlineData("upsert")]
     [InlineData("set")]
     [InlineData("delete")]
     public async Task ACallerCancellationDuringAFollowUpReadSurfacesAsACancellation(string trigger)
@@ -1606,7 +1614,6 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
 
     [Theory]
     [InlineData("create")]
-    [InlineData("upsert")]
     [InlineData("set")]
     [InlineData("delete")]
     public async Task ThePersistenceDeadlineElapsingDuringAFollowUpReadIsATimeout(string trigger)
@@ -1635,7 +1642,6 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
 
     [Theory]
     [InlineData("create")]
-    [InlineData("upsert")]
     [InlineData("set")]
     [InlineData("delete")]
     public async Task AFollowUpReadGoesToThePrimaryOnACollectionThatReadsFromSecondaries(string trigger)

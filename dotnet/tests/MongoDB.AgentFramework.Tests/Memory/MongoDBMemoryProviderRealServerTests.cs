@@ -112,49 +112,6 @@ public sealed class MongoDBMemoryProviderRealServerTests : MemoryRealServerTestB
         Assert.Equal(2, (await AllDocumentsAsync()).Count);
     }
 
-    [Fact]
-    public async Task AnAttemptAnotherProviderTookOverAndFinishedLeavesNoRetryStateWhenItIsCancelledLater()
-    {
-        // Provider A is stuck in its insert; B takes over its attempt, reuses its ids and succeeds, which removes the
-        // batch from the shared session state. When A is then cancelled it finds its batch gone and must leave the
-        // state alone, not write a failed batch back for a write that B already made.
-        var session = new TestSession();
-        string[]? stuckIds = null;
-        FaultInjector stuckInjector = FaultInjector.Over(Collection);
-        stuckInjector.OnCall("InsertManyAsync", 1, async args =>
-        {
-            stuckIds = args.OfType<IEnumerable<BsonDocument>>().First().Select(d => d["_id"].AsString).ToArray();
-            await Task.Delay(Timeout.Infinite, args.OfType<CancellationToken>().Last());
-        });
-        MongoDBMemoryProvider stuck = CreateProvider(stuckInjector.Collection, scope: UserScope);
-        MongoDBMemoryProvider taker = CreateProvider(scope: UserScope);
-        using var cancel = new CancellationTokenSource();
-        AIContextProvider.InvokedContext Invoked() =>
-            new(new StubAgent(), session, [new ChatMessage(ChatRole.User, "remember this")], []);
-
-        try
-        {
-            Task stuckStore = stuck.InvokedAsync(Invoked(), cancel.Token).AsTask();
-            await stuckInjector.WaitUntilReachedAsync("InsertManyAsync", 1, stuckStore);
-            await taker.InvokedAsync(Invoked(), default);
-
-            BsonDocument stored = Assert.Single(await AllDocumentsAsync());
-            Assert.Equal(stuckIds!.Single(), stored["_id"].AsString);
-            Assert.Equal(0, session.StateBag.Count);
-
-            cancel.Cancel();
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => stuckStore);
-
-            Assert.Equal(0, session.StateBag.Count);
-            Assert.Single(await AllDocumentsAsync());
-        }
-        finally
-        {
-            // Release the hook that waits on the token for ever, even when an assertion above failed.
-            cancel.Cancel();
-        }
-    }
-
     // ---- Search results ----
 
     [FreshDatabase("It creates and waits for a vector search index.")]

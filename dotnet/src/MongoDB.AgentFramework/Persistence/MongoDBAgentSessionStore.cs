@@ -31,18 +31,14 @@ namespace MongoDB.AgentFramework;
 /// Take the identity from the authenticated caller.
 /// </para>
 /// <para>
-/// Stored documents carry explicit <c>schema_version</c>/<c>framework_version</c> markers; a document written by
-/// an unsupported version is never read, updated, or deleted -- see
-/// docs/development/persistence/dotnet-session-store-migration.md for the required manual remediation.
+/// Every stored session has a <c>schema_version</c>. One of another version is not read, but it can be deleted, and
+/// <see cref="SetAsync"/> without an expected version replaces it.
 /// </para>
 /// </remarks>
 public sealed partial class MongoDBAgentSessionStore : IAsyncDisposable
 {
     /// <summary>The stored MongoDB envelope schema version.</summary>
     public const int SchemaVersion = 2;
-
-    /// <summary>The internal Agent Framework JSON envelope compatibility marker (not the NuGet package version).</summary>
-    public const int FrameworkSerializationVersion = 1;
 
     /// <summary>
     /// Test-only seam for the clock that bounds operation deadlines; defaults to <see cref="TimeProvider.System"/>
@@ -476,9 +472,9 @@ public sealed partial class MongoDBAgentSessionStore : IAsyncDisposable
                         }
                     }
 
-                    if (existing is not null && !HasCompatibleSchema(existing))
+                    if (existing is not null)
                     {
-                        throw IncompatibleSchemaException();
+                        ValidateSchemaVersion(existing);
                     }
 
                     if (existing is not null &&
@@ -587,9 +583,14 @@ public sealed partial class MongoDBAgentSessionStore : IAsyncDisposable
                 // created one: the stored created_at and version (an Int64 the update increments) in place of these.
                 BsonDocument resulting = SessionDocument(scope, payload, saveId, now, effectiveExpiresAt);
                 EnsureFits(resulting, payload);
-                FilterDefinition<BsonDocument> filter = IdentityFilter(scope) &
-                    Builders<BsonDocument>.Filter.Eq("schema_version", SchemaVersion) &
-                    Builders<BsonDocument>.Filter.Eq("framework_version", FrameworkSerializationVersion);
+                // Without an expected version, whatever is stored is replaced, also a session of another schema version.
+                bool isUpsert = parsedExpectedVersion is null && expectedSaves is null;
+                FilterDefinition<BsonDocument> filter = IdentityFilter(scope);
+                if (!isUpsert)
+                {
+                    filter &= Builders<BsonDocument>.Filter.Eq("schema_version", SchemaVersion);
+                }
+
                 if (parsedExpectedVersion is { } expected)
                 {
                     // A logically expired session is not found by a versioned update; it must not be revived. (An
@@ -603,6 +604,7 @@ public sealed partial class MongoDBAgentSessionStore : IAsyncDisposable
                 }
 
                 UpdateDefinition<BsonDocument> update = Builders<BsonDocument>.Update
+                    .Set("schema_version", SchemaVersion)
                     .Set("session", resulting["session"])
                     .Set("save_id", saveId)
                     .Set("updated_at", now.UtcDateTime)
@@ -610,8 +612,6 @@ public sealed partial class MongoDBAgentSessionStore : IAsyncDisposable
                         "expires_at",
                         effectiveExpiresAt is { } expires ? (BsonValue)expires.UtcDateTime : BsonNull.Value)
                     .Inc("version", 1L)
-                    .SetOnInsert("schema_version", SchemaVersion)
-                    .SetOnInsert("framework_version", FrameworkSerializationVersion)
                     .SetOnInsert("created_at", now.UtcDateTime)
                     .SetOnInsert("session_id", scope["session_id"])
                     .SetOnInsert("scope_discriminator", scope["scope_discriminator"])
@@ -619,34 +619,34 @@ public sealed partial class MongoDBAgentSessionStore : IAsyncDisposable
                     .SetOnInsert("application_id", scope["application_id"])
                     .SetOnInsert("agent_id", scope["agent_id"])
                     .SetOnInsert("user_id", scope["user_id"]);
-                bool isUpsert = parsedExpectedVersion is null && expectedSaves is null;
-                BsonDocument? result;
+                BsonDocument? result = null;
                 try
                 {
-                    result = await _collection.FindOneAndUpdateAsync(
-                        filter,
-                        update,
-                        new FindOneAndUpdateOptions<BsonDocument, BsonDocument>
+                    for (int attempt = 1; ; attempt++)
+                    {
+                        try
                         {
-                            IsUpsert = isUpsert,
-                            ReturnDocument = ReturnDocument.After,
-                        },
-                        token).ConfigureAwait(false);
+                            result = await _collection.FindOneAndUpdateAsync(
+                                filter,
+                                update,
+                                new FindOneAndUpdateOptions<BsonDocument, BsonDocument>
+                                {
+                                    IsUpsert = isUpsert,
+                                    ReturnDocument = ReturnDocument.After,
+                                },
+                                token).ConfigureAwait(false);
+                            break;
+                        }
+                        catch (MongoException exception) when (
+                            isUpsert && attempt < MaxReplaceAttempts && IsDuplicateKey(exception))
+                        {
+                            // Another writer inserted the session first, and the server does not repeat an upsert whose
+                            // filter has more than the _id. Now there is a session to update.
+                        }
+                    }
                 }
                 catch (MongoException exception) when (isUpsert && IsDuplicateKey(exception))
                 {
-                    // The schema/framework-version-scoped filter above never matches an incompatible existing
-                    // document, so an unconditional (no expected version) upsert attempted to insert a new
-                    // document at the same deterministic _id and collided with it. The failed insert did not
-                    // mutate the existing document; detect and reject the incompatibility read-only rather than
-                    // reinterpreting it.
-                    BsonDocument? incompatible = await FindExistingForPersistAsync(scope, token)
-                        .ConfigureAwait(false);
-                    if (incompatible is not null && !HasCompatibleSchema(incompatible))
-                    {
-                        throw IncompatibleSchemaException();
-                    }
-
                     throw new MongoDBConcurrencyException(
                         "A concurrent write raced this unconditional upsert at the same authorized identity. " +
                         "Reload the current session and retry.",
@@ -686,13 +686,12 @@ public sealed partial class MongoDBAgentSessionStore : IAsyncDisposable
                 }
 
                 // Only reachable when a specific expected version or save was required and no document matched (either
-                // because none exists, because it differs, or because its schema/framework markers are
-                // incompatible and were therefore excluded by the filter above without being mutated).
+                // because none exists, because it differs, or because it has another schema version).
                 BsonDocument? existing = await FindExistingForPersistAsync(scope, token)
                     .ConfigureAwait(false);
-                if (existing is not null && !HasCompatibleSchema(existing))
+                if (existing is not null)
                 {
-                    throw IncompatibleSchemaException();
+                    ValidateSchemaVersion(existing);
                 }
 
                 if (expectedSaves is not null)
@@ -758,9 +757,7 @@ public sealed partial class MongoDBAgentSessionStore : IAsyncDisposable
         return await WithDeadlineAsync(
             async token =>
             {
-                FilterDefinition<BsonDocument> filter = IdentityFilter(scope) &
-                    Builders<BsonDocument>.Filter.Eq("schema_version", SchemaVersion) &
-                    Builders<BsonDocument>.Filter.Eq("framework_version", FrameworkSerializationVersion);
+                FilterDefinition<BsonDocument> filter = IdentityFilter(scope);
                 if (parsedExpectedVersion is { } expected)
                 {
                     filter &= Builders<BsonDocument>.Filter.Eq("version", expected);
@@ -798,17 +795,14 @@ public sealed partial class MongoDBAgentSessionStore : IAsyncDisposable
                     return true;
                 }
 
-                // Nothing matched the schema/framework-scoped filter above: distinguish not-found from an
-                // incompatible document (rejected read-only, without mutation, regardless of whether an expected
-                // version was supplied) from a genuine compare-and-swap conflict.
-                BsonDocument? existing = await FindExistingForPersistAsync(scope, token)
-                    .ConfigureAwait(false);
-                if (existing is not null && !HasCompatibleSchema(existing))
+                if (parsedExpectedVersion is null)
                 {
-                    throw IncompatibleSchemaException();
+                    return false;
                 }
 
-                if (parsedExpectedVersion is not null && existing is not null)
+                BsonDocument? existing = await FindExistingForPersistAsync(scope, token)
+                    .ConfigureAwait(false);
+                if (existing is not null)
                 {
                     throw new MongoDBConcurrencyException(
                         $"Expected version '{expectedVersion}' does not match the stored version " +
@@ -1092,7 +1086,6 @@ public sealed partial class MongoDBAgentSessionStore : IAsyncDisposable
         {
             { "_id", ScopedId(scope) },
             { "schema_version", SchemaVersion },
-            { "framework_version", FrameworkSerializationVersion },
             { "version", 1L },
             { "save_id", saveId },
             { "created_at", now.UtcDateTime },
@@ -1202,7 +1195,6 @@ public sealed partial class MongoDBAgentSessionStore : IAsyncDisposable
     {
         FilterDefinition<BsonDocument> filter = IdentityFilter(scope) &
             Builders<BsonDocument>.Filter.Eq("schema_version", SchemaVersion) &
-            Builders<BsonDocument>.Filter.Eq("framework_version", FrameworkSerializationVersion) &
             Builders<BsonDocument>.Filter.Eq("version", existing["version"].ToInt64()) &
             Builders<BsonDocument>.Filter.Type("expires_at", BsonType.DateTime) &
             Builders<BsonDocument>.Filter.Lte("expires_at", now.UtcDateTime);
@@ -1340,39 +1332,15 @@ public sealed partial class MongoDBAgentSessionStore : IAsyncDisposable
         };
     }
 
-    private static void ValidateSchemaVersion(BsonDocument document)
-    {
-        if (!HasCompatibleSchema(document))
-        {
-            throw IncompatibleSchemaException();
-        }
-    }
+    private static void ValidateSchemaVersion(BsonDocument document) =>
+        StoredVersion.Require(
+            document,
+            SchemaVersion,
+            "The stored session",
+            "Delete it with DeleteAsync, or replace it with SetAsync without an expected version.");
 
-    /// <summary>
-    /// Returns whether a stored document's <c>schema_version</c>/<c>framework_version</c> markers match the
-    /// versions this build understands, without throwing. Used before any mutation so an incompatible document
-    /// is detected and rejected read-only, distinct from a not-found or a genuine compare-and-swap conflict.
-    /// </summary>
     private static bool HasCompatibleSchema(BsonDocument document) =>
-        document.TryGetValue("schema_version", out BsonValue schema) &&
-        schema.IsInt32 && schema.AsInt32 == SchemaVersion &&
-        document.TryGetValue("framework_version", out BsonValue framework) &&
-        framework.IsInt32 && framework.AsInt32 == FrameworkSerializationVersion;
-
-    /// <summary>
-    /// The exception thrown when a stored document exists at the authorized identity but its
-    /// <c>schema_version</c>/<c>framework_version</c> markers are not supported by this build. Reused by every
-    /// load and mutation path so this specific condition is always distinguishable from "not found" and from a
-    /// genuine compare-and-swap version conflict, and is never silently reinterpreted or partially mutated.
-    /// </summary>
-    private static MongoDBMappingException IncompatibleSchemaException() =>
-        new(
-            "The stored session at this authorized identity was written with an unsupported schema_version or " +
-            "framework_version for this build (expected schema_version " +
-            SchemaVersion.ToString(CultureInfo.InvariantCulture) + " and framework_version " +
-            FrameworkSerializationVersion.ToString(CultureInfo.InvariantCulture) +
-            "). No read, update, or delete was attempted against it. Follow the manual remediation in " +
-            "docs/development/persistence/dotnet-session-store-migration.md before retrying.");
+        StoredVersion.IsSupported(document, SchemaVersion);
 
     private static JsonElement DeserializePayloadElement(BsonDocument document)
     {

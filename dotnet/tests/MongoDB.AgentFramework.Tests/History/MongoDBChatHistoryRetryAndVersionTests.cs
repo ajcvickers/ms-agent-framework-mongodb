@@ -12,8 +12,7 @@ namespace MongoDB.AgentFramework.Tests.History;
 
 /// <summary>
 /// Retry, duplicate and version-gate behavior that depends on the stored payload being exact JSON (R-029, R-052): the
-/// duplicate check compares the JSON, the batch fingerprint covers its bytes, and documents from older schemas are
-/// rejected instead of being read or overwritten.
+/// duplicate check compares the JSON, and documents from older schemas are rejected instead of being read or overwritten.
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("Category", "integration-history")]
@@ -33,7 +32,7 @@ public sealed class MongoDBChatHistoryRetryAndVersionTests : HistoryRealServerTe
         Assert.Equal(["FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync"], injector.Calls);
         Assert.Empty(await MessageDocumentsAsync());
 
-        // A failed batch is atomic, so nothing was stored; a new instance has no in-memory retry state and the
+        // A failed batch is atomic, so nothing was stored; and the
         // retry is ordered after the later batch (commit order).
         await using MongoDBChatHistoryProvider recreated = CreateProvider();
         await recreated.SaveMessagesAsync(
@@ -84,40 +83,6 @@ public sealed class MongoDBChatHistoryRetryAndVersionTests : HistoryRealServerTe
 
         Assert.Contains("incompatible stored data", exception.Message, StringComparison.Ordinal);
         Assert.Equal(before, (await MessageDocumentsAsync()).Single().ToBson());
-    }
-
-    [Fact]
-    public async Task PositionsAreReusedOnlyForTheByteIdenticalBatch()
-    {
-        await PrepareAsync();
-        var failedInsert = new List<BsonDocument>();
-        var injector = FaultInjector.Over(Collection)
-            .OnCall("InsertManyAsync", 1, args =>
-            {
-                failedInsert.AddRange(
-                    args.OfType<IEnumerable<BsonDocument>>().First().Select(d => d.DeepClone().AsBsonDocument));
-                return Task.FromException(Offline());
-            });
-        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
-        static ChatMessage Message(decimal n) => new(ChatRole.User, "same")
-        {
-            AdditionalProperties = new AdditionalPropertiesDictionary { ["n"] = n },
-        };
-        MongoDBPersistenceException failure = await Assert.ThrowsAsync<MongoDBPersistenceException>(
-            () => provider.SaveMessagesAsync(new("session"), [Message(1.50m)]));
-        Assert.IsType<MongoConnectionException>(failure.InnerException);
-        Assert.Equal(["FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync"], injector.Calls);
-        Assert.Empty(await AllDocumentsAsync());
-        string failedId = Assert.Single(failedInsert)["stable_message_id"].AsString;
-
-        await provider.SaveMessagesAsync(new("session"), [Message(1.5m)]);
-        await provider.SaveMessagesAsync(new("session"), [Message(1.50m)]);
-
-        // Same text, different number spelling: a different batch, so it must not take over the failed batch's reserved position.
-        List<BsonDocument> stored = await MessageDocumentsAsync();
-        Assert.Equal(2, stored.Count);
-        Assert.NotEqual(failedId, stored[0]["stable_message_id"].AsString);
-        Assert.Equal(failedId, stored[1]["stable_message_id"].AsString);
     }
 
     [Fact]

@@ -131,30 +131,6 @@ public sealed class MongoDBChatHistoryDocumentSizeTests : HistoryRealServerTestB
         Assert.Empty(await AllDocumentsAsync());
     }
 
-    // A batch whose reserved position was taken is built again under a new lineage, and must be fitted again too (R-052).
-    [Fact]
-    public async Task AMessageThatFitsOnlyAsTextIsStillStoredAsTextAfterItsPositionWasTaken()
-    {
-        await PrepareAsync();
-        var injector = FaultInjector.Over(Collection).OnCall("InsertManyAsync", 1, async args =>
-        {
-            BsonDocument taken = args.OfType<IEnumerable<BsonDocument>>().First().First().DeepClone().AsBsonDocument;
-            taken["message"] = new BsonDocument("role", "assistant");
-            await Collection.InsertOneAsync(taken);
-        });
-        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
-        // About 4 MB of JSON and over 16 MiB as a BSON array.
-        var message = new ChatMessage(ChatRole.User, "numbers")
-        {
-            AdditionalProperties = new() { ["v"] = JsonSerializer.SerializeToElement(Enumerable.Repeat(1, 2_000_000).ToArray()) },
-        };
-
-        await provider.SaveMessagesAsync(new("session"), [message]);
-
-        List<BsonDocument> stored = await MessageDocumentsAsync();
-        Assert.Equal([BsonType.Document, BsonType.String], stored.Select(document => document["message"].BsonType));
-    }
-
     [Fact]
     public async Task AnOversizedBatchIsRejectedWithoutAnyServerCall()
     {
@@ -178,32 +154,21 @@ public sealed class MongoDBChatHistoryDocumentSizeTests : HistoryRealServerTestB
     }
 
     [Fact]
-    public async Task ARejectedBatchLeavesNoPendingBatchAndTheNextSaveStartsAtSequenceOne()
+    public async Task ARejectedBatchLeavesNothingAndTheNextSaveStartsAtSequenceOne()
     {
         await PrepareAsync();
         await using MongoDBChatHistoryProvider provider = CreateProvider();
         var session = new SizeTestSession();
 
-        // No message ID: the attempt reserves a position in the session state before the size check rejects it.
         await Assert.ThrowsAsync<MongoDBPersistenceException>(
             () => provider.InvokedAsync(Invoked(session, new string('a', Limit)), default).AsTask());
 
-        // A size failure is not retryable: neither an in-flight nor a failed attempt is left for the batch, but the
-        // reservation is burned (the cursor moved past the rejected batch's one message).
-        System.Text.Json.JsonElement state = session.StateBag.Serialize().GetProperty(provider.StateKeys.Single());
-        Assert.Empty(state.GetProperty("batches").EnumerateObject());
-        Assert.Equal(1, state.GetProperty("next").GetInt64());
-        string lineage = state.GetProperty("lineage").GetString()!;
         Assert.Empty(await AllDocumentsAsync());
 
         await provider.InvokedAsync(Invoked(session, "next"), default);
 
-        BsonDocument stored = Assert.Single(await MessageDocumentsAsync());
-        Assert.Equal(1L, stored["sequence"].AsInt64);
-        Assert.Equal(MongoDBChatHistoryProvider.PositionMessageId(lineage, 1), stored["stable_message_id"].AsString);
+        Assert.Equal(1L, Assert.Single(await MessageDocumentsAsync())["sequence"].AsInt64);
         Assert.Equal(["next"], (await provider.GetMessagesAsync(new("session"))).Select(m => m.Text));
-        Assert.Empty(session.StateBag.Serialize().GetProperty(provider.StateKeys.Single()).GetProperty("batches")
-            .EnumerateObject());
     }
 
     [Fact]

@@ -33,9 +33,9 @@ public sealed class MongoDBChatHistoryTransactionEdgeCaseTests : IAsyncLifetime
         }
     }
 
-    // PersistenceTimeout through the new transaction flow, and the timed-out attempt's reserved position is reused.
+    // PersistenceTimeout through the transaction; the session can be saved to again afterwards.
     [Fact]
-    public async Task SaveBlockedOnAHeldCounterTimesOutAndTheRetryReusesItsReservedPosition()
+    public async Task SaveBlockedOnAHeldCounterTimesOutAndStoresNothing()
     {
         IMongoCollection<BsonDocument> real = _db.Collection(CollectionName);
         await using var seed = new MongoDBChatHistoryProvider(real, Options());
@@ -51,7 +51,6 @@ public sealed class MongoDBChatHistoryTransactionEdgeCaseTests : IAsyncLifetime
 
         await using var provider = new MongoDBChatHistoryProvider(
             real, Options() with { PersistenceTimeout = TimeSpan.FromSeconds(2) });
-        string[] pendingIds;
         var session = new EdgeCaseSession("held");
         try
         {
@@ -60,13 +59,6 @@ public sealed class MongoDBChatHistoryTransactionEdgeCaseTests : IAsyncLifetime
                 () => provider.InvokedAsync(Invoked(session, "no id"), default).AsTask());
             watch.Stop();
             Assert.True(watch.Elapsed < TimeSpan.FromSeconds(20), $"took {watch.Elapsed}");
-            // Retryable: the failed attempt stays pending with its reserved position (base 0).
-            System.Text.Json.JsonElement pending =
-                session.StateBag.Serialize().GetProperty(provider.StateKeys.Single());
-            System.Text.Json.JsonElement failedAttempts = Assert.Single(
-                pending.GetProperty("batches").EnumerateObject()).Value.GetProperty("failed");
-            Assert.Equal(0L, Assert.Single(failedAttempts.EnumerateArray()).GetProperty("base").GetInt64());
-            pendingIds = [MongoDBChatHistoryProvider.PositionMessageId(pending.GetProperty("lineage").GetString()!, 0)];
         }
         finally
         {
@@ -79,11 +71,7 @@ public sealed class MongoDBChatHistoryTransactionEdgeCaseTests : IAsyncLifetime
                 Builders<BsonDocument>.Filter.Eq("_kind", "message") &
                 Builders<BsonDocument>.Filter.Ne("message_id", "seed"))
             .SingleAsync();
-        Assert.Contains(stored["stable_message_id"].AsString, pendingIds);
         Assert.Equal(2L, stored["sequence"].ToInt64());
-        Assert.Equal(2, session.StateBag.Count);
-        Assert.Empty(session.StateBag.Serialize().GetProperty(provider.StateKeys.Single()).GetProperty("batches")
-            .EnumerateObject());
     }
 
     // ClearMessagesAsync timeout through its transaction leaves the session intact.
@@ -204,38 +192,10 @@ public sealed class MongoDBChatHistoryTransactionEdgeCaseTests : IAsyncLifetime
         Assert.Equal(["a", "b"], (await provider.GetMessagesAsync(new("ttl"))).Select(m => m.MessageId));
     }
 
-    // a mixed explicit/id-less batch whose explicit message is already stored is a conflict, writes nothing,
-    // and leaves only the cursor in the retry state (no pending batch).
+    // two providers on one session racing explicit-id batches that overlap on one id: both are saved, the shared message
+    // once, and sequences stay contiguous.
     [Fact]
-    public async Task MixedBatchWithAnAlreadyStoredExplicitMessageIsAConflictAndLeavesOnlyTheCursor()
-    {
-        IMongoCollection<BsonDocument> real = _db.Collection(CollectionName);
-        await using var provider = new MongoDBChatHistoryProvider(real, Options());
-        await provider.EnsureIndexesAsync();
-        var user = new ChatMessage(ChatRole.User, "question") { MessageId = "u1" };
-        await provider.SaveMessagesAsync(new("mixed"), [user]);
-        var session = new EdgeCaseSession("mixed");
-
-        MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(
-            () => provider.InvokedAsync(
-                new ChatHistoryProvider.InvokedContext(
-                    new EdgeCaseAgent(), session, [user], [new ChatMessage(ChatRole.Assistant, "answer")]),
-                default).AsTask());
-
-        Assert.Contains("partly stored", exception.Message, StringComparison.OrdinalIgnoreCase);
-        // No batch stays pending; the burned reservation stays as the cursor.
-        Assert.Equal(2, session.StateBag.Count);
-        Assert.Empty(session.StateBag.Serialize().GetProperty(provider.StateKeys.Single()).GetProperty("batches")
-            .EnumerateObject());
-        Assert.Equal(1, await CountAsync(real, "message"));
-        BsonDocument counter = await real.Find(Builders<BsonDocument>.Filter.Eq("_kind", "sequence")).SingleAsync();
-        Assert.Equal(1L, counter["sequence"].ToInt64());
-    }
-
-    // two providers on one session racing explicit-id batches that overlap on one id: exactly one batch wins,
-    // the other is a conflict, nothing partial is left, and sequences stay contiguous.
-    [Fact]
-    public async Task OverlappingExplicitBatchesFromTwoProvidersOneWinsWhole()
+    public async Task OverlappingExplicitBatchesFromTwoProvidersAreBothSaved()
     {
         IMongoCollection<BsonDocument> real = _db.Collection(CollectionName);
         await using var setup = new MongoDBChatHistoryProvider(real, Options());
@@ -249,25 +209,15 @@ public sealed class MongoDBChatHistoryTransactionEdgeCaseTests : IAsyncLifetime
             ChatMessage[] a = [new(ChatRole.User, "x") { MessageId = "x" }, new(ChatRole.User, "y") { MessageId = "y" }];
             ChatMessage[] b = [new(ChatRole.User, "y") { MessageId = "y" }, new(ChatRole.User, "z") { MessageId = "z" }];
 
-            Task[] saves = [first.SaveMessagesAsync(new(sessionId), a), second.SaveMessagesAsync(new(sessionId), b)];
-            try
-            {
-                await Task.WhenAll(saves);
-            }
-            catch
-            {
-            }
+            await Task.WhenAll(first.SaveMessagesAsync(new(sessionId), a), second.SaveMessagesAsync(new(sessionId), b));
 
-            Assert.Equal(1, saves.Count(save => save.Status == TaskStatus.RanToCompletion));
-            Task failed = saves.Single(save => save.Status != TaskStatus.RanToCompletion);
-            Assert.IsType<MongoDBPersistenceException>(failed.Exception!.InnerException);
-            string[] winner = saves[0].Status == TaskStatus.RanToCompletion ? ["x", "y"] : ["y", "z"];
             List<BsonDocument> stored = await real
                 .Find(Builders<BsonDocument>.Filter.Eq("session_id", sessionId) &
                       Builders<BsonDocument>.Filter.Eq("_kind", "message"))
                 .Sort(Builders<BsonDocument>.Sort.Ascending("sequence")).ToListAsync();
-            Assert.Equal(winner, stored.Select(d => d["message_id"].AsString));
-            Assert.Equal([1L, 2L], stored.Select(d => d["sequence"].ToInt64()));
+            string order = string.Concat(stored.Select(d => d["message_id"].AsString));
+            Assert.Contains(order, new[] { "xyz", "yzx" });
+            Assert.Equal([1L, 2L, 3L], stored.Select(d => d["sequence"].ToInt64()));
         }
     }
 
