@@ -186,7 +186,7 @@ public sealed class MongoDBChatHistoryRequestShapeTests
 
     // The fixture is shared with Python (python/tests/contracts/fixtures/history_contract.json). Its scope
     // discriminator is the cross-language value; the stable ids below are .NET-only literals, not part of the cross-language contract (Python's schema differs),
-    // pinned so a net472 polyfill, or a driver change to BsonDocument.ToJson, can't change the identity of every stored
+    // computed by a Python program and pinned so a net472 polyfill can't change the identity of every stored
     // message. The Integration MongoDBChatHistoryContractTests checks the rest of the fixture on a real server.
     [Fact]
     public async Task TheContractFixturesScopeDiscriminatorIsWhatTheProviderSendsAndItsMessageIdsArePinned()
@@ -238,13 +238,12 @@ public sealed class MongoDBChatHistoryRequestShapeTests
         Assert.Equal(expectedDiscriminator, save["scope_discriminator"]["$eq"]);
         string[] stableIds =
         [
-            "b1a1c065fa845f24c9fae716495631f08a768777f227b51b5e14a2e56ed334ed",
-            "6e8c62f462f47f4cd4577bdf22b7276ad390e35c4e04f833a624a36b24e746a3",
-            "a177f2c60b2d6e162b0b2219bff212b485be483f012c01ce81aae0bcb85a78c2",
+            "4a62ee5449333380dc398e4758f1950a250b5f795f8efaf4c0844a7f6222af9c",
+            "ef62c23a1d1efd6cd39579858d78f055c7b87db27a81f9a1be3eb4240ba14359",
+            "aee75495141b07ee1899c9e3392f7d5a8d5a09dce1318f8beb15232448d4ab35",
         ];
         Assert.Equal(new BsonArray(stableIds), save["_id"]["$in"]);
-        // The pinned ids are SHA-256("message|" + scope JSON + "|" + message ID + "#" + SHA-256 of the payload bytes),
-        // computed here without the library.
+        // And computed here without the library.
         BsonDocument scopeDocument = Scope(
             scope.GetProperty("tenant_id").GetString(),
             scope.GetProperty("application_id").GetString()!,
@@ -328,7 +327,7 @@ public sealed class MongoDBChatHistoryRequestShapeTests
     private static MongoDBChatHistoryProviderOptions Options() =>
         new() { ApplicationId = "app", AgentId = "agent" };
 
-    // The scope fields, in the order the provider stores them; their JSON is part of every message identity.
+    // The scope fields, in the order the provider stores them.
     private static BsonDocument Scope(string? tenantId, string applicationId, string agentId, string sessionId) =>
         new()
         {
@@ -351,17 +350,26 @@ public sealed class MongoDBChatHistoryRequestShapeTests
             ",\"user_id\":" + (userId is null ? "null" : JsonSerializer.Serialize(userId)) +
             "},\"version\":1}");
 
-    // R-054: a message's identity is "<message id>#<SHA-256 of its payload bytes>", computed here without the library's
-    // helper.
-    private static string ScopedId(BsonDocument scope, ChatMessage message) =>
-        Sha256Hex(
-            $"message|{scope.ToJson()}|{message.MessageId}#" +
-            Convert.ToHexString(SHA256.HashData(LosslessMessageFixtures.ExpectedBytes(message))).ToLowerInvariant());
+    // The _id hashes "message", the discriminator, the session id and the message's identity, each after its UTF-8 length
+    // (four bytes, big-endian). The identity is "<message id>#<SHA-256 of its payload bytes>" (R-054). Computed here
+    // without the library's helpers.
+    private static string ScopedId(BsonDocument scope, ChatMessage message)
+    {
+        string identity = $"{message.MessageId}#{Sha256Hex(LosslessMessageFixtures.ExpectedBytes(message))}";
+        string[] values = ["message", scope["scope_discriminator"].AsString, scope["session_id"].AsString, identity];
+        return Sha256Hex([.. values.SelectMany(static value =>
+        {
+            byte[] bytes = Encoding.UTF8.GetBytes(value);
+            return new[] { (byte)(bytes.Length >> 24), (byte)(bytes.Length >> 16), (byte)(bytes.Length >> 8), (byte)bytes.Length }.Concat(bytes);
+        })]);
+    }
 
-    private static string Sha256Hex(string value)
+    private static string Sha256Hex(string value) => Sha256Hex(Encoding.UTF8.GetBytes(value));
+
+    private static string Sha256Hex(byte[] value)
     {
         using var sha = SHA256.Create();
-        return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(value)))
+        return BitConverter.ToString(sha.ComputeHash(value))
             .Replace("-", string.Empty)
             .ToLowerInvariant();
     }

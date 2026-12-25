@@ -117,32 +117,19 @@ public sealed class MongoDBChatHistoryBatchedClearBranchTests : HistoryRealServe
     }
 
     [Fact(Timeout = 60_000)]
-    public async Task ADriverTimeoutOnSaveLeavesTheReservedPositionReusableByTheRetry()
+    public async Task ADriverTimeoutOnSaveIsAPersistenceFailureAndStoresNothing()
     {
         await PrepareAsync();
         var timeout = new TimeoutException("server selection");
-        string? failedId = null;
-        // Records the position identity the provider derived, then fails the insert before it is sent.
-        var injector = FaultInjector.Over(Collection).OnCall("InsertManyAsync", 1, args =>
-        {
-            failedId = args.OfType<IEnumerable<BsonDocument>>().First().Single()["stable_message_id"].AsString;
-            return Task.FromException(timeout);
-        });
+        var injector = FaultInjector.Over(Collection).FailBefore("InsertManyAsync", 1, timeout);
         await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
         MongoDBPersistenceException failure = await Assert.ThrowsAsync<MongoDBPersistenceException>(
             () => provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "same")]));
+
         Assert.Same(timeout, failure.InnerException);
-        Assert.Equal(["FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync"], injector.Calls);
+        Assert.Equal(["FindOneAndUpdateAsync", "InsertManyAsync"], injector.Calls);
         Assert.Empty(await AllDocumentsAsync());
-        Assert.NotNull(failedId);
-
-        await provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "same")]);
-
-        // The timeout is a retryable failure, so the retry of the same batch keeps its message ID.
-        BsonDocument stored = Assert.Single(await MessageDocumentsAsync());
-        Assert.Equal(failedId, stored["stable_message_id"].AsString);
-        Assert.Equal(1L, stored["sequence"].AsInt64);
     }
 
     // Builds before L-038 wrote reservation documents; the package is unreleased, so a clear no longer looks for them

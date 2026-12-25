@@ -25,10 +25,9 @@ internal sealed class TestSession : AgentSession
 }
 
 /// <summary>
-/// The four reads a Session store write makes after the write conflicted or matched nothing (R-059). Each trigger seeds
+/// The three reads a Session store write makes after the write conflicted or matched nothing (R-059). Each trigger seeds
 /// the real collection so that its write ends in that read, then returns the write: <c>create</c> (the insert hits a
-/// duplicate key; the read finds identical content and converges), <c>upsert</c> (an unconditional set collides with an
-/// incompatible stored session), <c>set</c> (a compare-and-swap set with a stale expected version) and <c>delete</c> (a
+/// duplicate key; the read finds identical content and converges), <c>set</c> (a compare-and-swap set with a stale expected version) and <c>delete</c> (a
 /// delete with a stale expected version).
 /// </summary>
 internal static class SessionStoreFollowUpReads
@@ -48,15 +47,6 @@ internal static class SessionStoreFollowUpReads
                     "InsertOneAsync",
                     Outcome: null,
                     (store, token) => store.CreateAsync(
-                        new(SessionId), new TestSession(), new FakeSessionAgent(), cancellationToken: token));
-            case "upsert":
-                await collection.UpdateOneAsync(
-                    FilterDefinition<BsonDocument>.Empty,
-                    Builders<BsonDocument>.Update.Set("schema_version", 999));
-                return new FollowUpRead(
-                    "FindOneAndUpdateAsync",
-                    typeof(MongoDBMappingException),
-                    (store, token) => store.SetAsync(
                         new(SessionId), new TestSession(), new FakeSessionAgent(), cancellationToken: token));
             case "set":
                 return new FollowUpRead(

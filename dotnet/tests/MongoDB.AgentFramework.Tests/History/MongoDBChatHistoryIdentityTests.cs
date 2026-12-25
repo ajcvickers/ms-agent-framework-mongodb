@@ -81,7 +81,7 @@ public sealed class MongoDBChatHistoryIdentityTests : HistoryRealServerTestBase
         Assert.Equal("of ", Assert.Single(await history.GetMessagesAsync(nobody)).Text);
     }
 
-    // The retry state of direct saves lives in the provider, which every conversation now shares.
+    // Session and message ids come from the client, so two users can send the same ones.
     [Fact]
     public async Task DirectSavesOfTheSameMessagesForTwoUsersAreBothStored()
     {
@@ -91,8 +91,8 @@ public sealed class MongoDBChatHistoryIdentityTests : HistoryRealServerTestBase
         var bob = new MongoDBSessionIdentity("s", "bob");
 
         await Task.WhenAll(
-            history.SaveMessagesAsync(alice, [new ChatMessage(ChatRole.User, "yes")]),
-            history.SaveMessagesAsync(bob, [new ChatMessage(ChatRole.User, "yes")]));
+            history.SaveMessagesAsync(alice, [new ChatMessage(ChatRole.User, "yes") { MessageId = "m" }]),
+            history.SaveMessagesAsync(bob, [new ChatMessage(ChatRole.User, "yes") { MessageId = "m" }]));
 
         Assert.Equal("yes", Assert.Single(await history.GetMessagesAsync(alice)).Text);
         Assert.Equal("yes", Assert.Single(await history.GetMessagesAsync(bob)).Text);

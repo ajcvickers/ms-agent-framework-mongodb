@@ -279,7 +279,6 @@ public sealed class MongoDBAgentSessionStoreTelemetryTests : IAsyncLifetime
 
     [Theory]
     [InlineData("create")]
-    [InlineData("upsert")]
     [InlineData("set")]
     [InlineData("delete")]
     public async Task AWrite_WhenItsFollowUpReadFails_ClassifiesTheFailureAsPersistence(string trigger)

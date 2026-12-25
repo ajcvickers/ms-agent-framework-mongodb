@@ -1572,17 +1572,15 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task DeleteCheckpointAsyncRefusesACheckpointWithAnIncompatibleSchemaAndLeavesItStored()
+    public async Task ACheckpointOfAnotherSchemaVersionCanBeDeleted()
     {
         var store = CreateStore();
         await store.SaveCheckpointAsync("session-delete-schema", "cp-1", JsonSerializer.SerializeToElement("value"));
         await SetCheckpointFieldAsync("schema_version", 999);
-        byte[] before = await StoredCheckpointBytesAsync();
 
-        await Assert.ThrowsAsync<MongoDBMappingException>(() =>
-            store.DeleteCheckpointAsync("session-delete-schema", "cp-1"));
+        Assert.True(await store.DeleteCheckpointAsync("session-delete-schema", "cp-1"));
 
-        Assert.Equal(before, await StoredCheckpointBytesAsync());
+        Assert.DoesNotContain(await _db.DocumentsAsync(CollectionName), document => document["doc_type"] == "checkpoint");
     }
 
     [Fact]

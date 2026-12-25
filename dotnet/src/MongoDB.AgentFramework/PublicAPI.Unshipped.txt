@@ -1,10 +1,8 @@
 #nullable enable
 MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions.MapSessionKey.get -> System.Func<Microsoft.Agents.AI.AgentSessionStoreKey!, MongoDB.AgentFramework.MongoDBSessionIdentity!>?
 MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions.MapSessionKey.init -> void
-const MongoDB.AgentFramework.MongoDBAgentSessionStore.FrameworkSerializationVersion = 1 -> int
 const MongoDB.AgentFramework.MongoDBAgentSessionStore.SchemaVersion = 2 -> int
-const MongoDB.AgentFramework.MongoDBChatHistoryProvider.FrameworkSerializationVersion = 1 -> int
-const MongoDB.AgentFramework.MongoDBChatHistoryProvider.SchemaVersion = 5 -> int
+const MongoDB.AgentFramework.MongoDBChatHistoryProvider.SchemaVersion = 6 -> int
 const MongoDB.AgentFramework.MongoDBCheckpointStore.SchemaVersion = 2 -> int
 const MongoDB.AgentFramework.MongoDBCheckpointStoreOptions.MinimumContinuationTokenSigningKeyLength = 32 -> int
 const MongoDB.AgentFramework.MongoDBRAGFilter.MaxLogicalOperands = 50 -> int

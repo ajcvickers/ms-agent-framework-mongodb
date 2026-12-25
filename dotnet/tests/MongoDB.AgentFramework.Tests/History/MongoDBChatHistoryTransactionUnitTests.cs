@@ -1,4 +1,3 @@
-using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.Bson;
@@ -7,10 +6,6 @@ using MongoDB.Driver.Core.Clusters;
 using MongoDB.Driver.Core.Connections;
 using MongoDB.Driver.Core.Servers;
 using System.Net;
-using System.Runtime.CompilerServices;
-using System.Text.Json;
-
-#pragma warning disable MAAI001
 
 namespace MongoDB.AgentFramework.Tests.History;
 
@@ -143,104 +138,7 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
     }
 
     [Fact]
-    public async Task RetryStateWithoutATokenStillLoads()
-    {
-        await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
-        var session = new TestSession();
-        session.StateBag.SetValue(
-            provider.StateKeys.Single(),
-            new
-            {
-                Version = 3,
-                Lineage = "old-lineage",
-                Next = 1,
-                Batches = new Dictionary<string, object>
-                {
-                    ["old-fingerprint"] = new
-                    {
-                        Failed = new[] { new { Lineage = "old-lineage", Base = 0 } },
-                        InFlight = new Dictionary<string, object>(),
-                    },
-                },
-            });
-        session = new TestSession(AgentSessionStateBag.Deserialize(session.StateBag.Serialize()));
-
-        await provider.InvokedAsync(Invoked(session), default);
-
-        // The restored cursor is used: the batch takes the next unreserved position under the restored lineage.
-        Assert.Equal(
-            MongoDBChatHistoryProvider.PositionMessageId("old-lineage", 1),
-            Assert.Single(await MessageDocumentsAsync())["stable_message_id"].AsString);
-    }
-
-    [Fact]
-    public async Task RetryStateWithAnUnknownPropertyStillLoads()
-    {
-        await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
-        var session = new TestSession();
-        session.StateBag.SetValue(
-            provider.StateKeys.Single(),
-            new
-            {
-                Version = 3,
-                Lineage = "old-lineage",
-                Next = 1,
-                Batches = new Dictionary<string, object>
-                {
-                    ["old-fingerprint"] = new
-                    {
-                        Failed = new[] { new { Token = "old-token", Lineage = "old-lineage", Base = 0 } },
-                        InFlight = new Dictionary<string, object>(),
-                    },
-                },
-            });
-        session = new TestSession(AgentSessionStateBag.Deserialize(session.StateBag.Serialize()));
-
-        await provider.InvokedAsync(Invoked(session), default);
-
-        // The restored cursor is used: the batch takes the next unreserved position under the restored lineage.
-        Assert.Equal(
-            MongoDBChatHistoryProvider.PositionMessageId("old-lineage", 1),
-            Assert.Single(await MessageDocumentsAsync())["stable_message_id"].AsString);
-    }
-
-    // An attempt reserved before the session started a new lineage (a stale state, C1) keeps its own lineage, so its
-    // position may lie beyond the current lineage's cursor; the state loads and new batches use the current lineage.
-    [Fact]
-    public async Task RetryStateWithAnAttemptFromAnEarlierLineageStillLoads()
-    {
-        await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
-        var session = new TestSession();
-        session.StateBag.SetValue(
-            provider.StateKeys.Single(),
-            new
-            {
-                Version = 3,
-                Lineage = "new-lineage",
-                Next = 1,
-                Batches = new Dictionary<string, object>
-                {
-                    ["old-fingerprint"] = new
-                    {
-                        Failed = new[] { new { Lineage = "old-lineage", Base = 7 } },
-                        InFlight = new Dictionary<string, object>(),
-                    },
-                },
-            });
-        session = new TestSession(AgentSessionStateBag.Deserialize(session.StateBag.Serialize()));
-
-        await provider.InvokedAsync(Invoked(session), default);
-
-        Assert.Equal(
-            MongoDBChatHistoryProvider.PositionMessageId("new-lineage", 1),
-            Assert.Single(await MessageDocumentsAsync())["stable_message_id"].AsString);
-    }
-
-    [Fact]
-    public async Task APersistedRetryStateHasNoToken()
+    public async Task AFailedInsertAbortsTheTransaction()
     {
         await PrepareAsync();
         var recorder = new CommandRecorder { DatabaseName = Db.Name };
@@ -248,21 +146,16 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
         var injector = FaultInjector.Over(RecordingCollection(recording))
             .FailBefore("InsertManyAsync", 1, Offline());
         await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
-        var session = new TestSession();
 
         MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(
-            () => provider.InvokedAsync(Invoked(session), default).AsTask());
+            () => provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "x")]));
 
         Assert.IsType<MongoConnectionException>(exception.InnerException);
-        Assert.Equal(["FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync"], injector.Calls);
+        Assert.Equal(["FindOneAndUpdateAsync", "InsertManyAsync"], injector.Calls);
         // The counter update was sent inside the transaction, so the failure aborts it on the server.
         Assert.Equal(1, Count(recorder, "abortTransaction"));
         Assert.Equal(0, Count(recorder, "commitTransaction"));
         Assert.Empty(await AllDocumentsAsync());
-        // The state records the failed attempt, and carries no token (the reservation-based build is not supported).
-        string state = session.StateBag.Serialize().GetRawText();
-        Assert.Contains("\"base\":0", state, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("token", state, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact(Timeout = 60_000)]
@@ -328,7 +221,7 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
             [
                 "FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync", "FindAsync",
                 "FindAsync", "FindOneAndUpdateAsync",
-                "FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync", "FindAsync",
+                "FindOneAndUpdateAsync", "InsertManyAsync", "FindAsync",
             ],
             injector.Calls);
         // Two transactions, not an unbounded loop; both aborted, neither committed.
@@ -450,57 +343,8 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
     private async Task<BsonDocument> CounterAsync() =>
         Assert.Single(await AllDocumentsAsync(), document => document["_kind"] == "sequence");
 
-    private static ChatHistoryProvider.InvokedContext Invoked(AgentSession session) =>
-        new(new StubAgent(), session, [new ChatMessage(ChatRole.User, "retry")], []);
-
     // Synthetic: a connection failure built by hand. Unlike one the driver raises mid-transaction, it lacks the
     // TransientTransactionError label, so the driver's transaction retry does not apply to it.
     private static MongoConnectionException Offline() =>
         new(new ConnectionId(new ServerId(new ClusterId(), new DnsEndPoint("localhost", 27017))), "offline");
-
-    private sealed class TestSession : AgentSession
-    {
-        public TestSession() => this.SetMongoDBIdentity(new("session"));
-
-        public TestSession(AgentSessionStateBag stateBag)
-            : base(stateBag)
-        {
-        }
-    }
-
-    private sealed class StubAgent : AIAgent
-    {
-        protected override ValueTask<AgentSession> CreateSessionCoreAsync(
-            CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
-        protected override ValueTask<JsonElement> SerializeSessionCoreAsync(
-            AgentSession session,
-            JsonSerializerOptions? jsonSerializerOptions,
-            CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
-        protected override ValueTask<AgentSession> DeserializeSessionCoreAsync(
-            JsonElement serializedSession,
-            JsonSerializerOptions? jsonSerializerOptions,
-            CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
-        protected override Task<AgentResponse> RunCoreAsync(
-            IEnumerable<ChatMessage> messages,
-            AgentSession? session,
-            AgentRunOptions? options,
-            CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
-        protected override async IAsyncEnumerable<AgentResponseUpdate> RunCoreStreamingAsync(
-            IEnumerable<ChatMessage> messages,
-            AgentSession? session,
-            AgentRunOptions? options,
-            [EnumeratorCancellation] CancellationToken cancellationToken)
-        {
-            await Task.CompletedTask;
-            yield break;
-        }
-    }
 }

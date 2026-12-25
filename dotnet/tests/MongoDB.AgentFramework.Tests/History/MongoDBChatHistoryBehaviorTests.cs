@@ -75,7 +75,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
         Assert.All(stored, document =>
         {
             Assert.Equal(MongoDBChatHistoryProvider.SchemaVersion, document["schema_version"]);
-            Assert.Equal(1, document["framework_version"]);
+            Assert.False(document.Contains("framework_version"));
             Assert.IsType<BsonDocument>(document["message"]);
         });
     }
@@ -228,39 +228,6 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
     }
 
     [Fact]
-    public async Task DirectPositionsAreReusedOnlyForFailedRetry()
-    {
-        await PrepareAsync();
-        var failedInsert = new List<BsonDocument>();
-        var injector = FaultInjector.Over(Collection)
-            .OnCall("InsertManyAsync", 1, RecordThenFail(failedInsert, OfflineException()));
-        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
-
-        MongoDBPersistenceException failure = await Assert.ThrowsAsync<MongoDBPersistenceException>(
-            () => provider.SaveMessagesAsync(
-                new("session"),
-                [new ChatMessage(ChatRole.User, "same")]));
-        Assert.IsType<MongoConnectionException>(failure.InnerException);
-        Assert.Equal(["FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync"], injector.Calls);
-        Assert.Empty(await AllDocumentsAsync());
-        string failedId = Assert.Single(failedInsert)["stable_message_id"].AsString;
-
-        await provider.SaveMessagesAsync(
-            new("session"),
-            [new ChatMessage(ChatRole.User, "same")]);
-        await provider.SaveMessagesAsync(
-            new("session"),
-            [new ChatMessage(ChatRole.User, "same")]);
-
-        List<BsonDocument> stored = await MessageDocumentsAsync();
-        Assert.Equal(2, stored.Count);
-        string retryId = stored[0]["stable_message_id"].AsString;
-        string laterId = stored[1]["stable_message_id"].AsString;
-        Assert.Equal(failedId, retryId);
-        Assert.NotEqual(retryId, laterId);
-    }
-
-    [Fact]
     public async Task FailedBatchIsAtomicAndWhenRetriedAfterALaterBatchIsOrderedAfterIt()
     {
         await PrepareAsync();
@@ -323,118 +290,14 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
     }
 
     [Fact]
-    public async Task FrameworkRetrySurvivesSessionSerializationAndProviderRecreation()
-    {
-        await PrepareAsync();
-        var failedInsert = new List<BsonDocument>();
-        var injector = FaultInjector.Over(Collection)
-            .OnCall("InsertManyAsync", 1, RecordThenFail(failedInsert, OfflineException()));
-        await using MongoDBChatHistoryProvider firstProvider = CreateProvider(injector.Collection);
-        var session = new TestSession();
-        session.StateBag.SetValue("unrelated", new { value = 42 });
-
-        MongoDBPersistenceException failure = await Assert.ThrowsAsync<MongoDBPersistenceException>(
-            async () => await firstProvider.InvokedAsync(
-                Invoked(session, "retry me"),
-                default));
-        Assert.IsType<MongoConnectionException>(failure.InnerException);
-        Assert.Equal(["FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync"], injector.Calls);
-        Assert.Empty(await AllDocumentsAsync());
-        string failedId = Assert.Single(failedInsert)["stable_message_id"].AsString;
-        Assert.Single(firstProvider.StateKeys);
-
-        var restored = new TestSession(
-            AgentSessionStateBag.Deserialize(session.StateBag.Serialize()));
-        await using MongoDBChatHistoryProvider recreatedProvider = CreateProvider(injector.Collection);
-        await recreatedProvider.InvokedAsync(Invoked(restored, "retry me"), default);
-
-        Assert.Equal(failedId, Assert.Single(await MessageDocumentsAsync())["stable_message_id"].AsString);
-        Assert.True(restored.StateBag.TryGetValue(
-            "unrelated",
-            out Dictionary<string, int>? unrelated));
-        Assert.Equal(42, unrelated!["value"]);
-        // The retry commits: the pending batch is gone and only the position cursor stays under the provider's key.
-        Assert.Empty(restored.StateBag.Serialize().GetProperty(recreatedProvider.StateKeys.Single())
-            .GetProperty("batches").EnumerateObject());
-        Assert.Equal(3, restored.StateBag.Count);
-    }
-
-    [Fact]
-    public async Task InFlightFrameworkStateRecoversAfterProviderRecreation()
-    {
-        await PrepareAsync();
-        // Hold the first attempt at its first transaction command (the counter), before anything reaches the server.
-        // Its reserved position is already in the session state by then.
-        var injector = FaultInjector.Over(Collection).Hang("FindOneAndUpdateAsync", 1);
-        await using MongoDBChatHistoryProvider firstProvider = CreateProvider(injector.Collection);
-        var original = new TestSession();
-        using var cancellation = new CancellationTokenSource();
-        Task firstAttempt = firstProvider.InvokedAsync(
-            Invoked(original, "retry me"),
-            cancellation.Token).AsTask();
-        await injector.WaitUntilReachedAsync("FindOneAndUpdateAsync", 1, firstAttempt);
-        // The in-flight state holds the attempt id (a GUID) and the reserved position (base 0) under a lineage.
-        System.Text.Json.JsonElement inFlight = original.StateBag.Serialize().GetProperty(firstProvider.StateKeys.Single());
-        string lineage = inFlight.GetProperty("lineage").GetString()!;
-        Assert.Equal(1L, inFlight.GetProperty("next").GetInt64());
-        Assert.Matches(
-            "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
-            Assert.Single(Assert.Single(inFlight.GetProperty("batches").EnumerateObject()).Value
-                .GetProperty("inFlight").EnumerateObject()).Name);
-
-        var restored = new TestSession(
-            AgentSessionStateBag.Deserialize(original.StateBag.Serialize()));
-        await using MongoDBChatHistoryProvider recreatedProvider = CreateProvider(injector.Collection);
-        await recreatedProvider.InvokedAsync(Invoked(restored, "retry me"), default);
-        cancellation.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => firstAttempt);
-
-        Assert.Equal(
-            ["FindAsync", "FindOneAndUpdateAsync", "FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync"],
-            injector.Calls);
-        Assert.Equal(
-            "~pos:" + lineage + ":0",
-            Assert.Single(await MessageDocumentsAsync())["stable_message_id"].AsString);
-        Assert.Empty(restored.StateBag.Serialize().GetProperty(recreatedProvider.StateKeys.Single())
-            .GetProperty("batches").EnumerateObject());
-    }
-
-    [Fact]
-    public async Task CancelledFrameworkAttemptReusesThenMovesPastItsReservedPosition()
-    {
-        await PrepareAsync();
-        var cancelledInsert = new List<BsonDocument>();
-        var injector = FaultInjector.Over(Collection)
-            .OnCall("InsertManyAsync", 1, RecordThenFail(cancelledInsert, new OperationCanceledException()));
-        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
-        var session = new TestSession();
-
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            async () => await provider.InvokedAsync(Invoked(session, "same"), default));
-        Assert.Equal(["FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync"], injector.Calls);
-        Assert.Empty(await AllDocumentsAsync());
-        string cancelledId = Assert.Single(cancelledInsert)["stable_message_id"].AsString;
-        await provider.InvokedAsync(Invoked(session, "same"), default);
-        await provider.InvokedAsync(Invoked(session, "same"), default);
-
-        List<BsonDocument> stored = await MessageDocumentsAsync();
-        Assert.Equal(2, stored.Count);
-        string retryId = stored[0]["stable_message_id"].AsString;
-        string laterId = stored[1]["stable_message_id"].AsString;
-        Assert.Equal(cancelledId, retryId);
-        Assert.NotEqual(retryId, laterId);
-    }
-
-    [Fact]
     public async Task ConcurrentIdenticalFrameworkAttemptsUseDistinctIds()
     {
         await PrepareAsync();
         await using MongoDBChatHistoryProvider provider = CreateProvider();
         var session = new TestSession();
 
-        // No barrier: each attempt reserves its position in the session state before its first server call, and
-        // both make several real round trips, so the second attempt always starts while the first is in flight. The
-        // two transactions conflict on the counter for real; the driver retries the loser.
+        // No barrier: both make several real round trips, so the second attempt always starts while the first is in
+        // flight. The two transactions conflict on the counter for real; the driver retries the loser.
         await Task.WhenAll(
             provider.InvokedAsync(Invoked(session, "same"), default).AsTask(),
             provider.InvokedAsync(Invoked(session, "same"), default).AsTask());
@@ -442,9 +305,6 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
         List<BsonDocument> stored = await MessageDocumentsAsync();
         Assert.Equal(2, stored.Count);
         Assert.NotEqual(stored[0]["stable_message_id"], stored[1]["stable_message_id"]);
-        System.Text.Json.JsonElement state = session.StateBag.Serialize().GetProperty(provider.StateKeys.Single());
-        Assert.Empty(state.GetProperty("batches").EnumerateObject());
-        Assert.Equal(2L, state.GetProperty("next").GetInt64());
     }
 
     [Fact]
@@ -469,7 +329,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
         // transaction's snapshot), so the driver runs the transaction again; that insert is the duplicate key, and the
         // read after it finds the batch stored.
         Assert.Equal(
-            ["FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync", "FindOneAndUpdateAsync", "InsertManyAsync", "FindAsync"],
+            ["FindOneAndUpdateAsync", "InsertManyAsync", "FindOneAndUpdateAsync", "InsertManyAsync", "FindAsync"],
             injector.Calls);
         string convergedId = Assert.Single(raced)["stable_message_id"].AsString;
         await provider.SaveMessagesAsync(
@@ -480,47 +340,6 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
         Assert.Equal(2, stored.Count);
         Assert.Equal(convergedId, stored[0]["stable_message_id"].AsString);
         Assert.NotEqual(convergedId, stored[1]["stable_message_id"].AsString);
-    }
-
-    [Fact]
-    public async Task AnIncompatibleDuplicateKeyRaceOnAPositionIdentityStartsANewLineageAndStores()
-    {
-        await PrepareAsync();
-        var raced = new List<BsonDocument>();
-        // Another writer stores, outside the transaction, a document with the same identity and a different payload: the
-        // position was taken by another copy of the state, so this save starts a new lineage and stores its message.
-        var injector = FaultInjector.Over(Collection).OnCall("InsertManyAsync", 1, async args =>
-        {
-            BsonDocument[] copies = Pending(args);
-            copies[0]["message"] = new BsonDocument("role", "assistant");
-            raced.AddRange(copies);
-            await Collection.InsertManyAsync(copies);
-        });
-        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
-
-        await provider.SaveMessagesAsync(
-            new("session"),
-            [new ChatMessage(ChatRole.User, "same")]);
-
-        // A write conflict first, then the duplicate key and the read that finds the other content; then the save again
-        // under the new lineage. The raced document took sequence 1 without moving the counter, so that insert collides
-        // on the sequence index once, the counter is repaired (its read and $max) and the batch is saved.
-        Assert.Equal(
-            [
-                "FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync", "FindOneAndUpdateAsync", "InsertManyAsync",
-                "FindAsync",
-                "FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync", "FindAsync",
-                "FindAsync", "FindOneAndUpdateAsync",
-                "FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync",
-            ],
-            injector.Calls);
-        string racedId = Assert.Single(raced)["stable_message_id"].AsString;
-        List<BsonDocument> stored = await MessageDocumentsAsync();
-        Assert.Equal(2, stored.Count);
-        Assert.Equal(racedId, stored[0]["stable_message_id"].AsString);
-        Assert.Matches("^~pos:[0-9a-f]{32}:0$", stored[1]["stable_message_id"].AsString);
-        Assert.NotEqual(racedId.Split(':')[1], stored[1]["stable_message_id"].AsString.Split(':')[1]);
-        Assert.Equal("same", (await provider.GetMessagesAsync(new("session")))[1].Text);
     }
 
     [Fact]
@@ -541,8 +360,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
                 new("session"),
                 [new ChatMessage(ChatRole.User, "same") { MessageId = "m-1" }]));
 
-        // As in the compatible race, a write conflict first, then the duplicate key and the read that finds it; a message
-        // with an ID never starts a new lineage, so nothing is tried again.
+        // As in the compatible race, a write conflict first, then the duplicate key and the read that finds it.
         Assert.Equal(
             ["FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync", "FindOneAndUpdateAsync", "InsertManyAsync", "FindAsync"],
             injector.Calls);
@@ -576,18 +394,14 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
     }
 
     // An envelope field with an unknown value, the right value as another BSON number type (mongosh writes a plain 3 as a
-    // double), or no value at all fails as a mapping error with migration guidance, not as a raw InvalidCastException.
+    // double), or no value at all fails as a mapping error, not as a raw InvalidCastException.
     [Theory]
     [InlineData("schema_version", "unknown")]
     [InlineData("schema_version", "double")]
     [InlineData("schema_version", "int64")]
     [InlineData("schema_version", "missing")]
-    [InlineData("framework_version", "unknown")]
-    [InlineData("framework_version", "double")]
-    [InlineData("framework_version", "int64")]
-    [InlineData("framework_version", "missing")]
     [InlineData("message", "missing")]
-    public async Task UnknownVersionsFailWithMigrationGuidance(string field, string stored)
+    public async Task AnUnreadableEnvelopeIsAMappingFailure(string field, string stored)
     {
         await PrepareAsync();
         await using MongoDBChatHistoryProvider provider = CreateProvider();
@@ -617,7 +431,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
         MongoDBMappingException exception = await Assert.ThrowsAsync<MongoDBMappingException>(
             () => provider.GetMessagesAsync(new("session")));
 
-        Assert.Contains("migration", exception.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(field == "message" ? "payload is invalid" : "schema_version", exception.Message, StringComparison.Ordinal);
         Assert.Null(exception.InnerException);
     }
 
@@ -804,21 +618,23 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
         Assert.Equal("view", await CollectionTypeAsync());
     }
 
-    [Fact]
-    public async Task VersionOneDocumentsAreRejectedWithBreakingMigrationGuidance()
+    [Theory]
+    [InlineData(5, "An older version of the package wrote it, and there is no migration. Clear the session's history with ClearMessagesAsync")]
+    [InlineData(7, "update the package")]
+    public async Task AMessageOfAnotherSchemaVersionSaysWhatToDo(int stored, string remedy)
     {
         await PrepareAsync();
         await using MongoDBChatHistoryProvider provider = CreateProvider();
         await provider.SaveMessagesAsync(
             new("session"),
             [new ChatMessage(ChatRole.User, "legacy") { MessageId = "legacy" }]);
-        await UpdateStoredMessageAsync(Builders<BsonDocument>.Update.Set("schema_version", 1));
+        await UpdateStoredMessageAsync(Builders<BsonDocument>.Update.Set("schema_version", stored));
 
         MongoDBMappingException exception = await Assert.ThrowsAsync<MongoDBMappingException>(
             () => provider.GetMessagesAsync(new("session")));
 
-        Assert.Contains("breaking", exception.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("migration", exception.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains($"has schema_version {stored}, but this version of MongoDB.AgentFramework reads 6", exception.Message, StringComparison.Ordinal);
+        Assert.Contains(remedy, exception.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -941,26 +757,6 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
     }
 
     [Fact]
-    public async Task VersionTwoDocumentsAreRejectedWithBreakingMigrationGuidance()
-    {
-        await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
-        await provider.SaveMessagesAsync(
-            new("session"),
-            [new ChatMessage(ChatRole.User, "legacy") { MessageId = "legacy" }]);
-        await UpdateStoredMessageAsync(
-            Builders<BsonDocument>.Update
-                .Set("schema_version", 2)
-                .Set("message", BsonDocument.Parse("""{"role":"user","contents":[{"$type":"text","text":"legacy"}]}""")));
-
-        MongoDBMappingException exception = await Assert.ThrowsAsync<MongoDBMappingException>(
-            () => provider.GetMessagesAsync(new("session")));
-
-        Assert.Contains("Versions 1 to 4", exception.Message, StringComparison.Ordinal);
-        Assert.Contains("migration", exception.Message, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
     public async Task APayloadOfAnotherTypeIsRejected()
     {
         await PrepareAsync();
@@ -1063,7 +859,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
             await Assert.ThrowsAsync<MongoDBPersistenceException>(
                 () => provider.SaveMessagesAsync(
                     new("session"),
-                    [new ChatMessage(ChatRole.User, "message")]));
+                    [new ChatMessage(ChatRole.User, "message") { MessageId = "m" }]));
         Assert.IsType<MongoConnectionException>(persistence.InnerException);
 
         // A cancellation raised by the driver is not wrapped.
@@ -1302,14 +1098,6 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
     // The documents an InsertManyAsync call is about to insert, copied.
     private static BsonDocument[] Pending(object?[] args) =>
         args.OfType<IEnumerable<BsonDocument>>().First().Select(d => d.DeepClone().AsBsonDocument).ToArray();
-
-    // An OnCall hook that records the documents the call was about to insert, then fails the call before it is sent.
-    private static Func<object?[], Task> RecordThenFail(List<BsonDocument> sink, Exception exception) =>
-        args =>
-        {
-            sink.AddRange(Pending(args));
-            return Task.FromException(exception);
-        };
 
     private static ChatHistoryProvider.InvokedContext Invoked(
         AgentSession session,

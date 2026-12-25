@@ -49,7 +49,7 @@ public sealed class MongoDBChatHistoryRepairAndChunkingUnitTests : HistoryRealSe
         Assert.Equal(["Id", "id"], (await provider.GetMessagesAsync(new("session"))).Select(m => m.MessageId));
     }
 
-    // Blank and missing ids get position identities, so several in one batch never count as duplicates of each other.
+    // Messages with blank and missing ids are always new, so several in one batch never count as duplicates of each other.
     [Fact]
     public async Task BlankAndMissingIdsInOneBatchNeverCollide()
     {
@@ -98,41 +98,4 @@ public sealed class MongoDBChatHistoryRepairAndChunkingUnitTests : HistoryRealSe
     }
 
     private static MongoDBChatHistoryProviderOptions HistoryOptions() => Options() with { MaxMessages = 100 };
-}
-
-/// <summary>
-/// Batch checks the save makes before its first server call. The provider sits on a real collection with no server
-/// behind it (<see cref="LazyCollection"/>), seen through a <see cref="FaultInjector"/> whose call log proves nothing was
-/// sent, so these run in the fast loop without Docker.
-/// </summary>
-public sealed class MongoDBChatHistoryRepairAndChunkingInputTests
-{
-    private readonly FaultInjector _injector = FaultInjector.Over(LazyCollection.Create());
-
-    // A duplicate id is reported even when a blank-id message sits between the two copies.
-    [Fact]
-    public async Task ADuplicateIdSeparatedByIdlessMessagesIsStillRejected()
-    {
-        await using var provider = new MongoDBChatHistoryProvider(
-            _injector.Collection,
-            new MongoDBChatHistoryProviderOptions
-            {
-                ApplicationId = "app",
-                AgentId = "agent",
-                MaxMessages = 100,
-            });
-
-        MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(
-            () => provider.SaveMessagesAsync(
-                new("session"),
-                [
-                    new ChatMessage(ChatRole.User, "a") { MessageId = "dup" },
-                    new ChatMessage(ChatRole.User, "b"),
-                    new ChatMessage(ChatRole.User, "a") { MessageId = "dup" },
-                ]));
-
-        Assert.Contains("duplicate message ID", exception.Message, StringComparison.OrdinalIgnoreCase);
-        // Rejected before any server call, so no transaction was attempted.
-        Assert.Empty(_injector.Calls);
-    }
 }
