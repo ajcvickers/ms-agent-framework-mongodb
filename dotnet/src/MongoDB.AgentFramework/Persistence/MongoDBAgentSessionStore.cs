@@ -368,13 +368,26 @@ public sealed partial class MongoDBAgentSessionStore : IAsyncDisposable
         DateTimeOffset? expiresAt = null,
         JsonSerializerOptions? serializerOptions = null,
         CancellationToken cancellationToken = default) =>
-        CreateTrackedAsync(identity, session, agent, NewSaveId(), expiresAt, serializerOptions, cancellationToken);
+        CreateTrackedAsync(
+            identity, session, agent, NewSaveId(), acceptsEqual: true, expiresAt, serializerOptions, cancellationToken);
 
+    /// <param name="identity">Whose session.</param>
+    /// <param name="session">The session to store.</param>
+    /// <param name="agent">The agent that owns the session.</param>
+    /// <param name="saveId">The id of this save.</param>
+    /// <param name="acceptsEqual">
+    /// Whether a stored session with the same content counts as an earlier attempt of this call. A caller that knows its
+    /// earlier saves by their ids says no: then it is somebody else's.
+    /// </param>
+    /// <param name="expiresAt">When the session expires.</param>
+    /// <param name="serializerOptions">Options for the agent's serializer.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
     private Task<MongoDBAgentSessionRecord> CreateTrackedAsync(
         MongoDBSessionIdentity identity,
         AgentSession session,
         AIAgent agent,
         string saveId,
+        bool acceptsEqual,
         DateTimeOffset? expiresAt,
         JsonSerializerOptions? serializerOptions,
         CancellationToken cancellationToken) =>
@@ -383,7 +396,8 @@ public sealed partial class MongoDBAgentSessionStore : IAsyncDisposable
             MongoDBTelemetryFeature.SessionStore,
             MongoDBTelemetryOperation.Persist,
             mode: null,
-            () => CreateInnerAsync(identity, session, agent, saveId, expiresAt, serializerOptions, cancellationToken),
+            () => CreateInnerAsync(
+                identity, session, agent, saveId, acceptsEqual, expiresAt, serializerOptions, cancellationToken),
             static _ => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, 1, CandidateBucket: null),
             cancellationToken);
 
@@ -392,6 +406,7 @@ public sealed partial class MongoDBAgentSessionStore : IAsyncDisposable
         AgentSession session,
         AIAgent agent,
         string saveId,
+        bool acceptsEqual,
         DateTimeOffset? expiresAt,
         JsonSerializerOptions? serializerOptions,
         CancellationToken cancellationToken)
@@ -475,6 +490,13 @@ public sealed partial class MongoDBAgentSessionStore : IAsyncDisposable
                     if (existing is not null)
                     {
                         ValidateSchemaVersion(existing);
+                    }
+
+                    if (!acceptsEqual)
+                    {
+                        throw new MongoDBConcurrencyException(
+                            "Someone else stored this session after it was created here. Load it again.",
+                            exception);
                     }
 
                     if (existing is not null &&

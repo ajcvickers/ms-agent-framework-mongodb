@@ -109,7 +109,8 @@ public sealed partial class MongoDBAgentSessionStore : AgentSessionStore
         if (known.Saves.Count == 0)
         {
             saved = await CreateTrackedAsync(
-                identity, session, agent, saveId, expiresAt: null, serializerOptions: null, cancellationToken)
+                identity, session, agent, saveId, acceptsEqual: false, expiresAt: null, serializerOptions: null,
+                cancellationToken)
                 .ConfigureAwait(false);
         }
         else
@@ -125,7 +126,8 @@ public sealed partial class MongoDBAgentSessionStore : AgentSessionStore
                 // Nothing of this session is stored: no save of a new one arrived, or it expired. A create stores it, and
                 // fails if somebody else's session is there.
                 saved = await CreateTrackedAsync(
-                    identity, session, agent, saveId, expiresAt: null, serializerOptions: null, cancellationToken)
+                    identity, session, agent, saveId, acceptsEqual: false, expiresAt: null, serializerOptions: null,
+                    cancellationToken)
                     .ConfigureAwait(false);
             }
         }

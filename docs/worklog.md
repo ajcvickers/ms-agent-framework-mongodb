@@ -1680,6 +1680,6 @@ with `FakeTimeProvider`. Choices, made with the user:
 - **History (schema version 6):** a message with an id is stored once, one without is always new. Agent Framework 1.29 hands a batch over once and never again after a failure, so the retry state protected nothing. It is gone, and with it the "partly stored" error that broke a conversation when a client sent a turn again.
 - **Memory:** a message without an id is identified by scope, role, author and text. This reverses L-089, which feared losing repeats and their retention: a repeat now moves the expiry on, and one memory is enough for a search.
 - **Versions:** a document of another version is not read, but it can be deleted, cleared and replaced. `framework_version` is gone; nothing ever raised it.
-- **Session store:** `SetAsync` without an expected version tries again when it loses the race to insert.
+- **Session store:** `SetAsync` without an expected version tries again when it loses the race to insert. And of two requests that start the same session, the second save now fails also when both sessions are equal, as L-106 promises. The retry state used to make them differ; the support app's test for two windows found it.
 - **Tests:** one stored document of each kind as a file, written, read and continued. A separate program computed the same ids. The files showed that History's counter was an Int32 while every other sequence is an Int64; now it is one too.
 - **Not done:** Memory still has no `schema_version`. R-101 opened.

@@ -34,7 +34,7 @@ Chosen option: "Derive from `AgentSessionStore`, and keep its own methods", with
 - **Two saves.** Every save writes a new random id, and the store remembers it for each session it hands out, beside the
   session and not in it. A save under the same key fails if somebody else stored or deleted the session since. A save
   under another key is not checked. The version is not enough for this: it starts again when a session is deleted and
-  created again. An attempt's id is remembered before the write, so a save whose reply was lost does not block later ones.
+  created again, and neither is the content: two turns can leave equal sessions behind (L-111). An attempt's id is remembered before the write, so a save whose reply was lost does not block later ones.
 - **Which conversation.** The OpenAI Responses host loads a session by the previous response's id and saves it by the new
   one's. A session loaded through the contract therefore keeps the conversation id it started with, as long as the user
   and tenant are the caller's. Otherwise its History would be empty on the next turn. The store's own `GetAsync` still
