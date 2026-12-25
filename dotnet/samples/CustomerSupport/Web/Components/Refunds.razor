@@ -1,6 +1,7 @@
 @page "/refunds"
 @inject ISupportStore Store
 @inject RefundService Service
+@inject ILogger<Refunds> Logger
 
 <div class="page">
     <h1>Refund approvals</h1>
@@ -8,6 +9,10 @@
     @if (_message is not null)
     {
         <p class="notice" role="status">@_message</p>
+    }
+    @if (_error is not null)
+    {
+        <p class="error">@_error</p>
     }
     @if (_waiting is { Count: 0 })
     {
@@ -41,19 +46,43 @@
     private IReadOnlyList<Refund>? _waiting;
     private Dictionary<string, string> _customers = [];
     private string? _message;
+    private string? _error;
     private bool _busy;
 
-    protected override async Task OnInitializedAsync()
+    protected override Task OnInitializedAsync() => TryAsync("The refunds could not be loaded. Please try again.", async () =>
     {
         _customers = (await Store.GetCustomersAsync()).ToDictionary(static customer => customer.Id, static customer => customer.Name);
-        _waiting = await Store.GetRefundsAsync(RefundStatus.AwaitingApproval);
-    }
+        await ShowWaitingAsync();
+    });
 
     private async Task DecideAsync(Refund refund, bool approved)
     {
+        if (_busy)
+        {
+            return;
+        }
+
         _busy = true;
-        _message = (await Service.DecideAsync(refund.Id, approved, "Duty manager")).Message;
-        _waiting = await Store.GetRefundsAsync(RefundStatus.AwaitingApproval);
+        _message = _error = null;
+        await TryAsync(
+            $"The decision about order {refund.OrderNumber} was not carried out completely. If the refund is not listed any more, it was decided and will be finished shortly.",
+            async () => _message = (await Service.DecideAsync(refund.Id, approved, "Duty manager")).Message);
+        await TryAsync("The refunds could not be loaded. Please try again.", ShowWaitingAsync);
         _busy = false;
+    }
+
+    private async Task ShowWaitingAsync() => _waiting = await Store.GetRefundsAsync(RefundStatus.AwaitingApproval);
+
+    private async Task TryAsync(string error, Func<Task> action)
+    {
+        try
+        {
+            await action();
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "The refunds page failed.");
+            _error ??= error;
+        }
     }
 }

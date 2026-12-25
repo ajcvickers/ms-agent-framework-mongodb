@@ -1,4 +1,6 @@
 using CustomerSupport.Stores;
+using Microsoft.Agents.AI;
+using Microsoft.Extensions.AI;
 using MongoDB.Bson;
 using MongoDB.Driver;
 
@@ -41,6 +43,29 @@ public sealed class StoreTests(SupportDatabase database) : SupportStoreTest(data
         Assert.Equal(["SW-1001", "SW-1002", "SW-1003"], after.Select(static order => order.Number));
         Assert.Equal(before.Select(static order => order.PlacedAt), after.Select(static order => order.PlacedAt));
         Assert.Equal(54.00m, after[0].Total);
+    }
+
+    [Fact]
+    public async Task ResettingTheDemoStartsItOver()
+    {
+        var model = new ScriptedModel(new TextContent("ok"));
+        await Open(Store, model, Ines, "before-the-reset").SendAsync("My gravel bike has an 11-speed cassette").ToAgentResponseAsync();
+        await new RefundService(Store).RequestAsync(Ines.Id, "SW-1002", "broken spokes");
+        await Collection("orders").UpdateManyAsync(new BsonDocument(), new BsonDocument("$set", new BsonDocument("PlacedAt", DateTime.UtcNow.AddDays(-300))));
+        string[] emptied = ["refunds", "workflow_checkpoints", "chat_history", "agent_sessions", "memories"];
+        foreach (string collection in emptied)
+        {
+            Assert.NotEqual(0, await Collection(collection).CountDocumentsAsync(new BsonDocument()));
+        }
+
+        await Store.ResetAsync();
+
+        foreach (string collection in emptied)
+        {
+            Assert.Equal(0, await Collection(collection).CountDocumentsAsync(new BsonDocument()));
+        }
+
+        Assert.Equal(RefundStatus.AwaitingApproval, (await new RefundService(Store).RequestAsync(Ines.Id, "SW-1002", "again")).Refund!.Status);
     }
 
     [Fact]

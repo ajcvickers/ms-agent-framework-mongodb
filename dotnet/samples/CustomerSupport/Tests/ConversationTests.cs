@@ -13,12 +13,12 @@ public sealed class ConversationTests(SupportDatabase database) : SupportStoreTe
     public async Task AConversationContinuesAfterARestart()
     {
         Customer ines = NewCustomer("Ines");
-        SupportConversation conversation = await OpenAsync(Store, new ScriptedModel(new TextContent("Hello Ines")), ines, "a");
+        SupportConversation conversation = Open(Store, new ScriptedModel(new TextContent("Hello Ines")), ines, "a");
         await conversation.SendAsync("My gravel bike is a Tarn 3").ToAgentResponseAsync();
 
         await using MongoSupportStore restarted = Reopen();
         var model = new ScriptedModel(new TextContent("A Tarn 3"));
-        SupportConversation reopened = await OpenAsync(restarted, model, ines, "a");
+        SupportConversation reopened = Open(restarted, model, ines, "a");
         await reopened.SendAsync("Which bike do I have?").ToAgentResponseAsync();
 
         Assert.Contains(model.Requests[0], static message => message.Text == "Hello Ines");
@@ -35,12 +35,12 @@ public sealed class ConversationTests(SupportDatabase database) : SupportStoreTe
         foreach ((Customer customer, string id, string text) in new[]
                  { (ines, "a", "one"), (ines, "b", "two"), (tomasz, "a", "three"), (ines, "a", "four") })
         {
-            SupportConversation conversation = await OpenAsync(Store, new ScriptedModel(new TextContent("ok")), customer, id);
+            SupportConversation conversation = Open(Store, new ScriptedModel(new TextContent("ok")), customer, id);
             await conversation.SendAsync(text).ToAgentResponseAsync();
         }
 
         Assert.Equal(["a", "b"], (await Store.GetConversationsAsync(ines.Id)).Select(static conversation => conversation.Id));
-        SupportConversation reopened = await OpenAsync(Store, new ScriptedModel(new TextContent("ok")), ines, "a");
+        SupportConversation reopened = Open(Store, new ScriptedModel(new TextContent("ok")), ines, "a");
         Assert.Equal(["one", "ok", "four", "ok"], (await reopened.GetTranscriptAsync()).Select(static message => message.Text));
     }
 
@@ -48,7 +48,7 @@ public sealed class ConversationTests(SupportDatabase database) : SupportStoreTe
     public async Task ANewConversationRecallsWhatTheCustomerSaidAndNobodyElses()
     {
         Customer ines = NewCustomer("Ines");
-        SupportConversation earlier = await OpenAsync(Store, new ScriptedModel(new TextContent("Then you need an 11-speed chain")), ines, "a");
+        SupportConversation earlier = Open(Store, new ScriptedModel(new TextContent("Then you need an 11-speed chain")), ines, "a");
         await earlier.SendAsync("My gravel bike has an 11-speed cassette").ToAgentResponseAsync();
 
         await EventuallyAsync(() => RecalledAsync(ines, "b"), static recalled => recalled);
@@ -59,7 +59,7 @@ public sealed class ConversationTests(SupportDatabase database) : SupportStoreTe
     public async Task ATurnSaysWhatItRecalledAndLeavesOutWhatHasNothingToDoWithIt()
     {
         Customer ines = NewCustomer("Ines");
-        SupportConversation earlier = await OpenAsync(Store, new ScriptedModel(new TextContent("ok"), new TextContent("ok")), ines, "a");
+        SupportConversation earlier = Open(Store, new ScriptedModel(new TextContent("ok"), new TextContent("ok")), ines, "a");
         await earlier.SendAsync("Nobody home before six").ToAgentResponseAsync();
         await earlier.SendAsync("My gravel bike has an 11-speed cassette").ToAgentResponseAsync();
         Assert.Empty(earlier.Recalled);
@@ -70,7 +70,7 @@ public sealed class ConversationTests(SupportDatabase database) : SupportStoreTe
             () => ((MongoDBMemoryProvider)Store.Memory).SearchAsync("bike", new MongoDBMemoryScope("customer-support", userId: ines.Id)),
             static found => found.Count == 2);
 
-        SupportConversation asking = await OpenAsync(Store, new ScriptedModel(new TextContent("ok")), ines, "asking");
+        SupportConversation asking = Open(Store, new ScriptedModel(new TextContent("ok")), ines, "asking");
         await asking.SendAsync("Which cassette do I need a chain for?").ToAgentResponseAsync();
 
         RecalledMemory recalled = Assert.Single(asking.Recalled);
@@ -81,8 +81,8 @@ public sealed class ConversationTests(SupportDatabase database) : SupportStoreTe
     [Fact]
     public async Task ARefundInChatRunsOnlyAfterTheCustomerConfirmsEvenAcrossARestart()
     {
-        var call = new FunctionCallContent("call-1", "request_refund", new Dictionary<string, object?> { ["orderNumber"] = "SW-1002", ["reason"] = "broken spokes" });
-        SupportConversation conversation = await OpenAsync(Store, new ScriptedModel(call), Ines, "a");
+        var call = RefundCall("call-1", "SW-1002");
+        SupportConversation conversation = Open(Store, new ScriptedModel(call), Ines, "a");
         AgentResponse asked = await conversation.SendAsync("Please refund my wheels").ToAgentResponseAsync();
         ToolApprovalRequestContent request = asked.Messages.SelectMany(static message => message.Contents).OfType<ToolApprovalRequestContent>().Single();
 
@@ -90,9 +90,9 @@ public sealed class ConversationTests(SupportDatabase database) : SupportStoreTe
 
         await using MongoSupportStore restarted = Reopen();
         var model = new ScriptedModel(new TextContent("A manager will look at it."));
-        SupportConversation reopened = await OpenAsync(restarted, model, Ines, "a");
+        SupportConversation reopened = Open(restarted, model, Ines, "a");
         Assert.Equal(request.RequestId, Assert.Single(await reopened.GetPendingConfirmationsAsync()).RequestId);
-        await reopened.ConfirmAsync(request, confirmed: true).ToAgentResponseAsync();
+        await reopened.ConfirmAsync(new Dictionary<string, bool> { [request.RequestId] = true }).ToAgentResponseAsync();
         Assert.Empty(await reopened.GetPendingConfirmationsAsync());
 
         Assert.Equal("SW-1002", Assert.Single(await restarted.GetRefundsAsync(RefundStatus.AwaitingApproval)).OrderNumber);
@@ -101,12 +101,173 @@ public sealed class ConversationTests(SupportDatabase database) : SupportStoreTe
     }
 
     [Fact]
+    public async Task TwoRefundsAskedForInOneAnswerAreAnsweredTogether()
+    {
+        var model = new ScriptedModel(new AIContent[] { RefundCall("call-1", "SW-1002"), RefundCall("call-2", "SW-1001") }, new TextContent("Done"));
+        SupportConversation conversation = Open(Store, model, Ines, NewId());
+        await conversation.SendAsync("Please refund both").ToAgentResponseAsync();
+        IReadOnlyList<ToolApprovalRequestContent> pending = await conversation.GetPendingConfirmationsAsync();
+        Assert.Equal(2, pending.Count);
+
+        // The framework takes an answer to one of them for a refusal of the other.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => conversation.ConfirmAsync(
+            new Dictionary<string, bool> { [pending[0].RequestId] = true }).ToAgentResponseAsync());
+        Assert.Equal(2, (await conversation.GetPendingConfirmationsAsync()).Count);
+
+        await conversation.ConfirmAsync(pending.ToDictionary(static request => request.RequestId, static _ => true)).ToAgentResponseAsync();
+
+        Assert.Empty(await conversation.GetPendingConfirmationsAsync());
+        Assert.Equal(["SW-1001", "SW-1002"], (await RefundedOrdersAsync()).Order());
+    }
+
+    [Fact]
+    public async Task ALookupNextToARefundNeedsNoConfirmation()
+    {
+        var lookup = new FunctionCallContent("call-1", "get_order", new Dictionary<string, object?> { ["orderNumber"] = "SW-1001" });
+        var model = new ScriptedModel(new AIContent[] { lookup, RefundCall("call-2", "SW-1001") }, new TextContent("Done"));
+        SupportConversation conversation = Open(Store, model, Ines, NewId());
+        await conversation.SendAsync("Please refund my chain").ToAgentResponseAsync();
+
+        ToolApprovalRequestContent request = Assert.Single(await conversation.GetPendingConfirmationsAsync());
+        Assert.Equal("call-2", request.ToolCall.CallId);
+        await conversation.ConfirmAsync(new Dictionary<string, bool> { [request.RequestId] = true }).ToAgentResponseAsync();
+
+        Assert.Equal(["SW-1001"], await RefundedOrdersAsync());
+    }
+
+    [Fact]
+    public async Task AConfirmationAnsweredInAnotherWindowIsNotAnsweredAgain()
+    {
+        string id = NewId();
+        var model = new ScriptedModel(RefundCall("call-1", "SW-1001"), new TextContent("Done"));
+        SupportConversation first = Open(Store, model, Ines, id);
+        SupportConversation second = Open(Store, model, Ines, id);
+        await first.SendAsync("Please refund my chain").ToAgentResponseAsync();
+        var answer = new Dictionary<string, bool> { [Assert.Single(await second.GetPendingConfirmationsAsync()).RequestId] = true };
+        await first.ConfirmAsync(answer).ToAgentResponseAsync();
+
+        await second.ConfirmAsync(answer).ToAgentResponseAsync();
+
+        Assert.Equal(2, model.Requests.Count);
+    }
+
+    [Fact]
+    public async Task AConfirmationWhoseTurnFailedCanBeGivenAgain()
+    {
+        var model = new ScriptedModel(RefundCall("call-1", "SW-1002"), new HttpRequestException("The model server is gone."), new TextContent("Done"));
+        SupportConversation conversation = Open(Store, model, Ines, NewId());
+        await conversation.SendAsync("Please refund my wheels").ToAgentResponseAsync();
+        var answer = new Dictionary<string, bool> { [Assert.Single(await conversation.GetPendingConfirmationsAsync()).RequestId] = true };
+        await Assert.ThrowsAsync<HttpRequestException>(() => conversation.ConfirmAsync(answer).ToAgentResponseAsync());
+
+        await conversation.ConfirmAsync(answer).ToAgentResponseAsync();
+
+        // The refund was requested by the turn that failed, so the model has to be told that it exists and how it stands.
+        Assert.Single(await RefundedOrdersAsync());
+        Assert.Contains("already has a refund", ToolResult(model.Requests[^1]), StringComparison.Ordinal);
+        Assert.Contains("waiting for a manager", ToolResult(model.Requests[^1]), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TwoWindowsCanTakeTurnsInOneConversation()
+    {
+        Customer ines = NewCustomer("Ines");
+        var model = new ScriptedModel([.. Enumerable.Repeat<ScriptedReply>(new TextContent("ok"), 4)]);
+        SupportConversation first = Open(Store, model, ines, "a");
+        await first.SendAsync("one").ToAgentResponseAsync();
+        SupportConversation second = Open(Store, model, ines, "a");
+
+        await first.SendAsync("two").ToAgentResponseAsync();
+        await second.SendAsync("three").ToAgentResponseAsync();
+        await first.SendAsync("four").ToAgentResponseAsync();
+
+        Assert.False(first.ContinuedElsewhere || second.ContinuedElsewhere);
+        Assert.Equal(["one", "ok", "two", "ok", "three", "ok", "four", "ok"], (await first.GetTranscriptAsync()).Select(static message => message.Text));
+    }
+
+    [Fact]
+    public async Task TwoWindowsAnsweringAtOnceKeepBothTurnsAndSaySo()
+    {
+        Customer ines = NewCustomer("Ines");
+        var release = new TaskCompletionSource();
+        SupportConversation slow = Open(Store, new ScriptedModel(new ScriptedReply([new TextContent("slow")], after: release.Task), new TextContent("ok")), ines, "a");
+        SupportConversation quick = Open(Store, new ScriptedModel(new TextContent("quick")), ines, "a");
+
+        Task<AgentResponse> waiting = slow.SendAsync("one").ToAgentResponseAsync();
+        await quick.SendAsync("two").ToAgentResponseAsync();
+        release.SetResult();
+        await waiting;
+
+        Assert.True(slow.ContinuedElsewhere);
+        Assert.Equal(["one", "quick", "slow", "two"], (await slow.GetTranscriptAsync()).Select(static message => message.Text).Order());
+
+        await slow.SendAsync("three").ToAgentResponseAsync();
+        Assert.False(slow.ContinuedElsewhere);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ARefundAskedForWhileAnotherWindowAnswersCanStillBeConfirmed(bool refundFinishesLast)
+    {
+        string id = NewId();
+        var release = new TaskCompletionSource();
+        ScriptedReply refund = RefundCall("call-1", "SW-1001"), plain = new TextContent("ok");
+        SupportConversation slow = Open(Store, new ScriptedModel(new ScriptedReply((refundFinishesLast ? refund : plain).Contents, after: release.Task)), Ines, id);
+        SupportConversation quick = Open(Store, new ScriptedModel(refundFinishesLast ? plain : refund), Ines, id);
+        Task<AgentResponse> waiting = slow.SendAsync("one").ToAgentResponseAsync();
+        await quick.SendAsync("two").ToAgentResponseAsync();
+        release.SetResult();
+        await waiting;
+
+        SupportConversation later = Open(Store, new ScriptedModel(new TextContent("Done")), Ines, id);
+        ToolApprovalRequestContent request = Assert.Single(await later.GetPendingConfirmationsAsync());
+        await later.ConfirmAsync(new Dictionary<string, bool> { [request.RequestId] = true }).ToAgentResponseAsync();
+
+        Assert.Equal(["SW-1001"], await RefundedOrdersAsync());
+        Assert.Empty(await later.GetPendingConfirmationsAsync());
+    }
+
+    [Fact]
+    public async Task AMessageDoesNotDeclineARefundThatWaitsForConfirmation()
+    {
+        var model = new ScriptedModel(RefundCall("call-1", "SW-1001"), new TextContent("Declined"));
+        SupportConversation conversation = Open(Store, model, Ines, NewId());
+        await conversation.SendAsync("Please refund my chain").ToAgentResponseAsync();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => conversation.SendAsync("Anything else?").ToAgentResponseAsync());
+
+        Assert.Single(await conversation.GetPendingConfirmationsAsync());
+        Assert.Single(model.Requests);
+    }
+
+    [Fact]
+    public async Task TheAgentSeesWhatHappenedToARefund()
+    {
+        await new RefundService(Store).RequestAsync(Ines.Id, "SW-1002", "broken spokes");
+        var model = new ScriptedModel(
+            new AIContent[]
+            {
+                new FunctionCallContent("call-1", "get_order", new Dictionary<string, object?> { ["orderNumber"] = "SW-1002" }),
+                new FunctionCallContent("call-2", "list_orders"),
+            },
+            new TextContent("A manager is looking at it."));
+
+        await Open(Store, model, Ines, NewId()).SendAsync("What happened to my refund?").ToAgentResponseAsync();
+
+        FunctionResultContent[] results = [.. model.Requests[^1].SelectMany(static message => message.Contents).OfType<FunctionResultContent>()];
+        Assert.Equal(2, results.Length);
+        Assert.All(results, static result => Assert.Contains("waiting for a manager", result.Result!.ToString(), StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task WhatTheAppStoresCanBeReadInTheDatabase()
     {
-        var call = new FunctionCallContent("call-1", "request_refund", new Dictionary<string, object?> { ["orderNumber"] = "SW-1002", ["reason"] = "broken spokes" });
-        SupportConversation conversation = await OpenAsync(Store, new ScriptedModel(call, new TextContent("A manager will look at it.")), Ines, "readable");
+        var call = RefundCall("call-1", "SW-1002");
+        SupportConversation conversation = Open(Store, new ScriptedModel(call, new TextContent("A manager will look at it.")), Ines, "readable");
         await conversation.SendAsync("Please refund my squeaky wheels").ToAgentResponseAsync();
-        await conversation.ConfirmAsync(Assert.Single(await conversation.GetPendingConfirmationsAsync()), confirmed: true).ToAgentResponseAsync();
+        ToolApprovalRequestContent request = Assert.Single(await conversation.GetPendingConfirmationsAsync());
+        await conversation.ConfirmAsync(new Dictionary<string, bool> { [request.RequestId] = true }).ToAgentResponseAsync();
 
         BsonDocument asked = await Collection("chat_history").Find(BsonDocument.Parse("""{ "message.contents.text": /squeaky/ }""")).SingleAsync();
         Assert.Equal("user", asked["message"]["role"]);
@@ -128,7 +289,7 @@ public sealed class ConversationTests(SupportDatabase database) : SupportStoreTe
         var model = new ScriptedModel(
             new FunctionCallContent("call-1", "search_help", new Dictionary<string, object?> { ["userQuestion"] = "broken spokes" }),
             new TextContent("Yes [Wheel warranty]"));
-        SupportConversation conversation = await OpenAsync(Store, model, NewCustomer("Ines"), "a");
+        SupportConversation conversation = Open(Store, model, NewCustomer("Ines"), "a");
 
         await conversation.SendAsync("Does the warranty cover broken spokes?").ToAgentResponseAsync();
 
@@ -137,10 +298,18 @@ public sealed class ConversationTests(SupportDatabase database) : SupportStoreTe
         Assert.DoesNotContain("wheel-warranty", result, StringComparison.Ordinal);
     }
 
+    private static string NewId() => Guid.NewGuid().ToString("N");
+
+    private static string ToolResult(IReadOnlyList<ChatMessage> request) =>
+        request.SelectMany(static message => message.Contents).OfType<FunctionResultContent>().Last().Result!.ToString()!;
+
+    private async Task<string[]> RefundedOrdersAsync() =>
+        [.. (await Collection("refunds").Find(new BsonDocument()).ToListAsync()).Select(static refund => refund["OrderNumber"].AsString)];
+
     private async Task<bool> RecalledAsync(Customer customer, string conversationId)
     {
         var model = new ScriptedModel(new TextContent("ok"));
-        SupportConversation conversation = await OpenAsync(Store, model, customer, $"{conversationId}-{Guid.NewGuid():N}");
+        SupportConversation conversation = Open(Store, model, customer, $"{conversationId}-{Guid.NewGuid():N}");
         await conversation.SendAsync("Which cassette do I need a chain for?").ToAgentResponseAsync();
         ChatMessage? recalled = model.Requests[0].SingleOrDefault(static message => message.Text.Contains("My gravel bike has an 11-speed cassette", StringComparison.Ordinal));
         if (recalled is not null)

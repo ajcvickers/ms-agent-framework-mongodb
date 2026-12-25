@@ -10,7 +10,10 @@ using MongoDB.Driver;
 
 namespace CustomerSupport.Tests;
 
-/// <summary>One Atlas Local container for the test run, at the image version the repo pins.</summary>
+/// <summary>
+/// One Atlas Local container for the test run, at the image version the repo pins, or the running one that
+/// CUSTOMER_SUPPORT_TESTS_URI names. Each test class has its own database either way.
+/// </summary>
 public sealed class AtlasLocal : IAsyncLifetime
 {
     private IContainer? _container;
@@ -19,6 +22,12 @@ public sealed class AtlasLocal : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
+        if (Environment.GetEnvironmentVariable("CUSTOMER_SUPPORT_TESTS_URI") is { Length: > 0 } running)
+        {
+            Client = new MongoClient(running);
+            return;
+        }
+
         string image = File.ReadLines(FindUp("atlas-local-image.txt")).First(static line => line.Length > 0 && line[0] != '#').Trim();
         _container = new ContainerBuilder(image)
             .WithPortBinding(27017, assignRandomHostPort: true)
@@ -37,10 +46,11 @@ public sealed class AtlasLocal : IAsyncLifetime
         }
     }
 
-    public MongoSupportStore OpenStore(string databaseName) => new(Client, new WordEmbeddings(), new MongoSupportStoreOptions
+    public MongoSupportStore OpenStore(string databaseName, WordEmbeddings embeddings, string model) => new(Client, embeddings, new MongoSupportStoreOptions
     {
         DatabaseName = databaseName,
-        EmbeddingDimensions = WordEmbeddings.Dimensions,
+        EmbeddingModel = model,
+        EmbeddingDimensions = embeddings.Dimensions,
         CheckpointSigningKey = new byte[32],
         // One shared word is enough for the stand-in embedder; none scores 0.5.
         MinMemoryScore = 0.55,
@@ -62,13 +72,18 @@ public sealed class AtlasLocal : IAsyncLifetime
 }
 
 /// <summary>Stands in for the embedding model: texts that share words get similar vectors.</summary>
-public sealed class WordEmbeddings : IEmbeddingGenerator<string, Embedding<float>>
+/// <param name="seed">Another seed is another model: the same text gets a vector that has nothing to do with the first.</param>
+/// <param name="dimensions">The length of its vectors.</param>
+/// <param name="failure">What every call fails with.</param>
+public sealed class WordEmbeddings(uint seed = 0, int dimensions = 256, Exception? failure = null) : IEmbeddingGenerator<string, Embedding<float>>
 {
-    public const int Dimensions = 256;
+    public int Dimensions => dimensions;
 
     public Task<GeneratedEmbeddings<Embedding<float>>> GenerateAsync(
         IEnumerable<string> values, EmbeddingGenerationOptions? options = null, CancellationToken cancellationToken = default) =>
-        Task.FromResult(new GeneratedEmbeddings<Embedding<float>>(values.Select(static value => new Embedding<float>(Embed(value)))));
+        failure is not null
+            ? Task.FromException<GeneratedEmbeddings<Embedding<float>>>(failure)
+            : Task.FromResult(new GeneratedEmbeddings<Embedding<float>>(values.Select(value => new Embedding<float>(Embed(value)))));
 
     public object? GetService(Type serviceType, object? serviceKey = null) => null;
 
@@ -76,37 +91,70 @@ public sealed class WordEmbeddings : IEmbeddingGenerator<string, Embedding<float
     {
     }
 
-    private static float[] Embed(string text)
+    private float[] Embed(string text)
     {
-        var vector = new float[Dimensions];
+        var vector = new float[dimensions];
         vector[0] = 0.01f;
         foreach (string word in text.ToLowerInvariant().Split([' ', '.', ',', ':', '?', '!', '\n', '-'], StringSplitOptions.RemoveEmptyEntries))
         {
-            uint hash = 2166136261;
+            uint hash = 2166136261 + seed;
             foreach (char character in word)
             {
                 hash = (hash ^ character) * 16777619;
             }
 
-            vector[hash % Dimensions] += 1;
+            vector[hash % (uint)dimensions] += 1;
         }
 
         return vector;
     }
 }
 
-/// <summary>Stands in for the chat model: replies from a script and records what it was sent.</summary>
-public sealed class ScriptedModel(params AIContent[] replies) : IChatClient
+/// <summary>One answer of the scripted model: what it says and calls in one message, or how it fails.</summary>
+public sealed class ScriptedReply(IReadOnlyList<AIContent> contents, Exception? failure = null, Task? after = null)
 {
-    private readonly Queue<AIContent> _replies = new(replies);
+    public IReadOnlyList<AIContent> Contents => contents;
+
+    public Exception? Failure => failure;
+
+    /// <summary>What the model waits for before it answers.</summary>
+    public Task After => after ?? Task.CompletedTask;
+
+    public static implicit operator ScriptedReply(AIContent content) => new([content]);
+
+    public static implicit operator ScriptedReply(AIContent[] contents) => new(contents);
+
+    public static implicit operator ScriptedReply(Exception failure) => new([], failure);
+}
+
+/// <summary>Stands in for the chat model: replies from a script and records what it was sent.</summary>
+public sealed class ScriptedModel(params ScriptedReply[] replies) : IChatClient
+{
+    private readonly Queue<ScriptedReply> _replies = new(replies);
+
+    private readonly TaskCompletionSource _cancelled = new();
 
     public List<IReadOnlyList<ChatMessage>> Requests { get; } = [];
 
-    public Task<ChatResponse> GetResponseAsync(
+    /// <summary>Completes when a request was cancelled while the model was still answering.</summary>
+    public Task Cancelled => _cancelled.Task;
+
+    public async Task<ChatResponse> GetResponseAsync(
         IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
     {
         Requests.Add([.. messages]);
-        return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, [_replies.Dequeue()])));
+        ScriptedReply reply = _replies.Dequeue();
+        try
+        {
+            await reply.After.WaitAsync(cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            _cancelled.TrySetResult();
+            throw;
+        }
+
+        return reply.Failure is null ? new ChatResponse(new ChatMessage(ChatRole.Assistant, [.. reply.Contents])) : throw reply.Failure;
     }
 
     public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(

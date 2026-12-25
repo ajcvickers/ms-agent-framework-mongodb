@@ -14,6 +14,12 @@ public sealed record MongoSupportStoreOptions
 {
     public string DatabaseName { get; init; } = "customer_support";
 
+    /// <summary>
+    /// The embedding model's name. When it or the dimensions change, <see cref="MongoSupportStore.InitializeAsync"/> embeds
+    /// the articles and the memories again: vectors of two models cannot be compared.
+    /// </summary>
+    public required string EmbeddingModel { get; init; }
+
     public required int EmbeddingDimensions { get; init; }
 
     /// <summary>At least 32 random bytes, the same on every replica. Signs the checkpoint store's page tokens.</summary>
@@ -38,6 +44,8 @@ public sealed class MongoSupportStore : ISupportStore
     private const string AgentId = "support";
     private const string VectorIndex = "help_vector";
     private const string TextIndex = "help_text";
+    private const string MemoryVectorIndex = "agent_framework_memory";
+    private const string MemoryVectorField = "content_embedding";
     private static readonly string[] SearchedFields = ["text", "source.name"];
 
     private readonly IMongoDatabase _database;
@@ -47,6 +55,8 @@ public sealed class MongoSupportStore : ISupportStore
     private readonly IMongoCollection<Order> _orders;
     private readonly IMongoCollection<Refund> _refunds;
     private readonly IMongoCollection<BsonDocument> _articles;
+    private readonly IMongoCollection<BsonDocument> _memories;
+    private readonly IMongoCollection<BsonDocument> _settings;
     private readonly MongoDBRAGProvider _help;
     private readonly MongoDBCheckpointStore _checkpoints;
     private readonly MongoDBChatHistoryProvider _history;
@@ -87,6 +97,8 @@ public sealed class MongoSupportStore : ISupportStore
         _orders = _database.GetCollection<Order>("orders");
         _refunds = _database.GetCollection<Refund>("refunds");
         _articles = _database.GetCollection<BsonDocument>("help_articles");
+        _memories = _database.GetCollection<BsonDocument>("memories");
+        _settings = _database.GetCollection<BsonDocument>("settings");
         _help = new MongoDBRAGProvider(_articles, embeddings, options.EmbeddingDimensions, new MongoDBRAGProviderOptions
         {
             // Vector and full-text results are fused by the server, in one query.
@@ -118,11 +130,13 @@ public sealed class MongoSupportStore : ISupportStore
             AgentId = AgentId,
             Retention = options.ConversationRetention,
         });
-        _memory = new MongoDBMemoryProvider(_database, "memories", embeddings, options.EmbeddingDimensions, new MongoDBMemoryProviderOptions
+        _memory = new MongoDBMemoryProvider(_memories, embeddings, options.EmbeddingDimensions, new MongoDBMemoryProviderOptions
         {
             ApplicationId = ApplicationId,
             Retention = TimeSpan.FromDays(365),
             MinScore = options.MinMemoryScore,
+            IndexName = MemoryVectorIndex,
+            VectorFieldName = MemoryVectorField,
             // Only what the customer says: a model that recalls its own old answer repeats it instead of searching again.
             StorageInputResponseMessageFilter = static _ => [],
         });
@@ -151,6 +165,7 @@ public sealed class MongoSupportStore : ISupportStore
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
         await SeedAsync(cancellationToken).ConfigureAwait(false);
+        await EmbedForThisModelAsync(cancellationToken).ConfigureAwait(false);
         await using var helpIndexes = new MongoDBRAGIndexManager(
             _articles,
             new MongoDBVectorSearchIndexDefinition(VectorIndex, "embedding", _options.EmbeddingDimensions, "cosine"),
@@ -170,15 +185,29 @@ public sealed class MongoSupportStore : ISupportStore
                     Builders<Refund>.IndexKeys.Ascending(refund => refund.OrderNumber),
                     new CreateIndexOptions<Refund>
                     {
-                        Name = "one_open_refund_per_order",
+                        Name = "one_refund_per_order",
                         Unique = true,
                         PartialFilterExpression = Builders<Refund>.Filter.In(
-                            refund => refund.Status, [RefundStatus.Requested, RefundStatus.AwaitingApproval, RefundStatus.Refunded]),
+                            refund => refund.Status, [RefundStatus.Requested, RefundStatus.AwaitingApproval, RefundStatus.Approved, RefundStatus.Refunded]),
                     }),
+                cancellationToken: cancellationToken),
+            _refunds.Indexes.CreateOneAsync(
+                new CreateIndexModel<Refund>(Builders<Refund>.IndexKeys.Ascending(refund => refund.CustomerId).Descending(refund => refund.RequestedAt)),
                 cancellationToken: cancellationToken),
             _refunds.Indexes.CreateOneAsync(
                 new CreateIndexModel<Refund>(Builders<Refund>.IndexKeys.Ascending(refund => refund.Status).Ascending(refund => refund.RequestedAt)),
                 cancellationToken: cancellationToken)).ConfigureAwait(false);
+    }
+
+    public async Task ResetAsync(CancellationToken cancellationToken = default)
+    {
+        // The documents, not the collections: search indexes take a while to build.
+        foreach (string collection in (string[])["refunds", "workflow_checkpoints", "chat_history", "agent_sessions", "memories", "orders"])
+        {
+            await _database.GetCollection<BsonDocument>(collection).DeleteManyAsync(new BsonDocument(), cancellationToken).ConfigureAwait(false);
+        }
+
+        await SeedAsync(cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyList<Customer>> GetCustomersAsync(CancellationToken cancellationToken = default) =>
@@ -214,6 +243,10 @@ public sealed class MongoSupportStore : ISupportStore
         await _refunds.Find(refund => refund.Status == status).SortBy(refund => refund.RequestedAt)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
+    public async Task<IReadOnlyList<Refund>> GetCustomerRefundsAsync(string customerId, CancellationToken cancellationToken = default) =>
+        await _refunds.Find(refund => refund.CustomerId == customerId).SortByDescending(refund => refund.RequestedAt)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
     public Task PauseRefundAsync(
         string refundId, string workflowSessionId, string checkpointId, CancellationToken cancellationToken = default) =>
         _refunds.UpdateOneAsync(
@@ -231,13 +264,38 @@ public sealed class MongoSupportStore : ISupportStore
             Builders<Refund>.Filter.Eq(refund => refund.Id, refundId) &
             Builders<Refund>.Filter.In(refund => refund.Status, [RefundStatus.Requested, RefundStatus.AwaitingApproval]),
             Builders<Refund>.Update
-                .Set(refund => refund.Status, approved ? RefundStatus.Refunded : RefundStatus.Rejected)
+                .Set(refund => refund.Status, approved ? RefundStatus.Approved : RefundStatus.Rejected)
                 .Set(refund => refund.DecidedBy, decidedBy),
             cancellationToken: cancellationToken).ConfigureAwait(false);
         return result.ModifiedCount == 1;
     }
 
+    public Task CompleteRefundAsync(string refundId, CancellationToken cancellationToken = default) =>
+        _refunds.UpdateOneAsync(
+            refund => refund.Id == refundId && refund.Status == RefundStatus.Approved,
+            Builders<Refund>.Update.Set(refund => refund.Status, RefundStatus.Refunded),
+            cancellationToken: cancellationToken);
+
     public AgentSessionStore Sessions => _sessions;
+
+    public async Task<bool> TrySaveSessionAsync(
+        AIAgent agent, AgentSessionStoreKey key, AgentSession session, bool replace, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await _sessions.SaveSessionAsync(agent, key, session, cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        catch (MongoDBConcurrencyException)
+        {
+            if (replace)
+            {
+                await _sessions.SetAsync(session.GetMongoDBIdentity()!, session, agent, cancellationToken: cancellationToken).ConfigureAwait(false);
+            }
+
+            return false;
+        }
+    }
 
     public Task<IReadOnlyList<ChatMessage>> GetTranscriptAsync(
         string customerId, string conversationId, CancellationToken cancellationToken = default) =>
@@ -277,11 +335,71 @@ public sealed class MongoSupportStore : ISupportStore
                 cancellationToken).ConfigureAwait(false);
         }
 
-        if (await _articles.EstimatedDocumentCountAsync(cancellationToken: cancellationToken).ConfigureAwait(false) == DemoData.Articles.Count)
+    }
+
+    private async Task EmbedForThisModelAsync(CancellationToken cancellationToken)
+    {
+        var current = new BsonDocument
+        {
+            { "_id", "embeddings" }, { "model", _options.EmbeddingModel }, { "dimensions", _options.EmbeddingDimensions },
+        };
+        if (await _settings.Find(current).AnyAsync(cancellationToken).ConfigureAwait(false))
         {
             return;
         }
 
+        // Dropped first, because an index has a fixed number of dimensions. InitializeAsync creates them again.
+        await DropSearchIndexAsync(_articles, VectorIndex, cancellationToken).ConfigureAwait(false);
+        await DropSearchIndexAsync(_memories, MemoryVectorIndex, cancellationToken).ConfigureAwait(false);
+        await EmbedArticlesAsync(cancellationToken).ConfigureAwait(false);
+        await EmbedMemoriesAsync(cancellationToken).ConfigureAwait(false);
+
+        // Last, so a start that is interrupted before this begins again.
+        await _settings.ReplaceOneAsync(
+            new BsonDocument("_id", current["_id"]), current, new ReplaceOptions { IsUpsert = true }, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task EmbedMemoriesAsync(CancellationToken cancellationToken)
+    {
+        using IAsyncCursor<BsonDocument> cursor = await _memories.Find(new BsonDocument())
+            .Project(new BsonDocument("content", 1)).ToCursorAsync(cancellationToken).ConfigureAwait(false);
+        while (await cursor.MoveNextAsync(cancellationToken).ConfigureAwait(false))
+        {
+            foreach (BsonDocument[] memories in cursor.Current.Chunk(100))
+            {
+                GeneratedEmbeddings<Embedding<float>> vectors = await _embeddings.GenerateAsync(
+                    memories.Select(static memory => memory["content"].AsString), cancellationToken: cancellationToken).ConfigureAwait(false);
+                await _memories.BulkWriteAsync(
+                    memories.Zip(vectors, static (memory, vector) => new UpdateOneModel<BsonDocument>(
+                        new BsonDocument("_id", memory["_id"]),
+                        new BsonDocument("$set", new BsonDocument(MemoryVectorField, Values(vector))))),
+                    cancellationToken: cancellationToken).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private static async Task DropSearchIndexAsync(IMongoCollection<BsonDocument> collection, string name, CancellationToken cancellationToken)
+    {
+        if (!await ExistsAsync().ConfigureAwait(false))
+        {
+            return;
+        }
+
+        await collection.SearchIndexes.DropOneAsync(name, cancellationToken).ConfigureAwait(false);
+        while (await ExistsAsync().ConfigureAwait(false))
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(500), cancellationToken).ConfigureAwait(false);
+        }
+
+        async Task<bool> ExistsAsync() =>
+            await (await collection.SearchIndexes.ListAsync(name, cancellationToken: cancellationToken).ConfigureAwait(false))
+                .AnyAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static BsonArray Values(Embedding<float> vector) => new(vector.Vector.ToArray().Select(static value => (double)value));
+
+    private async Task EmbedArticlesAsync(CancellationToken cancellationToken)
+    {
         GeneratedEmbeddings<Embedding<float>> vectors = await _embeddings.GenerateAsync(
             DemoData.Articles.Select(static article => $"{article.Title}. {article.Text}"), cancellationToken: cancellationToken).ConfigureAwait(false);
         foreach ((HelpArticle article, Embedding<float> vector) in DemoData.Articles.Zip(vectors))
@@ -293,7 +411,7 @@ public sealed class MongoSupportStore : ISupportStore
                     { "_id", article.Id },
                     { "text", article.Text },
                     { "source", new BsonDocument { { "name", article.Title }, { "url", article.Url } } },
-                    { "embedding", new BsonArray(vector.Vector.ToArray().Select(static value => (double)value)) },
+                    { "embedding", Values(vector) },
                 },
                 new ReplaceOptions { IsUpsert = true },
                 cancellationToken).ConfigureAwait(false);
