@@ -19,7 +19,7 @@ checkout.
 - Internet access to restore third-party dependencies
 - Python 3.10 or later
 - .NET 11 SDK (the version pinned by `dotnet/global.json`)
-- .NET 8 and 10 runtimes to run the .NET tests on every test target framework
+- .NET 10 runtime to run the .NET tests on every test target framework
 - Docker, for the .NET integration tests and package smoke tests
 
 The build and credential-free tests do not require MongoDB credentials.

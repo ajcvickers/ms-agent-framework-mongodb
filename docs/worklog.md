@@ -1662,3 +1662,13 @@ with `FakeTimeProvider`. Choices, made with the user:
 - **Pages:** guards against double events, a Stop button, errors shown instead of a dead page, a reset button. Leaving the page stops the turn; nothing of a stopped turn is stored, but a refund it already requested stays.
 - **Tests:** bUnit for the pages. It brings in `Microsoft.Extensions.Validation` 10.0.13, so the app pins 10.0.16 (GHSA-rqwp-67g9-2w53). `CUSTOMER_SUPPORT_TESTS_URI` runs the tests on a server that is already running.
 - **Not done:** deleting `ISupportStore`, a fixed database port, and the conversation list's limit of 50. They are not bugs, or belong to later steps.
+
+### L-110 · 2026-12-25 · change · Agent Framework 1.29 is the oldest supported version, and the net8.0 target is gone
+
+- **Why together:** Agent Framework 1.29 has no net8.0 or net9.0 build, and on .NET 8 serializing a `ChatMessage` fails with it. Pull requests now test what new users install, not 1.28.
+- **Targets:** `net11.0`, `net10.0`, `net472`. .NET 8 and 9 are out of support.
+- **Floors:** Agent Framework 1.29.0 and what it requires: `Microsoft.Extensions.AI.Abstractions` 11.0.1, `Microsoft.Extensions.Logging.Abstractions` and, on `net472`, `System.Diagnostics.DiagnosticSource` 11.0.0. `System.Text.Json` and `Microsoft.Bcl.AsyncInterfaces` are at 11.0.1, because 11.0.0 is vulnerable (GHSA-jhxf-6qff-p2jg, GHSA-mr7c-36pq-2g89).
+- **`System.Text.Json` is referenced on `net472` only.** On `net10.0` NuGet leaves the package out only up to the runtime's own version, so a reference to 11.x would put it into every `net10.0` app. The framework does not do that either.
+- **Sessions:** the hosts of 1.29 say which agent a session belongs to, so agents that share a store by mistake get an error instead of each other's sessions (ADR 0022).
+- **CI:** no .NET 8 runtime, the weekly matrix covers `net10.0`, and the package smoke test runs on `net10.0`.
+- **Compatibility runs:** GitHub runs scheduled workflows from the default branch only, so the weekly run does not test this stack. Until it is merged, run `dotnet/scripts/verify-agent-framework-compatibility.ps1` by hand after each Agent Framework release.

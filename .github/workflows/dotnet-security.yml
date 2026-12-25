@@ -38,7 +38,6 @@ jobs:
         with:
           global-json-file: dotnet/global.json
           dotnet-version: |
-            8.0.x
             10.0.x
 
       - name: Restore
@@ -108,7 +107,6 @@ jobs:
         with:
           global-json-file: dotnet/global.json
           dotnet-version: |
-            8.0.x
             10.0.x
 
       - name: Initialize CodeQL

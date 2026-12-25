@@ -12,7 +12,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string[]]$Versions = @('1.28.0'),
+    [string[]]$Versions = @('1.29.0'),
     [string]$Configuration = 'Release',
     [ValidatePattern('^[A-Za-z_][A-Za-z0-9_]*=[^\s;]+$')]
     [string[]]$MSBuildProperties = @()
@@ -143,7 +143,7 @@ foreach ($version in $Versions) {
         try {
             & dotnet restore $smokeProject --force --no-cache "-p:AgentFrameworkVersion=$version" @msbuildOverrides
             if ($LASTEXITCODE -ne 0) { throw "Package consumer restore failed (exit $LASTEXITCODE)." }
-            & dotnet run --project $smokeProject --configuration $Configuration --framework net8.0 `
+            & dotnet run --project $smokeProject --configuration $Configuration --framework net10.0 `
                 "-p:AgentFrameworkVersion=$version" @msbuildOverrides --no-restore
             if ($LASTEXITCODE -ne 0) { throw "Package consumer smoke failed (exit $LASTEXITCODE)." }
         }

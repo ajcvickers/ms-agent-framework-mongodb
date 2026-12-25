@@ -24,9 +24,9 @@ package (`dotnet/`), from 2026-12-02 they are used as follows.
 The review of the .NET package, [`../review-feedback.md`](../review-feedback.md), lists where the .NET code and these
 specs have diverged or are expected to. The main areas:
 
-- **MAF version:** the specs describe MAF 1.13. MAF is now at 1.28 (R-046).
+- **MAF version:** the specs describe MAF 1.13. MAF is now at 1.29 (R-046, L-110).
 - **Session store:** the specs say MAF has no public session contract. MAF now has `AgentSessionStore` (R-045).
-- **Dependency ranges and target frameworks:** resolved (R-001, R-002, R-003) — minimum-only ranges on MAF 1.28
-  (L-023) and the `net11.0`/`net10.0`/`net8.0`/`net472` targets (L-026).
+- **Dependency ranges and target frameworks:** resolved (R-001, R-002, R-003) — minimum-only ranges on MAF 1.29
+  (L-023) and the `net11.0`/`net10.0`/`net472` targets (L-110).
 - **RAG:** the on-demand tool mode and per-request filters required by [features/rag.md](features/rag.md) are not
   implemented in .NET (R-035, R-036).

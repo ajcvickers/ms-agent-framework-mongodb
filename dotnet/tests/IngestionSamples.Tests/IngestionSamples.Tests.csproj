@@ -2,7 +2,7 @@
   <PropertyGroup>
     <!--
       net11.0;net10.0 only: this project references samples/IngestionSamples, which is a single-TFM (net10.0)
-      sample, so the sample is not multi-targeted and there is no net8.0 test target here.
+      sample, so the sample is not multi-targeted and it has no net472 test target.
     -->
     <TargetFrameworks>net11.0;net10.0</TargetFrameworks>
     <OutputType>Exe</OutputType>
