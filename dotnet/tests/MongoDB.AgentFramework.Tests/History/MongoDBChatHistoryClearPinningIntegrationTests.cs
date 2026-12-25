@@ -40,7 +40,7 @@ public sealed class MongoDBChatHistoryClearPinningIntegrationTests : IAsyncLifet
         using var client = new MongoClient(settings);
         IMongoCollection<BsonDocument> collection =
             client.GetDatabase(database).GetCollection<BsonDocument>("chat_history");
-        await using var provider = new MongoDBChatHistoryProvider(
+        var provider = new MongoDBChatHistoryProvider(
             collection,
             new MongoDBChatHistoryProviderOptions { ApplicationId = "pin", AgentId = "agent" });
         await provider.EnsureIndexesAsync();
@@ -100,7 +100,7 @@ public sealed class MongoDBChatHistoryClearPinningIntegrationTests : IAsyncLifet
         using var client = new MongoClient(settings);
         IMongoCollection<BsonDocument> collection =
             client.GetDatabase(database).GetCollection<BsonDocument>("chat_history");
-        await using var provider = new MongoDBChatHistoryProvider(
+        var provider = new MongoDBChatHistoryProvider(
             collection,
             new MongoDBChatHistoryProviderOptions { ApplicationId = "pin", AgentId = "agent" });
         await provider.EnsureIndexesAsync();

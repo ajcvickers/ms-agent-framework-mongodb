@@ -42,7 +42,7 @@ var vectorDefinition = new MongoDBVectorSearchIndexDefinition(
     vectorDimensions: 3,
     similarity: "cosine",
     filterFieldPaths: [ChunkRecord.TenantIdFieldName]);
-await using var indexManager = new MongoDBRAGIndexManager(collection, vectorDefinition);
+var indexManager = new MongoDBRAGIndexManager(client.GetDatabase(databaseName), collectionName, vectorDefinition);
 
 // GeneratedIndexProvisioner records ownership *before* attempting to create the index (not only after success),
 // so a failure partway through provisioning (e.g. the index is created but the bounded wait for READY times out)

@@ -22,9 +22,6 @@ public sealed record MongoSupportStoreOptions
 
     public required int EmbeddingDimensions { get; init; }
 
-    /// <summary>At least 32 random bytes, the same on every replica. Signs the checkpoint store's page tokens.</summary>
-    public required byte[] CheckpointSigningKey { get; init; }
-
     public TimeSpan ConversationRetention { get; init; } = TimeSpan.FromDays(90);
 
     /// <summary>
@@ -99,8 +96,10 @@ public sealed class MongoSupportStore : ISupportStore
         _articles = _database.GetCollection<BsonDocument>("help_articles");
         _memories = _database.GetCollection<BsonDocument>("memories");
         _settings = _database.GetCollection<BsonDocument>("settings");
-        _help = new MongoDBRAGProvider(_articles, embeddings, options.EmbeddingDimensions, new MongoDBRAGProviderOptions
+        _help = new MongoDBRAGProvider(_database, embeddings, new MongoDBRAGProviderOptions
         {
+            CollectionName = "help_articles",
+            VectorDimensions = options.EmbeddingDimensions,
             // Vector and full-text results are fused by the server, in one query.
             SearchMode = MongoDBSearchMode.HybridRrf,
             VectorIndexName = VectorIndex,
@@ -108,7 +107,7 @@ public sealed class MongoSupportStore : ISupportStore
             SearchTextFieldNames = SearchedFields,
             // A model that also sees a URL may cite that instead of the title.
             SourceUrlFieldName = null,
-            TopK = 3,
+            MaxResults = 3,
         });
         Help = _help.CreateTextSearchProvider(static search =>
         {
@@ -117,34 +116,33 @@ public sealed class MongoSupportStore : ISupportStore
             search.FunctionToolDescription = "Searches the help centre.";
             search.CitationsPrompt = "Cite each passage you use by its source, in square brackets.";
         });
-        _checkpoints = new MongoDBCheckpointStore(_database, "workflow_checkpoints", new MongoDBCheckpointStoreOptions
-        {
-            WorkflowId = "refund",
-            ContinuationTokenSigningKey = options.CheckpointSigningKey,
-        });
+        _checkpoints = new MongoDBCheckpointStore(_database, new MongoDBCheckpointStoreOptions { WorkflowId = "refund" });
 
         // One of each serves every customer: whose conversation a run belongs to comes from the identity on its session.
-        _history = new MongoDBChatHistoryProvider(_database, "chat_history", new MongoDBChatHistoryProviderOptions
+        _history = new MongoDBChatHistoryProvider(_database, new MongoDBChatHistoryProviderOptions
         {
+            CollectionName = "chat_history",
             ApplicationId = ApplicationId,
             AgentId = AgentId,
             Retention = options.ConversationRetention,
         });
-        _memory = new MongoDBMemoryProvider(_memories, embeddings, options.EmbeddingDimensions, new MongoDBMemoryProviderOptions
+        _memory = new MongoDBMemoryProvider(_database, embeddings, new MongoDBMemoryProviderOptions
         {
+            CollectionName = "memories",
+            VectorDimensions = options.EmbeddingDimensions,
             ApplicationId = ApplicationId,
             Retention = TimeSpan.FromDays(365),
             MinScore = options.MinMemoryScore,
-            IndexName = MemoryVectorIndex,
+            VectorIndexName = MemoryVectorIndex,
             VectorFieldName = MemoryVectorField,
             // Only what the customer says: a model that recalls its own old answer repeats it instead of searching again.
             StorageInputResponseMessageFilter = static _ => [],
         });
-        _sessions = new MongoDBAgentSessionStore(_database, "agent_sessions", new MongoDBAgentSessionStoreOptions
+        _sessions = new MongoDBAgentSessionStore(_database, new MongoDBAgentSessionStoreOptions
         {
             ApplicationId = ApplicationId,
             AgentId = AgentId,
-            DefaultExpiration = options.ConversationRetention,
+            Retention = options.ConversationRetention,
         });
     }
 
@@ -166,8 +164,9 @@ public sealed class MongoSupportStore : ISupportStore
     {
         await SeedAsync(cancellationToken).ConfigureAwait(false);
         await EmbedForThisModelAsync(cancellationToken).ConfigureAwait(false);
-        await using var helpIndexes = new MongoDBRAGIndexManager(
-            _articles,
+        var helpIndexes = new MongoDBRAGIndexManager(
+            _database,
+            "help_articles",
             new MongoDBVectorSearchIndexDefinition(VectorIndex, "embedding", _options.EmbeddingDimensions, "cosine"),
             new MongoDBSearchIndexDefinition(TextIndex, SearchedFields));
         await Task.WhenAll(
@@ -306,15 +305,6 @@ public sealed class MongoSupportStore : ISupportStore
     {
         MongoDBAgentSessionPage page = await _sessions.ListAsync(customerId, cancellationToken: cancellationToken).ConfigureAwait(false);
         return [.. page.Items.Select(static item => new ConversationSummary(item.SessionId, item.UpdatedAt))];
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        await _help.DisposeAsync().ConfigureAwait(false);
-        await _checkpoints.DisposeAsync().ConfigureAwait(false);
-        await _history.DisposeAsync().ConfigureAwait(false);
-        await _memory.DisposeAsync().ConfigureAwait(false);
-        await _sessions.DisposeAsync().ConfigureAwait(false);
     }
 
     private async Task SeedAsync(CancellationToken cancellationToken)

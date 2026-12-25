@@ -125,7 +125,6 @@ public sealed class MongoDBRAGScoreMappingTests
         var provider = new MongoDBRAGProvider(
             RerankCollectionProxy.Create(new RerankServerState { Results = [result] }),
             new RecordingEmbeddingGenerator(),
-            3,
             new MongoDBRAGProviderOptions { SearchMode = MongoDBSearchMode.VectorAnn });
 
         return await provider.SearchAsync("query");
@@ -136,7 +135,6 @@ public sealed class MongoDBRAGScoreMappingTests
         var provider = new MongoDBRAGProvider(
             RerankCollectionProxy.Create(new RerankServerState { Results = [result] }),
             new RecordingEmbeddingGenerator(),
-            3,
             new MongoDBRAGProviderOptions { SearchMode = MongoDBSearchMode.VectorAnn });
 
         return Assert.ThrowsAsync<MongoDBMappingException>(() => provider.SearchAsync("query"));

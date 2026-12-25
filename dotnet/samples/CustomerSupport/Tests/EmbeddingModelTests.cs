@@ -22,7 +22,7 @@ public sealed class EmbeddingModelTests(SupportDatabase database) : SupportStore
 
     private async Task AssertFindsEverythingAsync(Customer customer, WordEmbeddings embeddings, string model)
     {
-        await using MongoSupportStore store = Reopen(embeddings, model);
+        MongoSupportStore store = Reopen(embeddings, model);
         await store.InitializeAsync();
 
         BsonDocument article = await Collection("help_articles").Find(new BsonDocument("_id", "torque")).SingleAsync();

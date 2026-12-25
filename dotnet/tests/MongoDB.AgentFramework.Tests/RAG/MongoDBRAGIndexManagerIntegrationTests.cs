@@ -1,4 +1,5 @@
 using MongoDB.AgentFramework.Tests.Infrastructure;
+using MongoDB.Bson;
 using MongoDB.Driver;
 
 namespace MongoDB.AgentFramework.Tests.RAG;
@@ -47,13 +48,13 @@ public sealed class MongoDBRAGIndexManagerIntegrationTests : IAsyncLifetime
 
         // The "provisioner" facade: standing in for deployment-time tooling running under a more privileged
         // identity than the runtime provider connects with.
-        await using var provisioner = new MongoDBRAGIndexManager(
-            _db.Client, _db.Name, collectionName, vectorDefinition, searchDefinition);
+        var provisioner = new MongoDBRAGIndexManager(
+            _db.Client.GetDatabase(_db.Name).GetCollection<BsonDocument>(collectionName), vectorDefinition, searchDefinition);
 
         // The "runtime" facade: read-only validation only, standing in for what a running
         // MongoDBRAGProvider configured for HybridRrf would do on every query path.
-        await using var runtime = new MongoDBRAGIndexManager(
-            _db.Client, _db.Name, collectionName, vectorDefinition, searchDefinition);
+        var runtime = new MongoDBRAGIndexManager(
+            _db.Client.GetDatabase(_db.Name).GetCollection<BsonDocument>(collectionName), vectorDefinition, searchDefinition);
 
         try
         {

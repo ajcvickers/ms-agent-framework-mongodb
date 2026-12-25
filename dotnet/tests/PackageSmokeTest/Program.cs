@@ -56,10 +56,8 @@ Check("MongoDBMemoryProvider + MongoDBMemoryProviderOptions", () =>
 {
     memoryProvider = new MongoDBMemoryProvider(
         database,
-        "memories",
         embeddingGenerator,
-        vectorDimensions: 3,
-        new MongoDBMemoryProviderOptions { ApplicationId = "smoke-test", MaxResults = 3, NumCandidates = 30 });
+        new MongoDBMemoryProviderOptions { CollectionName = "memories", VectorDimensions = 3, ApplicationId = "smoke-test", MaxResults = 3, NumCandidates = 30 });
 });
 
 Check("MongoDBMemoryIndexManager + MongoDBVectorSearchIndexDefinition", () =>
@@ -85,9 +83,9 @@ Check("MongoDBChatHistoryProvider + MongoDBChatHistoryProviderOptions", () =>
 {
     historyProvider = new MongoDBChatHistoryProvider(
         database,
-        "chat_history",
         new MongoDBChatHistoryProviderOptions
         {
+            CollectionName = "chat_history",
             ApplicationId = "smoke-test",
             AgentId = "smoke-agent",
             MaxMessages = 100,
@@ -104,14 +102,14 @@ Check("MongoDBRAGProvider (VectorAnn) + MongoDBRAGProviderOptions + MongoDBRAGFi
 {
     vectorRagProvider = new MongoDBRAGProvider(
         database,
-        "rag_chunks",
         embeddingGenerator,
-        vectorDimensions: 3,
         new MongoDBRAGProviderOptions
         {
+            CollectionName = "rag_chunks",
+            VectorDimensions = 3,
             SearchMode = MongoDBSearchMode.VectorAnn,
             VectorIndexName = "agent_framework_rag_vector_smoke",
-            TopK = 5,
+            MaxResults = 5,
             MandatoryFilter = filter,
         });
 });
@@ -128,14 +126,14 @@ Check("MongoDBRAGProvider (VectorEnn) + MongoDBRAGProviderOptions + MongoDBRAGFi
 {
     vectorEnnRagProvider = new MongoDBRAGProvider(
         database,
-        "rag_chunks",
         embeddingGenerator,
-        vectorDimensions: 3,
         new MongoDBRAGProviderOptions
         {
+            CollectionName = "rag_chunks",
+            VectorDimensions = 3,
             SearchMode = MongoDBSearchMode.VectorEnn,
             VectorIndexName = "agent_framework_rag_vector_smoke",
-            TopK = 5,
+            MaxResults = 5,
             MandatoryFilter = filter,
         });
 });
@@ -145,13 +143,14 @@ Check("MongoDBRAGProvider (FullText, no embedding generator)", () =>
 {
     fullTextRagProvider = new MongoDBRAGProvider(
         database,
-        "rag_chunks",
+        embeddingGenerator: null,
         new MongoDBRAGProviderOptions
         {
+            CollectionName = "rag_chunks",
             SearchMode = MongoDBSearchMode.FullText,
             SearchIndexName = "agent_framework_rag_search_smoke",
             SearchTextFieldNames = ["text"],
-            TopK = 5,
+            MaxResults = 5,
             MandatoryFilter = filter,
         });
 });
@@ -161,16 +160,16 @@ Check("MongoDBRAGProvider (HybridRrf)", () =>
 {
     hybridRagProvider = new MongoDBRAGProvider(
         database,
-        "rag_chunks",
         embeddingGenerator,
-        vectorDimensions: 3,
         new MongoDBRAGProviderOptions
         {
+            CollectionName = "rag_chunks",
+            VectorDimensions = 3,
             SearchMode = MongoDBSearchMode.HybridRrf,
             VectorIndexName = "agent_framework_rag_vector_smoke",
             SearchIndexName = "agent_framework_rag_search_smoke",
             SearchTextFieldNames = ["text"],
-            TopK = 5,
+            MaxResults = 5,
             MandatoryFilter = filter,
         });
 });
@@ -193,12 +192,12 @@ Check("MongoDBAgentSessionStore + MongoDBAgentSessionStoreOptions", () =>
 {
     sessionStore = new MongoDBAgentSessionStore(
         database,
-        "agent_sessions",
         new MongoDBAgentSessionStoreOptions
         {
+            CollectionName = "agent_sessions",
             ApplicationId = "smoke-test",
             AgentId = "smoke-agent",
-            DefaultExpiration = TimeSpan.FromDays(30),
+            Retention = TimeSpan.FromDays(30),
         });
 });
 Check("Microsoft.Agents.AI.AgentSessionStore is MongoDBAgentSessionStore", () =>
@@ -216,16 +215,13 @@ Check("Microsoft.Agents.AI.AgentSessionStore is MongoDBAgentSessionStore", () =>
 MongoDBCheckpointStore? checkpointStore = null;
 Check("MongoDBCheckpointStore + MongoDBCheckpointStoreOptions", () =>
 {
-    byte[] signingKey = new byte[32];
-    System.Security.Cryptography.RandomNumberGenerator.Fill(signingKey);
     checkpointStore = new MongoDBCheckpointStore(
         database,
-        "workflow_checkpoints",
         new MongoDBCheckpointStoreOptions
         {
+            CollectionName = "workflow_checkpoints",
             WorkflowId = "smoke-workflow",
-            ContinuationTokenSigningKey = signingKey,
-            DefaultExpiration = TimeSpan.FromDays(30),
+            Retention = TimeSpan.FromDays(30),
         });
 });
 
@@ -233,34 +229,6 @@ Check("Microsoft.Agents.AI.Workflows.CheckpointManager.CreateJson(MongoDBCheckpo
 {
     _ = Microsoft.Agents.AI.Workflows.CheckpointManager.CreateJson(checkpointStore!);
 });
-
-if (memoryProvider is not null)
-{
-    await memoryProvider.DisposeAsync();
-}
-
-if (historyProvider is not null)
-{
-    await historyProvider.DisposeAsync();
-}
-
-foreach (MongoDBRAGProvider? provider in new[] { vectorRagProvider, vectorEnnRagProvider, fullTextRagProvider, hybridRagProvider })
-{
-    if (provider is not null)
-    {
-        await provider.DisposeAsync();
-    }
-}
-
-if (sessionStore is not null)
-{
-    await sessionStore.DisposeAsync();
-}
-
-if (checkpointStore is not null)
-{
-    await checkpointStore.DisposeAsync();
-}
 
 Console.WriteLine();
 if (failures.Count > 0)

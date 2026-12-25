@@ -33,7 +33,7 @@ public sealed class MongoDBChatHistoryProviderTelemetryTests : HistoryRealServer
         var logger = new RecordingLogger<MongoDBChatHistoryProvider>();
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        await using MongoDBChatHistoryProvider provider = CreateProvider(Collection, logger);
+        MongoDBChatHistoryProvider provider = CreateProvider(Collection, logger);
 
         await provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "hello")]);
 
@@ -54,14 +54,14 @@ public sealed class MongoDBChatHistoryProviderTelemetryTests : HistoryRealServer
     public async Task GetMessagesAsync_OnSuccess_RecordsLoadOutcomeAndCount()
     {
         await PrepareAsync();
-        await using (MongoDBChatHistoryProvider seeder = CreateProvider(Collection))
         {
+            MongoDBChatHistoryProvider seeder = CreateProvider(Collection);
             await seeder.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "hi")]);
         }
 
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        await using MongoDBChatHistoryProvider provider = CreateProvider(Collection);
+        MongoDBChatHistoryProvider provider = CreateProvider(Collection);
 
         IReadOnlyList<ChatMessage> messages = await provider.GetMessagesAsync(new("session"));
 
@@ -78,7 +78,7 @@ public sealed class MongoDBChatHistoryProviderTelemetryTests : HistoryRealServer
         await PrepareAsync();
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        await using MongoDBChatHistoryProvider provider = CreateProvider(Collection);
+        MongoDBChatHistoryProvider provider = CreateProvider(Collection);
 
         await provider.GetMessagesAsync(new("session"));
 
@@ -91,14 +91,14 @@ public sealed class MongoDBChatHistoryProviderTelemetryTests : HistoryRealServer
     public async Task ClearMessagesAsync_RecordsDeleteOutcomeAndCount()
     {
         await PrepareAsync();
-        await using (MongoDBChatHistoryProvider seeder = CreateProvider(Collection))
         {
+            MongoDBChatHistoryProvider seeder = CreateProvider(Collection);
             await seeder.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "hi")]);
         }
 
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        await using MongoDBChatHistoryProvider provider = CreateProvider(Collection);
+        MongoDBChatHistoryProvider provider = CreateProvider(Collection);
 
         await provider.ClearMessagesAsync(new("session"));
 
@@ -114,7 +114,7 @@ public sealed class MongoDBChatHistoryProviderTelemetryTests : HistoryRealServer
     {
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        await using MongoDBChatHistoryProvider provider = CreateProvider(Collection);
+        MongoDBChatHistoryProvider provider = CreateProvider(Collection);
 
         await provider.EnsureIndexesAsync();
 
@@ -135,7 +135,7 @@ public sealed class MongoDBChatHistoryProviderTelemetryTests : HistoryRealServer
         var logger = new RecordingLogger<MongoDBChatHistoryProvider>();
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection, logger);
+        MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection, logger);
 
         MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(
             () => provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "hello")]));
@@ -167,7 +167,7 @@ public sealed class MongoDBChatHistoryProviderTelemetryTests : HistoryRealServer
     public async Task GetMessagesAsync_WithACorruptStoredPayload_ClassifiesMapping()
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider(Collection);
+        MongoDBChatHistoryProvider provider = CreateProvider(Collection);
         await provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "hello") { MessageId = "m" }]);
         UpdateResult corrupted = await Collection.UpdateOneAsync(
             new BsonDocument("_kind", "message"),
@@ -208,7 +208,7 @@ public sealed class MongoDBChatHistoryProviderTelemetryInputTests
     {
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
 
         await provider.SaveMessagesAsync(new("session"), []);
 
@@ -223,7 +223,7 @@ public sealed class MongoDBChatHistoryProviderTelemetryInputTests
     {
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
         var message = new ChatMessage(ChatRole.User, "hello")
         {
             AdditionalProperties = new AdditionalPropertiesDictionary { ["p"] = double.NaN },
@@ -242,7 +242,7 @@ public sealed class MongoDBChatHistoryProviderTelemetryInputTests
     {
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
         using var cts = new CancellationTokenSource();
         cts.Cancel();
 

@@ -89,7 +89,7 @@ public sealed class MongoDBPersistenceIndexUseTests : IAsyncLifetime
         using MongoClient recording = RecordingClients.Create(MongoTestEnvironment.Uri, recorder);
         IMongoCollection<BsonDocument> collection =
             recording.GetDatabase(_db.Name).GetCollection<BsonDocument>(SessionsCollection);
-        MongoDBAgentSessionStore own = new(collection, Options(DefaultExpiration));
+        MongoDBAgentSessionStore own = new(collection, Options(Retention));
         await own.EnsureIndexesAsync();
         await SeedOtherSessionsAsync(collection);
         var agent = new FakeSessionAgent();
@@ -196,8 +196,8 @@ public sealed class MongoDBPersistenceIndexUseTests : IAsyncLifetime
         // The same session IDs in every neighbouring scope: another tenant, user, application and agent.
         string[] neighbours = ["a", "b", "c", "d", "e", "f", "z"];
         var otherApplication =
-            new MongoDBAgentSessionStore(collection, Options() with { ApplicationId = "other-app" });
-        var otherAgent = new MongoDBAgentSessionStore(collection, Options() with { AgentId = "other-agent" });
+            new MongoDBAgentSessionStore(collection, Options().With(o => o.ApplicationId = "other-app"));
+        var otherAgent = new MongoDBAgentSessionStore(collection, Options().With(o => o.AgentId = "other-agent"));
         foreach (string id in neighbours)
         {
             await own.CreateAsync(new(id, tenantId: "other"), new TestSession(), agent);
@@ -228,7 +228,7 @@ public sealed class MongoDBPersistenceIndexUseTests : IAsyncLifetime
             (await own.ListAsync("other-user", "listed")).Items.Select(item => item.SessionId));
     }
 
-    private static readonly TimeSpan DefaultExpiration = TimeSpan.FromDays(1);
+    private static readonly TimeSpan Retention = TimeSpan.FromDays(1);
 
     // The same session ids as the tests' own, for other tenants and for other users of the same tenant.
     private static async Task SeedOtherSessionsAsync(IMongoCollection<BsonDocument> collection)
@@ -246,7 +246,7 @@ public sealed class MongoDBPersistenceIndexUseTests : IAsyncLifetime
     }
 
     private static MongoDBAgentSessionStoreOptions Options(TimeSpan? defaultExpiration = null) =>
-        new() { ApplicationId = "app", AgentId = "agent", DefaultExpiration = defaultExpiration };
+        new() { ApplicationId = "app", AgentId = "agent", Retention = defaultExpiration };
 
     private static MongoDBCheckpointStore CreateCheckpointStore(
         IMongoCollection<BsonDocument> collection, string tenant, string workflow) =>
@@ -256,7 +256,6 @@ public sealed class MongoDBPersistenceIndexUseTests : IAsyncLifetime
             {
                 TenantId = tenant,
                 WorkflowId = workflow,
-                ContinuationTokenSigningKey = CheckpointStoreTestSigningKey.Bytes,
             });
 
     private static JsonElement Payload() => JsonSerializer.SerializeToElement("payload");

@@ -19,7 +19,7 @@ namespace MongoDB.AgentFramework;
 /// <see cref="ValidateIndexAsync"/>) never mutates MongoDB; only <see cref="EnsureIndexAsync"/>,
 /// <see cref="UpdateIndexAsync"/>, and <see cref="DropIndexAsync"/> do, and only when explicitly called.
 /// </summary>
-public sealed class MongoDBMemoryIndexManager : IAsyncDisposable
+public sealed class MongoDBMemoryIndexManager
 {
     /// <summary>
     /// Test-only seam for the clock that bounds readiness waits; defaults to <see cref="TimeProvider.System"/> and
@@ -28,153 +28,31 @@ public sealed class MongoDBMemoryIndexManager : IAsyncDisposable
     internal TimeProvider TimeProvider { get; set; } = TimeProvider.System;
 
     private readonly IMongoCollection<BsonDocument> _collection;
-    private readonly OwnedResource<IMongoClient>? _client;
     private readonly ILogger<MongoDBMemoryIndexManager> _logger;
 
-    /// <summary>Creates a manager over an injected database, which remains caller-owned.</summary>
-    /// <remarks>
-    /// This overload's exact parameter signature (no <see cref="ILogger{TCategoryName}"/> parameter) is a binary
-    /// compatibility surface: it must never gain a new parameter, including an optional one, because a caller
-    /// already compiled against it resolves default argument values at its own compile time, not this callee's.
-    /// Use the sibling overload accepting an explicit <see cref="ILogger{TCategoryName}"/> for structured
-    /// operation telemetry. See docs/development/observability-security/dotnet-telemetry.md.
-    /// </remarks>
-    public MongoDBMemoryIndexManager(
-        IMongoDatabase database,
-        string collectionName,
-        MongoDBVectorSearchIndexDefinition definition)
-        : this(database, collectionName, definition, logger: null)
-    {
-    }
-
-    /// <summary>
-    /// Creates a manager over an injected database, which remains caller-owned, with an explicit logger for
-    /// structured operation telemetry.
-    /// </summary>
+    /// <summary>Creates the manager. The caller keeps the database: nothing here is disposed.</summary>
     public MongoDBMemoryIndexManager(
         IMongoDatabase database,
         string collectionName,
         MongoDBVectorSearchIndexDefinition definition,
-        ILogger<MongoDBMemoryIndexManager>? logger)
+        ILoggerFactory? loggerFactory = null)
         : this(
-            (database ?? throw new ArgumentNullException(nameof(database)))
-                .GetCollection<BsonDocument>(RequireText(collectionName, nameof(collectionName))),
+            OptionChecks.GetCollection(database, collectionName),
             definition,
-            logger)
+            loggerFactory?.CreateLogger<MongoDBMemoryIndexManager>())
     {
     }
 
-    /// <summary>Creates a manager over an injected collection, which remains caller-owned.</summary>
-    /// <remarks>See the database constructor's remarks on why this overload's signature must stay exact.</remarks>
-    public MongoDBMemoryIndexManager(
-        IMongoCollection<BsonDocument> collection,
-        MongoDBVectorSearchIndexDefinition definition)
-        : this(collection, definition, logger: null)
-    {
-    }
-
-    /// <summary>
-    /// Creates a manager over an injected collection, which remains caller-owned, with an explicit logger for
-    /// structured operation telemetry.
-    /// </summary>
-    public MongoDBMemoryIndexManager(
+    /// <summary>For tests, which wrap the collection.</summary>
+    internal MongoDBMemoryIndexManager(
         IMongoCollection<BsonDocument> collection,
         MongoDBVectorSearchIndexDefinition definition,
-        ILogger<MongoDBMemoryIndexManager>? logger)
+        ILogger<MongoDBMemoryIndexManager>? logger = null)
     {
         _collection = collection ?? throw new ArgumentNullException(nameof(collection));
         Definition = definition ?? throw new ArgumentNullException(nameof(definition));
         _logger = logger ?? NullLogger<MongoDBMemoryIndexManager>.Instance;
     }
-
-    /// <summary>Creates a manager over an injected client, which remains caller-owned.</summary>
-    /// <remarks>See the database constructor's remarks on why this overload's signature must stay exact.</remarks>
-    public MongoDBMemoryIndexManager(
-        IMongoClient client,
-        string databaseName,
-        string collectionName,
-        MongoDBVectorSearchIndexDefinition definition)
-        : this(client, databaseName, collectionName, definition, logger: null)
-    {
-    }
-
-    /// <summary>
-    /// Creates a manager over an injected client, which remains caller-owned, with an explicit logger for
-    /// structured operation telemetry.
-    /// </summary>
-    public MongoDBMemoryIndexManager(
-        IMongoClient client,
-        string databaseName,
-        string collectionName,
-        MongoDBVectorSearchIndexDefinition definition,
-        ILogger<MongoDBMemoryIndexManager>? logger)
-        : this(
-            (client ?? throw new ArgumentNullException(nameof(client)))
-                .GetDatabase(RequireText(databaseName, nameof(databaseName))),
-            collectionName,
-            definition,
-            logger)
-    {
-    }
-
-    /// <summary>
-    /// Creates a manager-owned client from a connection string, for standalone provisioning tooling (for example
-    /// a deployment pipeline step) that runs under a distinct, more privileged identity than the runtime
-    /// <see cref="MongoDBMemoryProvider"/> connects with (docs/spec/features/index-management.md's least-privilege
-    /// table).
-    /// </summary>
-    /// <remarks>See the database constructor's remarks on why this overload's signature must stay exact.</remarks>
-    public MongoDBMemoryIndexManager(
-        string connectionString,
-        string databaseName,
-        string collectionName,
-        MongoDBVectorSearchIndexDefinition definition)
-        : this(connectionString, databaseName, collectionName, definition, logger: null)
-    {
-    }
-
-    /// <summary>
-    /// Creates a manager-owned client from a connection string, with an explicit logger for structured operation
-    /// telemetry. See the collection constructor's remarks on the least-privilege rationale.
-    /// </summary>
-    public MongoDBMemoryIndexManager(
-        string connectionString,
-        string databaseName,
-        string collectionName,
-        MongoDBVectorSearchIndexDefinition definition,
-        ILogger<MongoDBMemoryIndexManager>? logger)
-        : this(connectionString, databaseName, collectionName, definition, clientFactory: null, logger: logger)
-    {
-    }
-
-    /// <summary>
-    /// Test-only seam mirroring <see cref="MongoClientFactory.FromConnectionString"/>'s existing
-    /// <c>clientFactory</c> override. It exists solely so tests can substitute the underlying
-    /// <see cref="IMongoClient"/> and prove that a construction failure occurring after the owned client is
-    /// created (for example resolving the database/collection) still disposes it; it is internal because it is
-    /// not part of the public surface.
-    /// </summary>
-    internal MongoDBMemoryIndexManager(
-        string connectionString,
-        string databaseName,
-        string collectionName,
-        MongoDBVectorSearchIndexDefinition definition,
-        Func<string, IMongoClient>? clientFactory,
-        ILogger<MongoDBMemoryIndexManager>? logger = null)
-        : this(Connect(connectionString, databaseName, collectionName, definition, clientFactory), logger)
-    {
-    }
-
-    private MongoDBMemoryIndexManager(
-        (OwnedResource<IMongoClient> Client, IMongoCollection<BsonDocument> Collection, MongoDBVectorSearchIndexDefinition Definition) connected,
-        ILogger<MongoDBMemoryIndexManager>? logger)
-        : this(connected.Collection, connected.Definition, logger)
-    {
-        _client = connected.Client;
-    }
-
-    /// <summary>Gets whether the manager owns its MongoDB client.</summary>
-    public bool OwnsClient => _client?.OwnsValue is true;
 
     /// <summary>Gets the expected Vector Search index definition this manager validates/ensures against.</summary>
     public MongoDBVectorSearchIndexDefinition Definition { get; }
@@ -436,15 +314,6 @@ public sealed class MongoDBMemoryIndexManager : IAsyncDisposable
             static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
             cancellationToken);
 
-    /// <inheritdoc />
-    public async ValueTask DisposeAsync()
-    {
-        if (_client is not null)
-        {
-            await _client.DisposeAsync().ConfigureAwait(false);
-        }
-    }
-
     private async Task<BsonDocument> RequireIndexAsync(CancellationToken cancellationToken)
     {
         BsonDocument? index = await FindAsync(cancellationToken).ConfigureAwait(false);
@@ -517,61 +386,4 @@ public sealed class MongoDBMemoryIndexManager : IAsyncDisposable
             ? new MongoDBIndexPrivilegeException(
                 $"Not authorized to drop Vector Search index '{Definition.IndexName}'.", exception)
             : new MongoDBPersistenceException("MongoDB Memory index drop failed.", exception);
-
-    private static (OwnedResource<IMongoClient> Client, IMongoCollection<BsonDocument> Collection) ConnectClient(
-        string connectionString,
-        string databaseName,
-        string collectionName,
-        Func<string, IMongoClient>? clientFactory)
-    {
-        string validDatabaseName = RequireText(databaseName, nameof(databaseName));
-        string validCollectionName = RequireText(collectionName, nameof(collectionName));
-        OwnedResource<IMongoClient> client = MongoClientFactory.FromConnectionString(connectionString, clientFactory);
-        try
-        {
-            IMongoCollection<BsonDocument> collection = client.Value
-                .GetDatabase(validDatabaseName)
-                .GetCollection<BsonDocument>(validCollectionName);
-            return (client, collection);
-        }
-        catch
-        {
-            client.DisposeAsync().AsTask().GetAwaiter().GetResult();
-            throw;
-        }
-    }
-
-    /// <summary>
-    /// Validates every constructor argument that does not require a MongoDB client -- including
-    /// <paramref name="definition"/> -- entirely before creating an owned client. If this validated first and a
-    /// chained constructor validated <paramref name="definition"/> afterward instead, a null/invalid
-    /// <paramref name="definition"/> would throw only after <see cref="MongoClientFactory.FromConnectionString"/>
-    /// had already created a client, and since no <see cref="MongoDBMemoryIndexManager"/> instance would ever
-    /// exist to dispose it, that client would leak. Resolving the database/collection can still throw after the
-    /// client exists (a real network-dependent step); <see cref="ConnectClient"/> disposes the client itself in
-    /// that case, since it runs before any instance exists either.
-    /// </summary>
-    private static (OwnedResource<IMongoClient> Client, IMongoCollection<BsonDocument> Collection, MongoDBVectorSearchIndexDefinition Definition) Connect(
-        string connectionString,
-        string databaseName,
-        string collectionName,
-        MongoDBVectorSearchIndexDefinition definition,
-        Func<string, IMongoClient>? clientFactory)
-    {
-        MongoDBVectorSearchIndexDefinition validDefinition =
-            definition ?? throw new ArgumentNullException(nameof(definition));
-        (OwnedResource<IMongoClient> client, IMongoCollection<BsonDocument> collection) =
-            ConnectClient(connectionString, databaseName, collectionName, clientFactory);
-        return (client, collection, validDefinition);
-    }
-
-    private static string RequireText(string value, string name)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            throw new MongoDBConfigurationException($"{name} must not be empty.");
-        }
-
-        return value;
-    }
 }

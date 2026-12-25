@@ -175,11 +175,10 @@ public sealed class PageTests(SupportDatabase database) : SupportStoreTest(datab
     public async Task APageWithoutADatabaseSaysSo()
     {
         using var gone = new MongoClient("mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=200");
-        await using var store = new MongoSupportStore(gone, new WordEmbeddings(), new MongoSupportStoreOptions
+        var store = new MongoSupportStore(gone, new WordEmbeddings(), new MongoSupportStoreOptions
         {
             EmbeddingModel = "words",
             EmbeddingDimensions = 256,
-            CheckpointSigningKey = new byte[32],
         });
         await using BunitContext page = Context(store, new ScriptedModel(), new RefundService(store));
 

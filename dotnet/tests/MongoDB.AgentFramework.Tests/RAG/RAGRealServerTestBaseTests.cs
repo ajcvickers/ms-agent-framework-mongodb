@@ -23,7 +23,7 @@ public sealed class RAGRealServerTestBaseTests : RAGRealServerTestBase
     {
         await SeedAsync(Chunk("c1", "blue is preferred", [0.1f, 0.2f, 0.3f], "tenant-a"));
         await ProvisionAsync(vector: true, search: false);
-        await using MongoDBRAGProvider provider = CreateProvider(new MongoDBRAGProviderOptions
+        MongoDBRAGProvider provider = CreateProvider(new MongoDBRAGProviderOptions
         {
             SearchMode = MongoDBSearchMode.VectorEnn,
             MandatoryFilter = MongoDBRAGFilter.Equal("tenant_id", "tenant-a"),
@@ -41,14 +41,14 @@ public sealed class RAGRealServerTestBaseTests : RAGRealServerTestBase
         await ProvisionAsync(vector: true, search: false);
         var recorder = new CommandRecorder();
         IMongoCollection<BsonDocument> recorded = await RecordedCollectionAsync(recorder);
-        await using MongoDBRAGProvider control = CreateProvider(
+        MongoDBRAGProvider control = CreateProvider(
             new MongoDBRAGProviderOptions
             {
                 SearchMode = MongoDBSearchMode.VectorEnn,
                 MandatoryFilter = MongoDBRAGFilter.Equal("tenant_id", "tenant-a"),
             },
             collection: recorded);
-        await using MongoDBRAGProvider otherTenant = CreateProvider(new MongoDBRAGProviderOptions
+        MongoDBRAGProvider otherTenant = CreateProvider(new MongoDBRAGProviderOptions
         {
             SearchMode = MongoDBSearchMode.VectorEnn,
             MandatoryFilter = MongoDBRAGFilter.Equal("tenant_id", "tenant-b"),

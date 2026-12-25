@@ -1,4 +1,5 @@
 using Microsoft.Agents.AI;
+using MongoDB.AgentFramework.Tests.Infrastructure;
 
 namespace MongoDB.AgentFramework.Tests.History;
 
@@ -34,11 +35,11 @@ public sealed class MongoDBChatHistoryConfigurationTests
     public void OptionsRejectUnsafeLimitsAndDurations()
     {
         Assert.Throws<MongoDBConfigurationException>(
-            () => (ValidOptions() with { MaxMessages = 0 }).Validate());
+            () => (ValidOptions().With(o => o.MaxMessages = 0)).Validate());
         Assert.Throws<MongoDBConfigurationException>(
-            () => (ValidOptions() with { Retention = TimeSpan.Zero }).Validate());
+            () => (ValidOptions().With(o => o.Retention = TimeSpan.Zero)).Validate());
         Assert.Throws<MongoDBConfigurationException>(
-            () => (ValidOptions() with { RetrievalTimeout = TimeSpan.Zero }).Validate());
+            () => (ValidOptions().With(o => o.RetrievalTimeout = TimeSpan.Zero)).Validate());
     }
 
     private static MongoDBChatHistoryProviderOptions ValidOptions() =>

@@ -27,7 +27,7 @@ public sealed class MongoDBChatHistoryResendTests : HistoryRealServerTestBase
     public async Task ATurnSentAgainAddsOnlyItsNewAnswer(string? answerId)
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
         await provider.SaveMessagesAsync(new("session"), [User("question", "u"), Assistant("first", "a")]);
 
         await provider.SaveMessagesAsync(new("session"), [User("question", "u"), Assistant("second", answerId)]);
@@ -42,7 +42,7 @@ public sealed class MongoDBChatHistoryResendTests : HistoryRealServerTestBase
     public async Task AnAgentCanRunTheSameMessageAgain(bool perServiceCall)
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
         var agent = new ChatClientAgent(
             new ScriptedChatClient(
                 new ChatResponse(Assistant("first", "a")),
@@ -69,7 +69,7 @@ public sealed class MongoDBChatHistoryResendTests : HistoryRealServerTestBase
     public async Task AMessageThatIsTwiceInOneBatchIsStoredOnce()
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
 
         await provider.SaveMessagesAsync(new("session"), [User("question", "u"), Assistant("answer"), User("question", "u")]);
 
@@ -81,10 +81,10 @@ public sealed class MongoDBChatHistoryResendTests : HistoryRealServerTestBase
     public async Task AMessageThatAnotherSaveStoresMeanwhileIsNotStoredAgain()
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider other = CreateProvider();
+        MongoDBChatHistoryProvider other = CreateProvider();
         FaultInjector injector = FaultInjector.Over(Collection).OnCall(
             "FindOneAndUpdateAsync", 1, _ => other.SaveMessagesAsync(new("session"), [User("question", "u"), Assistant("first", "a")]));
-        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
+        MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
         await provider.SaveMessagesAsync(new("session"), [User("question", "u"), Assistant("second", "b")]);
 
@@ -103,7 +103,7 @@ public sealed class MongoDBChatHistoryResendTests : HistoryRealServerTestBase
             1,
             args => Collection.InsertManyAsync(
                 args.OfType<IEnumerable<BsonDocument>>().First().Select(static d => d.DeepClone().AsBsonDocument).ToArray()));
-        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
+        MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
         await provider.SaveMessagesAsync(new("session"), [User("question"), Assistant("answer", "a")]);
 
@@ -115,7 +115,7 @@ public sealed class MongoDBChatHistoryResendTests : HistoryRealServerTestBase
     {
         await PrepareAsync();
         FaultInjector injector = FaultInjector.Over(Collection);
-        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
+        MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
         await provider.SaveMessagesAsync(new("session"), [User("question"), Assistant("answer")]);
 
@@ -133,7 +133,7 @@ public sealed class MongoDBChatHistoryResendTests : HistoryRealServerTestBase
             BsonDocument first = args.OfType<IEnumerable<BsonDocument>>().First().First();
             await Collection.InsertOneAsync(first.DeepClone().AsBsonDocument);
         });
-        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
+        MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
         await provider.SaveMessagesAsync(new("session"), [User("question", "u"), Assistant("answer", "a")]);
         await provider.SaveMessagesAsync(new("session"), [User("next")]);
@@ -146,7 +146,7 @@ public sealed class MongoDBChatHistoryResendTests : HistoryRealServerTestBase
     public async Task ARunLeavesNothingInTheSession()
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
         var agent = new ChatClientAgent(
             new ScriptedChatClient(new ChatResponse(Assistant("ok")), new ChatResponse(Assistant("ok"))),
             new ChatClientAgentOptions { ChatHistoryProvider = provider });

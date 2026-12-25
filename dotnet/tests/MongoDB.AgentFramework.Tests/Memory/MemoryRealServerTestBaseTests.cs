@@ -13,7 +13,7 @@ public sealed class MemoryRealServerTestBaseTests : MemoryRealServerTestBase
     [Fact]
     public async Task ProviderStoresAndSearchesAcrossARealIndex()
     {
-        await using MongoDBMemoryProvider provider = CreateProvider();
+        MongoDBMemoryProvider provider = CreateProvider();
         await Collection.InsertOneAsync(new BsonDocument("_id", "seed"));
         await Collection.DeleteOneAsync(Builders<BsonDocument>.Filter.Eq("_id", "seed"));
         await EnsureQueryableIndexAsync(provider);
@@ -31,7 +31,7 @@ public sealed class MemoryRealServerTestBaseTests : MemoryRealServerTestBase
     [Fact]
     public async Task SearchEmptyHelperProvesTheIndexCaughtUpBeforeAssertingEmpty()
     {
-        await using MongoDBMemoryProvider provider = CreateProvider();
+        MongoDBMemoryProvider provider = CreateProvider();
         await Collection.InsertOneAsync(new BsonDocument("_id", "seed"));
         await Collection.DeleteOneAsync(Builders<BsonDocument>.Filter.Eq("_id", "seed"));
         await EnsureQueryableIndexAsync(provider);

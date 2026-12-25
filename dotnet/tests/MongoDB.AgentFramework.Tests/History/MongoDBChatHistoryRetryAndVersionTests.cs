@@ -25,7 +25,7 @@ public sealed class MongoDBChatHistoryRetryAndVersionTests : HistoryRealServerTe
         // The insert reaches the server inside the transaction and then fails; the real server aborts the
         // transaction, so nothing is stored.
         var injector = FaultInjector.Over(Collection).FailAfter("InsertManyAsync", 1, Offline());
-        await using MongoDBChatHistoryProvider failing = CreateProvider(injector.Collection);
+        MongoDBChatHistoryProvider failing = CreateProvider(injector.Collection);
         MongoDBPersistenceException failure = await Assert.ThrowsAsync<MongoDBPersistenceException>(
             () => failing.SaveMessagesAsync(new("session"), LosslessMessageFixtures.Create()));
         Assert.IsType<MongoConnectionException>(failure.InnerException);
@@ -34,7 +34,7 @@ public sealed class MongoDBChatHistoryRetryAndVersionTests : HistoryRealServerTe
 
         // A failed batch is atomic, so nothing was stored; and the
         // retry is ordered after the later batch (commit order).
-        await using MongoDBChatHistoryProvider recreated = CreateProvider();
+        MongoDBChatHistoryProvider recreated = CreateProvider();
         await recreated.SaveMessagesAsync(
             new("session"),
             [new ChatMessage(ChatRole.User, "later") { MessageId = "later" }]);
@@ -54,7 +54,7 @@ public sealed class MongoDBChatHistoryRetryAndVersionTests : HistoryRealServerTe
     public async Task StoredBytesThatNoLongerMatchTheirIdentityAreRejectedAsIncompatibleStoredData(string variant)
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
         ChatMessage first = variant == "text"
             ? new ChatMessage(ChatRole.User, "A") { MessageId = "m" }
             : new ChatMessage(ChatRole.User, "x")
@@ -89,7 +89,7 @@ public sealed class MongoDBChatHistoryRetryAndVersionTests : HistoryRealServerTe
     public async Task JsonNullPayloadIsAMappingFailure()
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
         await provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "t") { MessageId = "m" }]);
         await SetStoredMessageAsync("null");
 
@@ -100,7 +100,7 @@ public sealed class MongoDBChatHistoryRetryAndVersionTests : HistoryRealServerTe
     public async Task SavingOverAVersionTwoDocumentWithTheSameIdIsRejected()
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
         var message = new ChatMessage(ChatRole.User, "t") { MessageId = "m" };
         await provider.SaveMessagesAsync(new("session"), [message]);
         await UpdateStoredMessageAsync(Builders<BsonDocument>.Update.Set("schema_version", 2));
@@ -120,7 +120,7 @@ public sealed class MongoDBChatHistoryRetryAndVersionTests : HistoryRealServerTe
     public async Task NonObjectOrTruncatedPayloadIsAMappingFailure(string json)
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
         await provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "t") { MessageId = "m" }]);
         await SetStoredMessageAsync(json);
 
@@ -131,7 +131,7 @@ public sealed class MongoDBChatHistoryRetryAndVersionTests : HistoryRealServerTe
     public async Task LoadedMessagesCanBeSavedAgainWithTheSameIdsWithoutConflict()
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
         await provider.SaveMessagesAsync(new("session"), LosslessMessageFixtures.Create());
 
         IReadOnlyList<ChatMessage> loaded = await provider.GetMessagesAsync(new("session"));
@@ -145,7 +145,7 @@ public sealed class MongoDBChatHistoryRetryAndVersionTests : HistoryRealServerTe
     public async Task ClearRemovesVersionTwoDocumentsAndTheSessionWorksAgain()
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
         await provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "old") { MessageId = "old" }]);
         await UpdateStoredMessageAsync(Builders<BsonDocument>.Update
             .Set("schema_version", 2)

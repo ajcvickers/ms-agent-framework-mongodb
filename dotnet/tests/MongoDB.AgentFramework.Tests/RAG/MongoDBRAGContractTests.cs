@@ -62,7 +62,7 @@ public sealed class MongoDBRAGContractTests : RAGRealServerTestBase
         var recorder = new CommandRecorder();
         IMongoCollection<BsonDocument> recorded = await RecordedCollectionAsync(recorder);
         var options = new MongoDBRAGProviderOptions { SearchMode = mode, MandatoryFilter = filter };
-        await using MongoDBRAGProvider provider = mode == MongoDBSearchMode.FullText
+        MongoDBRAGProvider provider = mode == MongoDBSearchMode.FullText
             ? CreateFullTextProvider(options, recorded)
             : CreateProvider(options, collection: recorded);
 

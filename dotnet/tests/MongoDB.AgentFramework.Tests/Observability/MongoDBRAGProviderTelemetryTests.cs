@@ -46,11 +46,11 @@ public sealed class MongoDBRAGProviderTelemetryTests : RAGRealServerTestBase
         await SeedAsync(Chunk("c1"));
         await ProvisionAsync(vector: true, search: false);
         var options = new MongoDBRAGProviderOptions { SearchMode = MongoDBSearchMode.VectorAnn, NumCandidates = 50 };
-        await using MongoDBRAGProvider settle = CreateProvider(options);
+        MongoDBRAGProvider settle = CreateProvider(options);
         await RAGSearchHelpers.SearchUntilCountAsync(settle, "query", 1, Deadline);
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        await using MongoDBRAGProvider provider = CreateProvider(options);
+        MongoDBRAGProvider provider = CreateProvider(options);
 
         IReadOnlyList<MongoDBRAGResult> results = await provider.SearchAsync("query");
 
@@ -75,11 +75,11 @@ public sealed class MongoDBRAGProviderTelemetryTests : RAGRealServerTestBase
         await SeedAsync(Chunk("c1"));
         await ProvisionAsync(vector: false, search: true);
         MongoDBRAGProviderOptions options = FullTextOptions();
-        await using MongoDBRAGProvider control = CreateFullTextProvider(options);
+        MongoDBRAGProvider control = CreateFullTextProvider(options);
         await RAGSearchHelpers.SearchUntilCountAsync(control, "blue widgets", 1, Deadline);
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        await using MongoDBRAGProvider provider = CreateFullTextProvider(options);
+        MongoDBRAGProvider provider = CreateFullTextProvider(options);
 
         IReadOnlyList<MongoDBRAGResult> results = await provider.SearchAsync("zzzunmatched");
 
@@ -104,11 +104,11 @@ public sealed class MongoDBRAGProviderTelemetryTests : RAGRealServerTestBase
             SearchMode = MongoDBSearchMode.HybridRrf,
             MandatoryFilter = MongoDBRAGFilter.Equal("tenant_id", "tenant-a"),
         };
-        await using MongoDBRAGProvider settle = CreateProvider(options);
+        MongoDBRAGProvider settle = CreateProvider(options);
         await RAGSearchHelpers.SearchUntilCountAsync(settle, "blue widgets", 1, Deadline);
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        await using MongoDBRAGProvider provider = CreateProvider(options);
+        MongoDBRAGProvider provider = CreateProvider(options);
 
         await provider.SearchAsync("blue widgets");
 
@@ -127,7 +127,7 @@ public sealed class MongoDBRAGProviderTelemetryTests : RAGRealServerTestBase
         var logger = new RecordingLogger<MongoDBRAGProvider>();
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        await using MongoDBRAGProvider provider = CreateProvider(collection: injector.Collection, logger: logger);
+        MongoDBRAGProvider provider = CreateProvider(collection: injector.Collection, logger: logger);
 
         MongoDBRetrievalException exception = await Assert.ThrowsAsync<MongoDBRetrievalException>(
             () => provider.SearchAsync("query"));
@@ -161,7 +161,7 @@ public sealed class MongoDBRAGProviderTelemetryTests : RAGRealServerTestBase
         var injector = FaultInjector.Over(Collection).Hang(Aggregate, 1);
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        await using MongoDBRAGProvider provider = CreateProvider(collection: injector.Collection);
+        MongoDBRAGProvider provider = CreateProvider(collection: injector.Collection);
         using var cts = new CancellationTokenSource();
 
         // The caller cancels while the search is parked in the hung aggregate call.
@@ -195,7 +195,7 @@ public sealed class MongoDBRAGProviderTelemetryTests : RAGRealServerTestBase
         };
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        await using MongoDBRAGProvider provider = CreateProvider(options, collection: injector.Collection, clock: clock);
+        MongoDBRAGProvider provider = CreateProvider(options, collection: injector.Collection, clock: clock);
 
         Task<IReadOnlyList<MongoDBRAGResult>> search = provider.SearchAsync("query");
         // The clock moves only once the search sits in the held aggregate call, with its deadline timer registered.
@@ -221,7 +221,7 @@ public sealed class MongoDBRAGProviderTelemetryTests : RAGRealServerTestBase
         await ProvisionAsync(vector: false, search: true);
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
-        await using MongoDBRAGProvider provider = CreateFullTextProvider(FullTextOptions());
+        MongoDBRAGProvider provider = CreateFullTextProvider(FullTextOptions());
 
         await provider.ValidateSearchIndexAsync();
 
@@ -259,7 +259,6 @@ public sealed class MongoDBRAGProviderEmbeddingTelemetryTests
         var provider = new MongoDBRAGProvider(
             injector.Collection,
             embeddings,
-            3,
             new MongoDBRAGProviderOptions { SearchMode = MongoDBSearchMode.VectorAnn, RetrievalTimeout = retrievalTimeout });
         if (clock is not null)
         {
@@ -277,7 +276,6 @@ public sealed class MongoDBRAGProviderEmbeddingTelemetryTests
         using var cancel = new CancellationTokenSource();
         (MongoDBRAGProvider provider, FaultInjector injector) =
             CreateProvider(new MongoDB.AgentFramework.Tests.RAG.RecordingEmbeddingGenerator { Cancel = cancel });
-        await using MongoDBRAGProvider _ = provider;
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => provider.SearchAsync("query", cancel.Token));
 
@@ -296,7 +294,6 @@ public sealed class MongoDBRAGProviderEmbeddingTelemetryTests
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
         (MongoDBRAGProvider provider, FaultInjector injector) = CreateProvider(embeddings, timeout, clock);
-        await using MongoDBRAGProvider _ = provider;
 
         Task<IReadOnlyList<MongoDBRAGResult>> search = provider.SearchAsync("query");
         // No real server call is in flight in the embedding phase, so the clock may move once the embedder sits in its delay.

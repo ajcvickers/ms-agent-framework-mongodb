@@ -18,7 +18,7 @@ public sealed class MongoDBChatHistoryReemittedIdTests : HistoryRealServerTestBa
     public async Task SameIdWithDifferentContentIsAppendedAsANewMessage()
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
 
         await provider.SaveMessagesAsync(new("session"), [Assistant("first", "msg-1")]);
         await provider.SaveMessagesAsync(new("session"), [Assistant("second", "msg-1")]);
@@ -36,7 +36,7 @@ public sealed class MongoDBChatHistoryReemittedIdTests : HistoryRealServerTestBa
     public async Task SameIdAndSameContentIsAnIdempotentRetry()
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
         ChatMessage[] batch = [Assistant("first", "msg-1"), new ChatMessage(ChatRole.User, "u") { MessageId = "u-1" }];
 
         await provider.SaveMessagesAsync(new("session"), batch);
@@ -49,7 +49,7 @@ public sealed class MongoDBChatHistoryReemittedIdTests : HistoryRealServerTestBa
     public async Task TheStableIdIsTheMessageIdAndAHashOfThePayload()
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
         ChatMessage message = Assistant("first", "msg-1");
 
         await provider.SaveMessagesAsync(new("session"), [message]);
@@ -66,7 +66,7 @@ public sealed class MongoDBChatHistoryReemittedIdTests : HistoryRealServerTestBa
     public async Task SameIdWithDifferentContentInOneBatchSavesBothInOrder()
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
 
         await provider.SaveMessagesAsync(
             new("session"), [Assistant("request", "msg-1"), Assistant("call", "msg-1")]);

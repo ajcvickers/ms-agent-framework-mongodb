@@ -18,8 +18,8 @@ public sealed class MongoDBChatHistoryClearAndRepairBranchTests : HistoryRealSer
     public async Task AClearWhoseDeleteIsNotAcknowledgedFailsInsteadOfReportingSuccess()
     {
         await PrepareAsync();
-        await using (MongoDBChatHistoryProvider setup = CreateProvider())
         {
+            MongoDBChatHistoryProvider setup = CreateProvider();
             await setup.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "x") { MessageId = "x" }]);
         }
 
@@ -29,7 +29,7 @@ public sealed class MongoDBChatHistoryClearAndRepairBranchTests : HistoryRealSer
         // delete and reports it unacknowledged.
         var injector = FaultInjector.Over(RecordingCollection(recording))
             .ReplaceResult<DeleteResult>("DeleteManyAsync", 1, _ => DeleteResult.Unacknowledged.Instance);
-        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
+        MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
         MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(
             () => provider.ClearMessagesAsync(new("session")));
@@ -56,8 +56,8 @@ public sealed class MongoDBChatHistoryClearAndRepairBranchTests : HistoryRealSer
     public async Task ASequenceIndexDuplicateReportedAsACommandOrWriteExceptionStillTriggersTheRepairAndOneRetry(string shape)
     {
         await PrepareAsync();
-        await using (MongoDBChatHistoryProvider setup = CreateProvider())
         {
+            MongoDBChatHistoryProvider setup = CreateProvider();
             await setup.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
         }
 
@@ -68,7 +68,7 @@ public sealed class MongoDBChatHistoryClearAndRepairBranchTests : HistoryRealSer
         var injector = FaultInjector.Over(RecordingCollection(recording))
             .FailBefore("InsertManyAsync", 1, duplicate)
             .FailBefore("InsertManyAsync", 2, duplicate);
-        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
+        MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
         MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(
             () => provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "b") { MessageId = "b" }]));
@@ -137,8 +137,8 @@ public sealed class MongoDBChatHistoryCancelAbortTests : HistoryRealServerTestBa
     public async Task ACancelledTransactionIsAbortedNotCommitted(string operation, string when)
     {
         await PrepareAsync();
-        await using (MongoDBChatHistoryProvider seed = CreateProvider())
         {
+            MongoDBChatHistoryProvider seed = CreateProvider();
             await seed.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "seed") { MessageId = "seed" }]);
         }
 
@@ -175,7 +175,7 @@ public sealed class MongoDBChatHistoryCancelAbortTests : HistoryRealServerTestBa
                 break;
         }
 
-        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
+        MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => operation == "save"
@@ -204,8 +204,8 @@ public sealed class MongoDBChatHistoryCancelAbortTests : HistoryRealServerTestBa
     public async Task ACancelledTransactionWhoseOwnAbortFailsStillSurfacesAsCancellation(string operation)
     {
         await PrepareAsync();
-        await using (MongoDBChatHistoryProvider seed = CreateProvider())
         {
+            MongoDBChatHistoryProvider seed = CreateProvider();
             await seed.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "seed") { MessageId = "seed" }]);
         }
 
@@ -233,7 +233,7 @@ public sealed class MongoDBChatHistoryCancelAbortTests : HistoryRealServerTestBa
             expectedCalls = ["FindAsync", "DeleteOneAsync", "DeleteManyAsync"];
         }
 
-        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
+        MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
         var session = new MongoDBChatHistoryTransactionEdgeCaseTests.EdgeCaseSession("session");
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(

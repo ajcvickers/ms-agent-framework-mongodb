@@ -56,7 +56,7 @@ public sealed class MongoDBMemoryScopeTests
         FaultInjector injector = FaultInjector.Over(LazyCollection.Create());
         var embeddings = new RecordingEmbeddingGenerator();
         var provider = new MongoDBMemoryProvider(
-            injector.Collection, embeddings, 3, new MongoDBMemoryProviderOptions { ApplicationId = "app" });
+            injector.Collection, embeddings, new MongoDBMemoryProviderOptions { ApplicationId = "app" });
 
         MongoDBConfigurationException direct = await Assert.ThrowsAsync<MongoDBConfigurationException>(
             () => provider.StoreAsync([new ChatMessage(ChatRole.User, "blue")], scope));

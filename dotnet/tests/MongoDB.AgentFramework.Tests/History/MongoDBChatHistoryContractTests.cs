@@ -24,7 +24,7 @@ public sealed class MongoDBChatHistoryContractTests : HistoryRealServerTestBase
             scope.GetProperty("user_id").GetString(),
             scope.GetProperty("tenant_id").GetString());
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider(
+        MongoDBChatHistoryProvider provider = CreateProvider(
             options: new MongoDBChatHistoryProviderOptions
             {
                 ApplicationId = scope.GetProperty("application_id").GetString()!,

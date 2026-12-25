@@ -25,7 +25,6 @@ public sealed class MongoDBRAGProviderOfflineTests
         new(
             LazyCollection.Create(),
             embeddings ?? new RecordingEmbeddingGenerator(),
-            3,
             new MongoDBRAGProviderOptions { SearchMode = MongoDBSearchMode.VectorAnn });
 
     [Fact]
@@ -83,7 +82,6 @@ public sealed class MongoDBRAGProviderOfflineTests
         var provider = new MongoDBRAGProvider(
             injector.Collection,
             embeddings,
-            3,
             new MongoDBRAGProviderOptions
             {
                 SearchMode = MongoDBSearchMode.VectorAnn,
@@ -102,7 +100,6 @@ public sealed class MongoDBRAGProviderOfflineTests
     {
         var embeddings = new RecordingEmbeddingGenerator { Delay = TimeSpan.FromSeconds(5) };
         (MongoDBRAGProvider provider, FaultInjector injector) = CreateProviderOverInjector(embeddings);
-        await using MongoDBRAGProvider _ = provider;
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
 
@@ -126,7 +123,6 @@ public sealed class MongoDBRAGProviderOfflineTests
         using var cancel = new CancellationTokenSource();
         var embeddings = new RecordingEmbeddingGenerator { Cancel = cancel };
         (MongoDBRAGProvider provider, FaultInjector injector) = CreateProviderOverInjector(embeddings);
-        await using MongoDBRAGProvider _ = provider;
 
         Exception exception = await Assert.ThrowsAnyAsync<Exception>(() => provider.SearchAsync("query", cancel.Token));
 
@@ -142,7 +138,6 @@ public sealed class MongoDBRAGProviderOfflineTests
     {
         var embeddings = new RecordingEmbeddingGenerator { FailWith = new TaskCanceledException("timed out", new TimeoutException()) };
         (MongoDBRAGProvider provider, FaultInjector injector) = CreateProviderOverInjector(embeddings);
-        await using MongoDBRAGProvider _ = provider;
 
         MongoDBEmbeddingException exception =
             await Assert.ThrowsAsync<MongoDBEmbeddingException>(() => provider.SearchAsync("query"));
@@ -161,7 +156,6 @@ public sealed class MongoDBRAGProviderOfflineTests
         var timeout = TimeSpan.FromSeconds(30);
         (MongoDBRAGProvider provider, FaultInjector injector) =
             CreateProviderOverInjector(embeddings, timeout, clock);
-        await using MongoDBRAGProvider _ = provider;
 
         Task<IReadOnlyList<MongoDBRAGResult>> search = provider.SearchAsync("query");
         await WaitForTimerAsync(clock, TimeSpan.FromMinutes(5));
@@ -182,7 +176,6 @@ public sealed class MongoDBRAGProviderOfflineTests
         // The embedder waits on the real clock for 5 minutes; only the caller's token reaching GenerateAsync can end it.
         var embeddings = new RecordingEmbeddingGenerator { Delay = TimeSpan.FromMinutes(5) };
         (MongoDBRAGProvider provider, FaultInjector injector) = CreateProviderOverInjector(embeddings);
-        await using MongoDBRAGProvider _ = provider;
         using var cancellation = new CancellationTokenSource();
 
         Task<IReadOnlyList<MongoDBRAGResult>> search = provider.SearchAsync("query", cancellation.Token);
@@ -211,7 +204,7 @@ public sealed class MongoDBRAGProviderOfflineTests
     [InlineData(MongoDBSearchMode.HybridRrf)]
     public async Task AnUnreachableServerIsARetrievalFailureAndTheAgentRunGoesOnWithoutContext(MongoDBSearchMode mode)
     {
-        await using MongoDBRAGProvider provider = CreateProvider(LazyCollection.Create(), mode);
+        MongoDBRAGProvider provider = CreateProvider(LazyCollection.Create(), mode);
 
         MongoDBRetrievalException failure = await Assert.ThrowsAsync<MongoDBRetrievalException>(() => provider.SearchAsync("query"));
 
@@ -227,7 +220,7 @@ public sealed class MongoDBRAGProviderOfflineTests
         FaultInjector injector = FaultInjector.Over(LazyCollection.Create())
             .FailBefore("Database.RunCommandAsync", 1, offline)
             .FailBefore("Database.RunCommandAsync", 2, offline);
-        await using MongoDBRAGProvider provider = CreateProvider(injector.Collection, MongoDBSearchMode.HybridRrf);
+        MongoDBRAGProvider provider = CreateProvider(injector.Collection, MongoDBSearchMode.HybridRrf);
 
         MongoDBRetrievalException failure = await Assert.ThrowsAsync<MongoDBRetrievalException>(() => provider.SearchAsync("query"));
 
@@ -236,7 +229,7 @@ public sealed class MongoDBRAGProviderOfflineTests
     }
 
     private static MongoDBRAGProvider CreateProvider(IMongoCollection<BsonDocument> collection, MongoDBSearchMode mode) =>
-        new(collection, new RecordingEmbeddingGenerator(), 3, new MongoDBRAGProviderOptions { SearchMode = mode });
+        new(collection, new RecordingEmbeddingGenerator(), new MongoDBRAGProviderOptions { SearchMode = mode });
 
     private static async Task AssertSuppliesNothingAsync(MongoDBRAGProvider provider)
     {

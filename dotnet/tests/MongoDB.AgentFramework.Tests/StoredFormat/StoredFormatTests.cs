@@ -36,7 +36,7 @@ public sealed class StoredFormatTests : IAsyncLifetime
     [Fact]
     public async Task HistoryWritesTheStoredFormat()
     {
-        await using MongoDBChatHistoryProvider provider = History();
+        MongoDBChatHistoryProvider provider = History();
 
         await provider.SaveMessagesAsync(Identity, [Call(), Answer()]);
 
@@ -60,7 +60,7 @@ public sealed class StoredFormatTests : IAsyncLifetime
     public async Task HistoryContinuesAStoredSession()
     {
         await InsertAsync("history-message", "history-message-without-id", "history-counter");
-        await using MongoDBChatHistoryProvider provider = History();
+        MongoDBChatHistoryProvider provider = History();
 
         IReadOnlyList<ChatMessage> messages = await provider.GetMessagesAsync(Identity);
 
@@ -190,7 +190,7 @@ public sealed class StoredFormatTests : IAsyncLifetime
             {
                 ApplicationId = "app",
                 AgentId = "agent",
-                DefaultExpiration = TimeSpan.FromDays(1),
+                Retention = TimeSpan.FromDays(1),
             });
 
     private MongoDBCheckpointStore Checkpoints() =>
@@ -200,8 +200,7 @@ public sealed class StoredFormatTests : IAsyncLifetime
             {
                 TenantId = "tenant",
                 WorkflowId = "workflow",
-                DefaultExpiration = TimeSpan.FromDays(1),
-                ContinuationTokenSigningKey = CheckpointStoreTestSigningKey.Bytes,
+                Retention = TimeSpan.FromDays(1),
             });
 
     private Task InsertAsync(params string[] names) =>

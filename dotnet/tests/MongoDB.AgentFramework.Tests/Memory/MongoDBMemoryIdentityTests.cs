@@ -19,7 +19,7 @@ public sealed class MongoDBMemoryIdentityTests : MemoryRealServerTestBase
     [Fact]
     public async Task OneProviderRecallsAUsersOtherConversationsAndNobodyElses()
     {
-        await using MongoDBMemoryProvider provider = await CreateIndexedProviderAsync();
+        MongoDBMemoryProvider provider = await CreateIndexedProviderAsync();
         await RememberAsync(provider, new("first", "user-a", "tenant"), "blue mine earlier");
         await RememberAsync(provider, new("now", "user-a", "tenant"), "blue mine now");
         await RememberAsync(provider, new("first", "user-b", "tenant"), "blue other user");
@@ -46,9 +46,9 @@ public sealed class MongoDBMemoryIdentityTests : MemoryRealServerTestBase
     [Fact]
     public async Task AnAgentIdKeepsOneAgentsMemoriesFromAnother()
     {
-        await using MongoDBMemoryProvider sales = await CreateIndexedProviderAsync("sales");
-        await using MongoDBMemoryProvider support = CreateProvider(options: Options("support"));
-        await using MongoDBMemoryProvider shared = CreateProvider(options: Options(agentId: null));
+        MongoDBMemoryProvider sales = await CreateIndexedProviderAsync("sales");
+        MongoDBMemoryProvider support = CreateProvider(options: Options("support"));
+        MongoDBMemoryProvider shared = CreateProvider(options: Options(agentId: null));
         await RememberAsync(sales, new("first", "user"), "blue sales");
         await RememberAsync(support, new("first", "user"), "blue support");
         await RememberAsync(shared, new("first", "user"), "blue shared");

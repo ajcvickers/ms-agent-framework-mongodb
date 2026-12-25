@@ -307,7 +307,7 @@ public sealed class MongoDBAgentSessionStoreTelemetryTests : IAsyncLifetime
         new(
             collection ?? _db.Collection(CollectionName),
             new MongoDBAgentSessionStoreOptions { ApplicationId = "app", AgentId = "agent" },
-            logger);
+            logger: logger);
 
     private static MongoConnectionException OfflineException(string message) =>
         new(

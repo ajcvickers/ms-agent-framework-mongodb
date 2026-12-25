@@ -12,7 +12,7 @@ public sealed class MongoDBMemoryConcurrentStoreTests : MemoryRealServerTestBase
     {
         const int Users = 8;
         const int Batches = 10;
-        await using MongoDBMemoryProvider provider = CreateProvider();
+        MongoDBMemoryProvider provider = CreateProvider();
 
         await Task.WhenAll(Enumerable.Range(0, Users).Select(user => Task.Run(async () =>
         {

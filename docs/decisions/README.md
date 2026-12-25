@@ -19,7 +19,7 @@ says otherwise.
 | [0002](0002-separate-memory-history-rag-and-persistence.md) | Separate Memory, Chat History, RAG, and persistence | Proposed |
 | [0003](0003-integrate-through-public-agent-framework-contracts.md) | Integrate through public Agent Framework contracts | Proposed |
 | [0004](0004-publish-independent-language-packages.md) | Publish independent language packages | Proposed |
-| [0005](0005-fix-resource-ownership-at-construction.md) | Fix resource ownership at construction | Proposed |
+| [0005](0005-fix-resource-ownership-at-construction.md) | Fix resource ownership at construction | Proposed (superseded for .NET by 0024; stands for Python) |
 | [0006](0006-make-index-provisioning-explicit.md) | Make index provisioning explicit | Proposed |
 | [0007](0007-use-typed-filters-and-native-search-pipelines.md) | Use typed filters and native search pipelines | Proposed |
 | [0008](0008-store-versioned-exact-history-with-atomic-ordering.md) | Store versioned exact history with atomic ordering | Proposed (revised for .NET by R-032, L-037, ADR 0020 and ADR 0023; stands for Python) |
@@ -38,6 +38,7 @@ says otherwise.
 | [0021](0021-give-agents-rag-through-text-search-provider.md) | Give agents RAG through the framework's TextSearchProvider | Proposed (.NET only) |
 | [0022](0022-be-the-frameworks-session-store.md) | Be the framework's session store | Proposed (.NET only) |
 | [0023](0023-give-stored-ids-and-versions-one-rule.md) | Give stored ids and versions one rule | Proposed (.NET only) |
+| [0024](0024-create-everything-from-a-database-and-own-nothing.md) | Create everything from a database, and own nothing | Proposed (.NET only) |
 
 External release prerequisites are tracked in the [resolved implementation decisions](../spec/project/scope.md#resolved-implementation-decisions) and Foundation gate.
 

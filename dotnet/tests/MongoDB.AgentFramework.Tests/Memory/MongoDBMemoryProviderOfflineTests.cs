@@ -34,7 +34,6 @@ public sealed class MongoDBMemoryProviderOfflineTests
     private static (MongoDBMemoryProvider Provider, FaultInjector Injector, RecordingEmbeddingGenerator Embeddings) Create(
         Action<FaultInjector>? rules = null,
         MongoDBMemoryProviderOptions? options = null,
-        int dimensions = 3,
         TimeProvider? clock = null,
         RecordingEmbeddingGenerator? embeddings = null)
     {
@@ -50,7 +49,6 @@ public sealed class MongoDBMemoryProviderOfflineTests
         var provider = new MongoDBMemoryProvider(
             injector.Collection,
             embeddings,
-            dimensions,
             options);
         if (clock is not null)
         {
@@ -164,7 +162,8 @@ public sealed class MongoDBMemoryProviderOfflineTests
     public async Task StoreRejectsAVectorOfTheWrongSize()
     {
         // The provider expects four dimensions; the generator answers with three.
-        (MongoDBMemoryProvider provider, FaultInjector injector, _) = Create(dimensions: 4);
+        (MongoDBMemoryProvider provider, FaultInjector injector, _) = Create(
+            options: new MongoDBMemoryProviderOptions { VectorDimensions = 4, NumCandidates = 10 });
 
         MongoDBEmbeddingException exception = await Assert.ThrowsAsync<MongoDBEmbeddingException>(
             () => provider.StoreAsync([new ChatMessage(ChatRole.User, "one")], Scope));

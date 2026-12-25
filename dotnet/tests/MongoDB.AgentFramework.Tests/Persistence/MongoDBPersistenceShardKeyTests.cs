@@ -59,7 +59,6 @@ public sealed class MongoDBPersistenceShardKeyTests : IAsyncLifetime
             new MongoDBCheckpointStoreOptions
             {
                 WorkflowId = "workflow",
-                ContinuationTokenSigningKey = CheckpointStoreTestSigningKey.Bytes,
             });
         JsonElement payload = JsonDocument.Parse("""{"step":1}""").RootElement;
 

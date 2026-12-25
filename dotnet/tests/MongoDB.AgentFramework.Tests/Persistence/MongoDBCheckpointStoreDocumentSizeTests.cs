@@ -123,8 +123,7 @@ public sealed class MongoDBCheckpointStoreDocumentSizeTests : IAsyncLifetime
             new MongoDBCheckpointStoreOptions
             {
                 WorkflowId = "workflow",
-                DefaultExpiration = TimeSpan.FromDays(1),
-                ContinuationTokenSigningKey = CheckpointStoreTestSigningKey.Bytes,
+                Retention = TimeSpan.FromDays(1),
             });
 
     private async Task<long> StoredSizeAsync(string sessionId) =>

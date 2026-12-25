@@ -23,7 +23,6 @@ public sealed class MongoDBCheckpointStoreCancellationTelemetryTests
             new MongoDBCheckpointStoreOptions
             {
                 WorkflowId = "workflow",
-                ContinuationTokenSigningKey = CheckpointStoreTestSigningKey.Bytes,
             });
         using var cts = new CancellationTokenSource();
         cts.Cancel();

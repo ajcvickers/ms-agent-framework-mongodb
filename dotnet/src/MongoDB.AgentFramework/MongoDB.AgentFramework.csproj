@@ -16,20 +16,6 @@
     <PackageOutputPath>$(MSBuildThisFileDirectory)../../artifacts/packages</PackageOutputPath>
   </PropertyGroup>
 
-  <!--
-    RS0026 ("do not add multiple overloads with optional parameters") and RS0027 ("an API with optional parameters
-    should have the most parameters among its overload family") are disabled project-wide. This library deliberately
-    extends several types' constructor arity by adding a *sibling* overload with a required trailing ILogger<T>
-    parameter rather than widening an existing constructor (default argument values resolve at the caller's compile
-    time, so widening breaks already-compiled callers). Suppressed here rather than in src/.editorconfig so it holds
-    when the project is built through a symlinked path. See
-    tests/MongoDB.AgentFramework.Tests/ApiCompatibility/PublicConstructorBaselineTests.cs and
-    docs/development/observability-security/dotnet-telemetry.md.
-  -->
-  <PropertyGroup>
-    <NoWarn>$(NoWarn);RS0026;RS0027</NoWarn>
-  </PropertyGroup>
-
   <!-- net472 shims for compiler attributes and BCL members that modern .NET has in-box (../../eng/LegacySupport.props, ../LegacySupport/). -->
   <PropertyGroup>
     <InjectCallerAttributesOnLegacy>true</InjectCallerAttributesOnLegacy>

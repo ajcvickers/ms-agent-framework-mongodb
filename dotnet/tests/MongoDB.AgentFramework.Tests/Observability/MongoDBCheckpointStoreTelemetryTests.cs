@@ -306,10 +306,9 @@ public sealed class MongoDBCheckpointStoreTelemetryTests : IAsyncLifetime
             new MongoDBCheckpointStoreOptions
             {
                 WorkflowId = "workflow",
-                ContinuationTokenSigningKey = CheckpointStoreTestSigningKey.Bytes,
                 PersistenceTimeout = persistenceTimeout,
             },
-            logger);
+            logger: logger);
 
     // The secret is both the exception's message and the server's errmsg, so a leak of either is caught.
     private static MongoCommandException OfflineException(string message) =>

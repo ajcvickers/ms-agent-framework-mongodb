@@ -7,13 +7,9 @@ var mongo = builder.AddContainer("mongodb", "mongodb/mongodb-atlas-local", "9.0.
     .WithLifetime(ContainerLifetime.Persistent);
 var endpoint = mongo.GetEndpoint("tcp");
 
-var signingKey = builder.AddParameter(
-    "checkpoint-signing-key", new GenerateParameterDefault { MinLength = 48 }, secret: true, persist: true);
-
 builder.AddDotnetProject("web", "../Web/CustomerSupport.Web.csproj")
     .WithEnvironment("ConnectionStrings__mongodb", ReferenceExpression.Create(
         $"mongodb://{endpoint.Property(EndpointProperty.HostAndPort)}/?directConnection=true"))
-    .WithEnvironment("Checkpoints__SigningKey", signingKey)
     .WithExternalHttpEndpoints()
     .WaitFor(mongo);
 

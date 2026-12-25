@@ -1,3 +1,5 @@
+using Microsoft.Extensions.AI;
+
 namespace MongoDB.AgentFramework.Internal;
 
 internal static class EmbeddingValidator
@@ -12,6 +14,14 @@ internal static class EmbeddingValidator
 
         return dimensions;
     }
+
+    /// <summary>The configured number of dimensions, or the one the generator reports.</summary>
+    public static int ResolveDimensions(int? configured, IEmbeddingGenerator<string, Embedding<float>> generator) =>
+        ValidateDimensions(
+            configured ??
+            (generator.GetService(typeof(EmbeddingGeneratorMetadata)) as EmbeddingGeneratorMetadata)?.DefaultModelDimensions ??
+            throw new MongoDBConfigurationException(
+                "Set VectorDimensions: the embedding generator does not report how many dimensions its embeddings have."));
 
     public static IReadOnlyList<ReadOnlyMemory<float>> Normalize(
         IEnumerable<ReadOnlyMemory<float>> embeddings,

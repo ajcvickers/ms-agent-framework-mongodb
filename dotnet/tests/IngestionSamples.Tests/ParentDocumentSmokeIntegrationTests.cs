@@ -57,7 +57,7 @@ public sealed class ParentDocumentSmokeIntegrationTests : IAsyncLifetime
             vectorDimensions: 3,
             similarity: "cosine",
             filterFieldPaths: [ChunkRecord.TenantIdFieldName, ChunkRecord.RecordTypeFieldName]);
-        await using var indexManager = new MongoDBRAGIndexManager(collection, vectorDefinition);
+        var indexManager = new MongoDBRAGIndexManager(collection.Database, collection.CollectionNamespace.CollectionName, vectorDefinition);
 
         var store = new MongoChunkStore(collection);
         var pipeline = new ParentDocumentIngestionPipeline(
@@ -93,22 +93,21 @@ public sealed class ParentDocumentSmokeIntegrationTests : IAsyncLifetime
 
                 var searchOptions = new MongoDBRAGProviderOptions
                 {
+                    CollectionName = collectionName,
+                    VectorDimensions = 3,
                     SearchMode = MongoDBSearchMode.VectorAnn,
                     VectorIndexName = vectorIndexName,
-                    TopK = 5,
+                    MaxResults = 5,
                     MetadataFieldNames = [ChunkRecord.ParentIdFieldName],
                     MandatoryFilter = MongoDBRAGFilter.And(
                         MongoDBRAGFilter.Equal(ChunkRecord.TenantIdFieldName, tenantId),
                         MongoDBRAGFilter.Equal(ChunkRecord.RecordTypeFieldName, ChunkRecord.ChildRecordType)),
                 };
-                await using var ragProvider = new MongoDBRAGProvider(
-                    _client,
-                    databaseName,
-                    collectionName,
+                var ragProvider = new MongoDBRAGProvider(
+                    _client.GetDatabase(databaseName),
                     new FixedVectorEmbeddingGenerator(),
-                    vectorDimensions: 3,
                     searchOptions);
-                await using var childSearcher = new MongoDBRAGChildChunkSearcher(ragProvider);
+                var childSearcher = new MongoDBRAGChildChunkSearcher(ragProvider);
                 var parentLookup = new MongoParentLookup(collection);
                 var retriever = new ParentDocumentRetriever(childSearcher, parentLookup, tenantId);
 

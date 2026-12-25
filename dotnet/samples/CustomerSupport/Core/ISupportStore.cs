@@ -9,7 +9,7 @@ namespace CustomerSupport;
 /// Everything the app keeps in a database. Each store (MongoDB, Postgres) implements this once, so the agent, the refund
 /// workflow and the UI are the same code whichever one is configured.
 /// </summary>
-public interface ISupportStore : IAsyncDisposable
+public interface ISupportStore
 {
     /// <summary>Creates collections or tables and indexes, and loads the demo data. Safe to run on every start.</summary>
     Task InitializeAsync(CancellationToken cancellationToken = default);

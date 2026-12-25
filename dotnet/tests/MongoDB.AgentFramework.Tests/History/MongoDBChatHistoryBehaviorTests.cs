@@ -23,7 +23,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
     public async Task MessagesRoundTripLosslesslyInDeterministicOrder()
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
         var messages = new[]
         {
             new ChatMessage(
@@ -84,7 +84,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
     public async Task PublicFrameworkContentTypesRemainGroupedAndPolymorphic()
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
         var approvedCall = new FunctionCallContent("approval-call", "remove", null);
         AIContent[] contents =
         [
@@ -129,9 +129,9 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
         await PrepareAsync();
         var recorder = new CommandRecorder { DatabaseName = Db.Name };
         using MongoClient recording = RecordingClients.Create(MongoTestEnvironment.Uri, recorder);
-        await using MongoDBChatHistoryProvider provider = CreateProvider(
+        MongoDBChatHistoryProvider provider = CreateProvider(
             RecordingCollection(recording),
-            Options() with { MaxMessages = 2 });
+            Options().With(o => o.MaxMessages = 2));
         await provider.SaveMessagesAsync(
             new("session"),
             Enumerable.Range(0, 3).Select(index =>
@@ -155,8 +155,8 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
     public async Task TenantlessScopeCannotReadOrClearTenantScopedDocuments()
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider tenantless = CreateProvider();
-        await using MongoDBChatHistoryProvider tenant = CreateProvider();
+        MongoDBChatHistoryProvider tenantless = CreateProvider();
+        MongoDBChatHistoryProvider tenant = CreateProvider();
         var inTenant = new MongoDBSessionIdentity("session", tenantId: "tenant-a");
         await tenantless.SaveMessagesAsync(
             new("session"),
@@ -190,13 +190,13 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
         await PrepareAsync();
         var recorder = new CommandRecorder { DatabaseName = Db.Name };
         using MongoClient recording = RecordingClients.Create(MongoTestEnvironment.Uri, recorder);
-        await using MongoDBChatHistoryProvider provider = CreateProvider(
+        MongoDBChatHistoryProvider provider = CreateProvider(
             RecordingCollection(recording),
-            Options() with
+            Options().With(o =>
             {
-                MaxAge = TimeSpan.FromDays(7),
-                Retention = TimeSpan.FromDays(30),
-            });
+                o.MaxAge = TimeSpan.FromDays(7);
+                o.Retention = TimeSpan.FromDays(30);
+            }));
         await provider.SaveMessagesAsync(
             new("session"),
             [new ChatMessage(ChatRole.User, "retained") { MessageId = "retained" }]);
@@ -214,7 +214,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
     public async Task StableBatchRetryIsIdempotent()
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
         ChatMessage[] messages =
         [
             new(ChatRole.User, "same") { MessageId = "stable-1" },
@@ -233,7 +233,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
         await PrepareAsync();
         // The insert reaches the server inside the transaction and then fails, so only the rollback removes it.
         var injector = FaultInjector.Over(Collection).FailAfter("InsertManyAsync", 1, OfflineException());
-        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
+        MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
         ChatMessage[] firstBatch =
         [
             new(ChatRole.User, "a") { MessageId = "a" },
@@ -274,7 +274,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
     {
         await PrepareAsync();
         var injector = FaultInjector.Over(Collection);
-        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
+        MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
         await provider.SaveMessagesAsync(
             new("session"),
@@ -293,7 +293,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
     public async Task ConcurrentIdenticalFrameworkAttemptsUseDistinctIds()
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
         var session = new TestSession();
 
         // No barrier: both make several real round trips, so the second attempt always starts while the first is in
@@ -319,7 +319,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
             raced.AddRange(copies);
             await Collection.InsertManyAsync(copies);
         });
-        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
+        MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
         await provider.SaveMessagesAsync(
             new("session"),
@@ -353,7 +353,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
             copies[0]["message"] = new BsonDocument("role", "assistant");
             await Collection.InsertManyAsync(copies);
         });
-        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
+        MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
         MongoDBPersistenceException failure = await Assert.ThrowsAsync<MongoDBPersistenceException>(
             () => provider.SaveMessagesAsync(
@@ -372,7 +372,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
     public async Task ClearDeletesOnlyAuthorizedMessagesAndSequence()
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
         await provider.SaveMessagesAsync(
             new("session"),
             [new ChatMessage(ChatRole.User, "delete") { MessageId = "delete-me" }]);
@@ -404,7 +404,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
     public async Task AnUnreadableEnvelopeIsAMappingFailure(string field, string stored)
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
         await provider.SaveMessagesAsync(
             new("session"),
             [new ChatMessage(ChatRole.User, "hello") { MessageId = "m-1" }]);
@@ -439,8 +439,8 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
     [FreshDatabase("It asserts the collection has no indexes before it provisions them.")]
     public async Task RegularIndexesAreProvisionedOnlyExplicitly()
     {
-        await using MongoDBChatHistoryProvider provider = CreateProvider(
-            options: Options() with { Retention = TimeSpan.FromDays(30) });
+        MongoDBChatHistoryProvider provider = CreateProvider(
+            options: Options().With(o => o.Retention = TimeSpan.FromDays(30)));
         Assert.Empty(await IndexesAsync());
 
         IReadOnlyList<string> names = await provider.EnsureIndexesAsync();
@@ -462,7 +462,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
     [FreshDatabase("It replaces the provider's indexes with wrong definitions.")]
     public async Task IndexValidationRejectsUniqueAndPartialFilterMismatches()
     {
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
         await provider.EnsureIndexesAsync();
         await Db.ReplaceIndexAsync(
             CollectionName,
@@ -490,8 +490,8 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
     [FreshDatabase("It replaces the TTL index with wrong definitions.")]
     public async Task IndexValidationRejectsCompleteTtlDefinitionMismatches()
     {
-        await using MongoDBChatHistoryProvider provider = CreateProvider(
-            options: Options() with { Retention = TimeSpan.FromDays(1) });
+        MongoDBChatHistoryProvider provider = CreateProvider(
+            options: Options().With(o => o.Retention = TimeSpan.FromDays(1)));
         await provider.EnsureIndexesAsync();
         await Db.ReplaceIndexAsync(
             CollectionName,
@@ -545,8 +545,8 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
         }
 
         List<string> before = (await IndexesAsync()).Select(static index => index["name"].AsString).ToList();
-        await using MongoDBChatHistoryProvider provider = CreateProvider(
-            options: setup == "ttl-not-created" ? Options() with { Retention = TimeSpan.FromDays(1) } : null);
+        MongoDBChatHistoryProvider provider = CreateProvider(
+            options: setup == "ttl-not-created" ? Options().With(o => o.Retention = TimeSpan.FromDays(1)) : null);
 
         MongoDBIndexMissingException exception = await Assert.ThrowsAsync<MongoDBIndexMissingException>(
             () => provider.ValidateIndexesAsync());
@@ -580,7 +580,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
                 Index("history_scoped_message_unique", new BsonDocument("wrong", 1), unique: true, HistoryPartialFilter()));
         }
 
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
 
         MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(
             () => provider.EnsureIndexesAsync());
@@ -607,7 +607,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
     public async Task IndexValidationFailureIsARetrievalException()
     {
         await CreateViewAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
 
         MongoDBRetrievalException exception = await Assert.ThrowsAsync<MongoDBRetrievalException>(
             () => provider.ValidateIndexesAsync());
@@ -624,7 +624,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
     public async Task AMessageOfAnotherSchemaVersionSaysWhatToDo(int stored, string remedy)
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
         await provider.SaveMessagesAsync(
             new("session"),
             [new ChatMessage(ChatRole.User, "legacy") { MessageId = "legacy" }]);
@@ -641,7 +641,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
     public async Task LosslessFixturesReadBackExactly()
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
         ChatMessage[] messages = LosslessMessageFixtures.Create();
 
         await provider.SaveMessagesAsync(new("session"), messages);
@@ -688,7 +688,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
             AdditionalProperties = new AdditionalPropertiesDictionary { ["v"] = value },
         };
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
 
         await provider.SaveMessagesAsync(new("session"), [message]);
 
@@ -699,7 +699,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
     public async Task StoredPayloadGivesBackTheExactSerializerBytes()
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
         ChatMessage[] messages = LosslessMessageFixtures.Create();
 
         await provider.SaveMessagesAsync(new("session"), messages);
@@ -723,7 +723,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
     public async Task StoredMessagesCanBeReadAndQueriedByTheirContent()
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
         await provider.SaveMessagesAsync(
             new("session"),
             [
@@ -748,7 +748,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
     public async Task RetryWithSeparateEqualMessageInstancesConverges()
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
 
         await provider.SaveMessagesAsync(new("session"), LosslessMessageFixtures.Create());
         await provider.SaveMessagesAsync(new("session"), LosslessMessageFixtures.Create());
@@ -760,7 +760,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
     public async Task APayloadOfAnotherTypeIsRejected()
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
         await provider.SaveMessagesAsync(
             new("session"),
             [new ChatMessage(ChatRole.User, "text") { MessageId = "m-1" }]);
@@ -779,7 +779,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
     public async Task ConcurrentBatchesReceiveUniqueMonotonicSequences()
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
 
         await Task.WhenAll(
             provider.SaveMessagesAsync(
@@ -802,7 +802,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
     public async Task BaseProviderOwnsFilteringMergingAndSourceAttribution()
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
         await provider.SaveMessagesAsync(
             new("session"),
             [new ChatMessage(ChatRole.User, "old") { MessageId = "old" }]);
@@ -848,7 +848,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
                     cancellation.Cancel();
                     return Task.CompletedTask;
                 });
-        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
+        MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
         MongoDBRetrievalException retrieval = await Assert.ThrowsAsync<MongoDBRetrievalException>(
             () => provider.GetMessagesAsync(new("session")));
@@ -896,7 +896,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
                 cts.Cancel();
                 return Task.CompletedTask;
             });
-        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
+        MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
         ChatMessage[] batch = [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }];
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
@@ -910,8 +910,8 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
 
         // Follow-up smoke check (the abort assertion above is what proves the cleanup): another instance can save,
         // and the interrupted provider's own retry then works too.
-        await using MongoDBChatHistoryProvider other = CreateProvider(
-            options: Options() with { PersistenceTimeout = TimeSpan.FromSeconds(20) });
+        MongoDBChatHistoryProvider other = CreateProvider(
+            options: Options().With(o => o.PersistenceTimeout = TimeSpan.FromSeconds(20)));
         await other.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "b") { MessageId = "b" }]);
         await provider.SaveMessagesAsync(new("session"), batch);
         Assert.Equal(
@@ -923,7 +923,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
     public async Task DefaultStoreFilterKeepsOnlyExternalRequestMessages()
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
 
         await provider.InvokedAsync(
             new ChatHistoryProvider.InvokedContext(
@@ -949,7 +949,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
         // R-047: provider output can carry values System.Text.Json cannot write (a BsonDocument). The default
         // filter drops it before serialization, so the run does not fail.
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
         var context = new ChatMessage(ChatRole.User, "injected context")
         {
             AdditionalProperties = new AdditionalPropertiesDictionary { ["raw"] = new BsonDocument("a", 1) },
@@ -970,8 +970,8 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
     public async Task ExplicitStoreFilterReplacesTheDefault()
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider(
-            options: Options() with { StoreInputRequestMessageFilter = static messages => messages });
+        MongoDBChatHistoryProvider provider = CreateProvider(
+            options: Options().With(o => o.StorageInputRequestMessageFilter = static messages => messages));
 
         await provider.InvokedAsync(
             new ChatHistoryProvider.InvokedContext(
@@ -999,7 +999,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
     public async Task CorruptStoredPayloadFailsWithAMappingException(string form, string json)
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
         await provider.SaveMessagesAsync(
             new("session"),
             [new ChatMessage(ChatRole.User, "text") { MessageId = "m-1" }]);
@@ -1016,7 +1016,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
         // The default filter applies to the framework's store path only. A direct save is the caller's explicit,
         // exact batch.
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
 
         await provider.SaveMessagesAsync(
             new("session"),
@@ -1034,7 +1034,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
     {
         // Any other source type is excluded, including custom ones that third-party context providers stamp.
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
 
         await provider.InvokedAsync(
             new ChatHistoryProvider.InvokedContext(

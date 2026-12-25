@@ -6,8 +6,7 @@ namespace MongoDB.AgentFramework.Tests.RAG;
 
 // RAG test support. RAG has no server doubles left except RerankDoubles.cs (Atlas Local rejects $rerank, R-050); its
 // behavior tests run on Atlas Local. What remains here is not a server double: RecordingEmbeddingGenerator (the
-// embedding-model stand-in), ListCursor<T> (a cursor helper used by the rerank double and the fault tests), and
-// SingleUseFieldNames (a list that throws when enumerated too often, for the construction-lifecycle tests).
+// embedding-model stand-in) and ListCursor<T> (a cursor helper used by the rerank double and the fault tests).
 
 internal sealed class RecordingEmbeddingGenerator :
     IEmbeddingGenerator<string, Embedding<float>>
@@ -68,7 +67,13 @@ internal sealed class RecordingEmbeddingGenerator :
                     : Enumerable.Repeat(0.1f, Dimensions).ToArray())));
     }
 
-    public object? GetService(Type serviceType, object? serviceKey = null) => null;
+    /// <summary>The dimensions the model reports, whatever it returns. Null when it reports none.</summary>
+    public int? ReportedDimensions { get; set; } = 3;
+
+    public object? GetService(Type serviceType, object? serviceKey = null) =>
+        serviceType == typeof(EmbeddingGeneratorMetadata)
+            ? new EmbeddingGeneratorMetadata(defaultModelDimensions: ReportedDimensions)
+            : null;
 
     public void Dispose()
     {
@@ -101,33 +106,4 @@ internal sealed class ListCursor<T>(IReadOnlyList<T> values) : IAsyncCursor<T>
     public void Dispose()
     {
     }
-}
-
-/// <summary>
-/// An <see cref="IReadOnlyList{T}"/> that tolerates only a bounded number of enumerations before throwing,
-/// simulating a caller-controlled collection that changes shape or becomes invalid across repeated reads. Used to
-/// prove that construction never enumerates an options list a second time after an owned client already exists.
-/// </summary>
-internal sealed class SingleUseFieldNames(IReadOnlyList<string> values, int toleratedEnumerations) :
-    IReadOnlyList<string>
-{
-    private int _enumerations;
-
-    public int Count => values.Count;
-
-    public string this[int index] => values[index];
-
-    public IEnumerator<string> GetEnumerator()
-    {
-        _enumerations++;
-        if (_enumerations > toleratedEnumerations)
-        {
-            throw new InvalidOperationException(
-                $"This list was enumerated more than the tolerated {toleratedEnumerations} time(s).");
-        }
-
-        return values.GetEnumerator();
-    }
-
-    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
 }

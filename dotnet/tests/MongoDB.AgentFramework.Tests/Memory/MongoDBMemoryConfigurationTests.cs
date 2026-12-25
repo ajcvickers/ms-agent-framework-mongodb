@@ -131,8 +131,7 @@ public sealed class MongoDBMemoryConfigurationTests
         var provider = new MongoDBMemoryProvider(
             injector.Collection,
             new FakeEmbeddingGenerator(),
-            3,
-            new MongoDBMemoryProviderOptions { ApplicationId = "app" });
+            new MongoDBMemoryProviderOptions { ApplicationId = "app", VectorDimensions = 3 });
 
         Assert.IsAssignableFrom<AIContextProvider>(provider);
         Assert.Empty(injector.Calls);

@@ -43,7 +43,7 @@ public sealed class MongoDBChatHistoryWindowTests : HistoryRealServerTestBase
     [InlineData(6, new[] { "earlier", "question", "calls", "result-a", "result-b", "answer" })]
     public async Task ACutConversationNeverStartsWithAResultWithoutItsCall(int maxMessages, string[] expected)
     {
-        await using MongoDBChatHistoryProvider history = CreateProvider(maxMessages);
+        MongoDBChatHistoryProvider history = CreateProvider(maxMessages);
         await history.SaveMessagesAsync(Session,
         [
             Said("earlier", ChatRole.User), Said("question", ChatRole.User), Call("calls", "a", "b"),
@@ -58,7 +58,7 @@ public sealed class MongoDBChatHistoryWindowTests : HistoryRealServerTestBase
     public async Task ACutConversationNeverStartsWithAConfirmationWithoutItsRequest()
     {
         var call = new FunctionCallContent("a", "refund");
-        await using MongoDBChatHistoryProvider history = CreateProvider(maxMessages: 4);
+        MongoDBChatHistoryProvider history = CreateProvider(maxMessages: 4);
         await history.SaveMessagesAsync(Session,
         [
             new ChatMessage(ChatRole.Assistant, [new ToolApprovalRequestContent("r", call)]) { MessageId = "request" },
@@ -73,7 +73,7 @@ public sealed class MongoDBChatHistoryWindowTests : HistoryRealServerTestBase
     [Fact]
     public async Task AMessageWithBothACallAndItsResultIsKept()
     {
-        await using MongoDBChatHistoryProvider history = CreateProvider(maxMessages: 1);
+        MongoDBChatHistoryProvider history = CreateProvider(maxMessages: 1);
         await history.SaveMessagesAsync(Session,
         [
             Said("question", ChatRole.User),
@@ -90,7 +90,7 @@ public sealed class MongoDBChatHistoryWindowTests : HistoryRealServerTestBase
     [Fact]
     public async Task TheAgeLimitDoesNotSeparateACallFromItsResultEither()
     {
-        await using MongoDBChatHistoryProvider history = CreateProvider(maxAge: TimeSpan.FromHours(1));
+        MongoDBChatHistoryProvider history = CreateProvider(maxAge: TimeSpan.FromHours(1));
         await history.SaveMessagesAsync(Session, [Call("call", "a"), Result("result", "a"), Said("answer", ChatRole.Assistant)]);
         await Collection.UpdateOneAsync(
             Builders<BsonDocument>.Filter.Eq("message_id", "call"),
@@ -102,7 +102,7 @@ public sealed class MongoDBChatHistoryWindowTests : HistoryRealServerTestBase
     [Fact]
     public async Task NorDoesExpiry()
     {
-        await using MongoDBChatHistoryProvider history = CreateProvider();
+        MongoDBChatHistoryProvider history = CreateProvider();
         await history.SaveMessagesAsync(Session, [Call("call", "a"), Result("result", "a"), Said("answer", ChatRole.Assistant)]);
         // What the TTL index does to the oldest message.
         Assert.Equal(1, (await Collection.DeleteOneAsync(Builders<BsonDocument>.Filter.Eq("message_id", "call"))).DeletedCount);
@@ -114,7 +114,7 @@ public sealed class MongoDBChatHistoryWindowTests : HistoryRealServerTestBase
     [Fact]
     public async Task AWholeConversationIsReturnedAsStored()
     {
-        await using MongoDBChatHistoryProvider history = CreateProvider(maxMessages: 2);
+        MongoDBChatHistoryProvider history = CreateProvider(maxMessages: 2);
         await history.SaveMessagesAsync(Session, [Result("result", "a"), Said("answer", ChatRole.Assistant)]);
 
         Assert.Equal(["result", "answer"], Ids(await history.GetMessagesAsync(Session)));

@@ -9,7 +9,6 @@ using MongoDB.Bson;
 using MongoDB.Driver;
 using System.Buffers.Binary;
 using System.Globalization;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
@@ -36,10 +35,10 @@ namespace MongoDB.AgentFramework;
 /// Every stored checkpoint has a <c>schema_version</c>. One of another version is not read, but it can be deleted.
 /// </para>
 /// </remarks>
-public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposable
+public sealed class MongoDBCheckpointStore : JsonCheckpointStore
 {
     /// <summary>The stored MongoDB envelope schema version.</summary>
-    public const int SchemaVersion = 2;
+    internal const int SchemaVersion = 2;
 
     /// <summary>
     /// Test-only seam for the clock that bounds operation deadlines; defaults to <see cref="TimeProvider.System"/>
@@ -78,209 +77,39 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
 
     private readonly IMongoCollection<BsonDocument> _collection;
     private readonly MongoDBCheckpointStoreOptions _options;
-    private readonly OwnedResource<IMongoClient>? _client;
     private readonly Func<DateTimeOffset> _clock;
     private readonly ILogger<MongoDBCheckpointStore> _logger;
 
-    // Defensively copied out of _options.ContinuationTokenSigningKey at construction so a caller that mutates
-    // its original array afterward cannot change this store's effective signing key.
-    private readonly byte[] _continuationTokenSigningKey;
-
-    /// <summary>Creates a store over an injected collection, which remains caller-owned.</summary>
-    /// <remarks>
-    /// This overload's exact parameter signature (no <see cref="ILogger{TCategoryName}"/> parameter) is a binary
-    /// compatibility surface: it must never gain a new parameter, including an optional one, because a caller
-    /// already compiled against it resolves default argument values at its own compile time, not this callee's.
-    /// Use the sibling overload accepting an explicit <see cref="ILogger{TCategoryName}"/> for structured operation
-    /// telemetry. See docs/development/observability-security/dotnet-telemetry.md.
-    /// </remarks>
+    /// <summary>Creates the store. The caller keeps the database: nothing here is disposed.</summary>
     public MongoDBCheckpointStore(
-        IMongoCollection<BsonDocument> collection,
-        MongoDBCheckpointStoreOptions options)
-        : this(collection, options, logger: null)
+        IMongoDatabase database,
+        MongoDBCheckpointStoreOptions options,
+        ILoggerFactory? loggerFactory = null)
+        : this(
+            OptionChecks.GetCollection(
+                database, (options ?? throw new ArgumentNullException(nameof(options))).CollectionName),
+            options,
+            clock: null,
+            loggerFactory?.CreateLogger<MongoDBCheckpointStore>())
     {
     }
 
     /// <summary>
-    /// Creates a store over an injected collection, which remains caller-owned, with an explicit logger for
-    /// structured operation telemetry. See docs/development/observability-security/dotnet-telemetry.md.
+    /// For tests, which wrap the collection and set the clock. It ignores
+    /// <see cref="MongoDBCheckpointStoreOptions.CollectionName"/>.
     /// </summary>
-    public MongoDBCheckpointStore(
-        IMongoCollection<BsonDocument> collection,
-        MongoDBCheckpointStoreOptions options,
-        ILogger<MongoDBCheckpointStore>? logger)
-        : this(collection, options, DefaultClock, logger)
-    {
-    }
-
-    /// <summary>Test-only seam allowing "now" to be injected instead of <see cref="DateTimeOffset.UtcNow"/>.</summary>
     internal MongoDBCheckpointStore(
         IMongoCollection<BsonDocument> collection,
         MongoDBCheckpointStoreOptions options,
-        Func<DateTimeOffset> clock,
+        Func<DateTimeOffset>? clock = null,
         ILogger<MongoDBCheckpointStore>? logger = null)
     {
         ArgumentNullException.ThrowIfNull(options);
-        ArgumentNullException.ThrowIfNull(clock);
-        options.Validate();
-        _options = options with
-        {
-            TenantId = options.TenantId?.Trim(),
-            WorkflowId = options.WorkflowId.Trim(),
-        };
-        _continuationTokenSigningKey = (byte[])options.ContinuationTokenSigningKey.Clone();
+        _options = options.Copy();
         _collection = collection ?? throw new ArgumentNullException(nameof(collection));
-        _clock = clock;
+        _clock = clock ?? (static () => DateTimeOffset.UtcNow);
         _logger = logger ?? NullLogger<MongoDBCheckpointStore>.Instance;
     }
-
-    /// <summary>Creates a store over an injected database, which remains caller-owned.</summary>
-    /// <remarks>See the collection constructor's remarks on why this overload's signature must stay exact.</remarks>
-    public MongoDBCheckpointStore(
-        IMongoDatabase database,
-        string collectionName,
-        MongoDBCheckpointStoreOptions options)
-        : this(database, collectionName, options, logger: null)
-    {
-    }
-
-    /// <summary>
-    /// Creates a store over an injected database, which remains caller-owned, with an explicit logger for
-    /// structured operation telemetry.
-    /// </summary>
-    public MongoDBCheckpointStore(
-        IMongoDatabase database,
-        string collectionName,
-        MongoDBCheckpointStoreOptions options,
-        ILogger<MongoDBCheckpointStore>? logger)
-        : this(
-            (database ?? throw new ArgumentNullException(nameof(database))).GetCollection<BsonDocument>(
-                MongoDBCheckpointStoreOptions.RequireText(collectionName, nameof(collectionName))),
-            options,
-            logger)
-    {
-    }
-
-    /// <summary>Creates a store over an injected client, which remains caller-owned.</summary>
-    /// <remarks>See the collection constructor's remarks on why this overload's signature must stay exact.</remarks>
-    public MongoDBCheckpointStore(
-        IMongoClient client,
-        string databaseName,
-        string collectionName,
-        MongoDBCheckpointStoreOptions options)
-        : this(client, databaseName, collectionName, options, logger: null)
-    {
-    }
-
-    /// <summary>
-    /// Creates a store over an injected client, which remains caller-owned, with an explicit logger for
-    /// structured operation telemetry.
-    /// </summary>
-    public MongoDBCheckpointStore(
-        IMongoClient client,
-        string databaseName,
-        string collectionName,
-        MongoDBCheckpointStoreOptions options,
-        ILogger<MongoDBCheckpointStore>? logger)
-        : this(
-            (client ?? throw new ArgumentNullException(nameof(client))).GetDatabase(
-                MongoDBCheckpointStoreOptions.RequireText(databaseName, nameof(databaseName))),
-            collectionName,
-            options,
-            logger)
-    {
-    }
-
-    /// <summary>Creates a provider-owned client from a connection string.</summary>
-    /// <remarks>See the collection constructor's remarks on why this overload's signature must stay exact.</remarks>
-    public MongoDBCheckpointStore(
-        string connectionString,
-        string databaseName,
-        string collectionName,
-        MongoDBCheckpointStoreOptions options)
-        : this(connectionString, databaseName, collectionName, options, logger: null)
-    {
-    }
-
-    /// <summary>
-    /// Creates a provider-owned client from a connection string, with an explicit logger for structured operation
-    /// telemetry.
-    /// </summary>
-    public MongoDBCheckpointStore(
-        string connectionString,
-        string databaseName,
-        string collectionName,
-        MongoDBCheckpointStoreOptions options,
-        ILogger<MongoDBCheckpointStore>? logger)
-        : this(connectionString, databaseName, collectionName, options, clientFactory: null, logger)
-    {
-    }
-
-    /// <summary>
-    /// Test-only seam mirroring <see cref="MongoClientFactory.FromConnectionString"/>'s existing
-    /// <c>clientFactory</c> override, proving a construction failure occurring after the owned client is
-    /// created still disposes it.
-    /// </summary>
-    internal MongoDBCheckpointStore(
-        string connectionString,
-        string databaseName,
-        string collectionName,
-        MongoDBCheckpointStoreOptions options,
-        Func<string, IMongoClient>? clientFactory,
-        ILogger<MongoDBCheckpointStore>? logger = null)
-        : this(Connect(connectionString, databaseName, collectionName, options, clientFactory), logger)
-    {
-    }
-
-    private MongoDBCheckpointStore(
-        (OwnedResource<IMongoClient> Client,
-         IMongoCollection<BsonDocument> Collection,
-         MongoDBCheckpointStoreOptions Options) connected,
-        ILogger<MongoDBCheckpointStore>? logger = null)
-        : this(connected.Collection, connected.Options, DefaultClock, logger)
-    {
-        _client = connected.Client;
-    }
-
-    /// <summary>
-    /// Validates every constructor argument that does not require a MongoDB client entirely before creating an
-    /// owned client, and disposes the client if a later database/collection-resolution step fails. Mirrors
-    /// <see cref="MongoDBAgentSessionStore"/>'s equivalent construction-exception-safety design.
-    /// </summary>
-    private static (OwnedResource<IMongoClient> Client,
-        IMongoCollection<BsonDocument> Collection,
-        MongoDBCheckpointStoreOptions Options) Connect(
-        string connectionString,
-        string databaseName,
-        string collectionName,
-        MongoDBCheckpointStoreOptions options,
-        Func<string, IMongoClient>? clientFactory)
-    {
-        ArgumentNullException.ThrowIfNull(options);
-        options.Validate();
-        string validDatabaseName = MongoDBCheckpointStoreOptions.RequireText(databaseName, nameof(databaseName));
-        string validCollectionName =
-            MongoDBCheckpointStoreOptions.RequireText(collectionName, nameof(collectionName));
-
-        OwnedResource<IMongoClient> client = MongoClientFactory.FromConnectionString(connectionString, clientFactory);
-        try
-        {
-            IMongoCollection<BsonDocument> collection = client.Value
-                .GetDatabase(validDatabaseName)
-                .GetCollection<BsonDocument>(validCollectionName);
-            return (client, collection, options);
-        }
-        catch
-        {
-            client.DisposeAsync().AsTask().GetAwaiter().GetResult();
-            throw;
-        }
-    }
-
-    /// <summary>Gets whether this store owns its MongoDB client.</summary>
-    public bool OwnsClient => _client?.OwnsValue is true;
-
-    private static DateTimeOffset DefaultClock() => DateTimeOffset.UtcNow;
 
     // ---------------------------------------------------------------------------------------------------
     // Required JsonCheckpointStore hooks (framework-facing; no CancellationToken parameter is available --
@@ -290,7 +119,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
     /// <inheritdoc/>
     /// <remarks>
     /// Always allocates a fresh <see cref="CheckpointInfo.CheckpointId"/> (the base contract gives callers no
-    /// way to request one), applies this store's configured <see cref="MongoDBCheckpointStoreOptions.DefaultExpiration"/>
+    /// way to request one), applies this store's configured <see cref="MongoDBCheckpointStoreOptions.Retention"/>
     /// if any (the base contract has no expiry parameter), and applies this store's configured
     /// <see cref="MongoDBCheckpointStoreOptions.PersistenceTimeout"/> even though the base contract gives no
     /// <see cref="CancellationToken"/> to observe an external one -- a hung write still fails with a stable
@@ -459,7 +288,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
         CancellationToken cancellationToken)
     {
         BsonDocument scope = Scope(sessionId);
-        MongoDBCheckpointStoreOptions.RequireText(checkpointId, nameof(checkpointId));
+        OptionChecks.RequireText(checkpointId, nameof(checkpointId));
         cancellationToken.ThrowIfCancellationRequested();
         return await WithDeadlineAsync(
             async token =>
@@ -556,8 +385,8 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
 
     /// <summary>
     /// Lists checkpoint summaries (no payload) in ascending <c>sequence</c> order, bounded to
-    /// <paramref name="limit"/> items per call, with an opaque scoped/versioned/tamper-rejecting continuation
-    /// token for the next page.
+    /// <paramref name="limit"/> items per call, with an opaque continuation token for
+    /// the next page.
     /// </summary>
     public Task<MongoDBCheckpointPage> ListCheckpointsAsync(
         string sessionId,
@@ -655,7 +484,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
         CancellationToken cancellationToken)
     {
         BsonDocument scope = Scope(sessionId);
-        MongoDBCheckpointStoreOptions.RequireText(checkpointId, nameof(checkpointId));
+        OptionChecks.RequireText(checkpointId, nameof(checkpointId));
         cancellationToken.ThrowIfCancellationRequested();
         return await WithDeadlineAsync(
             async token =>
@@ -755,15 +584,6 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
             static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
             cancellationToken);
 
-    /// <inheritdoc />
-    public async ValueTask DisposeAsync()
-    {
-        if (_client is not null)
-        {
-            await _client.DisposeAsync().ConfigureAwait(false);
-        }
-    }
-
     // ---------------------------------------------------------------------------------------------------
     // Shared internal core.
     // ---------------------------------------------------------------------------------------------------
@@ -803,7 +623,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
         CancellationToken cancellationToken)
     {
         BsonDocument scope = Scope(sessionId);
-        MongoDBCheckpointStoreOptions.RequireText(checkpointId, nameof(checkpointId));
+        OptionChecks.RequireText(checkpointId, nameof(checkpointId));
         JsonPayload prepared = SerializePayload(payload);
         DateTimeOffset now = _clock();
         DateTimeOffset? effectiveExpiresAt = expiresAt ?? DefaultExpiresAt(now);
@@ -1062,11 +882,11 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
     private BsonDocument Scope(string sessionId)
     {
         // sessionId is opaque and must not be trimmed, mirroring MongoDBAgentSessionStore's session_id handling.
-        MongoDBCheckpointStoreOptions.RequireText(sessionId, nameof(sessionId));
+        OptionChecks.RequireText(sessionId, nameof(sessionId));
         BsonDocument dimensions = IsolationScope();
         return new BsonDocument
         {
-            { "scope_discriminator", CanonicalScopeDiscriminator(_options.TenantId, _options.WorkflowId) },
+            { "scope_discriminator", CanonicalScopeDiscriminator(_options.TenantId, _options.WorkflowId!) },
             { "tenant_id", dimensions["tenant_id"] },
             { "workflow_id", dimensions["workflow_id"] },
         };
@@ -1089,7 +909,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
         Builders<BsonDocument>.Filter.Eq("doc_type", CheckpointDocType);
 
     private DateTimeOffset? DefaultExpiresAt(DateTimeOffset now) =>
-        _options.DefaultExpiration is { } defaultExpiration ? now + defaultExpiration : null;
+        _options.Retention is { } retention ? now + retention : null;
 
     /// <summary>
     /// Returns the greatest committed <c>sequence</c> in scope, or <see langword="null"/> if no checkpoint
@@ -1347,42 +1167,20 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
         return StoredId.Hash(stream.ToArray());
     }
 
-    /// <summary>
-    /// Encodes a scoped, versioned, self-verifying continuation token. The payload is length-prefixed binary
-    /// (never delimiter-joined) so an opaque session ID may contain any byte sequence without risk of field
-    /// collision, and the HMAC signature is keyed by this store's configured, genuinely random
-    /// <see cref="MongoDBCheckpointStoreOptions.ContinuationTokenSigningKey"/> (combined with this store's own
-    /// scope for domain separation) -- never derived solely from token-visible data -- so a token cannot be
-    /// forged or reused across a differently scoped store without knowledge of the secret key.
-    /// </summary>
-    private string EncodeContinuationToken(BsonDocument scope, string sessionId, long lastSequence)
+    // Where a page ended, and in which session. Nothing in it is secret: the query is limited to the store's scope and the
+    // caller's session, so a changed token can only start the same list elsewhere.
+    private static string EncodeContinuationToken(BsonDocument scope, string sessionId, long lastSequence)
     {
         string scopeDiscriminator = scope["scope_discriminator"].AsString;
-        byte[] payloadBytes = FrameContinuationTokenPayload(scopeDiscriminator, sessionId, lastSequence);
-        byte[] signature = HMACSHA256.HashData(DeriveTokenKey(scopeDiscriminator), payloadBytes);
-        return Base64UrlEncode(payloadBytes) + "." + Base64UrlEncode(signature);
+        return Base64UrlEncode(FrameContinuationTokenPayload(scopeDiscriminator, sessionId, lastSequence));
     }
 
-    private long DecodeContinuationToken(BsonDocument scope, string sessionId, string token)
+    private static long DecodeContinuationToken(BsonDocument scope, string sessionId, string token)
     {
         string scopeDiscriminator = scope["scope_discriminator"].AsString;
         try
         {
-            string[] parts = token.Split('.');
-            if (parts.Length != 2)
-            {
-                throw InvalidTokenException();
-            }
-
-            byte[] payloadBytes = Base64UrlDecode(parts[0]);
-            byte[] signature = Base64UrlDecode(parts[1]);
-            byte[] expectedSignature = HMACSHA256.HashData(DeriveTokenKey(scopeDiscriminator), payloadBytes);
-            if (signature.Length != expectedSignature.Length ||
-                !CryptographicOperations.FixedTimeEquals(signature, expectedSignature))
-            {
-                throw InvalidTokenException();
-            }
-
+            byte[] payloadBytes = Base64UrlDecode(token);
             if (!TryParseContinuationTokenPayload(
                     payloadBytes, out byte version, out string decodedScope, out string decodedSessionId, out long sequence) ||
                 version != ContinuationTokenFormatVersion ||
@@ -1470,20 +1268,6 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IAsyncDisposab
         offset += (int)length;
         return true;
     }
-
-    /// <summary>
-    /// Derives the effective continuation-token HMAC key by combining the configured, genuinely random
-    /// <see cref="MongoDBCheckpointStoreOptions.ContinuationTokenSigningKey"/> secret with this store's scope
-    /// discriminator for domain separation (so per-scope subkeys are cryptographically independent even though
-    /// they share one configured secret) -- the key is never derived from token-visible data alone.
-    /// </summary>
-    private byte[] DeriveTokenKey(string scopeDiscriminator) =>
-        HMACSHA256.HashData(
-            _continuationTokenSigningKey,
-            StoredId.Frame(
-                "checkpoint-continuation-token",
-                ContinuationTokenFormatVersion.ToString(CultureInfo.InvariantCulture),
-                scopeDiscriminator));
 
     private static string Base64UrlEncode(byte[] bytes) =>
         Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');

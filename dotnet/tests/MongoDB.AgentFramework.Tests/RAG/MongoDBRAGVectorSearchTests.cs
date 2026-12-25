@@ -45,7 +45,7 @@ public sealed class MongoDBRAGVectorSearchTests : RAGRealServerTestBase
         await ProvisionAsync(vector: true, search: false);
         var recorder = new CommandRecorder();
         IMongoCollection<BsonDocument> recorded = await RecordedCollectionAsync(recorder);
-        await using MongoDBRAGProvider provider = CreateProvider(options, collection: recorded);
+        MongoDBRAGProvider provider = CreateProvider(options, collection: recorded);
 
         IReadOnlyList<MongoDBRAGResult> results =
             await RAGSearchHelpers.SearchUntilCountAsync(provider, "blue widgets", chunks.Length, Deadline);
@@ -99,7 +99,7 @@ public sealed class MongoDBRAGVectorSearchTests : RAGRealServerTestBase
     public async Task AnnStageOmitsExactAndUsesNumCandidates()
     {
         MongoDBRAGProviderOptions options = Options(MongoDBSearchMode.VectorAnn);
-        options.TopK = 5;
+        options.MaxResults = 5;
         options.NumCandidates = 150;
 
         (_, IReadOnlyList<BsonDocument> stages) = await SearchRecordedAsync(options, Chunk("chunk-1"));
@@ -116,7 +116,7 @@ public sealed class MongoDBRAGVectorSearchTests : RAGRealServerTestBase
     public async Task AnnStageDerivesTheCandidatesFromTopK(int topK, int expected)
     {
         MongoDBRAGProviderOptions options = Options(MongoDBSearchMode.VectorAnn);
-        options.TopK = topK;
+        options.MaxResults = topK;
 
         (_, IReadOnlyList<BsonDocument> stages) = await SearchRecordedAsync(options, Chunk("chunk-1"));
 
@@ -145,7 +145,7 @@ public sealed class MongoDBRAGVectorSearchTests : RAGRealServerTestBase
         await ProvisionAsync(vector: true, search: false);
         MongoDBRAGProviderOptions options = Options();
         options.IdFieldName = "chunk_id";
-        await using MongoDBRAGProvider provider = CreateProvider(options);
+        MongoDBRAGProvider provider = CreateProvider(options);
 
         await RAGSearchHelpers.SearchUntilThrowsAsync<MongoDBMappingException>(provider, "blue widgets", Deadline);
     }
@@ -157,7 +157,7 @@ public sealed class MongoDBRAGVectorSearchTests : RAGRealServerTestBase
         noText.Remove("text");
         await SeedAsync(noText);
         await ProvisionAsync(vector: true, search: false);
-        await using MongoDBRAGProvider provider = CreateProvider(Options());
+        MongoDBRAGProvider provider = CreateProvider(Options());
 
         await RAGSearchHelpers.SearchUntilThrowsAsync<MongoDBMappingException>(provider, "blue widgets", Deadline);
     }
@@ -182,10 +182,10 @@ public sealed class MongoDBRAGVectorSearchTests : RAGRealServerTestBase
     {
         await SeedAsync(Chunk("a-1", "tenant-a"));
         await ProvisionAsync(vector: true, search: false);
-        await using MongoDBRAGProvider tenantA = CreateProvider(Options(mode));
+        MongoDBRAGProvider tenantA = CreateProvider(Options(mode));
         MongoDBRAGProviderOptions otherOptions = Options(mode);
         otherOptions.MandatoryFilter = MongoDBRAGFilter.Equal("tenant_id", "tenant-b");
-        await using MongoDBRAGProvider tenantB = CreateProvider(otherOptions);
+        MongoDBRAGProvider tenantB = CreateProvider(otherOptions);
 
         // The control: tenant-a finds its document, so the index is queryable and the empty answer below is the filter's.
         await RAGSearchHelpers.EmptyProofAsync(
@@ -202,8 +202,8 @@ public sealed class MongoDBRAGVectorSearchTests : RAGRealServerTestBase
             Chunk("b-near", "tenant-b"),
             Chunk("a-far", "blue widgets", [0.9f, 0.1f, 0.0f], "tenant-a"));
         await ProvisionAsync(vector: true, search: false);
-        await using MongoDBRAGProvider unfiltered = CreateProvider(Options(mode, tenantFilter: false));
-        await using MongoDBRAGProvider tenantA = CreateProvider(Options(mode));
+        MongoDBRAGProvider unfiltered = CreateProvider(Options(mode, tenantFilter: false));
+        MongoDBRAGProvider tenantA = CreateProvider(Options(mode));
 
         // Without the filter both chunks are searchable and tenant-b's comes first: the filter alone excludes it.
         IReadOnlyList<MongoDBRAGResult> all =

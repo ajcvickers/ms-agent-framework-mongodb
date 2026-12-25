@@ -1691,3 +1691,13 @@ with `FakeTimeProvider`. Choices, made with the user:
 - **No version:** memories from earlier builds have none. They are read as version 1, because the rest of the document is the same.
 - **`VectorFieldName`** can't be `schema_version`.
 - The package README still said that History's version is 5. It is 6.
+
+### L-113 · 2026-12-25 · decision · One constructor for each type, consistent options, and nothing to dispose (R-021, R-025, R-040)
+
+- **ADR 0024** supersedes ADR 0005 for .NET. First part of step 6 of the plan; one setup call, dependency injection and a smaller API follow in their own branches.
+- **Constructors:** 52 became 7, each from an `IMongoDatabase`. No type is disposable: disposing a `MongoClient` closes no connections, so owning one had no effect.
+- **Options:** classes with setters, copied when the provider is created. The collection name and the number of dimensions are options.
+- **Renamed:** `DefaultExpiration` to `Retention`, `TopK` to `MaxResults`, Memory's `IndexName` to `VectorIndexName`, History's `StoreInput...Filter` to `StorageInput...Filter`. `Similarity` is an enum.
+- **Signing key gone:** a checkpoint page token only says where a page ended.
+- **Tests:** the ones about owned clients are deleted with the code they tested. The public constructors have their own.
+- **Left for step 7:** an `ApplicationId` for checkpoints. It changes their ids, and so may the user in their scope (M8), so both are decided together.

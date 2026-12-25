@@ -422,7 +422,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task DefaultExpirationPopulatesExpiresAtWhenNotExplicitlyProvided()
+    public async Task RetentionPopulatesExpiresAtWhenNotExplicitlyProvided()
     {
         var store = CreateStore(defaultExpiration: TimeSpan.FromMinutes(30));
         var agent = new FakeSessionAgent();
@@ -448,7 +448,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ExplicitExpiresAtOverridesDefaultExpiration()
+    public async Task ExplicitExpiresAtOverridesRetention()
     {
         var store = CreateStore(defaultExpiration: TimeSpan.FromMinutes(30));
         var agent = new FakeSessionAgent();
@@ -1097,7 +1097,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task CreateWithDefaultExpirationRetryConvergesAcrossElapsedTimeWithoutExtendingExpiry()
+    public async Task CreateWithRetentionRetryConvergesAcrossElapsedTimeWithoutExtendingExpiry()
     {
         var clock = new MutableClock(DateTimeOffset.Parse("2026-01-01T00:00:00Z", CultureInfo.InvariantCulture));
         var store = CreateStore(defaultExpiration: TimeSpan.FromMinutes(30), clock: clock.Read);
@@ -1107,7 +1107,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
 
         MongoDBAgentSessionRecord first = await store.CreateAsync(new("session-27"), new TestSession(bag), agent);
 
-        // Advance the fake clock so a retry's freshly recomputed default expiry (now + DefaultExpiration) would
+        // Advance the fake clock so a retry's freshly recomputed default expiry (now + Retention) would
         // differ from the one the first, successful attempt already persisted.
         clock.Now += TimeSpan.FromMinutes(10);
         MongoDBAgentSessionRecord retry = await store.CreateAsync(new("session-27"), new TestSession(bag), agent);
@@ -1119,7 +1119,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task CreateWithDefaultExpirationAfterExistingExpiryHasPassedReplacesTheExpiredSession()
+    public async Task CreateWithRetentionAfterExistingExpiryHasPassedReplacesTheExpiredSession()
     {
         var clock = new MutableClock(DateTimeOffset.Parse("2026-01-01T00:00:00Z", CultureInfo.InvariantCulture));
         var store = CreateStore(defaultExpiration: TimeSpan.FromMinutes(30), clock: clock.Read);
@@ -1140,7 +1140,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task SetAsyncCasRetryWithDefaultExpirationConvergesAcrossElapsedTimeWithoutExtendingExpiry()
+    public async Task SetAsyncCasRetryWithRetentionConvergesAcrossElapsedTimeWithoutExtendingExpiry()
     {
         var clock = new MutableClock(DateTimeOffset.Parse("2026-01-01T00:00:00Z", CultureInfo.InvariantCulture));
         var store = CreateStore(defaultExpiration: TimeSpan.FromMinutes(30), clock: clock.Read);
@@ -1761,27 +1761,6 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
-    [FreshDatabase("It creates two collections of its own (via_database, via_client), which would change the shared structure.")]
-    public async Task DatabaseAndClientConstructorsUseTheNamedCollectionAndLeaveTheClientCallerOwned()
-    {
-        var options = new MongoDBAgentSessionStoreOptions { ApplicationId = "app", AgentId = "agent" };
-        var viaDatabase = new MongoDBAgentSessionStore(_db.Database, "via_database", options);
-        var viaClient = new MongoDBAgentSessionStore(_db.Client, _db.Name, "via_client", options);
-        var agent = new FakeSessionAgent();
-
-        await viaDatabase.CreateAsync(new("from-database"), new TestSession(), agent);
-        await viaClient.CreateAsync(new("from-client"), new TestSession(), agent);
-        Assert.False(viaDatabase.OwnsClient);
-        Assert.False(viaClient.OwnsClient);
-        await viaDatabase.DisposeAsync();
-        await viaClient.DisposeAsync();
-
-        // Both stores are disposed and the caller's client still works.
-        Assert.Equal("from-database", Assert.Single(await _db.DocumentsAsync("via_database"))["session_id"].AsString);
-        Assert.Equal("from-client", Assert.Single(await _db.DocumentsAsync("via_client"))["session_id"].AsString);
-    }
-
-    [Fact]
     [FreshDatabase("It creates a TTL index and runs the server-wide fast TTL monitor, which would delete neighbours' documents.")]
     public async Task TtlIndexExpiresSessionsOnARealServer()
     {
@@ -1814,7 +1793,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         {
             ApplicationId = "app",
             AgentId = "agent",
-            DefaultExpiration = defaultExpiration,
+            Retention = defaultExpiration,
             RetrievalTimeout = retrievalTimeout,
             PersistenceTimeout = persistenceTimeout,
         };

@@ -9,6 +9,9 @@ informed: [Contributors]
 
 # Fix resource ownership at construction
 
+> **.NET status (2026-12-25):** superseded for .NET by [ADR 0024](0024-create-everything-from-a-database-and-own-nothing.md).
+> Still stands for Python.
+
 ## Context and Problem Statement
 
 Providers can construct MongoDB clients from settings or accept caller-supplied clients, databases, collections, and embedding generators. Cleanup must not dispose caller-owned resources or change ownership after failures.

@@ -126,7 +126,7 @@ public abstract class RAGRealServerTestBase : IAsyncLifetime
         bool vector = vectorDefinition is not null;
         bool search = searchDefinition is not null;
         Assert.True(vector || search, "Provision at least one index.");
-        await using var indexManager = new MongoDBRAGIndexManager(collection ?? Collection, vectorDefinition, searchDefinition);
+        var indexManager = new MongoDBRAGIndexManager(collection ?? Collection, vectorDefinition, searchDefinition);
 
         if (vector && search)
         {
@@ -152,12 +152,13 @@ public abstract class RAGRealServerTestBase : IAsyncLifetime
         }
     }
 
-    /// <summary>A provider built with the full-text constructor (no embedding generator).</summary>
+    /// <summary>A full-text provider, which needs no embedding generator.</summary>
     internal MongoDBRAGProvider CreateFullTextProvider(
         MongoDBRAGProviderOptions? options = null,
         IMongoCollection<BsonDocument>? collection = null) =>
         new(
             collection ?? Collection,
+            embeddingGenerator: null,
             options ?? new MongoDBRAGProviderOptions { SearchMode = MongoDBSearchMode.FullText });
 
     // Internal: RecordingEmbeddingGenerator is internal, so this cannot be protected on a public class.
@@ -171,7 +172,6 @@ public abstract class RAGRealServerTestBase : IAsyncLifetime
         var provider = new MongoDBRAGProvider(
             collection ?? Collection,
             embeddings ?? new RecordingEmbeddingGenerator(),
-            Dimensions,
             options ?? new MongoDBRAGProviderOptions { SearchMode = MongoDBSearchMode.VectorEnn },
             logger);
         if (clock is not null)

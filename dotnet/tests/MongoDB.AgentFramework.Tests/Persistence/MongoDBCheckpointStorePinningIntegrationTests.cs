@@ -43,7 +43,6 @@ public sealed class MongoDBCheckpointStorePinningIntegrationTests : IAsyncLifeti
             {
                 TenantId = "tenant",
                 WorkflowId = "workflow",
-                ContinuationTokenSigningKey = CheckpointStoreTestSigningKey.Bytes,
             });
         recorder.Clear();
 

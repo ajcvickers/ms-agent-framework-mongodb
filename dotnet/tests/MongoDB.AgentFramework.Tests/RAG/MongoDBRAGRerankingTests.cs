@@ -89,7 +89,7 @@ public sealed class MongoDBRAGRerankingTests
         var options = new MongoDBRAGProviderOptions
         {
             SearchMode = mode,
-            TopK = 5,
+            MaxResults = 5,
             EnableReranking = true,
             RerankModel = "rerank-3",
             RerankCandidateCount = 40,
@@ -108,7 +108,7 @@ public sealed class MongoDBRAGRerankingTests
         var options = new MongoDBRAGProviderOptions
         {
             SearchMode = MongoDBSearchMode.VectorAnn,
-            TopK = 5,
+            MaxResults = 5,
             EnableReranking = true,
         };
         MongoDBRAGProvider provider = CreateProvider(state, options);
@@ -132,7 +132,7 @@ public sealed class MongoDBRAGRerankingTests
         MongoDBRAGProvider provider = CreateProvider(state, new MongoDBRAGProviderOptions
         {
             SearchMode = MongoDBSearchMode.VectorAnn,
-            TopK = 5,
+            MaxResults = 5,
             EnableReranking = true,
             RerankCandidateCount = 50,
         });
@@ -149,7 +149,7 @@ public sealed class MongoDBRAGRerankingTests
         var options = new MongoDBRAGProviderOptions
         {
             SearchMode = MongoDBSearchMode.VectorAnn,
-            TopK = 5,
+            MaxResults = 5,
             NumCandidates = 30,
             EnableReranking = true,
             RerankCandidateCount = 50,
@@ -225,7 +225,6 @@ public sealed class MongoDBRAGRerankingTests
         var provider = new MongoDBRAGProvider(
             LazyCollection.Create(),
             new RecordingEmbeddingGenerator(),
-            3,
             new MongoDBRAGProviderOptions { SearchMode = MongoDBSearchMode.VectorAnn });
 
         MongoDBCapabilityException exception = await Assert.ThrowsAsync<MongoDBCapabilityException>(
@@ -343,10 +342,9 @@ public sealed class MongoDBRAGRerankingTests
         RerankServerState state,
         MongoDBRAGProviderOptions options) =>
         options.SearchMode == MongoDBSearchMode.FullText
-            ? new MongoDBRAGProvider(RerankCollectionProxy.Create(state), options)
+            ? new MongoDBRAGProvider(RerankCollectionProxy.Create(state), embeddingGenerator: null, options)
             : new MongoDBRAGProvider(
                 RerankCollectionProxy.Create(state),
                 new RecordingEmbeddingGenerator(),
-                3,
                 options);
 }

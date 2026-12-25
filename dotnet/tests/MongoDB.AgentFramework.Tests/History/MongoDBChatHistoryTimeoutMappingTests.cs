@@ -16,15 +16,15 @@ public sealed class MongoDBChatHistoryTimeoutMappingTests : HistoryRealServerTes
     public async Task ADriverTimeoutIsReportedAsAPersistenceOrRetrievalFailure()
     {
         await PrepareAsync();
-        await using (MongoDBChatHistoryProvider seeder = CreateProvider())
         {
+            MongoDBChatHistoryProvider seeder = CreateProvider();
             await seeder.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "seed") { MessageId = "seed" }]);
         }
 
         // Each operation's first call is a read: the retrieval itself, the save's pre-check, the clear's batch read.
         FaultInjector retrieval = TimeoutOnFirstFind();
-        await using (MongoDBChatHistoryProvider provider = CreateProvider(retrieval.Collection))
         {
+            MongoDBChatHistoryProvider provider = CreateProvider(retrieval.Collection);
             MongoDBRetrievalException exception = await Assert.ThrowsAsync<MongoDBRetrievalException>(
                 () => provider.GetMessagesAsync(new("session")));
             Assert.IsType<TimeoutException>(exception.InnerException);
@@ -33,8 +33,8 @@ public sealed class MongoDBChatHistoryTimeoutMappingTests : HistoryRealServerTes
         Assert.Equal(["FindAsync"], retrieval.Calls);
 
         FaultInjector save = TimeoutOnFirstFind();
-        await using (MongoDBChatHistoryProvider provider = CreateProvider(save.Collection))
         {
+            MongoDBChatHistoryProvider provider = CreateProvider(save.Collection);
             MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(
                 () => provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "x") { MessageId = "x" }]));
             Assert.IsType<TimeoutException>(exception.InnerException);
@@ -43,8 +43,8 @@ public sealed class MongoDBChatHistoryTimeoutMappingTests : HistoryRealServerTes
         Assert.Equal(["FindAsync"], save.Calls);
 
         FaultInjector clear = TimeoutOnFirstFind();
-        await using (MongoDBChatHistoryProvider provider = CreateProvider(clear.Collection))
         {
+            MongoDBChatHistoryProvider provider = CreateProvider(clear.Collection);
             MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(
                 () => provider.ClearMessagesAsync(new("session")));
             Assert.IsType<TimeoutException>(exception.InnerException);
@@ -75,7 +75,7 @@ public sealed class MongoDBChatHistoryIndexCallFailureTests
     [Fact]
     public async Task ADriverTimeoutWhileProvisioningOrValidatingIndexesIsAPersistenceOrRetrievalFailure()
     {
-        await using var provider = new MongoDBChatHistoryProvider(LazyCollection.Create(), Options());
+        var provider = new MongoDBChatHistoryProvider(LazyCollection.Create(), Options());
 
         MongoDBPersistenceException ensure =
             await Assert.ThrowsAsync<MongoDBPersistenceException>(() => provider.EnsureIndexesAsync());
@@ -92,7 +92,7 @@ public sealed class MongoDBChatHistoryIndexCallFailureTests
     [Fact]
     public async Task ACallerCancellationWhileTheDriverSelectsAServerSurfacesAsACancellation()
     {
-        await using var provider = new MongoDBChatHistoryProvider(LazyCollection.Create(), Options());
+        var provider = new MongoDBChatHistoryProvider(LazyCollection.Create(), Options());
 
         using (var cancellation = new CancellationTokenSource())
         {

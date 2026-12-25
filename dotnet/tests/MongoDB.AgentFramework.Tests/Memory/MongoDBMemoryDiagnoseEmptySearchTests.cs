@@ -29,7 +29,7 @@ public sealed class MongoDBMemoryDiagnoseEmptySearchTests : MemoryRealServerTest
     private static MongoDBMemoryProviderOptions Options(bool diagnose, TimeSpan? retrievalTimeout = null) =>
         new()
         {
-            IndexName = DiagnosedIndex,
+            VectorIndexName = DiagnosedIndex,
             NumCandidates = 10,
             DiagnoseEmptySearch = diagnose,
             RetrievalTimeout = retrievalTimeout,

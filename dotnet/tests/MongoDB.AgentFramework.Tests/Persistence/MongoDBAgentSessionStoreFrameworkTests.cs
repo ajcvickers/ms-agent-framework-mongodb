@@ -131,7 +131,7 @@ public sealed class MongoDBAgentSessionStoreFrameworkTests : IAsyncLifetime
         // The OpenAI Responses host loads a session by the id of the previous response and saves it by the id of the
         // new one, so the id a session is stored by changes on every turn.
         AgentSessionStore store = CreateStore();
-        await using var history = new MongoDBChatHistoryProvider(
+        var history = new MongoDBChatHistoryProvider(
             _db.Collection("history"),
             new MongoDBChatHistoryProviderOptions { ApplicationId = "app", AgentId = "agent" });
         var chatClient = new RecordingChatClient("reply 1", "reply 2", "reply 3");
@@ -421,7 +421,7 @@ public sealed class MongoDBAgentSessionStoreFrameworkTests : IAsyncLifetime
             {
                 ApplicationId = "app",
                 AgentId = "agent",
-                DefaultExpiration = defaultExpiration,
+                Retention = defaultExpiration,
                 MapSessionKey = mapSessionKey,
             },
             clock ?? (static () => DateTimeOffset.UtcNow));

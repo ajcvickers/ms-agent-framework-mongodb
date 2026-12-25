@@ -35,18 +35,17 @@ await SeedKnowledgeAsync(collection);
 
 var options = new MongoDBRAGProviderOptions
 {
+    CollectionName = collectionName,
+    VectorDimensions = 3,
     SearchMode = MongoDBSearchMode.VectorAnn,
     VectorIndexName = vectorIndexName,
-    TopK = 3,
+    MaxResults = 3,
     MandatoryFilter = MongoDBRAGFilter.Equal("tenant_id", "quickstart"),
 };
 
-await using var ragProvider = new MongoDBRAGProvider(
-    client,
-    databaseName,
-    collectionName,
+var ragProvider = new MongoDBRAGProvider(
+    client.GetDatabase(databaseName),
     embeddingGenerator,
-    vectorDimensions: 3,
     options);
 
 Console.WriteLine("Direct SearchAsync results:");
@@ -81,16 +80,16 @@ if (searchIndexName is not null)
     Console.WriteLine("FullText SearchAsync results (no embedding generator invoked):");
     var fullTextOptions = new MongoDBRAGProviderOptions
     {
+        CollectionName = collectionName,
         SearchMode = MongoDBSearchMode.FullText,
         SearchIndexName = searchIndexName,
         SearchTextFieldNames = ["text"],
-        TopK = 3,
+        MaxResults = 3,
         MandatoryFilter = MongoDBRAGFilter.Equal("tenant_id", "quickstart"),
     };
-    await using var fullTextProvider = new MongoDBRAGProvider(
-        client,
-        databaseName,
-        collectionName,
+    var fullTextProvider = new MongoDBRAGProvider(
+        client.GetDatabase(databaseName),
+        embeddingGenerator: null,
         fullTextOptions);
 
     // Atlas Search indexes newly (re-)seeded documents asynchronously, so an immediate query can race the
@@ -121,19 +120,18 @@ if (searchIndexName is not null)
     Console.WriteLine("HybridRrf SearchAsync results (native $rankFusion over both indexes):");
     var hybridOptions = new MongoDBRAGProviderOptions
     {
+        CollectionName = collectionName,
+        VectorDimensions = 3,
         SearchMode = MongoDBSearchMode.HybridRrf,
         VectorIndexName = vectorIndexName,
         SearchIndexName = searchIndexName,
         SearchTextFieldNames = ["text"],
-        TopK = 3,
+        MaxResults = 3,
         MandatoryFilter = MongoDBRAGFilter.Equal("tenant_id", "quickstart"),
     };
-    await using var hybridProvider = new MongoDBRAGProvider(
-        client,
-        databaseName,
-        collectionName,
+    var hybridProvider = new MongoDBRAGProvider(
+        client.GetDatabase(databaseName),
         embeddingGenerator,
-        vectorDimensions: 3,
         hybridOptions);
 
     // Same rationale as the FullText demo above: poll boundedly so newly (re-)seeded documents are guaranteed

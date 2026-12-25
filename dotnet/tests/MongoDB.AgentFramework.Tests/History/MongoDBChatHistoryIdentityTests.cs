@@ -17,7 +17,7 @@ public sealed class MongoDBChatHistoryIdentityTests : HistoryRealServerTestBase
     public async Task OneAgentKeepsInterleavedConversationsApart()
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider history = CreateProvider();
+        MongoDBChatHistoryProvider history = CreateProvider();
         var model = new RecordingChatClient("reply");
         var agent = new ChatClientAgent(model, new ChatClientAgentOptions { ChatHistoryProvider = history });
         // The same session id under two users, under two tenants, and a second conversation of the first user.
@@ -65,7 +65,7 @@ public sealed class MongoDBChatHistoryIdentityTests : HistoryRealServerTestBase
     public async Task ClearingOneUsersConversationLeavesTheSameSessionIdOfOthers()
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider history = CreateProvider();
+        MongoDBChatHistoryProvider history = CreateProvider();
         var alice = new MongoDBSessionIdentity("s", "alice");
         var bob = new MongoDBSessionIdentity("s", "bob");
         var nobody = new MongoDBSessionIdentity("s");
@@ -86,7 +86,7 @@ public sealed class MongoDBChatHistoryIdentityTests : HistoryRealServerTestBase
     public async Task DirectSavesOfTheSameMessagesForTwoUsersAreBothStored()
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider history = CreateProvider();
+        MongoDBChatHistoryProvider history = CreateProvider();
         var alice = new MongoDBSessionIdentity("s", "alice");
         var bob = new MongoDBSessionIdentity("s", "bob");
 

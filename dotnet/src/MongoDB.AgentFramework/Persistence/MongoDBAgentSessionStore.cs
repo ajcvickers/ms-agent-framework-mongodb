@@ -35,10 +35,10 @@ namespace MongoDB.AgentFramework;
 /// <see cref="SetAsync"/> without an expected version replaces it.
 /// </para>
 /// </remarks>
-public sealed partial class MongoDBAgentSessionStore : IAsyncDisposable
+public sealed partial class MongoDBAgentSessionStore
 {
     /// <summary>The stored MongoDB envelope schema version.</summary>
-    public const int SchemaVersion = 2;
+    internal const int SchemaVersion = 2;
 
     /// <summary>
     /// Test-only seam for the clock that bounds operation deadlines; defaults to <see cref="TimeProvider.System"/>
@@ -48,215 +48,39 @@ public sealed partial class MongoDBAgentSessionStore : IAsyncDisposable
 
     private readonly IMongoCollection<BsonDocument> _collection;
     private readonly MongoDBAgentSessionStoreOptions _options;
-    private readonly OwnedResource<IMongoClient>? _client;
     private readonly Func<DateTimeOffset> _clock;
     private readonly ILogger<MongoDBAgentSessionStore> _logger;
 
-    /// <summary>Creates a store over an injected collection, which remains caller-owned.</summary>
-    /// <remarks>
-    /// This overload's exact parameter signature (no <see cref="ILogger{TCategoryName}"/> parameter) is a binary
-    /// compatibility surface: it must never gain a new parameter, including an optional one, because a caller
-    /// already compiled against it resolves default argument values at its own compile time, not this callee's.
-    /// Use the sibling overload accepting an explicit <see cref="ILogger{TCategoryName}"/> for structured operation
-    /// telemetry. See docs/development/observability-security/dotnet-telemetry.md.
-    /// </remarks>
+    /// <summary>Creates the store. The caller keeps the database: nothing here is disposed.</summary>
     public MongoDBAgentSessionStore(
-        IMongoCollection<BsonDocument> collection,
-        MongoDBAgentSessionStoreOptions options)
-        : this(collection, options, logger: null)
-    {
-    }
-
-    /// <summary>
-    /// Creates a store over an injected collection, which remains caller-owned, with an explicit logger for
-    /// structured operation telemetry. See docs/development/observability-security/dotnet-telemetry.md.
-    /// </summary>
-    public MongoDBAgentSessionStore(
-        IMongoCollection<BsonDocument> collection,
+        IMongoDatabase database,
         MongoDBAgentSessionStoreOptions options,
-        ILogger<MongoDBAgentSessionStore>? logger)
-        : this(collection, options, DefaultClock, logger)
+        ILoggerFactory? loggerFactory = null)
+        : this(
+            OptionChecks.GetCollection(
+                database, (options ?? throw new ArgumentNullException(nameof(options))).CollectionName),
+            options,
+            clock: null,
+            loggerFactory?.CreateLogger<MongoDBAgentSessionStore>())
     {
     }
 
     /// <summary>
-    /// Test-only seam allowing "now" to be injected instead of <see cref="DateTimeOffset.UtcNow"/>, so
-    /// default-expiration retry-convergence behavior across elapsed time (a retried <see cref="CreateAsync"/> or
-    /// compare-and-swap <see cref="SetAsync"/> call whose default-derived candidate expiry is recomputed later
-    /// than the persisted one) is unit-testable with a fake clock instead of a real sleep.
+    /// For tests, which wrap the collection and set the clock. It ignores
+    /// <see cref="MongoDBAgentSessionStoreOptions.CollectionName"/>.
     /// </summary>
     internal MongoDBAgentSessionStore(
         IMongoCollection<BsonDocument> collection,
         MongoDBAgentSessionStoreOptions options,
-        Func<DateTimeOffset> clock,
+        Func<DateTimeOffset>? clock = null,
         ILogger<MongoDBAgentSessionStore>? logger = null)
     {
         ArgumentNullException.ThrowIfNull(options);
-        ArgumentNullException.ThrowIfNull(clock);
-        options.Validate();
-        _options = options with
-        {
-            ApplicationId = options.ApplicationId.Trim(),
-            AgentId = options.AgentId.Trim(),
-        };
+        _options = options.Copy();
         _collection = collection ?? throw new ArgumentNullException(nameof(collection));
-        _clock = clock;
+        _clock = clock ?? (static () => DateTimeOffset.UtcNow);
         _logger = logger ?? NullLogger<MongoDBAgentSessionStore>.Instance;
     }
-
-    /// <summary>Creates a store over an injected database, which remains caller-owned.</summary>
-    /// <remarks>See the collection constructor's remarks on why this overload's signature must stay exact.</remarks>
-    public MongoDBAgentSessionStore(
-        IMongoDatabase database,
-        string collectionName,
-        MongoDBAgentSessionStoreOptions options)
-        : this(database, collectionName, options, logger: null)
-    {
-    }
-
-    /// <summary>
-    /// Creates a store over an injected database, which remains caller-owned, with an explicit logger for
-    /// structured operation telemetry.
-    /// </summary>
-    public MongoDBAgentSessionStore(
-        IMongoDatabase database,
-        string collectionName,
-        MongoDBAgentSessionStoreOptions options,
-        ILogger<MongoDBAgentSessionStore>? logger)
-        : this(
-            (database ?? throw new ArgumentNullException(nameof(database))).GetCollection<BsonDocument>(
-                MongoDBAgentSessionStoreOptions.RequireText(collectionName, nameof(collectionName))),
-            options,
-            logger)
-    {
-    }
-
-    /// <summary>Creates a store over an injected client, which remains caller-owned.</summary>
-    /// <remarks>See the collection constructor's remarks on why this overload's signature must stay exact.</remarks>
-    public MongoDBAgentSessionStore(
-        IMongoClient client,
-        string databaseName,
-        string collectionName,
-        MongoDBAgentSessionStoreOptions options)
-        : this(client, databaseName, collectionName, options, logger: null)
-    {
-    }
-
-    /// <summary>
-    /// Creates a store over an injected client, which remains caller-owned, with an explicit logger for
-    /// structured operation telemetry.
-    /// </summary>
-    public MongoDBAgentSessionStore(
-        IMongoClient client,
-        string databaseName,
-        string collectionName,
-        MongoDBAgentSessionStoreOptions options,
-        ILogger<MongoDBAgentSessionStore>? logger)
-        : this(
-            (client ?? throw new ArgumentNullException(nameof(client))).GetDatabase(
-                MongoDBAgentSessionStoreOptions.RequireText(databaseName, nameof(databaseName))),
-            collectionName,
-            options,
-            logger)
-    {
-    }
-
-    /// <summary>Creates a provider-owned client from a connection string.</summary>
-    /// <remarks>See the collection constructor's remarks on why this overload's signature must stay exact.</remarks>
-    public MongoDBAgentSessionStore(
-        string connectionString,
-        string databaseName,
-        string collectionName,
-        MongoDBAgentSessionStoreOptions options)
-        : this(connectionString, databaseName, collectionName, options, logger: null)
-    {
-    }
-
-    /// <summary>
-    /// Creates a provider-owned client from a connection string, with an explicit logger for structured operation
-    /// telemetry.
-    /// </summary>
-    public MongoDBAgentSessionStore(
-        string connectionString,
-        string databaseName,
-        string collectionName,
-        MongoDBAgentSessionStoreOptions options,
-        ILogger<MongoDBAgentSessionStore>? logger)
-        : this(connectionString, databaseName, collectionName, options, clientFactory: null, logger)
-    {
-    }
-
-    /// <summary>
-    /// Test-only seam mirroring <see cref="MongoClientFactory.FromConnectionString"/>'s existing
-    /// <c>clientFactory</c> override. It exists solely so tests can substitute the underlying
-    /// <see cref="IMongoClient"/> and prove that a construction failure occurring after the owned client is
-    /// created (for example resolving the database/collection) still disposes it; it is internal because it is
-    /// not part of the public surface.
-    /// </summary>
-    internal MongoDBAgentSessionStore(
-        string connectionString,
-        string databaseName,
-        string collectionName,
-        MongoDBAgentSessionStoreOptions options,
-        Func<string, IMongoClient>? clientFactory,
-        ILogger<MongoDBAgentSessionStore>? logger = null)
-        : this(Connect(connectionString, databaseName, collectionName, options, clientFactory), logger)
-    {
-    }
-
-    private MongoDBAgentSessionStore(
-        (OwnedResource<IMongoClient> Client,
-         IMongoCollection<BsonDocument> Collection,
-         MongoDBAgentSessionStoreOptions Options) connected,
-        ILogger<MongoDBAgentSessionStore>? logger)
-        : this(connected.Collection, connected.Options, DefaultClock, logger)
-    {
-        _client = connected.Client;
-    }
-
-    /// <summary>
-    /// Validates every constructor argument that does not require a MongoDB client entirely before creating an owned
-    /// client. If this validated first and a chained constructor validated those requirements afterward instead, an
-    /// invalid option would throw only after <see cref="MongoClientFactory.FromConnectionString"/> had already created
-    /// a client, and since no <see cref="MongoDBAgentSessionStore"/> instance would ever exist to dispose it, that
-    /// client would leak. Resolving the database/collection can still throw after the client exists (a real
-    /// network-dependent step); this method disposes the client itself in that case, since it runs before any instance
-    /// exists either.
-    /// </summary>
-    private static (OwnedResource<IMongoClient> Client,
-        IMongoCollection<BsonDocument> Collection,
-        MongoDBAgentSessionStoreOptions Options) Connect(
-        string connectionString,
-        string databaseName,
-        string collectionName,
-        MongoDBAgentSessionStoreOptions options,
-        Func<string, IMongoClient>? clientFactory)
-    {
-        ArgumentNullException.ThrowIfNull(options);
-        options.Validate();
-        string validDatabaseName = MongoDBAgentSessionStoreOptions.RequireText(databaseName, nameof(databaseName));
-        string validCollectionName =
-            MongoDBAgentSessionStoreOptions.RequireText(collectionName, nameof(collectionName));
-
-        OwnedResource<IMongoClient> client = MongoClientFactory.FromConnectionString(connectionString, clientFactory);
-        try
-        {
-            IMongoCollection<BsonDocument> collection = client.Value
-                .GetDatabase(validDatabaseName)
-                .GetCollection<BsonDocument>(validCollectionName);
-            return (client, collection, options);
-        }
-        catch
-        {
-            client.DisposeAsync().AsTask().GetAwaiter().GetResult();
-            throw;
-        }
-    }
-
-    /// <summary>Gets whether this store owns its MongoDB client.</summary>
-    public bool OwnsClient => _client?.OwnsValue is true;
-
-    private static DateTimeOffset DefaultClock() => DateTimeOffset.UtcNow;
 
     /// <summary>
     /// Loads the authorized session snapshot, or <see langword="null"/> if absent or logically expired (its
@@ -1067,21 +891,12 @@ public sealed partial class MongoDBAgentSessionStore : IAsyncDisposable
             static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
             cancellationToken);
 
-    /// <inheritdoc />
-    public async ValueTask DisposeAsync()
-    {
-        if (_client is not null)
-        {
-            await _client.DisposeAsync().ConfigureAwait(false);
-        }
-    }
-
     private BsonDocument OwnerScope(string? tenantId, string? userId) =>
         new()
         {
             {
                 "scope_discriminator",
-                ScopeDiscriminator.Create(tenantId, _options.ApplicationId, _options.AgentId, userId)
+                ScopeDiscriminator.Create(tenantId, _options.ApplicationId!, _options.AgentId!, userId)
             },
             { "tenant_id", tenantId is null ? BsonNull.Value : tenantId },
             { "application_id", _options.ApplicationId },
@@ -1249,7 +1064,7 @@ public sealed partial class MongoDBAgentSessionStore : IAsyncDisposable
     }
 
     private DateTimeOffset? DefaultExpiresAt(DateTimeOffset now) =>
-        _options.DefaultExpiration is { } defaultExpiration ? now + defaultExpiration : null;
+        _options.Retention is { } retention ? now + retention : null;
 
     // The read-only follow-up a write makes after a conflict or a no-match. It runs outside the write's own catch
     // (or inside a catch handler), so it maps driver failures itself (R-059). Primary: a secondary may not have the
@@ -1394,7 +1209,7 @@ public sealed partial class MongoDBAgentSessionStore : IAsyncDisposable
     /// candidate expiry's origin (see <see cref="ExpiresAtEquals"/>): an explicit caller-supplied
     /// <c>expiresAt</c> must match the stored value exactly (a retry that resends identical session content but
     /// a different explicit intended expiration is a genuine conflict, not a converging retry), while a
-    /// default-derived candidate (the caller supplied no <c>expiresAt</c> and <see cref="MongoDBAgentSessionStoreOptions.DefaultExpiration"/>
+    /// default-derived candidate (the caller supplied no <c>expiresAt</c> and <see cref="MongoDBAgentSessionStoreOptions.Retention"/>
     /// computed one from "now") converges whenever the stored expiration is still a compatible, still-future
     /// default expiration -- since a retry recomputes "now" later than the original attempt did, comparing exact
     /// timestamps in that case would spuriously conflict on every retry.

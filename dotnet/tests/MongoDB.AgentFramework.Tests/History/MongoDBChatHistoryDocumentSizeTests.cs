@@ -36,13 +36,13 @@ public sealed class MongoDBChatHistoryDocumentSizeTests : HistoryRealServerTestB
     {
         await PrepareAsync();
         MongoDBChatHistoryProviderOptions Sized(string session) =>
-            Options() with { Retention = retention ? TimeSpan.FromDays(1) : null };
+            Options().With(o => o.Retention = retention ? TimeSpan.FromDays(1) : null);
 
         // The size of a small message's document as the server stores it. Every message here has an ID of the same
         // length, so only the text's length differs between documents.
         var small = new ChatMessage(ChatRole.User, "a") { MessageId = "size-001" };
-        await using (MongoDBChatHistoryProvider probe = CreateProvider(options: Sized(ProbeSession)))
         {
+            MongoDBChatHistoryProvider probe = CreateProvider(options: Sized(ProbeSession));
             await probe.SaveMessagesAsync(new(ProbeSession), [small]);
         }
 
@@ -59,7 +59,7 @@ public sealed class MongoDBChatHistoryDocumentSizeTests : HistoryRealServerTestB
         var fitsAsText = new ChatMessage(ChatRole.User, new string('a', longestText)) { MessageId = "size-004" };
 
         var injector = FaultInjector.Over(Collection);
-        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection, Sized(LimitSession));
+        MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection, Sized(LimitSession));
         var overLimit = new ChatMessage(ChatRole.User, new string('a', longestText + 1)) { MessageId = "size-003" };
 
         MongoDBPersistenceException rejected = await Assert.ThrowsAsync<MongoDBPersistenceException>(
@@ -96,7 +96,7 @@ public sealed class MongoDBChatHistoryDocumentSizeTests : HistoryRealServerTestB
     public async Task AMessageWhoseJsonIsOverTheLimitOnlyForItsEscapesIsStored()
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
         // 1.5M emoji: 6 MB of UTF-8, which is what a document holds, but 18 MB of JSON, which escapes each one to 12 bytes.
         string text = new StringBuilder().Insert(0, "\U0001F600", 1_500_000).ToString();
         var message = new ChatMessage(ChatRole.User, text) { MessageId = "emoji" };
@@ -111,7 +111,7 @@ public sealed class MongoDBChatHistoryDocumentSizeTests : HistoryRealServerTestB
     public async Task AMessageIsMeasuredInBytesNotCharacters()
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
         // 4.5M emoji: 9M UTF-16 characters and 18 MB of UTF-8.
         string text = new StringBuilder().Insert(0, "\U0001F600", 4_500_000).ToString();
         var message = new ChatMessage(ChatRole.User, text) { MessageId = "emoji" };
@@ -138,7 +138,7 @@ public sealed class MongoDBChatHistoryDocumentSizeTests : HistoryRealServerTestB
         var recorder = new CommandRecorder { DatabaseName = Db.Name };
         using MongoClient recording = RecordingClients.Create(MongoTestEnvironment.Uri, recorder);
         var injector = FaultInjector.Over(RecordingCollection(recording));
-        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
+        MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
         ChatMessage[] batch =
         [
             new(ChatRole.User, "small") { MessageId = "small" },
@@ -157,7 +157,7 @@ public sealed class MongoDBChatHistoryDocumentSizeTests : HistoryRealServerTestB
     public async Task ARejectedBatchLeavesNothingAndTheNextSaveStartsAtSequenceOne()
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
         var session = new SizeTestSession();
 
         await Assert.ThrowsAsync<MongoDBPersistenceException>(
@@ -188,7 +188,7 @@ public sealed class MongoDBChatHistoryDocumentSizeTests : HistoryRealServerTestB
                     new BsonBinaryData(new byte[Limit], BsonBinarySubType.Binary);
                 return Task.CompletedTask;
             });
-        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
+        MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
         MongoDBPersistenceException rejected = await Assert.ThrowsAsync<MongoDBPersistenceException>(
             () => provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "small") { MessageId = "slip" }]));
@@ -205,7 +205,7 @@ public sealed class MongoDBChatHistoryDocumentSizeTests : HistoryRealServerTestB
         await PrepareAsync();
         var failure = new FormatException("injected: not a size failure");
         var injector = FaultInjector.Over(Collection).FailBefore("InsertManyAsync", 1, failure);
-        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
+        MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
         FormatException thrown = await Assert.ThrowsAsync<FormatException>(
             () => provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "small") { MessageId = "other" }]));

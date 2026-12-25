@@ -65,7 +65,7 @@ public sealed class MongoDBRAGExactScoreTests : RAGRealServerTestBase
             SearchMode = mode,
             MandatoryFilter = MongoDBRAGFilter.Equal("tenant_id", "tenant-a"),
         };
-        await using MongoDBRAGProvider provider = CreateProvider(options, collection: recorded);
+        MongoDBRAGProvider provider = CreateProvider(options, collection: recorded);
 
         await AssertScoresEqualAReplayOfTheWirePipelineAsync(provider, recorder, Collection, "blue widgets", 2);
     }
@@ -84,7 +84,7 @@ public sealed class MongoDBRAGExactScoreTests : RAGRealServerTestBase
             SearchMode = MongoDBSearchMode.FullText,
             MandatoryFilter = MongoDBRAGFilter.Equal("tenant_id", "tenant-a"),
         };
-        await using MongoDBRAGProvider provider = CreateFullTextProvider(options, recorded);
+        MongoDBRAGProvider provider = CreateFullTextProvider(options, recorded);
 
         await AssertScoresEqualAReplayOfTheWirePipelineAsync(provider, recorder, Collection, "blue widgets", 2);
     }
@@ -103,7 +103,7 @@ public sealed class MongoDBRAGExactScoreTests : RAGRealServerTestBase
             SearchMode = MongoDBSearchMode.HybridRrf,
             MandatoryFilter = MongoDBRAGFilter.Equal("tenant_id", "tenant-a"),
         };
-        await using MongoDBRAGProvider provider = CreateProvider(options, collection: recorded);
+        MongoDBRAGProvider provider = CreateProvider(options, collection: recorded);
 
         await AssertScoresEqualAReplayOfTheWirePipelineAsync(provider, recorder, Collection, "blue widgets", 2);
     }

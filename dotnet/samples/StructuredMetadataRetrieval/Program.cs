@@ -2,24 +2,25 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using MongoDB.AgentFramework;
 using MongoDB.Bson;
+using MongoDB.Driver;
 
 StructuredMetadataOptions command = StructuredMetadataOptions.Parse(args);
 StructuredMetadataSettings settings = StructuredMetadataSettings.Load();
 RetrievalPlan plan = RetrievalPlan.Parse();
 var providerOptions = new MongoDBRAGProviderOptions
 {
+    CollectionName = settings.CollectionName,
     SearchMode = MongoDBSearchMode.FullText,
     SearchIndexName = settings.SearchIndexName,
     SearchTextFieldNames = ["text"],
     MetadataFieldNames = ["metadata.category", "visibility"],
-    TopK = 3,
+    MaxResults = 3,
     MandatoryFilter = plan.ToMandatoryFilter(settings.TenantId),
 };
 
-await using var provider = new MongoDBRAGProvider(
-    settings.ConnectionString,
-    settings.DatabaseName,
-    settings.CollectionName,
+var provider = new MongoDBRAGProvider(
+    new MongoClient(settings.ConnectionString).GetDatabase(settings.DatabaseName),
+    embeddingGenerator: null,
     providerOptions);
 
 if (command.ValidateOnly)

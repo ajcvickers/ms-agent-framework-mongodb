@@ -42,7 +42,7 @@ public abstract class HistoryRealServerTestBase : IAsyncLifetime
 
         try
         {
-            await using var setup = new MongoDBChatHistoryProvider(
+            var setup = new MongoDBChatHistoryProvider(
                 db.Collection(CollectionName),
                 new MongoDBChatHistoryProviderOptions
                 {
@@ -84,7 +84,7 @@ public abstract class HistoryRealServerTestBase : IAsyncLifetime
     /// <summary>Creates the provider's indexes on the real collection (the provider never provisions them itself, ADR 0006).</summary>
     protected async Task PrepareAsync()
     {
-        await using var setup = CreateProvider();
+        MongoDBChatHistoryProvider setup = CreateProvider();
         await setup.EnsureIndexesAsync();
     }
 

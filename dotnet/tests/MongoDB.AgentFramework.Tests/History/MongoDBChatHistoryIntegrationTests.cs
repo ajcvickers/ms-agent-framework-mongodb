@@ -44,69 +44,60 @@ public sealed class MongoDBChatHistoryIntegrationTests : IAsyncLifetime
         var otherTenant = new MongoDBChatHistoryProvider(collection, Options());
         var tenantA = new MongoDBSessionIdentity("session-a", tenantId: "tenant-a");
         var tenantB = new MongoDBSessionIdentity("session-a", tenantId: "tenant-b");
-        try
-        {
-            await provider.EnsureIndexesAsync();
-            await provider.ValidateIndexesAsync();
-            ChatMessage[] firstBatch =
-            [
-                new(
-                    ChatRole.User,
-                    [
-                        new TextContent("weather"),
-                        new UriContent("https://example.invalid/radar.png", "image/png"),
-                    ])
+        await provider.EnsureIndexesAsync();
+        await provider.ValidateIndexesAsync();
+        ChatMessage[] firstBatch =
+        [
+            new(
+                ChatRole.User,
+                [
+                    new TextContent("weather"),
+                    new UriContent("https://example.invalid/radar.png", "image/png"),
+                ])
+            {
+                MessageId = "input-1",
+                AdditionalProperties = new AdditionalPropertiesDictionary
                 {
-                    MessageId = "input-1",
-                    AdditionalProperties = new AdditionalPropertiesDictionary
-                    {
-                        ["fixture"] = new Dictionary<string, object?> { ["lossless"] = true },
-                    },
+                    ["fixture"] = new Dictionary<string, object?> { ["lossless"] = true },
                 },
-                new(
-                    ChatRole.Assistant,
-                    [new FunctionCallContent(
-                        "weather-1",
-                        "weather",
-                        new Dictionary<string, object?> { ["city"] = "London" })])
-                {
-                    MessageId = "call-1",
-                },
-                new(
-                    ChatRole.Tool,
-                    [new FunctionResultContent(
-                        "weather-1",
-                        new Dictionary<string, object?> { ["temperature"] = 19 })])
-                {
-                    MessageId = "result-1",
-                },
-            ];
-            await provider.SaveMessagesAsync(tenantA, firstBatch);
-            await provider.SaveMessagesAsync(tenantA, firstBatch);
-            await otherTenant.SaveMessagesAsync(
-                tenantB,
-                [new ChatMessage(ChatRole.User, "isolated") { MessageId = "other-1" }]);
-            await reloaded.SaveMessagesAsync(
-                tenantA,
-                [new ChatMessage(ChatRole.Assistant, "It is 19 C.") { MessageId = "answer-1" }]);
+            },
+            new(
+                ChatRole.Assistant,
+                [new FunctionCallContent(
+                    "weather-1",
+                    "weather",
+                    new Dictionary<string, object?> { ["city"] = "London" })])
+            {
+                MessageId = "call-1",
+            },
+            new(
+                ChatRole.Tool,
+                [new FunctionResultContent(
+                    "weather-1",
+                    new Dictionary<string, object?> { ["temperature"] = 19 })])
+            {
+                MessageId = "result-1",
+            },
+        ];
+        await provider.SaveMessagesAsync(tenantA, firstBatch);
+        await provider.SaveMessagesAsync(tenantA, firstBatch);
+        await otherTenant.SaveMessagesAsync(
+            tenantB,
+            [new ChatMessage(ChatRole.User, "isolated") { MessageId = "other-1" }]);
+        await reloaded.SaveMessagesAsync(
+            tenantA,
+            [new ChatMessage(ChatRole.Assistant, "It is 19 C.") { MessageId = "answer-1" }]);
 
-            IReadOnlyList<ChatMessage> restored = await reloaded.GetMessagesAsync(tenantA);
+        IReadOnlyList<ChatMessage> restored = await reloaded.GetMessagesAsync(tenantA);
 
-            Assert.Equal(["call-1", "result-1", "answer-1"], restored.Select(m => m.MessageId));
-            Assert.IsType<FunctionCallContent>(restored[0].Contents.Single());
-            Assert.IsType<FunctionResultContent>(restored[1].Contents.Single());
-            Assert.Equal(4, await reloaded.ClearMessagesAsync(tenantA));
-            Assert.Equal(
-                ["other-1"],
-                (await otherTenant.GetMessagesAsync(tenantB)).Select(m => m.MessageId));
-            Assert.Equal(1, await otherTenant.ClearMessagesAsync(tenantB));
-        }
-        finally
-        {
-            await provider.DisposeAsync();
-            await reloaded.DisposeAsync();
-            await otherTenant.DisposeAsync();
-        }
+        Assert.Equal(["call-1", "result-1", "answer-1"], restored.Select(m => m.MessageId));
+        Assert.IsType<FunctionCallContent>(restored[0].Contents.Single());
+        Assert.IsType<FunctionResultContent>(restored[1].Contents.Single());
+        Assert.Equal(4, await reloaded.ClearMessagesAsync(tenantA));
+        Assert.Equal(
+            ["other-1"],
+            (await otherTenant.GetMessagesAsync(tenantB)).Select(m => m.MessageId));
+        Assert.Equal(1, await otherTenant.ClearMessagesAsync(tenantB));
     }
 
     [Fact]
@@ -122,44 +113,36 @@ public sealed class MongoDBChatHistoryIntegrationTests : IAsyncLifetime
         };
         var writer = new MongoDBChatHistoryProvider(collection, options);
         var reader = new MongoDBChatHistoryProvider(collection, options);
-        try
+        await writer.EnsureIndexesAsync();
+        ChatMessage[] messages = LosslessMessageFixtures.Create();
+        await writer.SaveMessagesAsync(new("session-exact"), messages);
+        await writer.SaveMessagesAsync(new("session-exact"), LosslessMessageFixtures.Create());
+
+        IReadOnlyList<ChatMessage> restored = await reader.GetMessagesAsync(new("session-exact"));
+
+        LosslessMessageFixtures.AssertExact(messages, restored);
+        List<MongoDB.Bson.BsonDocument> stored = await collection
+            .Find(MongoDB.Driver.Builders<MongoDB.Bson.BsonDocument>.Filter.Eq("_kind", "message"))
+            .ToListAsync();
+        Assert.Equal(messages.Length, stored.Count);
+        // The JSON survives a real BSON round trip exactly.
+        foreach (ChatMessage message in messages)
         {
-            await writer.EnsureIndexesAsync();
-            ChatMessage[] messages = LosslessMessageFixtures.Create();
-            await writer.SaveMessagesAsync(new("session-exact"), messages);
-            await writer.SaveMessagesAsync(new("session-exact"), LosslessMessageFixtures.Create());
-
-            IReadOnlyList<ChatMessage> restored = await reader.GetMessagesAsync(new("session-exact"));
-
-            LosslessMessageFixtures.AssertExact(messages, restored);
-            List<MongoDB.Bson.BsonDocument> stored = await collection
-                .Find(MongoDB.Driver.Builders<MongoDB.Bson.BsonDocument>.Filter.Eq("_kind", "message"))
-                .ToListAsync();
-            Assert.Equal(messages.Length, stored.Count);
-            // The JSON survives a real BSON round trip exactly.
-            foreach (ChatMessage message in messages)
-            {
-                MongoDB.Bson.BsonDocument document = stored.Single(d => d["message_id"] == message.MessageId);
-                Assert.Equal(LosslessMessageFixtures.ExpectedBytes(message), JsonPayload.ReadUtf8Json(document["message"]));
-            }
-
-            Assert.Equal([1L, 2, 3, 4, 5], stored.Select(d => d["sequence"].ToInt64()).Order());
-            Assert.Equal(0, await collection.CountDocumentsAsync(
-                MongoDB.Driver.Builders<MongoDB.Bson.BsonDocument>.Filter.Eq("_kind", "reservation")));
+            MongoDB.Bson.BsonDocument document = stored.Single(d => d["message_id"] == message.MessageId);
+            Assert.Equal(LosslessMessageFixtures.ExpectedBytes(message), JsonPayload.ReadUtf8Json(document["message"]));
         }
-        finally
-        {
-            await writer.DisposeAsync();
-            await reader.DisposeAsync();
-        }
+
+        Assert.Equal([1L, 2, 3, 4, 5], stored.Select(d => d["sequence"].ToInt64()).Order());
+        Assert.Equal(0, await collection.CountDocumentsAsync(
+            MongoDB.Driver.Builders<MongoDB.Bson.BsonDocument>.Filter.Eq("_kind", "reservation")));
     }
 
     [Fact]
     public async Task LatestWindowIsReturnedChronologically()
     {
         IMongoCollection<MongoDB.Bson.BsonDocument> collection = _db.Collection(CollectionName);
-        await using var writer = new MongoDBChatHistoryProvider(collection, RealOptions(maxMessages: 50));
-        await using var reader = new MongoDBChatHistoryProvider(collection, RealOptions(maxMessages: 3));
+        var writer = new MongoDBChatHistoryProvider(collection, RealOptions(maxMessages: 50));
+        var reader = new MongoDBChatHistoryProvider(collection, RealOptions(maxMessages: 3));
         await writer.EnsureIndexesAsync();
         ChatMessage[] messages = LosslessMessageFixtures.Create();
         await writer.SaveMessagesAsync(new("window"), messages);
@@ -173,7 +156,7 @@ public sealed class MongoDBChatHistoryIntegrationTests : IAsyncLifetime
     public async Task VersionTwoDocumentsInARealCollectionAreRejectedAndClearable()
     {
         IMongoCollection<MongoDB.Bson.BsonDocument> collection = _db.Collection(CollectionName);
-        await using var provider = new MongoDBChatHistoryProvider(collection, RealOptions(maxMessages: 2));
+        var provider = new MongoDBChatHistoryProvider(collection, RealOptions(maxMessages: 2));
         await provider.EnsureIndexesAsync();
         var legacy = new ChatMessage(ChatRole.User, "legacy") { MessageId = "legacy" };
         await provider.SaveMessagesAsync(new("legacy"), [legacy]);
@@ -210,7 +193,7 @@ public sealed class MongoDBChatHistoryIntegrationTests : IAsyncLifetime
     public async Task CorruptPayloadInARealCollectionIsAMappingFailure(string shape)
     {
         IMongoCollection<MongoDB.Bson.BsonDocument> collection = _db.Collection(CollectionName);
-        await using var provider = new MongoDBChatHistoryProvider(collection, RealOptions());
+        var provider = new MongoDBChatHistoryProvider(collection, RealOptions());
         await provider.EnsureIndexesAsync();
         await provider.SaveMessagesAsync(new("corrupt"), [new ChatMessage(ChatRole.User, "x") { MessageId = "m" }]);
         MongoDB.Bson.BsonValue payload = shape switch
@@ -233,7 +216,7 @@ public sealed class MongoDBChatHistoryIntegrationTests : IAsyncLifetime
     public async Task MessageNearTheDocumentSizeLimitRoundTripsAndResavesIdempotently()
     {
         IMongoCollection<MongoDB.Bson.BsonDocument> collection = _db.Collection(CollectionName);
-        await using var provider = new MongoDBChatHistoryProvider(collection, RealOptions());
+        var provider = new MongoDBChatHistoryProvider(collection, RealOptions());
         await provider.EnsureIndexesAsync();
         var message = new ChatMessage(ChatRole.User, new string('a', 16 * 1024 * 1024 - 4096)) { MessageId = "big" };
 

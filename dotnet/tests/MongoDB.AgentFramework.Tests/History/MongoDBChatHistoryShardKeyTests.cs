@@ -39,7 +39,7 @@ public sealed class MongoDBChatHistoryShardKeyTests : IAsyncLifetime
             MongoTestEnvironment.Uri, recorder);
         IMongoCollection<BsonDocument> collection =
             recording.GetDatabase(database).GetCollection<BsonDocument>("chat_history");
-        await using var provider = new MongoDBChatHistoryProvider(
+        var provider = new MongoDBChatHistoryProvider(
             collection, new MongoDBChatHistoryProviderOptions { ApplicationId = "a", AgentId = "g" });
         await provider.EnsureIndexesAsync();
         await provider.SaveMessagesAsync(new("s"), [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);

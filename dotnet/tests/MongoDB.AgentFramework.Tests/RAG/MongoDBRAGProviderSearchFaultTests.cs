@@ -46,7 +46,7 @@ public sealed class MongoDBRAGProviderSearchFaultTests : RAGRealServerTestBase
             "offline");
         var injector = FaultInjector.Over(Collection);
         injector.FailBefore(Aggregate, 1, failure);
-        await using MongoDBRAGProvider provider = CreateProvider(Options(), collection: injector.Collection);
+        MongoDBRAGProvider provider = CreateProvider(Options(), collection: injector.Collection);
 
         MongoDBRetrievalException exception = await Assert.ThrowsAsync<MongoDBRetrievalException>(
             () => provider.SearchAsync("query"));
@@ -64,7 +64,7 @@ public sealed class MongoDBRAGProviderSearchFaultTests : RAGRealServerTestBase
         var clock = new FakeTimeProvider();
         MongoDBRAGProviderOptions options = Options();
         options.RetrievalTimeout = TimeSpan.FromSeconds(30);
-        await using MongoDBRAGProvider provider = CreateProvider(options, collection: injector.Collection, clock: clock);
+        MongoDBRAGProvider provider = CreateProvider(options, collection: injector.Collection, clock: clock);
         using var cancellation = new CancellationTokenSource();
 
         Task<IReadOnlyList<MongoDBRAGResult>> search = provider.SearchAsync("query", cancellation.Token);
@@ -85,7 +85,7 @@ public sealed class MongoDBRAGProviderSearchFaultTests : RAGRealServerTestBase
         var timeout = TimeSpan.FromSeconds(30);
         MongoDBRAGProviderOptions options = Options();
         options.RetrievalTimeout = timeout;
-        await using MongoDBRAGProvider provider = CreateProvider(options, collection: injector.Collection, clock: clock);
+        MongoDBRAGProvider provider = CreateProvider(options, collection: injector.Collection, clock: clock);
 
         Task<IReadOnlyList<MongoDBRAGResult>> search = provider.SearchAsync("query");
         // The clock moves only once the search sits in the held aggregate call, with its deadline timer registered.
@@ -106,7 +106,7 @@ public sealed class MongoDBRAGProviderSearchFaultTests : RAGRealServerTestBase
         await SeedAsync(Chunk("chunk-1"));
         await ProvisionAsync(vector: true, search: false);
         var injector = FaultInjector.Over(Collection);
-        await using MongoDBRAGProvider provider = CreateProvider(Options(mode), collection: injector.Collection);
+        MongoDBRAGProvider provider = CreateProvider(Options(mode), collection: injector.Collection);
 
         await RAGSearchHelpers.SearchUntilCountAsync(provider, "blue widgets", 1, Deadline);
 
@@ -131,7 +131,7 @@ public sealed class MongoDBRAGProviderSearchFaultTests : RAGRealServerTestBase
         await ProvisionAsync(vector: true, search: false);
         List<BsonDocument> before = await RAGSearchHelpers.ListIndexesAsync(Collection);
         var injector = FaultInjector.Over(Collection);
-        await using MongoDBRAGProvider provider = CreateProvider(Options(mode), collection: injector.Collection);
+        MongoDBRAGProvider provider = CreateProvider(Options(mode), collection: injector.Collection);
 
         await RAGSearchHelpers.SearchUntilCountAsync(provider, "blue widgets", 1, Deadline);
 
@@ -152,7 +152,7 @@ public sealed class MongoDBRAGProviderSearchFaultTests : RAGRealServerTestBase
         // is the missing index's, not an empty collection's.
         await SeedAsync(Chunk("chunk-1"));
         var injector = FaultInjector.Over(Collection);
-        await using MongoDBRAGProvider provider = CreateProvider(Options(mode), collection: injector.Collection);
+        MongoDBRAGProvider provider = CreateProvider(Options(mode), collection: injector.Collection);
 
         IReadOnlyList<MongoDBRAGResult> results = await provider.SearchAsync("blue widgets");
 
