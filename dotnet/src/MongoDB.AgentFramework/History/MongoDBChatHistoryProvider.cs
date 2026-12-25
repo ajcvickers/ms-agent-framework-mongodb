@@ -270,6 +270,11 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
     public override IReadOnlyList<string> StateKeys => ProviderStateKeys;
 
     /// <summary>Loads the identity's latest messages in chronological order.</summary>
+    /// <remarks>
+    /// When the start of the conversation is left out (<see cref="MongoDBChatHistoryProviderOptions.MaxMessages"/>,
+    /// <see cref="MongoDBChatHistoryProviderOptions.MaxAge"/> or expiry), the first messages are also left out while they
+    /// hold a tool result or a confirmation that belongs to a message before them: a model service may refuse those.
+    /// </remarks>
     public Task<IReadOnlyList<ChatMessage>> GetMessagesAsync(
         MongoDBSessionIdentity identity,
         CancellationToken cancellationToken = default) =>
@@ -321,7 +326,9 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
                     }
 
                     documents.Reverse();
-                    return (IReadOnlyList<ChatMessage>)documents.Select(DeserializeMessage).ToArray();
+                    ChatMessage[] messages = [.. documents.Select(DeserializeMessage)];
+                    bool complete = documents.Count == 0 || documents[0]["sequence"].ToInt64() <= 1;
+                    return complete ? messages : (IReadOnlyList<ChatMessage>)WithoutOrphanedStart(messages);
                 }
                 catch (OperationCanceledException)
                 {
@@ -342,6 +349,29 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
             "MongoDB History retrieval deadline exceeded.",
             cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>Drops messages from the start while they answer something that is not among the messages.</summary>
+    private static ArraySegment<ChatMessage> WithoutOrphanedStart(ChatMessage[] messages)
+    {
+        int start = 0;
+        while (start < messages.Length && AnswersSomethingEarlier(messages[start]))
+        {
+            start++;
+        }
+
+        return new(messages, start, messages.Length - start);
+    }
+
+    /// <summary>Whether the message holds a tool result or a confirmation without the call or request, for a message with nothing before it.</summary>
+    private static bool AnswersSomethingEarlier(ChatMessage message) =>
+        message.Contents.Any(content => content switch
+        {
+            // A service that runs tools itself puts the call and its result in one message.
+            ToolResultContent result => !message.Contents.OfType<ToolCallContent>().Any(call => call.CallId == result.CallId),
+            InputResponseContent response =>
+                !message.Contents.OfType<InputRequestContent>().Any(request => request.RequestId == response.RequestId),
+            _ => false,
+        });
 
     /// <summary>Appends an exact idempotent message batch to the identity's session.</summary>
     /// <remarks>
