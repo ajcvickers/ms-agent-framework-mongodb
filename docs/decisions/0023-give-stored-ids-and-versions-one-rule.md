@@ -43,6 +43,9 @@ feature had its own way:
   what to do. It can be deleted, cleared and replaced as a whole. Fields the package does not know are ignored, so
   the version is raised only when older packages could no longer read a document correctly. There is no
   `framework_version`.
+- **Memory** has a `schema_version` too, starting at 1. A search leaves out a memory of another version with a warning instead
+  of failing, because an agent can go on without it, and a list still shows it, so that it can be deleted. A memory without
+  a version is from an earlier build and is read as version 1.
 - **One stored document of each kind** is in the tests, in `Fixtures/stored`. The tests compare what is written with it, and
   read and continue it.
 
@@ -54,8 +57,7 @@ feature had its own way:
 - Bad, because a save repeated after a lost reply stores messages without an id again. Agent Framework 1.29 hands each batch
   over once, so only an application that repeats a save itself meets this.
 - Bad, because a turn sent again keeps both answers in the history.
-- Bad, because Memory has no `schema_version`. A later format change there needs another way to tell documents apart, such as
-  a new field.
+- Bad, because memories of another version still take up places in a search: the vector index does not filter on the version.
 - Neutral: History's ids and version change (6), and so do Memory's ids. Nothing has been released.
 
 ## Validation

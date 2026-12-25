@@ -162,6 +162,8 @@ establish a public API compatibility baseline in the SemVer sense -- see
   `mongodb_memory_pending_batches` in stored sessions are ignored.
 - The ids of History messages and of memories are made in a new way, which no driver setting changes. Memories stored by earlier
   builds are still found, but the same text can be stored once more.
+- Memories have a `schema_version`, 1. A search leaves out one of another version with a warning; it can still be listed and
+  deleted. Memories without a version, from earlier builds, are read as before.
 - A stored message, session or checkpoint of another `schema_version` is not read, and the exception names both versions.
   Deleting and clearing work on any version, and so does `SetAsync` without an expected version, which replaces the
   session. It also tries again when another writer inserts the session at the same moment.

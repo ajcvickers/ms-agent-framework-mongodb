@@ -71,6 +71,7 @@ The .NET physical BSON schema is lowercase:
 ```json
 {
   "_id": "string",
+  "schema_version": 1,
   "role": "user",
   "message_id": "optional",
   "author_name": "optional",
@@ -87,7 +88,8 @@ The .NET physical BSON schema is lowercase:
 ```
 
 `_id` is a SHA-256 of what identifies the memory; see [What counts as the same memory](#what-counts-as-the-same-memory).
-There is no `schema_version`. The provider keeps nothing in the session.
+A memory without a `schema_version` is from an earlier build and is read like version 1, because nothing else changed. The
+provider keeps nothing in the session.
 
 `SearchAsync` makes one embedding request and builds structured BSON for
 MongoDB Vector Search. ANN uses `numCandidates`, by default 20 for each memory asked for and at least 100
@@ -185,8 +187,8 @@ fails open by default; `PersistenceFailFast` propagates it. The warning names th
 the server's error code, never a message.
 An embedding model whose own timeout passes also throws `OperationCanceledException`. Unless the caller's token is
 cancelled, that is an embedding failure (`MongoDBEmbeddingException`), not a cancellation.
-A stored memory that cannot be read (a role other than user or assistant, or no text) is left out of a search with a warning. If
-nothing else was found, a direct search throws `MongoDBMappingException`, and an agent run goes on without memories.
+A stored memory that cannot be read (another `schema_version`, a role other than user or assistant, or no text) is left out of a
+search with a warning. `ListAsync` still lists one of another version, and the deletes delete it. If nothing else was found, a direct search throws `MongoDBMappingException`, and an agent run goes on without memories.
 A search also skips memories that have expired but are still there.
 A deployment that can't be reached counts as operational: the driver reports a failed server
 selection as a `TimeoutException`, which is translated like a `MongoException`. The driver waits up to

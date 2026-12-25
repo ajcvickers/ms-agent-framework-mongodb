@@ -192,7 +192,7 @@ number, a repeated name, very deep nesting) is stored as its JSON text in the sa
 but a query on the content does not find them. Session snapshots and checkpoints are stored the same way. Anyone who can
 read the collection can read the conversations in it.
 
-The History schema version is 5. Documents from earlier versions are rejected when they are read (a session whose latest
+The History schema version is 6. Documents from earlier versions are rejected when they are read (a session whose latest
 window holds one fails to load): clear the session with `ClearMessagesAsync`.
 Version 1 documents have no scope discriminator, so a scoped provider never matches
 them. Stop every older writer before upgrading: a build that reads an earlier version cannot

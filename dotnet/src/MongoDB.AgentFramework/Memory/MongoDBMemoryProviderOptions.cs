@@ -10,6 +10,7 @@ public sealed class MongoDBMemoryProviderOptions
         new(
         [
             "_id",
+            "schema_version",
             "role",
             "message_id",
             "author_name",
