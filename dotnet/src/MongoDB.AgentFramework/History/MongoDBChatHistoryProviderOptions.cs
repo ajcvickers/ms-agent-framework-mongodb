@@ -1,85 +1,91 @@
 using Microsoft.Extensions.AI;
+using MongoDB.AgentFramework.Internal;
 
 namespace MongoDB.AgentFramework;
 
 /// <summary>
-/// Immutable authorization, filtering, loading, and retention options. The session, its user and its tenant are not here:
+/// Authorization, filtering, loading, and retention options of <see cref="MongoDBChatHistoryProvider"/>. The session, its user and its tenant are not here:
 /// they come from the <see cref="MongoDBSessionIdentity"/> on the session.
 /// </summary>
-public sealed record MongoDBChatHistoryProviderOptions
+public sealed class MongoDBChatHistoryProviderOptions
 {
-    /// <summary>Gets the required application authorization identifier.</summary>
-    public required string ApplicationId { get; init; }
+    /// <summary>Gets or sets the collection that holds the messages.</summary>
+    public string CollectionName { get; set; } = "agent_chat_history";
 
-    /// <summary>Gets the required agent authorization identifier.</summary>
-    public required string AgentId { get; init; }
+    /// <summary>Gets or sets the required application authorization identifier.</summary>
+    public string? ApplicationId { get; set; }
 
-    /// <summary>Gets the maximum number of latest messages loaded.</summary>
-    public int MaxMessages { get; init; } = 100;
+    /// <summary>Gets or sets the required agent authorization identifier.</summary>
+    public string? AgentId { get; set; }
 
-    /// <summary>Gets the optional maximum age of loaded messages.</summary>
-    public TimeSpan? MaxAge { get; init; }
+    /// <summary>Gets or sets the maximum number of latest messages loaded.</summary>
+    public int MaxMessages { get; set; } = 100;
 
-    /// <summary>Gets optional physical retention applied through a TTL index.</summary>
-    public TimeSpan? Retention { get; init; }
+    /// <summary>Gets or sets the optional maximum age of loaded messages.</summary>
+    public TimeSpan? MaxAge { get; set; }
 
-    /// <summary>Gets the optional complete retrieval deadline.</summary>
-    public TimeSpan? RetrievalTimeout { get; init; }
+    /// <summary>Gets or sets optional physical retention applied through a TTL index.</summary>
+    public TimeSpan? Retention { get; set; }
+
+    /// <summary>Gets or sets the optional complete retrieval deadline.</summary>
+    public TimeSpan? RetrievalTimeout { get; set; }
 
     /// <summary>
-    /// Gets the optional complete persistence deadline for a save or clear. It defaults to none; set one where a save or
+    /// Gets or sets the optional complete persistence deadline for a save or clear. It defaults to none; set one where a save or
     /// clear could wait, for example on a replica set that cannot reach a majority for the transaction's majority write
     /// concern.
     /// </summary>
-    public TimeSpan? PersistenceTimeout { get; init; }
+    public TimeSpan? PersistenceTimeout { get; set; }
 
-    /// <summary>Gets the base-provider filter applied to loaded history.</summary>
-    public Func<IEnumerable<ChatMessage>, IEnumerable<ChatMessage>>? ProvideOutputMessageFilter { get; init; }
+    /// <summary>Gets or sets the base-provider filter applied to loaded history.</summary>
+    public Func<IEnumerable<ChatMessage>, IEnumerable<ChatMessage>>? ProvideOutputMessageFilter { get; set; }
 
     /// <summary>
-    /// Gets the base-provider filter applied to request messages before storage. When <see langword="null"/>, only
+    /// Gets or sets the base-provider filter applied to request messages before storage. When <see langword="null"/>, only
     /// messages whose source type is <c>External</c> are stored. Any other source type is left out: messages
     /// injected by AI context providers (RAG chunks, recalled memories), messages replayed from history, and
     /// messages stamped with a custom source type. A filter set here replaces that default; use
     /// <c>static messages => messages</c> to store everything. Direct <c>SaveMessagesAsync</c> calls are not
     /// filtered.
     /// </summary>
-    public Func<IEnumerable<ChatMessage>, IEnumerable<ChatMessage>>? StoreInputRequestMessageFilter { get; init; }
+    public Func<IEnumerable<ChatMessage>, IEnumerable<ChatMessage>>? StorageInputRequestMessageFilter { get; set; }
 
-    /// <summary>Gets the base-provider filter applied to response messages before storage.</summary>
-    public Func<IEnumerable<ChatMessage>, IEnumerable<ChatMessage>>? StoreInputResponseMessageFilter { get; init; }
+    /// <summary>Gets or sets the base-provider filter applied to response messages before storage.</summary>
+    public Func<IEnumerable<ChatMessage>, IEnumerable<ChatMessage>>? StorageInputResponseMessageFilter { get; set; }
 
     /// <summary>Validates configuration without contacting MongoDB.</summary>
-    public void Validate()
+    internal void Validate()
     {
-        RequireText(ApplicationId, nameof(ApplicationId));
-        RequireText(AgentId, nameof(AgentId));
+        OptionChecks.RequireText(ApplicationId, nameof(ApplicationId));
+        OptionChecks.RequireText(AgentId, nameof(AgentId));
         if (MaxMessages is < 1 or > 10_000)
         {
             throw new MongoDBConfigurationException("MaxMessages must be between 1 and 10000.");
         }
 
-        ValidateDuration(MaxAge, nameof(MaxAge));
-        ValidateDuration(Retention, nameof(Retention));
-        ValidateDuration(RetrievalTimeout, nameof(RetrievalTimeout));
-        ValidateDuration(PersistenceTimeout, nameof(PersistenceTimeout));
+        OptionChecks.RequirePositive(MaxAge, nameof(MaxAge));
+        OptionChecks.RequirePositive(Retention, nameof(Retention));
+        OptionChecks.RequirePositive(RetrievalTimeout, nameof(RetrievalTimeout));
+        OptionChecks.RequirePositive(PersistenceTimeout, nameof(PersistenceTimeout));
     }
 
-    internal static string RequireText(string value, string name)
+    /// <summary>Validates the options and takes a snapshot, so that later changes have no effect.</summary>
+    internal MongoDBChatHistoryProviderOptions Copy()
     {
-        if (string.IsNullOrWhiteSpace(value))
+        Validate();
+        return new MongoDBChatHistoryProviderOptions
         {
-            throw new MongoDBConfigurationException($"{name} must not be empty.");
-        }
-
-        return value;
-    }
-
-    private static void ValidateDuration(TimeSpan? value, string name)
-    {
-        if (value is { } duration && duration <= TimeSpan.Zero)
-        {
-            throw new MongoDBConfigurationException($"{name} must be positive when configured.");
-        }
+            CollectionName = CollectionName,
+            ApplicationId = ApplicationId!.Trim(),
+            AgentId = AgentId!.Trim(),
+            MaxMessages = MaxMessages,
+            MaxAge = MaxAge,
+            Retention = Retention,
+            RetrievalTimeout = RetrievalTimeout,
+            PersistenceTimeout = PersistenceTimeout,
+            ProvideOutputMessageFilter = ProvideOutputMessageFilter,
+            StorageInputRequestMessageFilter = StorageInputRequestMessageFilter,
+            StorageInputResponseMessageFilter = StorageInputResponseMessageFilter,
+        };
     }
 }

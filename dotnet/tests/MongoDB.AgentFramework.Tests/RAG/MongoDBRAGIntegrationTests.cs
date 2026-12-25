@@ -103,7 +103,7 @@ public sealed class MongoDBRAGIntegrationTests : IAsyncLifetime
                 ["text"],
                 MongoDBRAGFilter.Equal("tenant_id", "tenant-a"))
             : null;
-        await using var indexManager = new MongoDBRAGIndexManager(target.Collection, vectorDefinition, searchDefinition);
+        var indexManager = new MongoDBRAGIndexManager(target.Collection, vectorDefinition, searchDefinition);
 
         if (!target.PreProvisioned)
         {
@@ -152,15 +152,12 @@ public sealed class MongoDBRAGIntegrationTests : IAsyncLifetime
         {
             SearchMode = MongoDBSearchMode.VectorAnn,
             VectorIndexName = vectorIndexName,
-            TopK = 10,
+            MaxResults = 10,
             MandatoryFilter = MongoDBRAGFilter.Equal("tenant_id", "tenant-a"),
         };
         MongoDBRAGProvider provider = new(
-            Client,
-            databaseName,
-            collectionName,
+            Client.GetDatabase(databaseName).GetCollection<BsonDocument>(collectionName),
             new RecordingEmbeddingGenerator(),
-            3,
             options);
 
         // No MandatoryFilter: used only to independently confirm both tenant documents are searchable (via each
@@ -172,43 +169,34 @@ public sealed class MongoDBRAGIntegrationTests : IAsyncLifetime
         {
             SearchMode = MongoDBSearchMode.VectorAnn,
             VectorIndexName = vectorIndexName,
-            TopK = 10,
+            MaxResults = 10,
         };
-        await using MongoDBRAGProvider annReadinessProvider = new(
-            Client,
-            databaseName,
-            collectionName,
+        MongoDBRAGProvider annReadinessProvider = new(
+            Client.GetDatabase(databaseName).GetCollection<BsonDocument>(collectionName),
             new RecordingEmbeddingGenerator(),
-            3,
             annReadinessOptions);
 
         var ennOptions = new MongoDBRAGProviderOptions
         {
             SearchMode = MongoDBSearchMode.VectorEnn,
             VectorIndexName = vectorIndexName,
-            TopK = 10,
+            MaxResults = 10,
             MandatoryFilter = MongoDBRAGFilter.Equal("tenant_id", "tenant-a"),
         };
-        await using MongoDBRAGProvider ennProvider = new(
-            Client,
-            databaseName,
-            collectionName,
+        MongoDBRAGProvider ennProvider = new(
+            Client.GetDatabase(databaseName).GetCollection<BsonDocument>(collectionName),
             new RecordingEmbeddingGenerator(),
-            3,
             ennOptions);
 
         var ennReadinessOptions = new MongoDBRAGProviderOptions
         {
             SearchMode = MongoDBSearchMode.VectorEnn,
             VectorIndexName = vectorIndexName,
-            TopK = 10,
+            MaxResults = 10,
         };
-        await using MongoDBRAGProvider ennReadinessProvider = new(
-            Client,
-            databaseName,
-            collectionName,
+        MongoDBRAGProvider ennReadinessProvider = new(
+            Client.GetDatabase(databaseName).GetCollection<BsonDocument>(collectionName),
             new RecordingEmbeddingGenerator(),
-            3,
             ennReadinessOptions);
         try
         {
@@ -280,7 +268,6 @@ public sealed class MongoDBRAGIntegrationTests : IAsyncLifetime
             Assert.StartsWith("af_rag_dotnet_test_", prefix);
             await collection.DeleteManyAsync(
                 Builders<BsonDocument>.Filter.In("_id", new[] { tenantAId, tenantBId }));
-            await provider.DisposeAsync();
         }
     }
 
@@ -357,10 +344,10 @@ public sealed class MongoDBRAGIntegrationTests : IAsyncLifetime
             SearchMode = MongoDBSearchMode.FullText,
             SearchIndexName = searchIndexName,
             SearchTextFieldNames = ["text"],
-            TopK = 10,
+            MaxResults = 10,
             MandatoryFilter = MongoDBRAGFilter.Equal("tenant_id", "tenant-a"),
         };
-        await using MongoDBRAGProvider provider = new(Client, databaseName, collectionName, options);
+        MongoDBRAGProvider provider = new(Client.GetDatabase(databaseName).GetCollection<BsonDocument>(collectionName), embeddingGenerator: null, options);
 
         // No MandatoryFilter: used only to independently confirm both tenant documents are searchable at all
         // before the tenant-A-scoped provider's exclusion of tenant B is asserted below. Without this, that
@@ -371,9 +358,9 @@ public sealed class MongoDBRAGIntegrationTests : IAsyncLifetime
             SearchMode = MongoDBSearchMode.FullText,
             SearchIndexName = searchIndexName,
             SearchTextFieldNames = ["text"],
-            TopK = 10,
+            MaxResults = 10,
         };
-        await using MongoDBRAGProvider readinessProvider = new(Client, databaseName, collectionName, readinessOptions);
+        MongoDBRAGProvider readinessProvider = new(Client.GetDatabase(databaseName).GetCollection<BsonDocument>(collectionName), embeddingGenerator: null, readinessOptions);
         try
         {
             await collection.InsertManyAsync(
@@ -454,19 +441,19 @@ public sealed class MongoDBRAGIntegrationTests : IAsyncLifetime
         {
             SearchMode = MongoDBSearchMode.VectorAnn,
             VectorIndexName = vectorIndexName,
-            TopK = 10,
+            MaxResults = 10,
         };
-        await using MongoDBRAGProvider vectorReadinessProvider = new(
-            Client, databaseName, collectionName, new RecordingEmbeddingGenerator(), 3, vectorReadinessOptions);
+        MongoDBRAGProvider vectorReadinessProvider = new(
+            Client.GetDatabase(databaseName).GetCollection<BsonDocument>(collectionName), new RecordingEmbeddingGenerator(), vectorReadinessOptions);
         var textReadinessOptions = new MongoDBRAGProviderOptions
         {
             SearchMode = MongoDBSearchMode.FullText,
             SearchIndexName = searchIndexName,
             SearchTextFieldNames = ["text"],
-            TopK = 10,
+            MaxResults = 10,
         };
-        await using MongoDBRAGProvider textReadinessProvider = new(
-            Client, databaseName, collectionName, textReadinessOptions);
+        MongoDBRAGProvider textReadinessProvider = new(
+            Client.GetDatabase(databaseName).GetCollection<BsonDocument>(collectionName), embeddingGenerator: null, textReadinessOptions);
 
         var hybridOptions = new MongoDBRAGProviderOptions
         {
@@ -474,11 +461,11 @@ public sealed class MongoDBRAGIntegrationTests : IAsyncLifetime
             VectorIndexName = vectorIndexName,
             SearchIndexName = searchIndexName,
             SearchTextFieldNames = ["text"],
-            TopK = 10,
+            MaxResults = 10,
             MandatoryFilter = MongoDBRAGFilter.Equal("tenant_id", "tenant-a"),
         };
-        await using MongoDBRAGProvider hybridProvider = new(
-            Client, databaseName, collectionName, new RecordingEmbeddingGenerator(), 3, hybridOptions);
+        MongoDBRAGProvider hybridProvider = new(
+            Client.GetDatabase(databaseName).GetCollection<BsonDocument>(collectionName), new RecordingEmbeddingGenerator(), hybridOptions);
 
         // A dedicated, non-tenant-filtered pair of Hybrid providers with opposite weight configurations, used
         // below to prove ordering is genuinely weight-sensitive rather than incidental: vectorMatchId's embedding
@@ -492,17 +479,14 @@ public sealed class MongoDBRAGIntegrationTests : IAsyncLifetime
             VectorIndexName = vectorIndexName,
             SearchIndexName = searchIndexName,
             SearchTextFieldNames = ["text"],
-            TopK = 10,
+            MaxResults = 10,
             VectorWeight = 10.0,
             TextWeight = 0.1,
             MandatoryFilter = MongoDBRAGFilter.Equal("tenant_id", "weight-fixture"),
         };
-        await using MongoDBRAGProvider vectorHeavyProvider = new(
-            Client,
-            databaseName,
-            collectionName,
+        MongoDBRAGProvider vectorHeavyProvider = new(
+            Client.GetDatabase(databaseName).GetCollection<BsonDocument>(collectionName),
             new RecordingEmbeddingGenerator { EmbeddingFactory = weightEmbeddingFactory },
-            3,
             vectorHeavyOptions);
         var textHeavyOptions = new MongoDBRAGProviderOptions
         {
@@ -510,17 +494,14 @@ public sealed class MongoDBRAGIntegrationTests : IAsyncLifetime
             VectorIndexName = vectorIndexName,
             SearchIndexName = searchIndexName,
             SearchTextFieldNames = ["text"],
-            TopK = 10,
+            MaxResults = 10,
             VectorWeight = 0.1,
             TextWeight = 10.0,
             MandatoryFilter = MongoDBRAGFilter.Equal("tenant_id", "weight-fixture"),
         };
-        await using MongoDBRAGProvider textHeavyProvider = new(
-            Client,
-            databaseName,
-            collectionName,
+        MongoDBRAGProvider textHeavyProvider = new(
+            Client.GetDatabase(databaseName).GetCollection<BsonDocument>(collectionName),
             new RecordingEmbeddingGenerator { EmbeddingFactory = weightEmbeddingFactory },
-            3,
             textHeavyOptions);
         try
         {

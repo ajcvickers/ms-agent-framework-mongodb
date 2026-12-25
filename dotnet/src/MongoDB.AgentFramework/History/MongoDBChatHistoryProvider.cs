@@ -18,10 +18,10 @@ namespace MongoDB.AgentFramework;
 /// <see cref="MongoDBSessionIdentity"/> on its session. A run without one fails with a
 /// <see cref="MongoDBConfigurationException"/>.
 /// </remarks>
-public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisposable
+public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider
 {
     /// <summary>The stored MongoDB envelope schema version.</summary>
-    public const int SchemaVersion = 6;
+    internal const int SchemaVersion = 6;
 
     /// <summary>
     /// Test-only seam for the clock that bounds operation deadlines; defaults to <see cref="TimeProvider.System"/>
@@ -37,221 +37,35 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
 
     private readonly IMongoCollection<BsonDocument> _collection;
     private readonly MongoDBChatHistoryProviderOptions _options;
-    private readonly OwnedResource<IMongoClient>? _client;
     private readonly ILogger<MongoDBChatHistoryProvider> _logger;
 
-    /// <summary>Creates a provider over an injected collection, which remains caller-owned.</summary>
-    /// <remarks>
-    /// This overload's exact parameter signature (no <see cref="ILogger{TCategoryName}"/> parameter) is a binary
-    /// compatibility surface: it must never gain a new parameter, including an optional one, because a caller
-    /// already compiled against it resolves default argument values at its own compile time, not this callee's.
-    /// Use the sibling overload accepting an explicit <see cref="ILogger{TCategoryName}"/> for structured operation
-    /// telemetry. See docs/development/observability-security/dotnet-telemetry.md.
-    /// </remarks>
+    /// <summary>Creates the provider. The caller keeps the database: nothing here is disposed.</summary>
     public MongoDBChatHistoryProvider(
-        IMongoCollection<BsonDocument> collection,
-        MongoDBChatHistoryProviderOptions options)
-        : this(collection, options, logger: null)
+        IMongoDatabase database,
+        MongoDBChatHistoryProviderOptions options,
+        ILoggerFactory? loggerFactory = null)
+        : this(
+            OptionChecks.GetCollection(
+                database, (options ?? throw new ArgumentNullException(nameof(options))).CollectionName),
+            options,
+            loggerFactory?.CreateLogger<MongoDBChatHistoryProvider>())
     {
     }
 
-    /// <summary>
-    /// Creates a provider over an injected collection, which remains caller-owned, with an explicit logger for
-    /// structured operation telemetry. See docs/development/observability-security/dotnet-telemetry.md.
-    /// </summary>
-    public MongoDBChatHistoryProvider(
+    /// <summary>For tests, which wrap the collection. It ignores <see cref="MongoDBChatHistoryProviderOptions.CollectionName"/>.</summary>
+    internal MongoDBChatHistoryProvider(
         IMongoCollection<BsonDocument> collection,
         MongoDBChatHistoryProviderOptions options,
-        ILogger<MongoDBChatHistoryProvider>? logger)
-        : this(collection, new ValidatedOptions<MongoDBChatHistoryProviderOptions>(PrepareOptions(options)), logger)
-    {
-    }
-
-    /// <summary>
-    /// Core constructor accepting an already-validated, independent options snapshot (produced exactly once by
-    /// <see cref="PrepareOptions"/>), so this never re-validates or re-trims caller-supplied options a second
-    /// time. This matters for the connection-string-owned-client family below: if options were validated again
-    /// after the owned client already existed and that later validation ever threw, the client would leak, since
-    /// no <see cref="MongoDBChatHistoryProvider"/> instance would ever exist to dispose it.
-    /// </summary>
-    private MongoDBChatHistoryProvider(
-        IMongoCollection<BsonDocument> collection,
-        ValidatedOptions<MongoDBChatHistoryProviderOptions> options,
-        ILogger<MongoDBChatHistoryProvider>? logger)
+        ILogger<MongoDBChatHistoryProvider>? logger = null)
         : base(
-            options.Value.ProvideOutputMessageFilter,
-            options.Value.StoreInputRequestMessageFilter ?? ExternalMessagesOnly,
-            options.Value.StoreInputResponseMessageFilter)
+            (options ?? throw new ArgumentNullException(nameof(options))).ProvideOutputMessageFilter,
+            options.StorageInputRequestMessageFilter ?? ExternalMessagesOnly,
+            options.StorageInputResponseMessageFilter)
     {
-        _options = options.Value;
+        _options = options.Copy();
         _collection = collection ?? throw new ArgumentNullException(nameof(collection));
         _logger = logger ?? NullLogger<MongoDBChatHistoryProvider>.Instance;
     }
-
-    /// <summary>Creates a provider over an injected database, which remains caller-owned.</summary>
-    /// <remarks>See the collection constructor's remarks on why this overload's signature must stay exact.</remarks>
-    public MongoDBChatHistoryProvider(
-        IMongoDatabase database,
-        string collectionName,
-        MongoDBChatHistoryProviderOptions options)
-        : this(database, collectionName, options, logger: null)
-    {
-    }
-
-    /// <summary>
-    /// Creates a provider over an injected database, which remains caller-owned, with an explicit logger for
-    /// structured operation telemetry.
-    /// </summary>
-    public MongoDBChatHistoryProvider(
-        IMongoDatabase database,
-        string collectionName,
-        MongoDBChatHistoryProviderOptions options,
-        ILogger<MongoDBChatHistoryProvider>? logger)
-        : this(
-            (database ?? throw new ArgumentNullException(nameof(database))).GetCollection<BsonDocument>(
-                MongoDBChatHistoryProviderOptions.RequireText(collectionName, nameof(collectionName))),
-            options,
-            logger)
-    {
-    }
-
-    /// <summary>Creates a provider over an injected client, which remains caller-owned.</summary>
-    /// <remarks>See the collection constructor's remarks on why this overload's signature must stay exact.</remarks>
-    public MongoDBChatHistoryProvider(
-        IMongoClient client,
-        string databaseName,
-        string collectionName,
-        MongoDBChatHistoryProviderOptions options)
-        : this(client, databaseName, collectionName, options, logger: null)
-    {
-    }
-
-    /// <summary>
-    /// Creates a provider over an injected client, which remains caller-owned, with an explicit logger for
-    /// structured operation telemetry.
-    /// </summary>
-    public MongoDBChatHistoryProvider(
-        IMongoClient client,
-        string databaseName,
-        string collectionName,
-        MongoDBChatHistoryProviderOptions options,
-        ILogger<MongoDBChatHistoryProvider>? logger)
-        : this(
-            (client ?? throw new ArgumentNullException(nameof(client))).GetDatabase(
-                MongoDBChatHistoryProviderOptions.RequireText(databaseName, nameof(databaseName))),
-            collectionName,
-            options,
-            logger)
-    {
-    }
-
-    /// <summary>Creates a provider-owned client from a connection string.</summary>
-    /// <remarks>See the collection constructor's remarks on why this overload's signature must stay exact.</remarks>
-    public MongoDBChatHistoryProvider(
-        string connectionString,
-        string databaseName,
-        string collectionName,
-        MongoDBChatHistoryProviderOptions options)
-        : this(connectionString, databaseName, collectionName, options, logger: null)
-    {
-    }
-
-    /// <summary>
-    /// Creates a provider-owned client from a connection string, with an explicit logger for structured operation
-    /// telemetry.
-    /// </summary>
-    public MongoDBChatHistoryProvider(
-        string connectionString,
-        string databaseName,
-        string collectionName,
-        MongoDBChatHistoryProviderOptions options,
-        ILogger<MongoDBChatHistoryProvider>? logger)
-        : this(connectionString, databaseName, collectionName, options, clientFactory: null, logger)
-    {
-    }
-
-    /// <summary>
-    /// Test-only seam mirroring <see cref="MongoClientFactory.FromConnectionString"/>'s existing
-    /// <c>clientFactory</c> override. It exists solely so tests can substitute the underlying
-    /// <see cref="IMongoClient"/> and prove that a validation/construction failure occurring after the owned
-    /// client is created still disposes it; it is internal because it is not part of the public surface.
-    /// </summary>
-    internal MongoDBChatHistoryProvider(
-        string connectionString,
-        string databaseName,
-        string collectionName,
-        MongoDBChatHistoryProviderOptions options,
-        Func<string, IMongoClient>? clientFactory,
-        ILogger<MongoDBChatHistoryProvider>? logger = null)
-        : this(Connect(connectionString, databaseName, collectionName, options, clientFactory), logger)
-    {
-    }
-
-    private MongoDBChatHistoryProvider(
-        (OwnedResource<IMongoClient> Client,
-         IMongoCollection<BsonDocument> Collection,
-         MongoDBChatHistoryProviderOptions Options) connected,
-        ILogger<MongoDBChatHistoryProvider>? logger)
-        : this(connected.Collection, new ValidatedOptions<MongoDBChatHistoryProviderOptions>(connected.Options), logger)
-    {
-        _client = connected.Client;
-    }
-
-    /// <summary>
-    /// Validates and snapshots every constructor argument that does not require a MongoDB client (via
-    /// <see cref="PrepareOptions"/>) entirely before creating an owned client, and disposes that client if the
-    /// subsequent database/collection resolution step fails. Mirrors <see cref="MongoDBAgentSessionStore"/>'s
-    /// and <see cref="MongoDBRAGProvider"/>'s equivalent construction-exception-safety design.
-    /// </summary>
-    private static (OwnedResource<IMongoClient> Client,
-        IMongoCollection<BsonDocument> Collection,
-        MongoDBChatHistoryProviderOptions Options) Connect(
-        string connectionString,
-        string databaseName,
-        string collectionName,
-        MongoDBChatHistoryProviderOptions options,
-        Func<string, IMongoClient>? clientFactory)
-    {
-        MongoDBChatHistoryProviderOptions validated = PrepareOptions(options);
-        string validDatabaseName =
-            MongoDBChatHistoryProviderOptions.RequireText(databaseName, nameof(databaseName));
-        string validCollectionName =
-            MongoDBChatHistoryProviderOptions.RequireText(collectionName, nameof(collectionName));
-
-        OwnedResource<IMongoClient> client =
-            MongoClientFactory.FromConnectionString(connectionString, clientFactory);
-        try
-        {
-            IMongoCollection<BsonDocument> collection = client.Value
-                .GetDatabase(validDatabaseName)
-                .GetCollection<BsonDocument>(validCollectionName);
-            return (client, collection, validated);
-        }
-        catch
-        {
-            client.DisposeAsync().AsTask().GetAwaiter().GetResult();
-            throw;
-        }
-    }
-
-    /// <summary>
-    /// Validates and produces a single independent, trimmed options snapshot. Called exactly once per
-    /// construction path (whether or not an owned client is created), so a caller-supplied
-    /// <see cref="MongoDBChatHistoryProviderOptions"/> is never inspected twice.
-    /// </summary>
-    private static MongoDBChatHistoryProviderOptions PrepareOptions(MongoDBChatHistoryProviderOptions options)
-    {
-        ArgumentNullException.ThrowIfNull(options);
-        options.Validate();
-        return options with
-        {
-            ApplicationId = options.ApplicationId.Trim(),
-            AgentId = options.AgentId.Trim(),
-        };
-    }
-
-    /// <summary>Gets whether this provider owns its MongoDB client.</summary>
-    public bool OwnsClient => _client?.OwnsValue is true;
 
     /// <inheritdoc />
     public override IReadOnlyList<string> StateKeys => [];
@@ -756,15 +570,6 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
             cancellationToken).ConfigureAwait(false);
     }
 
-    /// <inheritdoc />
-    public async ValueTask DisposeAsync()
-    {
-        if (_client is not null)
-        {
-            await _client.DisposeAsync().ConfigureAwait(false);
-        }
-    }
-
     private BsonDocument Scope(MongoDBSessionIdentity identity)
     {
         ArgumentNullException.ThrowIfNull(identity);
@@ -773,7 +578,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IAsyncDisp
             {
                 "scope_discriminator",
                 ScopeDiscriminator.Create(
-                    identity.TenantId, _options.ApplicationId, _options.AgentId, identity.UserId)
+                    identity.TenantId, _options.ApplicationId!, _options.AgentId!, identity.UserId)
             },
             { "tenant_id", identity.TenantId is null ? BsonNull.Value : identity.TenantId },
             { "application_id", _options.ApplicationId },

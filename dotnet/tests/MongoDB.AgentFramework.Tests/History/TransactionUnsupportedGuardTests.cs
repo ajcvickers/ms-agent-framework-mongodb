@@ -23,7 +23,7 @@ public sealed class TransactionUnsupportedGuardTests : HistoryRealServerTestBase
         (FaultInjector injector, CommandRecorder recorder, MongoClient recording) = await PrepareFailingAsync(injected);
         using (recording)
         {
-            await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
+            MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
             MongoDBPersistenceException save = await Assert.ThrowsAsync<MongoDBPersistenceException>(
                 () => provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "x") { MessageId = "x" }]));
@@ -43,7 +43,7 @@ public sealed class TransactionUnsupportedGuardTests : HistoryRealServerTestBase
         (FaultInjector injector, CommandRecorder recorder, MongoClient recording) = await PrepareFailingAsync(injected);
         using (recording)
         {
-            await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
+            MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
             NotSupportedException save = await Assert.ThrowsAsync<NotSupportedException>(
                 () => provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "x") { MessageId = "x" }]));
@@ -62,8 +62,8 @@ public sealed class TransactionUnsupportedGuardTests : HistoryRealServerTestBase
         Exception injected)
     {
         await PrepareAsync();
-        await using (MongoDBChatHistoryProvider setup = CreateProvider())
         {
+            MongoDBChatHistoryProvider setup = CreateProvider();
             await setup.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "kept") { MessageId = "kept" }]);
         }
 

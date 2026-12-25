@@ -63,7 +63,13 @@ internal sealed class RecordingEmbeddingGenerator :
                     : new float[] { 0, 1, 0 })));
     }
 
-    public object? GetService(Type serviceType, object? serviceKey = null) => null;
+    /// <summary>The dimensions the model reports, whatever it returns. Null when it reports none.</summary>
+    public int? ReportedDimensions { get; set; } = 3;
+
+    public object? GetService(Type serviceType, object? serviceKey = null) =>
+        serviceType == typeof(EmbeddingGeneratorMetadata)
+            ? new EmbeddingGeneratorMetadata(defaultModelDimensions: ReportedDimensions)
+            : null;
 
     public void Dispose()
     {

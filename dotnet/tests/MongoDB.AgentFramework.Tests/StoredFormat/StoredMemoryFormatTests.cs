@@ -19,7 +19,7 @@ public sealed class StoredMemoryFormatTests : MemoryRealServerTestBase
     [Fact]
     public async Task MemoryWritesTheStoredFormat()
     {
-        await using MongoDBMemoryProvider provider = Provider();
+        MongoDBMemoryProvider provider = Provider();
 
         Assert.Equal(2, await provider.StoreAsync(Messages(), Scope));
 
@@ -35,7 +35,7 @@ public sealed class StoredMemoryFormatTests : MemoryRealServerTestBase
     public async Task MemoryFindsStoredMemoriesAndDoesNotStoreThemAgain()
     {
         await PrepareAsync();
-        await using MongoDBMemoryProvider provider = Provider();
+        MongoDBMemoryProvider provider = Provider();
         await EnsureQueryableIndexAsync(provider);
         await Collection.InsertManyAsync([StoredFixture.Read("memory"), StoredFixture.Read("memory-without-id")]);
 
@@ -54,7 +54,7 @@ public sealed class StoredMemoryFormatTests : MemoryRealServerTestBase
     public async Task AMemoryWithoutASchemaVersionIsReadAsTheFirst()
     {
         await PrepareAsync();
-        await using MongoDBMemoryProvider provider = Provider();
+        MongoDBMemoryProvider provider = Provider();
         await EnsureQueryableIndexAsync(provider);
         BsonDocument memory = StoredFixture.Read("memory");
         memory.Remove("schema_version");
@@ -70,7 +70,7 @@ public sealed class StoredMemoryFormatTests : MemoryRealServerTestBase
     {
         await PrepareAsync();
         var logger = new RecordingLogger<MongoDBMemoryProvider>();
-        await using MongoDBMemoryProvider provider = Provider(logger);
+        MongoDBMemoryProvider provider = Provider(logger);
         await EnsureQueryableIndexAsync(provider);
         BsonDocument readable = StoredFixture.Read("memory");
         BsonDocument newer = StoredFixture.Read("memory-without-id");

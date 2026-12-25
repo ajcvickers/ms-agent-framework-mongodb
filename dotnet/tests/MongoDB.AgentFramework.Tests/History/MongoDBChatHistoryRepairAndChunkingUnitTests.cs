@@ -20,7 +20,7 @@ public sealed class MongoDBChatHistoryRepairAndChunkingUnitTests : HistoryRealSe
     {
         await PrepareAsync();
         var injector = FaultInjector.Over(Collection);
-        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection, HistoryOptions());
+        MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection, HistoryOptions());
 
         await provider.SaveMessagesAsync(
             new("session"),
@@ -40,7 +40,7 @@ public sealed class MongoDBChatHistoryRepairAndChunkingUnitTests : HistoryRealSe
     public async Task IdsThatDifferOnlyByCaseAreDistinctMessages()
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider(options: HistoryOptions());
+        MongoDBChatHistoryProvider provider = CreateProvider(options: HistoryOptions());
 
         await provider.SaveMessagesAsync(
             new("session"),
@@ -54,7 +54,7 @@ public sealed class MongoDBChatHistoryRepairAndChunkingUnitTests : HistoryRealSe
     public async Task BlankAndMissingIdsInOneBatchNeverCollide()
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider(options: HistoryOptions());
+        MongoDBChatHistoryProvider provider = CreateProvider(options: HistoryOptions());
 
         await provider.SaveMessagesAsync(
             new("session"),
@@ -81,9 +81,9 @@ public sealed class MongoDBChatHistoryRepairAndChunkingUnitTests : HistoryRealSe
         // the deadline on the provider's clock cancels it.
         var injector = FaultInjector.Over(Collection).Hang("InsertManyAsync", 1);
         var clock = new FakeTimeProvider();
-        await using MongoDBChatHistoryProvider provider = CreateProvider(
+        MongoDBChatHistoryProvider provider = CreateProvider(
             injector.Collection,
-            HistoryOptions() with { PersistenceTimeout = timeout });
+            HistoryOptions().With(o => o.PersistenceTimeout = timeout));
         provider.TimeProvider = clock;
         DateTimeOffset start = clock.GetUtcNow();
 
@@ -97,5 +97,5 @@ public sealed class MongoDBChatHistoryRepairAndChunkingUnitTests : HistoryRealSe
         Assert.Empty(await AllDocumentsAsync());
     }
 
-    private static MongoDBChatHistoryProviderOptions HistoryOptions() => Options() with { MaxMessages = 100 };
+    private static MongoDBChatHistoryProviderOptions HistoryOptions() => Options().With(o => o.MaxMessages = 100);
 }

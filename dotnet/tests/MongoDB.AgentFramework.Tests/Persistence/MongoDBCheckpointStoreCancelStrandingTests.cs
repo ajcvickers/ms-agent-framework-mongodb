@@ -46,7 +46,7 @@ public sealed class MongoDBCheckpointStoreCancelStrandingTests : IAsyncLifetime
             RecordingClients.Unshared(strictApi: interruption.EndsWith("strict-api", StringComparison.Ordinal));
         IMongoCollection<BsonDocument> real =
             interruptedApplication.GetDatabase(database).GetCollection<BsonDocument>(CollectionName);
-        await using var seed = Store(real, persistenceTimeout: null);
+        MongoDBCheckpointStore seed = Store(real, persistenceTimeout: null);
         await seed.EnsureIndexesAsync();
         await seed.SaveCheckpointAsync("s", "seed", JsonSerializer.SerializeToElement("seed"));
 
@@ -73,7 +73,7 @@ public sealed class MongoDBCheckpointStoreCancelStrandingTests : IAsyncLifetime
             });
         }
 
-        await using var interrupted = Store(
+        MongoDBCheckpointStore interrupted = Store(
             injector.Collection,
             persistenceTimeout: interruption == "save-deadline" ? TimeSpan.FromSeconds(2) : null);
         JsonElement payload = JsonSerializer.SerializeToElement("x");
@@ -95,7 +95,7 @@ public sealed class MongoDBCheckpointStoreCancelStrandingTests : IAsyncLifetime
         // Connect first, so the deadline below measures only the wait for a stranded transaction (60 to 90 s when
         // stranded), not client start-up under load.
         await otherApplication.GetDatabase(database).RunCommandAsync<BsonDocument>(new BsonDocument("ping", 1));
-        await using var next = Store(
+        MongoDBCheckpointStore next = Store(
             otherApplication.GetDatabase(database).GetCollection<BsonDocument>(CollectionName),
             persistenceTimeout: TimeSpan.FromSeconds(20));
 
@@ -111,7 +111,6 @@ public sealed class MongoDBCheckpointStoreCancelStrandingTests : IAsyncLifetime
             new MongoDBCheckpointStoreOptions
             {
                 WorkflowId = "stranding",
-                ContinuationTokenSigningKey = CheckpointStoreTestSigningKey.Bytes,
                 PersistenceTimeout = persistenceTimeout,
             });
 }

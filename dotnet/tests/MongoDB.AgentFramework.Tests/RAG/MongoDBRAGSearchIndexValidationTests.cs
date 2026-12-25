@@ -340,6 +340,7 @@ public sealed class MongoDBRAGSearchIndexValidationTests : RAGRealServerTestBase
     {
         var provider = new MongoDBRAGProvider(
             collection ?? Collection,
+            embeddingGenerator: null,
             new MongoDBRAGProviderOptions
             {
                 SearchMode = MongoDBSearchMode.FullText,

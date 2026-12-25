@@ -21,8 +21,8 @@ string databaseName = Environment.GetEnvironmentVariable("MONGODB_DATABASE")
     ?? throw new InvalidOperationException("Set MONGODB_DATABASE.");
 string collectionName = Environment.GetEnvironmentVariable("MONGODB_RAG_COLLECTION")
     ?? "agent_framework_rerank_chunks";
-string rerankModel = Environment.GetEnvironmentVariable("MONGODB_RERANK_MODEL")
-    ?? MongoDBRAGProviderOptions.DefaultRerankModel;
+// Null uses the library's default model.
+string? rerankModel = Environment.GetEnvironmentVariable("MONGODB_RERANK_MODEL");
 const string Query = "How do I return a widget under warranty?";
 
 using var client = new MongoClient(uri);
@@ -33,7 +33,7 @@ IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator = new SampleEmb
 
 Console.WriteLine($"Collection: {databaseName}.{collectionName}");
 Console.WriteLine($"Query:      {Query}");
-Console.WriteLine($"Reranker:   {rerankModel}");
+Console.WriteLine($"Reranker:   {rerankModel ?? "default"}");
 Console.WriteLine();
 
 await SeedKnowledgeAsync(collection);
@@ -41,18 +41,18 @@ await SeedKnowledgeAsync(collection);
 var vectorDefinition = new MongoDBVectorSearchIndexDefinition(
     "agent_framework_rerank_vector", "embedding", vectorDimensions: 3, similarity: "cosine");
 var searchDefinition = new MongoDBSearchIndexDefinition("agent_framework_rerank_search", ["text"]);
-await using (var indexManager = new MongoDBRAGIndexManager(collection, vectorDefinition, searchDefinition))
-{
-    await indexManager.EnsureHybridAsync(waitUntilReady: true);
-}
+var indexManager = new MongoDBRAGIndexManager(client.GetDatabase(databaseName), collectionName, vectorDefinition, searchDefinition);
+await indexManager.EnsureHybridAsync(waitUntilReady: true);
 
 var baseOptions = new MongoDBRAGProviderOptions
 {
+    CollectionName = collectionName,
+    VectorDimensions = 3,
     SearchMode = MongoDBSearchMode.HybridRrf,
     VectorIndexName = vectorDefinition.IndexName,
     SearchIndexName = searchDefinition.IndexName,
     SearchTextFieldNames = ["text"],
-    TopK = 3,
+    MaxResults = 3,
 };
 
 IReadOnlyList<MongoDBRAGResult> baseline = await SearchWithPollingAsync(baseOptions);
@@ -62,21 +62,25 @@ Console.WriteLine();
 
 var rerankOptions = new MongoDBRAGProviderOptions
 {
+    CollectionName = collectionName,
+    VectorDimensions = 3,
     SearchMode = MongoDBSearchMode.HybridRrf,
     VectorIndexName = vectorDefinition.IndexName,
     SearchIndexName = searchDefinition.IndexName,
     SearchTextFieldNames = ["text"],
-    TopK = 3,
+    MaxResults = 3,
     EnableReranking = true,
     RerankModel = rerankModel,
-    // Over-fetch 6 candidates so the reranker re-sorts a real pool before the pipeline narrows to TopK.
+    // Over-fetch 6 candidates so the reranker re-sorts a real pool before the pipeline narrows to MaxResults.
     RerankCandidateCount = 6,
 };
 
 // Proactive capability check: a clear error (not a generic retrieval failure) when the deployment is older than
 // MongoDB 9.0, self-managed/Atlas Local, or has Native Reranking disabled in Atlas Project Settings.
-await using var rerankProvider = new MongoDBRAGProvider(
-    client, databaseName, collectionName, embeddingGenerator, vectorDimensions: 3, rerankOptions);
+var rerankProvider = new MongoDBRAGProvider(
+    client.GetDatabase(databaseName),
+    embeddingGenerator,
+    rerankOptions);
 await rerankProvider.ValidateRerankCapabilityAsync(refresh: true);
 
 IReadOnlyList<MongoDBRAGResult> reranked = await SearchWithPollingAsync(rerankOptions);
@@ -111,8 +115,10 @@ void Print(IReadOnlyList<MongoDBRAGResult> results)
 // the side-by-side comparison is deterministic; production SearchAsync never polls.
 async Task<IReadOnlyList<MongoDBRAGResult>> SearchWithPollingAsync(MongoDBRAGProviderOptions options)
 {
-    await using var provider = new MongoDBRAGProvider(
-        client, databaseName, collectionName, embeddingGenerator, vectorDimensions: 3, options);
+    var provider = new MongoDBRAGProvider(
+        client.GetDatabase(databaseName),
+        embeddingGenerator,
+        options);
     using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
     while (true)
     {

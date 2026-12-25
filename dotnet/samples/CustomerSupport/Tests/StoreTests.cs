@@ -36,7 +36,7 @@ public sealed class StoreTests(SupportDatabase database) : SupportStoreTest(data
     {
         IReadOnlyList<Order> before = await Store.GetOrdersAsync(Ines.Id);
 
-        await using MongoSupportStore restarted = Reopen();
+        MongoSupportStore restarted = Reopen();
         await restarted.InitializeAsync();
 
         IReadOnlyList<Order> after = await restarted.GetOrdersAsync(Ines.Id);
@@ -48,7 +48,7 @@ public sealed class StoreTests(SupportDatabase database) : SupportStoreTest(data
     [Fact]
     public async Task ARestartWithTheSameModelEmbedsNothing()
     {
-        await using MongoSupportStore restarted = Reopen(new WordEmbeddings(failure: new HttpRequestException("The embedding server is gone.")));
+        MongoSupportStore restarted = Reopen(new WordEmbeddings(failure: new HttpRequestException("The embedding server is gone.")));
 
         await restarted.InitializeAsync();
     }

@@ -58,7 +58,7 @@ public sealed class MongoDBRAGProviderOptionsTests
         var options = new MongoDBRAGProviderOptions
         {
             SearchMode = mode,
-            TopK = 10,
+            MaxResults = 10,
             NumCandidates = 9,
         };
 
@@ -74,7 +74,7 @@ public sealed class MongoDBRAGProviderOptionsTests
         var options = new MongoDBRAGProviderOptions
         {
             SearchMode = MongoDBSearchMode.FullText,
-            TopK = topK,
+            MaxResults = topK,
         };
 
         Assert.Throws<MongoDBConfigurationException>(options.Validate);
@@ -284,7 +284,7 @@ public sealed class MongoDBRAGProviderOptionsTests
         var options = new MongoDBRAGProviderOptions
         {
             SearchMode = MongoDBSearchMode.FullText,
-            TopK = 0,
+            MaxResults = 0,
         };
 
         Assert.Throws<MongoDBConfigurationException>(() => options.Copy());
@@ -413,7 +413,7 @@ public sealed class MongoDBRAGProviderOptionsTests
         var options = new MongoDBRAGProviderOptions
         {
             SearchMode = MongoDBSearchMode.HybridRrf,
-            TopK = 5,
+            MaxResults = 5,
             NumCandidates = 50,
         };
 
@@ -570,7 +570,7 @@ public sealed class MongoDBRAGProviderOptionsTests
         var options = new MongoDBRAGProviderOptions
         {
             SearchMode = MongoDBSearchMode.VectorAnn,
-            TopK = 10,
+            MaxResults = 10,
             EnableReranking = true,
             RerankCandidateCount = 9,
         };
@@ -603,7 +603,7 @@ public sealed class MongoDBRAGProviderOptionsTests
         var options = new MongoDBRAGProviderOptions
         {
             SearchMode = MongoDBSearchMode.VectorAnn,
-            TopK = 7,
+            MaxResults = 7,
             EnableReranking = true,
         };
 

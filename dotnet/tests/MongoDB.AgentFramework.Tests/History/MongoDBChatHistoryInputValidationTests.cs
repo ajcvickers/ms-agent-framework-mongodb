@@ -29,7 +29,7 @@ public sealed class MongoDBChatHistoryInputValidationTests
         // session, selecting a server, any operation) fails with ObjectDisposedException instead of the expected
         // exception; the call log alone sees only collection calls, not Database.Client.StartSessionAsync.
         var injector = FaultInjector.Over(LazyCollection.CreateOverDisposedClient());
-        await using var provider = new MongoDBChatHistoryProvider(injector.Collection, Options());
+        var provider = new MongoDBChatHistoryProvider(injector.Collection, Options());
 
         AgentSession? session = withSession ? new TestSession(new AgentSessionStateBag()) : null;
 
@@ -51,7 +51,7 @@ public sealed class MongoDBChatHistoryInputValidationTests
     [Fact]
     public async Task TheDirectMethodsRejectANullIdentity()
     {
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
 
         await Assert.ThrowsAsync<ArgumentNullException>(() => provider.GetMessagesAsync(null!));
         await Assert.ThrowsAsync<ArgumentNullException>(
@@ -67,7 +67,7 @@ public sealed class MongoDBChatHistoryInputValidationTests
     [Fact]
     public async Task AFailedAgentRunStoresNothingAndLeavesSessionStateUntouched()
     {
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
         var session = new TestSession();
         var context = new ChatHistoryProvider.InvokedContext(
             new StubAgent(),
@@ -83,23 +83,6 @@ public sealed class MongoDBChatHistoryInputValidationTests
     }
 
     [Fact]
-    public async Task ConnectionStringClientIsOwnedAndInjectedCollectionIsNot()
-    {
-        MongoDBChatHistoryProvider injected = CreateProvider();
-        var owned = new MongoDBChatHistoryProvider(
-            LazyCollection.UnreachableConnectionString("history-owned"),
-            "history_test",
-            "messages",
-            Options());
-
-        Assert.False(injected.OwnsClient);
-        Assert.True(owned.OwnsClient);
-        await injected.DisposeAsync();
-        await owned.DisposeAsync();
-        await owned.DisposeAsync();
-    }
-
-    [Fact]
     public async Task UnserializableMessagesFailWithAMappingExceptionOnEveryStorePath()
     {
         // R-047: a value System.Text.Json cannot write must surface as the package's mapping exception, not as a raw
@@ -108,13 +91,13 @@ public sealed class MongoDBChatHistoryInputValidationTests
         {
             AdditionalProperties = new AdditionalPropertiesDictionary { ["raw"] = new BsonDocument("a", 1) },
         };
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
 
         await Assert.ThrowsAsync<MongoDBMappingException>(
             () => provider.SaveMessagesAsync(new("session"), [unserializable]));
 
-        await using MongoDBChatHistoryProvider optedOut = CreateProvider(
-            Options() with { StoreInputRequestMessageFilter = static messages => messages });
+        MongoDBChatHistoryProvider optedOut = CreateProvider(
+            Options().With(o => o.StorageInputRequestMessageFilter = static messages => messages));
         await Assert.ThrowsAsync<MongoDBMappingException>(
             async () => await optedOut.InvokedAsync(
                 new ChatHistoryProvider.InvokedContext(new StubAgent(), new TestSession(), [unserializable], []),
@@ -133,7 +116,7 @@ public sealed class MongoDBChatHistoryInputValidationTests
         {
             AdditionalProperties = new AdditionalPropertiesDictionary { ["p"] = value },
         };
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
 
         await Assert.ThrowsAsync<MongoDBMappingException>(
             () => provider.SaveMessagesAsync(new("session"), [message]));
@@ -154,7 +137,7 @@ public sealed class MongoDBChatHistoryInputValidationTests
             "stream" => new MemoryStream(),
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
         };
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
 
         await Assert.ThrowsAsync<MongoDBMappingException>(
             () => provider.SaveMessagesAsync(
@@ -170,7 +153,7 @@ public sealed class MongoDBChatHistoryInputValidationTests
     [Fact]
     public async Task NullMessageInADirectBatchIsAMappingFailureBeforeAnyWrite()
     {
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
 
         await Assert.ThrowsAsync<MongoDBMappingException>(
             () => provider.SaveMessagesAsync(
@@ -184,7 +167,7 @@ public sealed class MongoDBChatHistoryInputValidationTests
     [Fact]
     public async Task BatchOfOnlyInjectedMessagesStoresNothingAndLeavesSessionStateUntouched()
     {
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
         var session = new TestSession();
 
         await provider.InvokedAsync(

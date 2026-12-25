@@ -38,7 +38,7 @@ public sealed class MongoDBChatHistoryTransactionEdgeCaseTests : IAsyncLifetime
     public async Task SaveBlockedOnAHeldCounterTimesOutAndStoresNothing()
     {
         IMongoCollection<BsonDocument> real = _db.Collection(CollectionName);
-        await using var seed = new MongoDBChatHistoryProvider(real, Options());
+        var seed = new MongoDBChatHistoryProvider(real, Options());
         await seed.EnsureIndexesAsync();
         await seed.SaveMessagesAsync(new("held"), [new ChatMessage(ChatRole.User, "seed") { MessageId = "seed" }]);
 
@@ -49,8 +49,8 @@ public sealed class MongoDBChatHistoryTransactionEdgeCaseTests : IAsyncLifetime
             Builders<BsonDocument>.Filter.Eq("_kind", "sequence"),
             Builders<BsonDocument>.Update.Set("held", true));
 
-        await using var provider = new MongoDBChatHistoryProvider(
-            real, Options() with { PersistenceTimeout = TimeSpan.FromSeconds(2) });
+        var provider = new MongoDBChatHistoryProvider(
+            real, Options().With(o => o.PersistenceTimeout = TimeSpan.FromSeconds(2)));
         var session = new EdgeCaseSession("held");
         try
         {
@@ -79,7 +79,7 @@ public sealed class MongoDBChatHistoryTransactionEdgeCaseTests : IAsyncLifetime
     public async Task ClearBlockedOnAHeldCounterTimesOutAndDeletesNothing()
     {
         IMongoCollection<BsonDocument> real = _db.Collection(CollectionName);
-        await using var seed = new MongoDBChatHistoryProvider(real, Options());
+        var seed = new MongoDBChatHistoryProvider(real, Options());
         await seed.EnsureIndexesAsync();
         await seed.SaveMessagesAsync(new("held"), [new ChatMessage(ChatRole.User, "seed") { MessageId = "seed" }]);
 
@@ -89,8 +89,8 @@ public sealed class MongoDBChatHistoryTransactionEdgeCaseTests : IAsyncLifetime
             holder,
             Builders<BsonDocument>.Filter.Eq("_kind", "sequence"),
             Builders<BsonDocument>.Update.Set("held", true));
-        await using var provider = new MongoDBChatHistoryProvider(
-            real, Options() with { PersistenceTimeout = TimeSpan.FromSeconds(2) });
+        var provider = new MongoDBChatHistoryProvider(
+            real, Options().With(o => o.PersistenceTimeout = TimeSpan.FromSeconds(2)));
 
         try
         {
@@ -110,7 +110,7 @@ public sealed class MongoDBChatHistoryTransactionEdgeCaseTests : IAsyncLifetime
     public async Task ClearCancelledInsideItsTransactionIsCancellationAndRollsBack()
     {
         IMongoCollection<BsonDocument> real = _db.Collection(CollectionName);
-        await using var seed = new MongoDBChatHistoryProvider(real, Options());
+        var seed = new MongoDBChatHistoryProvider(real, Options());
         await seed.EnsureIndexesAsync();
         await seed.SaveMessagesAsync(new("cancel"), [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
         using var cancellation = new CancellationTokenSource();
@@ -123,7 +123,7 @@ public sealed class MongoDBChatHistoryTransactionEdgeCaseTests : IAsyncLifetime
                 cancellation.Cancel();
                 return Task.CompletedTask;
             });
-        await using var provider = new MongoDBChatHistoryProvider(injector.Collection, Options());
+        var provider = new MongoDBChatHistoryProvider(injector.Collection, Options());
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => provider.ClearMessagesAsync(new("cancel"), cancellation.Token));
@@ -154,7 +154,7 @@ public sealed class MongoDBChatHistoryTransactionEdgeCaseTests : IAsyncLifetime
         IMongoCollection<BsonDocument> secondary = recording.GetDatabase(database)
             .GetCollection<BsonDocument>("chat_history")
             .WithReadPreference(ReadPreference.Secondary);
-        await using var provider = new MongoDBChatHistoryProvider(secondary, Options());
+        var provider = new MongoDBChatHistoryProvider(secondary, Options());
         ChatMessage[] batch = [new(ChatRole.User, "a") { MessageId = "a" }];
 
         await provider.SaveMessagesAsync(new("primary"), batch);
@@ -172,8 +172,12 @@ public sealed class MongoDBChatHistoryTransactionEdgeCaseTests : IAsyncLifetime
     {
         IMongoCollection<BsonDocument> real = _db.Collection(CollectionName);
         TimeSpan retention = TimeSpan.FromDays(3);
-        await using var provider = new MongoDBChatHistoryProvider(
-            real, Options() with { Retention = retention, MaxAge = TimeSpan.FromHours(1) });
+        var provider = new MongoDBChatHistoryProvider(
+            real, Options().With(o =>
+            {
+                o.Retention = retention;
+                o.MaxAge = TimeSpan.FromHours(1);
+            }));
         DateTime before = DateTime.UtcNow.AddSeconds(-1);
 
         await provider.SaveMessagesAsync(
@@ -198,14 +202,14 @@ public sealed class MongoDBChatHistoryTransactionEdgeCaseTests : IAsyncLifetime
     public async Task OverlappingExplicitBatchesFromTwoProvidersAreBothSaved()
     {
         IMongoCollection<BsonDocument> real = _db.Collection(CollectionName);
-        await using var setup = new MongoDBChatHistoryProvider(real, Options());
+        var setup = new MongoDBChatHistoryProvider(real, Options());
         await setup.EnsureIndexesAsync();
 
         for (int round = 0; round < 25; round++)
         {
             string sessionId = $"overlap-{round}";
-            await using var first = new MongoDBChatHistoryProvider(real, Options());
-            await using var second = new MongoDBChatHistoryProvider(real, Options());
+            var first = new MongoDBChatHistoryProvider(real, Options());
+            var second = new MongoDBChatHistoryProvider(real, Options());
             ChatMessage[] a = [new(ChatRole.User, "x") { MessageId = "x" }, new(ChatRole.User, "y") { MessageId = "y" }];
             ChatMessage[] b = [new(ChatRole.User, "y") { MessageId = "y" }, new(ChatRole.User, "z") { MessageId = "z" }];
 
@@ -229,7 +233,7 @@ public sealed class MongoDBChatHistoryTransactionEdgeCaseTests : IAsyncLifetime
     public async Task LargeBatchesCommitAtomicallyInOrder(int count, int size)
     {
         IMongoCollection<BsonDocument> real = _db.Collection(CollectionName);
-        await using var provider = new MongoDBChatHistoryProvider(real, Options() with { MaxMessages = 10_000 });
+        var provider = new MongoDBChatHistoryProvider(real, Options().With(o => o.MaxMessages = 10_000));
         await provider.EnsureIndexesAsync();
         ChatMessage[] batch = Enumerable.Range(0, count)
             .Select(i => new ChatMessage(ChatRole.User, $"{i}:" + new string('x', size)) { MessageId = $"m{i}" })
@@ -253,7 +257,7 @@ public sealed class MongoDBChatHistoryTransactionEdgeCaseTests : IAsyncLifetime
     public async Task ClearResetsTheCounterSoTheNextSaveStartsAtOne()
     {
         IMongoCollection<BsonDocument> real = _db.Collection(CollectionName);
-        await using var provider = new MongoDBChatHistoryProvider(real, Options());
+        var provider = new MongoDBChatHistoryProvider(real, Options());
         var identity = new MongoDBSessionIdentity("reset", tenantId: "t1");
         await provider.EnsureIndexesAsync();
         await provider.SaveMessagesAsync(identity, [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }, new ChatMessage(ChatRole.User, "b") { MessageId = "b" }]);

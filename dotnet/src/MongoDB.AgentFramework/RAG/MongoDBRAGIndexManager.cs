@@ -20,7 +20,7 @@ namespace MongoDB.AgentFramework;
 /// (<c>Get*</c>/<c>List*</c>/<c>Validate*</c>) never mutates MongoDB; only <c>Ensure*</c>/<c>Update*</c>/<c>Drop*</c>
 /// do, and only when explicitly called.
 /// </summary>
-public sealed class MongoDBRAGIndexManager : IAsyncDisposable
+public sealed class MongoDBRAGIndexManager
 {
     /// <summary>
     /// Test-only seam for the clock that bounds readiness waits; defaults to <see cref="TimeProvider.System"/> and
@@ -29,68 +29,29 @@ public sealed class MongoDBRAGIndexManager : IAsyncDisposable
     internal TimeProvider TimeProvider { get; set; } = TimeProvider.System;
 
     private readonly IMongoCollection<BsonDocument> _collection;
-    private readonly OwnedResource<IMongoClient>? _client;
     private readonly ILogger<MongoDBRAGIndexManager> _logger;
 
-    /// <summary>Creates a manager over an injected database, which remains caller-owned.</summary>
-    /// <remarks>
-    /// This overload's exact parameter signature (no <see cref="ILogger{TCategoryName}"/> parameter) is a binary
-    /// compatibility surface: it must never gain a new parameter, including an optional one, because a caller
-    /// already compiled against it resolves default argument values at its own compile time, not this callee's.
-    /// Use the sibling overload accepting an explicit <see cref="ILogger{TCategoryName}"/> for structured
-    /// operation telemetry. See docs/development/observability-security/dotnet-telemetry.md.
-    /// </remarks>
+    /// <summary>Creates the manager. The caller keeps the database: nothing here is disposed.</summary>
     public MongoDBRAGIndexManager(
         IMongoDatabase database,
         string collectionName,
         MongoDBVectorSearchIndexDefinition? vectorDefinition = null,
-        MongoDBSearchIndexDefinition? searchDefinition = null)
-        : this(database, collectionName, vectorDefinition, searchDefinition, logger: null)
-    {
-    }
-
-    /// <summary>
-    /// Creates a manager over an injected database, which remains caller-owned, with an explicit logger for
-    /// structured operation telemetry. <paramref name="vectorDefinition"/>/<paramref name="searchDefinition"/>
-    /// are required (rather than optional, as on the sibling non-logger overload) purely so this overload's
-    /// arity differs from that overload's and callers resolve unambiguously; at least one of the two must still
-    /// be non-null.
-    /// </summary>
-    public MongoDBRAGIndexManager(
-        IMongoDatabase database,
-        string collectionName,
-        MongoDBVectorSearchIndexDefinition? vectorDefinition,
-        MongoDBSearchIndexDefinition? searchDefinition,
-        ILogger<MongoDBRAGIndexManager>? logger)
+        MongoDBSearchIndexDefinition? searchDefinition = null,
+        ILoggerFactory? loggerFactory = null)
         : this(
-            (database ?? throw new ArgumentNullException(nameof(database)))
-                .GetCollection<BsonDocument>(RequireText(collectionName, nameof(collectionName))),
+            OptionChecks.GetCollection(database, collectionName),
             vectorDefinition,
             searchDefinition,
-            logger)
+            loggerFactory?.CreateLogger<MongoDBRAGIndexManager>())
     {
     }
 
-    /// <summary>Creates a manager over an injected collection, which remains caller-owned.</summary>
-    /// <remarks>See the database constructor's remarks on why this overload's signature must stay exact.</remarks>
-    public MongoDBRAGIndexManager(
+    /// <summary>For tests, which wrap the collection.</summary>
+    internal MongoDBRAGIndexManager(
         IMongoCollection<BsonDocument> collection,
         MongoDBVectorSearchIndexDefinition? vectorDefinition = null,
-        MongoDBSearchIndexDefinition? searchDefinition = null)
-        : this(collection, vectorDefinition, searchDefinition, logger: null)
-    {
-    }
-
-    /// <summary>
-    /// Creates a manager over an injected collection, which remains caller-owned, with an explicit logger for
-    /// structured operation telemetry. See the database constructor's logger-overload remarks on why
-    /// <paramref name="vectorDefinition"/>/<paramref name="searchDefinition"/> are required here.
-    /// </summary>
-    public MongoDBRAGIndexManager(
-        IMongoCollection<BsonDocument> collection,
-        MongoDBVectorSearchIndexDefinition? vectorDefinition,
-        MongoDBSearchIndexDefinition? searchDefinition,
-        ILogger<MongoDBRAGIndexManager>? logger)
+        MongoDBSearchIndexDefinition? searchDefinition = null,
+        ILogger<MongoDBRAGIndexManager>? logger = null)
     {
         if (vectorDefinition is null && searchDefinition is null)
         {
@@ -103,108 +64,6 @@ public sealed class MongoDBRAGIndexManager : IAsyncDisposable
         SearchDefinition = searchDefinition;
         _logger = logger ?? NullLogger<MongoDBRAGIndexManager>.Instance;
     }
-
-    /// <summary>Creates a manager over an injected client, which remains caller-owned.</summary>
-    /// <remarks>See the database constructor's remarks on why this overload's signature must stay exact.</remarks>
-    public MongoDBRAGIndexManager(
-        IMongoClient client,
-        string databaseName,
-        string collectionName,
-        MongoDBVectorSearchIndexDefinition? vectorDefinition = null,
-        MongoDBSearchIndexDefinition? searchDefinition = null)
-        : this(client, databaseName, collectionName, vectorDefinition, searchDefinition, logger: null)
-    {
-    }
-
-    /// <summary>
-    /// Creates a manager over an injected client, which remains caller-owned, with an explicit logger for
-    /// structured operation telemetry. See the database constructor's logger-overload remarks on why
-    /// <paramref name="vectorDefinition"/>/<paramref name="searchDefinition"/> are required here.
-    /// </summary>
-    public MongoDBRAGIndexManager(
-        IMongoClient client,
-        string databaseName,
-        string collectionName,
-        MongoDBVectorSearchIndexDefinition? vectorDefinition,
-        MongoDBSearchIndexDefinition? searchDefinition,
-        ILogger<MongoDBRAGIndexManager>? logger)
-        : this(
-            (client ?? throw new ArgumentNullException(nameof(client)))
-                .GetDatabase(RequireText(databaseName, nameof(databaseName))),
-            collectionName,
-            vectorDefinition,
-            searchDefinition,
-            logger)
-    {
-    }
-
-    /// <summary>
-    /// Creates a manager-owned client from a connection string, for standalone provisioning tooling that runs
-    /// under a distinct, more privileged identity than the runtime <see cref="MongoDBRAGProvider"/> connects with
-    /// (docs/spec/features/index-management.md's least-privilege table).
-    /// </summary>
-    /// <remarks>See the database constructor's remarks on why this overload's signature must stay exact.</remarks>
-    public MongoDBRAGIndexManager(
-        string connectionString,
-        string databaseName,
-        string collectionName,
-        MongoDBVectorSearchIndexDefinition? vectorDefinition = null,
-        MongoDBSearchIndexDefinition? searchDefinition = null)
-        : this(connectionString, databaseName, collectionName, vectorDefinition, searchDefinition, clientFactory: null)
-    {
-    }
-
-    /// <summary>
-    /// Creates a manager-owned client from a connection string, with an explicit logger for structured operation
-    /// telemetry. See the collection constructor's remarks on the least-privilege rationale, and the database
-    /// constructor's logger-overload remarks on why <paramref name="vectorDefinition"/>/
-    /// <paramref name="searchDefinition"/> are required here.
-    /// </summary>
-    public MongoDBRAGIndexManager(
-        string connectionString,
-        string databaseName,
-        string collectionName,
-        MongoDBVectorSearchIndexDefinition? vectorDefinition,
-        MongoDBSearchIndexDefinition? searchDefinition,
-        ILogger<MongoDBRAGIndexManager>? logger)
-        : this(
-            connectionString, databaseName, collectionName, vectorDefinition, searchDefinition,
-            clientFactory: null, logger: logger)
-    {
-    }
-
-    /// <summary>
-    /// Test-only seam mirroring <see cref="MongoClientFactory.FromConnectionString"/>'s existing
-    /// <c>clientFactory</c> override. It exists solely so tests can substitute the underlying
-    /// <see cref="IMongoClient"/> and prove that a construction failure occurring after the owned client is
-    /// created (for example resolving the database/collection) still disposes it; it is internal because it is
-    /// not part of the public surface.
-    /// </summary>
-    internal MongoDBRAGIndexManager(
-        string connectionString,
-        string databaseName,
-        string collectionName,
-        MongoDBVectorSearchIndexDefinition? vectorDefinition,
-        MongoDBSearchIndexDefinition? searchDefinition,
-        Func<string, IMongoClient>? clientFactory,
-        ILogger<MongoDBRAGIndexManager>? logger = null)
-        : this(Connect(connectionString, databaseName, collectionName, vectorDefinition, searchDefinition, clientFactory), logger)
-    {
-    }
-
-    private MongoDBRAGIndexManager(
-        (OwnedResource<IMongoClient> Client,
-         IMongoCollection<BsonDocument> Collection,
-         MongoDBVectorSearchIndexDefinition? VectorDefinition,
-         MongoDBSearchIndexDefinition? SearchDefinition) connected,
-        ILogger<MongoDBRAGIndexManager>? logger)
-        : this(connected.Collection, connected.VectorDefinition, connected.SearchDefinition, logger)
-    {
-        _client = connected.Client;
-    }
-
-    /// <summary>Gets whether the manager owns its MongoDB client.</summary>
-    public bool OwnsClient => _client?.OwnsValue is true;
 
     /// <summary>Gets the expected Vector Search index definition, or <see langword="null"/> if not configured.</summary>
     public MongoDBVectorSearchIndexDefinition? VectorDefinition { get; }
@@ -789,15 +648,6 @@ public sealed class MongoDBRAGIndexManager : IAsyncDisposable
             static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
             cancellationToken);
 
-    /// <inheritdoc />
-    public async ValueTask DisposeAsync()
-    {
-        if (_client is not null)
-        {
-            await _client.DisposeAsync().ConfigureAwait(false);
-        }
-    }
-
     private async Task<MongoDBIndexInfo> EnsureAsync(
         string indexName,
         SearchIndexType type,
@@ -951,70 +801,4 @@ public sealed class MongoDBRAGIndexManager : IAsyncDisposable
                 $"Index '{indexName}' already exists; use UpdateVectorSearchIndexAsync/UpdateSearchIndexAsync or " +
                 "EnsureVectorSearchIndexAsync/EnsureSearchIndexAsync instead.",
                 raceException);
-
-    private static (OwnedResource<IMongoClient> Client, IMongoCollection<BsonDocument> Collection) ConnectClient(
-        string connectionString,
-        string databaseName,
-        string collectionName,
-        Func<string, IMongoClient>? clientFactory)
-    {
-        string validDatabaseName = RequireText(databaseName, nameof(databaseName));
-        string validCollectionName = RequireText(collectionName, nameof(collectionName));
-        OwnedResource<IMongoClient> client = MongoClientFactory.FromConnectionString(connectionString, clientFactory);
-        try
-        {
-            IMongoCollection<BsonDocument> collection = client.Value
-                .GetDatabase(validDatabaseName)
-                .GetCollection<BsonDocument>(validCollectionName);
-            return (client, collection);
-        }
-        catch
-        {
-            client.DisposeAsync().AsTask().GetAwaiter().GetResult();
-            throw;
-        }
-    }
-
-    /// <summary>
-    /// Validates every constructor argument that does not require a MongoDB client -- including the "at least one
-    /// of <paramref name="vectorDefinition"/>/<paramref name="searchDefinition"/>" requirement -- entirely before
-    /// creating an owned client. If this validated first and a chained constructor validated that requirement
-    /// afterward instead, having neither definition configured would throw only after
-    /// <see cref="MongoClientFactory.FromConnectionString"/> had already created a client, and since no
-    /// <see cref="MongoDBRAGIndexManager"/> instance would ever exist to dispose it, that client would leak.
-    /// Resolving the database/collection can still throw after the client exists (a real network-dependent step);
-    /// <see cref="ConnectClient"/> disposes the client itself in that case, since it runs before any instance
-    /// exists either.
-    /// </summary>
-    private static (OwnedResource<IMongoClient> Client,
-        IMongoCollection<BsonDocument> Collection,
-        MongoDBVectorSearchIndexDefinition? VectorDefinition,
-        MongoDBSearchIndexDefinition? SearchDefinition) Connect(
-        string connectionString,
-        string databaseName,
-        string collectionName,
-        MongoDBVectorSearchIndexDefinition? vectorDefinition,
-        MongoDBSearchIndexDefinition? searchDefinition,
-        Func<string, IMongoClient>? clientFactory)
-    {
-        if (vectorDefinition is null && searchDefinition is null)
-        {
-            throw new MongoDBConfigurationException(
-                $"At least one of {nameof(vectorDefinition)} or {nameof(searchDefinition)} must be configured.");
-        }
-
-        (OwnedResource<IMongoClient> client, IMongoCollection<BsonDocument> collection) =
-            ConnectClient(connectionString, databaseName, collectionName, clientFactory);
-        return (client, collection, vectorDefinition, searchDefinition);
-    }
-
-    private static string RequireText(string value, string name)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            throw new MongoDBConfigurationException($"{name} must not be empty.");
-        }
-
-        return value;
-    }
 }

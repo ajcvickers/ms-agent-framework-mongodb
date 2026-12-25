@@ -87,7 +87,7 @@ public sealed class MongoDBRAGDiagnoseEmptySearchTests : RAGRealServerTestBase
             return CreateProvider(options, collection: collection, clock: clock, logger: logger);
         }
 
-        var provider = new MongoDBRAGProvider(collection, options, logger);
+        var provider = new MongoDBRAGProvider(collection, embeddingGenerator: null, options, logger);
         if (clock is not null)
         {
             provider.TimeProvider = clock;
@@ -104,7 +104,7 @@ public sealed class MongoDBRAGDiagnoseEmptySearchTests : RAGRealServerTestBase
     {
         await SeedAsync(Chunk("c1"));
         await ProvisionAsync(VectorDefinition(VecName), null);
-        await using MongoDBRAGProvider plain = Make(Options(MongoDBSearchMode.VectorEnn, diagnose: false));
+        MongoDBRAGProvider plain = Make(Options(MongoDBSearchMode.VectorEnn, diagnose: false));
         await RAGSearchHelpers.SearchUntilCountAsync(plain, "blue", 1, Deadline);
     }
 
@@ -114,7 +114,7 @@ public sealed class MongoDBRAGDiagnoseEmptySearchTests : RAGRealServerTestBase
     {
         var injector = FaultInjector.Over(Collection);
         var logger = new RecordingLogger<MongoDBRAGProvider>();
-        await using MongoDBRAGProvider provider = Make(
+        MongoDBRAGProvider provider = Make(
             Options(MongoDBSearchMode.VectorEnn, diagnose: true), injector, logger);
 
         Assert.Empty(await provider.SearchAsync("blue"));
@@ -136,7 +136,7 @@ public sealed class MongoDBRAGDiagnoseEmptySearchTests : RAGRealServerTestBase
     {
         var injector = FaultInjector.Over(Collection);
         var logger = new RecordingLogger<MongoDBRAGProvider>();
-        await using MongoDBRAGProvider provider = Make(
+        MongoDBRAGProvider provider = Make(
             Options(MongoDBSearchMode.VectorAnn, diagnose: true), injector, logger);
 
         Assert.Empty(await provider.SearchAsync("blue"));
@@ -157,7 +157,7 @@ public sealed class MongoDBRAGDiagnoseEmptySearchTests : RAGRealServerTestBase
         var injector = FaultInjector.Over(Collection)
             .FailBefore(List, 2, ServerErrors.CommandFailed(11600, "InterruptedAtShutdown", "interrupted"));
         var logger = new RecordingLogger<MongoDBRAGProvider>();
-        await using MongoDBRAGProvider provider = Make(
+        MongoDBRAGProvider provider = Make(
             Options(MongoDBSearchMode.VectorEnn, diagnose: true), injector, logger);
 
         Assert.Empty(await provider.SearchAsync("blue"));
@@ -181,7 +181,7 @@ public sealed class MongoDBRAGDiagnoseEmptySearchTests : RAGRealServerTestBase
     {
         var injector = FaultInjector.Over(Collection);
         var logger = new RecordingLogger<MongoDBRAGProvider>();
-        await using MongoDBRAGProvider provider = Make(
+        MongoDBRAGProvider provider = Make(
             Options(MongoDBSearchMode.VectorEnn, diagnose: false), injector, logger);
 
         Assert.Empty(await provider.SearchAsync("blue"));
@@ -197,7 +197,7 @@ public sealed class MongoDBRAGDiagnoseEmptySearchTests : RAGRealServerTestBase
         await SeedAndProvisionVectorAsync();
         var injector = FaultInjector.Over(Collection);
         var logger = new RecordingLogger<MongoDBRAGProvider>();
-        await using MongoDBRAGProvider provider = Make(
+        MongoDBRAGProvider provider = Make(
             Options(MongoDBSearchMode.VectorEnn, diagnose: true, tenant: "nobody"), injector, logger);
 
         // The control document is searchable (SeedAndProvisionVectorAsync), so nothing for this tenant is genuine.
@@ -214,7 +214,7 @@ public sealed class MongoDBRAGDiagnoseEmptySearchTests : RAGRealServerTestBase
         await SeedAndProvisionVectorAsync();
         var injector = FaultInjector.Over(Collection);
         var logger = new RecordingLogger<MongoDBRAGProvider>();
-        await using MongoDBRAGProvider provider = Make(
+        MongoDBRAGProvider provider = Make(
             Options(MongoDBSearchMode.VectorEnn, diagnose: true), injector, logger);
 
         Assert.Single(await provider.SearchAsync("blue"));
@@ -238,7 +238,7 @@ public sealed class MongoDBRAGDiagnoseEmptySearchTests : RAGRealServerTestBase
         var injector = FaultInjector.Over(Collection);
         injector.ReplaceResult(List, 1, Listing(IndexWithStatus(VecName, status, queryable)));
         var logger = new RecordingLogger<MongoDBRAGProvider>();
-        await using MongoDBRAGProvider provider = Make(
+        MongoDBRAGProvider provider = Make(
             Options(MongoDBSearchMode.VectorEnn, diagnose: true), injector, logger);
 
         Assert.Empty(await provider.SearchAsync("blue"));
@@ -259,7 +259,7 @@ public sealed class MongoDBRAGDiagnoseEmptySearchTests : RAGRealServerTestBase
         // again, as if dropped by someone else.
         injector.ReplaceResult(List, 3, Listing());
         var logger = new RecordingLogger<MongoDBRAGProvider>();
-        await using MongoDBRAGProvider provider = Make(
+        MongoDBRAGProvider provider = Make(
             Options(MongoDBSearchMode.VectorEnn, diagnose: true), injector, logger);
 
         Assert.Empty(await provider.SearchAsync("blue"));
@@ -283,7 +283,7 @@ public sealed class MongoDBRAGDiagnoseEmptySearchTests : RAGRealServerTestBase
         var injector = FaultInjector.Over(Collection)
             .FailBefore(List, 1, ServerErrors.CommandFailed(13, "Unauthorized", "not authorized"));
         var logger = new RecordingLogger<MongoDBRAGProvider>();
-        await using MongoDBRAGProvider provider = Make(
+        MongoDBRAGProvider provider = Make(
             Options(MongoDBSearchMode.VectorEnn, diagnose: true), injector, logger);
 
         Assert.Empty(await provider.SearchAsync("blue"));
@@ -312,7 +312,7 @@ public sealed class MongoDBRAGDiagnoseEmptySearchTests : RAGRealServerTestBase
             : new TimeoutException("simulated server selection timeout");
         var injector = FaultInjector.Over(Collection).FailBefore(List, 1, failure);
         var logger = new RecordingLogger<MongoDBRAGProvider>();
-        await using MongoDBRAGProvider provider = Make(
+        MongoDBRAGProvider provider = Make(
             Options(MongoDBSearchMode.VectorEnn, diagnose: true), injector, logger);
 
         Assert.Empty(await provider.SearchAsync("blue"));
@@ -333,7 +333,7 @@ public sealed class MongoDBRAGDiagnoseEmptySearchTests : RAGRealServerTestBase
         // Simulates a STALE index that is still queryable: it answers queries, so an empty result is not its fault.
         injector.ReplaceResult(List, 1, Listing(IndexWithStatus(VecName, "STALE", queryable: true)));
         var logger = new RecordingLogger<MongoDBRAGProvider>();
-        await using MongoDBRAGProvider provider = Make(
+        MongoDBRAGProvider provider = Make(
             Options(MongoDBSearchMode.VectorEnn, diagnose: true), injector, logger);
 
         Assert.Empty(await provider.SearchAsync("blue"));
@@ -350,7 +350,7 @@ public sealed class MongoDBRAGDiagnoseEmptySearchTests : RAGRealServerTestBase
         // Call 1 is real (missing). Call 2 simulates an index that is building, call 3 is real (missing again).
         injector.ReplaceResult(List, 2, Listing(IndexWithStatus(VecName, "BUILDING", queryable: false)));
         var logger = new RecordingLogger<MongoDBRAGProvider>();
-        await using MongoDBRAGProvider provider = Make(
+        MongoDBRAGProvider provider = Make(
             Options(MongoDBSearchMode.VectorEnn, diagnose: true), injector, logger);
 
         await provider.SearchAsync("blue");
@@ -371,7 +371,7 @@ public sealed class MongoDBRAGDiagnoseEmptySearchTests : RAGRealServerTestBase
     {
         var injector = FaultInjector.Over(Collection);
         var logger = new RecordingLogger<MongoDBRAGProvider>();
-        await using MongoDBRAGProvider provider = Make(
+        MongoDBRAGProvider provider = Make(
             Options(MongoDBSearchMode.VectorEnn, diagnose: true), injector, logger);
         Assert.Empty(await provider.SearchAsync("blue"));
         Assert.Single(Warnings(logger));
@@ -387,8 +387,8 @@ public sealed class MongoDBRAGDiagnoseEmptySearchTests : RAGRealServerTestBase
         // Observed on Atlas Local 9.0.9 (mongot 1.80.0): a dropped vector index keeps answering searches for about a second
         // after it leaves the listing (8.3.2 stopped at once). Wait, with a plain provider (option off, so no listing call
         // or warning is added to the counts below), until a search really finds nothing.
-        await using (MongoDBRAGProvider plain = Make(Options(MongoDBSearchMode.VectorEnn, diagnose: false)))
         {
+            MongoDBRAGProvider plain = Make(Options(MongoDBSearchMode.VectorEnn, diagnose: false));
             DateTime stop = DateTime.UtcNow + Deadline;
             while ((await plain.SearchAsync("blue")).Count > 0)
             {
@@ -415,7 +415,7 @@ public sealed class MongoDBRAGDiagnoseEmptySearchTests : RAGRealServerTestBase
             cancellation.Cancel();
             throw ServerErrors.CommandFailed(11600, "InterruptedAtShutdown", "interrupted");
         });
-        await using MongoDBRAGProvider provider = Make(
+        MongoDBRAGProvider provider = Make(
             Options(MongoDBSearchMode.VectorEnn, diagnose: true), injector);
 
         Exception cancelled = await Assert.ThrowsAnyAsync<OperationCanceledException>(
@@ -436,7 +436,7 @@ public sealed class MongoDBRAGDiagnoseEmptySearchTests : RAGRealServerTestBase
             clock.Advance(TimeSpan.FromSeconds(31));
             throw ServerErrors.CommandFailed(11600, "InterruptedAtShutdown", "interrupted");
         });
-        await using MongoDBRAGProvider provider = Make(
+        MongoDBRAGProvider provider = Make(
             Options(MongoDBSearchMode.VectorEnn, diagnose: true, retrievalTimeout: TimeSpan.FromSeconds(30)),
             injector,
             clock: clock);
@@ -450,7 +450,7 @@ public sealed class MongoDBRAGDiagnoseEmptySearchTests : RAGRealServerTestBase
     public async Task CancellationDuringTheInspectionPropagates()
     {
         var injector = FaultInjector.Over(Collection).Hang(List, 1);
-        await using MongoDBRAGProvider provider = Make(
+        MongoDBRAGProvider provider = Make(
             Options(MongoDBSearchMode.VectorEnn, diagnose: true), injector);
         using var cancellation = new CancellationTokenSource();
 
@@ -468,7 +468,7 @@ public sealed class MongoDBRAGDiagnoseEmptySearchTests : RAGRealServerTestBase
     {
         var clock = new FakeTimeProvider();
         var injector = FaultInjector.Over(Collection).Hang(List, 1);
-        await using MongoDBRAGProvider provider = Make(
+        MongoDBRAGProvider provider = Make(
             Options(MongoDBSearchMode.VectorEnn, diagnose: true, retrievalTimeout: TimeSpan.FromSeconds(30)),
             injector,
             clock: clock);
@@ -490,7 +490,7 @@ public sealed class MongoDBRAGDiagnoseEmptySearchTests : RAGRealServerTestBase
     {
         var injector = FaultInjector.Over(Collection);
         var logger = new RecordingLogger<MongoDBRAGProvider>();
-        await using MongoDBRAGProvider provider = Make(
+        MongoDBRAGProvider provider = Make(
             Options(MongoDBSearchMode.FullText, diagnose: true), injector, logger);
 
         Assert.Empty(await provider.SearchAsync("blue"));
@@ -518,7 +518,7 @@ public sealed class MongoDBRAGDiagnoseEmptySearchTests : RAGRealServerTestBase
         var injector = FaultInjector.Over(Collection);
         injector.ReplaceResult(List, 1, Listing(IndexWithStatus(SearchName, status, queryable)));
         var logger = new RecordingLogger<MongoDBRAGProvider>();
-        await using MongoDBRAGProvider provider = Make(
+        MongoDBRAGProvider provider = Make(
             Options(MongoDBSearchMode.FullText, diagnose: true), injector, logger);
 
         Assert.Empty(await provider.SearchAsync("blue"));
@@ -541,7 +541,7 @@ public sealed class MongoDBRAGDiagnoseEmptySearchTests : RAGRealServerTestBase
         var injector = FaultInjector.Over(Collection)
             .FailBefore(List, 1, ServerErrors.CommandFailed(code, codeName, "simulated"));
         var logger = new RecordingLogger<MongoDBRAGProvider>();
-        await using MongoDBRAGProvider provider = Make(
+        MongoDBRAGProvider provider = Make(
             Options(MongoDBSearchMode.FullText, diagnose: true), injector, logger);
 
         Assert.Empty(await provider.SearchAsync("blue"));
@@ -560,11 +560,11 @@ public sealed class MongoDBRAGDiagnoseEmptySearchTests : RAGRealServerTestBase
     {
         await SeedAsync(Chunk("c1"));
         await ProvisionAsync(null, SearchDefinition(SearchName));
-        await using MongoDBRAGProvider plain = Make(Options(MongoDBSearchMode.FullText, diagnose: false));
+        MongoDBRAGProvider plain = Make(Options(MongoDBSearchMode.FullText, diagnose: false));
         await RAGSearchHelpers.SearchUntilCountAsync(plain, "blue", 1, Deadline);
         var injector = FaultInjector.Over(Collection);
         var logger = new RecordingLogger<MongoDBRAGProvider>();
-        await using MongoDBRAGProvider provider = Make(
+        MongoDBRAGProvider provider = Make(
             Options(MongoDBSearchMode.FullText, diagnose: true, tenant: "nobody"), injector, logger);
 
         Assert.Empty(await provider.SearchAsync("blue"));
@@ -601,7 +601,6 @@ public sealed class MongoDBRAGDiagnoseEmptySearchTests : RAGRealServerTestBase
         // be produced on demand) so only the search kind has a problem.
         (MongoDBRAGProvider provider, FaultInjector injector, RecordingLogger<MongoDBRAGProvider> logger, int before) =
             await HybridAsync();
-        await using MongoDBRAGProvider _ = provider;
         injector.ReplaceResult(List, before + 2,
             Listing(IndexWithStatus(SearchName, "FAILED", queryable: false))); // simulates a failed search-index build
 
@@ -621,7 +620,6 @@ public sealed class MongoDBRAGDiagnoseEmptySearchTests : RAGRealServerTestBase
     {
         (MongoDBRAGProvider provider, FaultInjector injector, RecordingLogger<MongoDBRAGProvider> logger, int before) =
             await HybridAsync();
-        await using MongoDBRAGProvider _ = provider;
         // Two empty searches, each listing the vector index then the search index. Both listings are replaced with a
         // different problem per kind: the vector index BUILDING, the search index FAILED (simulated listings).
         for (int search = 0; search < 2; search++)
@@ -658,7 +656,6 @@ public sealed class MongoDBRAGDiagnoseEmptySearchTests : RAGRealServerTestBase
     {
         (MongoDBRAGProvider provider, FaultInjector injector, RecordingLogger<MongoDBRAGProvider> logger, int before) =
             await HybridAsync();
-        await using MongoDBRAGProvider _ = provider;
         // The vector listing fails (swallowed); the search listing that follows is replaced with a FAILED build, which
         // a real server can't be made to report on demand.
         injector.FailBefore(List, before + 1, ServerErrors.CommandFailed(11600, "InterruptedAtShutdown", "interrupted"));
@@ -681,7 +678,6 @@ public sealed class MongoDBRAGDiagnoseEmptySearchTests : RAGRealServerTestBase
     {
         (MongoDBRAGProvider provider, FaultInjector injector, RecordingLogger<MongoDBRAGProvider> logger, int before) =
             await HybridAsync();
-        await using MongoDBRAGProvider _ = provider;
         // The first and third searches (empty) list two indexes each; the second finds a document and lists nothing.
         foreach (int first in new[] { before + 1, before + 3 })
         {
@@ -696,7 +692,7 @@ public sealed class MongoDBRAGDiagnoseEmptySearchTests : RAGRealServerTestBase
 
         // A document arrives after both indexes exist; the plain provider (own cache, uninstrumented collection) waits
         // until the indexes have caught up.
-        await using MongoDBRAGProvider plain = Make(Options(MongoDBSearchMode.HybridRrf, diagnose: false));
+        MongoDBRAGProvider plain = Make(Options(MongoDBSearchMode.HybridRrf, diagnose: false));
         await Collection.InsertOneAsync(Chunk("c1"));
         await RAGSearchHelpers.SearchUntilCountAsync(plain, "blue", 1, Deadline);
 

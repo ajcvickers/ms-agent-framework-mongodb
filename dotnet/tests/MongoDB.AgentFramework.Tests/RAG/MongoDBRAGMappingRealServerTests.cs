@@ -36,7 +36,7 @@ public sealed class MongoDBRAGMappingRealServerTests : RAGRealServerTestBase
     {
         await SeedAsync(documents);
         await ProvisionAsync(vector: true, search: false);
-        await using MongoDBRAGProvider provider = CreateProvider(options);
+        MongoDBRAGProvider provider = CreateProvider(options);
         return await RAGSearchHelpers.SearchUntilCountAsync(provider, "query", expected, Deadline);
     }
 
@@ -44,7 +44,7 @@ public sealed class MongoDBRAGMappingRealServerTests : RAGRealServerTestBase
     {
         await SeedAsync(documents);
         await ProvisionAsync(vector: true, search: false);
-        await using MongoDBRAGProvider provider = CreateProvider(Options());
+        MongoDBRAGProvider provider = CreateProvider(Options());
         return await RAGSearchHelpers.SearchUntilThrowsAsync<MongoDBMappingException>(provider, "query", Deadline);
     }
 
@@ -93,7 +93,7 @@ public sealed class MongoDBRAGMappingRealServerTests : RAGRealServerTestBase
         var logger = new RecordingLogger<MongoDBRAGProvider>();
         await SeedAsync(noText, Stored("number", 5), Stored(BsonNull.Value, "no id"), Stored("good", "chunk"));
         await ProvisionAsync(vector: true, search: false);
-        await using MongoDBRAGProvider provider = CreateProvider(Options(), logger: logger);
+        MongoDBRAGProvider provider = CreateProvider(Options(), logger: logger);
 
         IReadOnlyList<MongoDBRAGResult> results = await RAGSearchHelpers.SearchUntilCountAsync(provider, "query", 1, Deadline);
 

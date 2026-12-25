@@ -39,13 +39,13 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
         var recorder = new CommandRecorder { DatabaseName = Db.Name };
         using MongoClient recording = RecordingClients.Create(MongoTestEnvironment.Uri, recorder);
         ChatMessage[] batch = [new(ChatRole.User, "x") { MessageId = "x" }];
-        await using MongoDBChatHistoryProvider competitor = CreateProvider();
+        MongoDBChatHistoryProvider competitor = CreateProvider();
         // Another writer saves the identical batch after this save's pre-check and before its transaction's first
         // command, so the transaction's snapshot sees it and the insert hits a real duplicate key on _id. (Started from
         // the insert instead, the competing save would wait on the counter this transaction already holds.)
         var injector = FaultInjector.Over(RecordingCollection(recording))
             .OnCall("FindOneAndUpdateAsync", 1, () => competitor.SaveMessagesAsync(new("session"), batch));
-        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
+        MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
         await provider.SaveMessagesAsync(new("session"), batch);
 
@@ -65,8 +65,8 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
     {
         await PrepareAsync();
         ChatMessage[] batch = [new(ChatRole.User, "x") { MessageId = "x" }];
-        await using (MongoDBChatHistoryProvider setup = CreateProvider())
         {
+            MongoDBChatHistoryProvider setup = CreateProvider();
             await setup.SaveMessagesAsync(new("session"), batch);
         }
 
@@ -76,7 +76,7 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
             Builders<BsonDocument>.Filter.Eq("_kind", "message"),
             Builders<BsonDocument>.Update.Set("_kind", "foreign"));
         var injector = FaultInjector.Over(Collection);
-        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
+        MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
         MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(
             () => provider.SaveMessagesAsync(new("session"), batch));
@@ -99,7 +99,7 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
         await PrepareAsync();
         var recorder = new CommandRecorder { DatabaseName = Db.Name };
         using MongoClient recording = RecordingClients.Create(MongoTestEnvironment.Uri, recorder);
-        await using MongoDBChatHistoryProvider provider = CreateProvider(RecordingCollection(recording));
+        MongoDBChatHistoryProvider provider = CreateProvider(RecordingCollection(recording));
         ChatMessage[] batch = [new(ChatRole.User, "x") { MessageId = "x" }];
         await provider.SaveMessagesAsync(new("session"), batch);
         Assert.Equal(1, Count(recorder, "commitTransaction"));
@@ -121,7 +121,7 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
         await PrepareAsync();
         var recorder = new CommandRecorder { DatabaseName = Db.Name };
         using MongoClient recording = RecordingClients.Create(MongoTestEnvironment.Uri, recorder);
-        await using MongoDBChatHistoryProvider provider = CreateProvider(RecordingCollection(recording));
+        MongoDBChatHistoryProvider provider = CreateProvider(RecordingCollection(recording));
         await provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "x") { MessageId = "x" }]);
         BsonDocument stale = Assert.Single(await MessageDocumentsAsync()).DeepClone().AsBsonDocument;
         stale["_id"] = "stale";
@@ -145,7 +145,7 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
         using MongoClient recording = RecordingClients.Create(MongoTestEnvironment.Uri, recorder);
         var injector = FaultInjector.Over(RecordingCollection(recording))
             .FailBefore("InsertManyAsync", 1, Offline());
-        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
+        MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
         MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(
             () => provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "x")]));
@@ -165,7 +165,7 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
         var recorder = new CommandRecorder { DatabaseName = Db.Name };
         using MongoClient recording = RecordingClients.Create(MongoTestEnvironment.Uri, recorder);
         var injector = FaultInjector.Over(RecordingCollection(recording));
-        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
+        MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
         ChatMessage[] batch = Enumerable.Range(0, 10_001)
             .Select(i => new ChatMessage(ChatRole.User, "m") { MessageId = "id-" + i }).ToArray();
 
@@ -187,8 +187,8 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
     public async Task ARepairThatDoesNotCureTheDuplicateKeyStillEndsInAConflict()
     {
         await PrepareAsync();
-        await using (MongoDBChatHistoryProvider setup = CreateProvider())
         {
+            MongoDBChatHistoryProvider setup = CreateProvider();
             await setup.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
         }
 
@@ -205,7 +205,7 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
         var recorder = new CommandRecorder { DatabaseName = Db.Name };
         using MongoClient recording = RecordingClients.Create(MongoTestEnvironment.Uri, recorder);
         var injector = FaultInjector.Over(RecordingCollection(recording));
-        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
+        MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
         MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(
             () => provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "b") { MessageId = "b" }]));
@@ -243,8 +243,8 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
     public async Task ADuplicateOnAnotherIndexIsAConflictWithoutARepairOrRetry()
     {
         await PrepareAsync();
-        await using (MongoDBChatHistoryProvider setup = CreateProvider())
         {
+            MongoDBChatHistoryProvider setup = CreateProvider();
             await setup.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
         }
 
@@ -261,7 +261,7 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
         var recorder = new CommandRecorder { DatabaseName = Db.Name };
         using MongoClient recording = RecordingClients.Create(MongoTestEnvironment.Uri, recorder);
         var injector = FaultInjector.Over(RecordingCollection(recording));
-        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
+        MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
         MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(
             () => provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "b") { MessageId = "b" }]));
@@ -290,7 +290,7 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
             client.GetDatabase(databaseName).GetCollection<BsonDocument>(CollectionName);
         try
         {
-            await using MongoDBChatHistoryProvider provider = CreateProvider(collection);
+            MongoDBChatHistoryProvider provider = CreateProvider(collection);
             await provider.EnsureIndexesAsync();
 
             MongoDBCapabilityException save = await Assert.ThrowsAsync<MongoDBCapabilityException>(
@@ -312,8 +312,8 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
     private async Task SaveAndClearGivenTheServersNoTransactionsReplyAsync()
     {
         await PrepareAsync();
-        await using (MongoDBChatHistoryProvider setup = CreateProvider())
         {
+            MongoDBChatHistoryProvider setup = CreateProvider();
             await setup.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "kept") { MessageId = "kept" }]);
         }
 
@@ -325,7 +325,7 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
         var injector = FaultInjector.Over(RecordingCollection(recording))
             .FailBefore("FindOneAndUpdateAsync", 1, noTransactions)
             .FailBefore("DeleteOneAsync", 1, noTransactions);
-        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
+        MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
         MongoDBCapabilityException save = await Assert.ThrowsAsync<MongoDBCapabilityException>(
             () => provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "x") { MessageId = "x" }]));

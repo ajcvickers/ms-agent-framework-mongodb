@@ -11,13 +11,13 @@ namespace MongoDB.AgentFramework;
 public abstract class MongoDBRAGFilter
 {
     /// <summary>The maximum AND/OR nesting depth accepted by any filter.</summary>
-    public const int MaxNestingDepth = 6;
+    internal const int MaxNestingDepth = 6;
 
     /// <summary>The maximum number of values accepted by an <c>in</c>/<c>not in</c> filter.</summary>
-    public const int MaxMembershipValues = 200;
+    internal const int MaxMembershipValues = 200;
 
     /// <summary>The maximum number of operands accepted by one AND/OR filter.</summary>
-    public const int MaxLogicalOperands = 50;
+    internal const int MaxLogicalOperands = 50;
 
     private protected MongoDBRAGFilter(int depth)
     {
@@ -50,6 +50,7 @@ public abstract class MongoDBRAGFilter
         new MembershipFilter(fieldPath, values, negate: true);
 
     /// <summary>Creates a numeric range filter. At least one bound is required.</summary>
+#pragma warning disable RS0026 // The two overloads differ in their first bound's type, so a call always means one of them.
     public static MongoDBRAGFilter Range(
         string fieldPath,
         double? minimum,
@@ -76,6 +77,7 @@ public abstract class MongoDBRAGFilter
             maximum is { } max ? new BsonDateTime(max.UtcDateTime) : null,
             minimumInclusive,
             maximumInclusive);
+#pragma warning restore RS0026
 
     /// <summary>Creates a bounded conjunction of at least two operands.</summary>
     public static MongoDBRAGFilter And(params MongoDBRAGFilter[] operands) =>

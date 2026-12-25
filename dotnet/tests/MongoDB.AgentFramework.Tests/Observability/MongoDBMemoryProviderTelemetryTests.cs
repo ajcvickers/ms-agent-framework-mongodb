@@ -271,7 +271,6 @@ public sealed class MongoDBMemoryProviderTelemetryTests : MemoryRealServerTestBa
         new(
             collection ?? Collection,
             new RecordingEmbeddingGenerator(),
-            Dimensions,
             new MongoDBMemoryProviderOptions
             {
                 StateFactory = _ => new MongoDBMemoryProvider.State(new MongoDBMemoryScope("app", userId: "u")),

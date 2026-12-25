@@ -16,7 +16,7 @@ public sealed class ConversationTests(SupportDatabase database) : SupportStoreTe
         SupportConversation conversation = Open(Store, new ScriptedModel(new TextContent("Hello Ines")), ines, "a");
         await conversation.SendAsync("My gravel bike is a Tarn 3").ToAgentResponseAsync();
 
-        await using MongoSupportStore restarted = Reopen();
+        MongoSupportStore restarted = Reopen();
         var model = new ScriptedModel(new TextContent("A Tarn 3"));
         SupportConversation reopened = Open(restarted, model, ines, "a");
         await reopened.SendAsync("Which bike do I have?").ToAgentResponseAsync();
@@ -88,7 +88,7 @@ public sealed class ConversationTests(SupportDatabase database) : SupportStoreTe
 
         Assert.Empty(await Store.GetRefundsAsync(RefundStatus.AwaitingApproval));
 
-        await using MongoSupportStore restarted = Reopen();
+        MongoSupportStore restarted = Reopen();
         var model = new ScriptedModel(new TextContent("A manager will look at it."));
         SupportConversation reopened = Open(restarted, model, Ines, "a");
         Assert.Equal(request.RequestId, Assert.Single(await reopened.GetPendingConfirmationsAsync()).RequestId);

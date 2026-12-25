@@ -1,5 +1,6 @@
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
+using MongoDB.AgentFramework.Internal;
 
 namespace MongoDB.AgentFramework;
 
@@ -47,11 +48,20 @@ public sealed class MongoDBMemoryProviderOptions
     /// </summary>
     public Func<AgentSession?, MongoDBMemoryProvider.State>? StateFactory { get; set; }
 
+    /// <summary>Gets or sets the collection that holds the memories.</summary>
+    public string CollectionName { get; set; } = "agent_memories";
+
     /// <summary>Gets or sets the Vector Search index name.</summary>
-    public string IndexName { get; set; } = "agent_framework_memory";
+    public string VectorIndexName { get; set; } = "agent_framework_memory";
 
     /// <summary>Gets or sets the physical embedding field path.</summary>
     public string VectorFieldName { get; set; } = "content_embedding";
+
+    /// <summary>
+    /// Gets or sets how many dimensions the embeddings have. The default, <see langword="null"/>, takes the number that the
+    /// embedding generator reports; set it when the generator reports none.
+    /// </summary>
+    public int? VectorDimensions { get; set; }
 
     /// <summary>Gets or sets the maximum returned memories, from 1 through 100.</summary>
     public int MaxResults { get; set; } = 3;
@@ -74,8 +84,8 @@ public sealed class MongoDBMemoryProviderOptions
     /// <summary>Gets or sets whether searches use exact nearest neighbors by default.</summary>
     public bool Exact { get; set; }
 
-    /// <summary>Gets or sets cosine, dotProduct, or euclidean similarity.</summary>
-    public string Similarity { get; set; } = "cosine";
+    /// <summary>Gets or sets how the Vector Search index compares embeddings.</summary>
+    public MongoDBVectorSimilarity Similarity { get; set; } = MongoDBVectorSimilarity.Cosine;
 
     /// <summary>
     /// Gets or sets the text that introduces the recalled memories. It is the first line of the one user message that
@@ -144,7 +154,7 @@ public sealed class MongoDBMemoryProviderOptions
     public bool DiagnoseEmptySearch { get; set; }
 
     /// <summary>Validates all options without contacting MongoDB.</summary>
-    public void Validate()
+    internal void Validate()
     {
         if (StateFactory is null)
         {
@@ -154,10 +164,10 @@ public sealed class MongoDBMemoryProviderOptions
                     "Set ApplicationId, or StateFactory to choose the scopes of each run yourself.");
             }
 
-            RequireText(ApplicationId, nameof(ApplicationId));
+            OptionChecks.RequireText(ApplicationId, nameof(ApplicationId));
             if (AgentId is not null)
             {
-                RequireText(AgentId, nameof(AgentId));
+                OptionChecks.RequireText(AgentId, nameof(AgentId));
             }
         }
         else if (ApplicationId is not null || AgentId is not null)
@@ -166,8 +176,8 @@ public sealed class MongoDBMemoryProviderOptions
                 "StateFactory chooses the scopes, so ApplicationId and AgentId would be ignored. Set one or the other.");
         }
 
-        RequireText(IndexName, nameof(IndexName));
-        RequireText(ContextPrompt, nameof(ContextPrompt));
+        OptionChecks.RequireText(VectorIndexName, nameof(VectorIndexName));
+        OptionChecks.RequireText(ContextPrompt, nameof(ContextPrompt));
         Internal.FieldPath.Validate(VectorFieldName, nameof(VectorFieldName));
         if (ReservedDocumentFields.Contains(VectorFieldName.Split('.')[0]))
         {
@@ -195,29 +205,15 @@ public sealed class MongoDBMemoryProviderOptions
                 "NumCandidates must be at least MaxResults for ANN search.");
         }
 
-        if (Similarity is not ("cosine" or "dotProduct" or "euclidean"))
+        _ = Similarity.ToIndexValue();
+        if (VectorDimensions is { } dimensions)
         {
-            throw new MongoDBConfigurationException(
-                "Similarity must be cosine, dotProduct, or euclidean.");
+            EmbeddingValidator.ValidateDimensions(dimensions);
         }
 
-        if (Retention is { } retention && retention <= TimeSpan.Zero)
-        {
-            throw new MongoDBConfigurationException("Retention must be positive.");
-        }
-
-        ValidateTimeout(RetrievalTimeout, nameof(RetrievalTimeout));
-        ValidateTimeout(PersistenceTimeout, nameof(PersistenceTimeout));
-    }
-
-    internal static string RequireText(string value, string name)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            throw new MongoDBConfigurationException($"{name} must not be empty.");
-        }
-
-        return value;
+        OptionChecks.RequirePositive(Retention, nameof(Retention));
+        OptionChecks.RequirePositive(RetrievalTimeout, nameof(RetrievalTimeout));
+        OptionChecks.RequirePositive(PersistenceTimeout, nameof(PersistenceTimeout));
     }
 
     internal MongoDBMemoryProviderOptions Copy()
@@ -228,8 +224,10 @@ public sealed class MongoDBMemoryProviderOptions
             ApplicationId = ApplicationId?.Trim(),
             AgentId = AgentId?.Trim(),
             StateFactory = StateFactory,
-            IndexName = IndexName,
+            CollectionName = CollectionName,
+            VectorIndexName = VectorIndexName,
             VectorFieldName = VectorFieldName,
+            VectorDimensions = VectorDimensions,
             MaxResults = MaxResults,
             NumCandidates = NumCandidates,
             MinScore = MinScore,
@@ -246,14 +244,5 @@ public sealed class MongoDBMemoryProviderOptions
             Retention = Retention,
             DiagnoseEmptySearch = DiagnoseEmptySearch,
         };
-    }
-
-    private static void ValidateTimeout(TimeSpan? timeout, string name)
-    {
-        if (timeout is { } value && value <= TimeSpan.Zero)
-        {
-            throw new MongoDBConfigurationException(
-                $"{name} must be positive when configured.");
-        }
     }
 }

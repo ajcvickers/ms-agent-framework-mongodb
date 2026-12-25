@@ -40,7 +40,7 @@ public sealed class MongoDBRAGHybridSearchFaultTests : RAGRealServerTestBase
         await SeedAsync(Chunk("chunk-1"));
         await ProvisionAsync(vector: true, search: false);
         var injector = FaultInjector.Over(Collection);
-        await using MongoDBRAGProvider provider = CreateProvider(Options(), collection: injector.Collection);
+        MongoDBRAGProvider provider = CreateProvider(Options(), collection: injector.Collection);
 
         await Assert.ThrowsAsync<MongoDBIndexMissingException>(() => provider.SearchAsync("blue widgets"));
 
@@ -55,7 +55,7 @@ public sealed class MongoDBRAGHybridSearchFaultTests : RAGRealServerTestBase
         await SeedAsync(Chunk("chunk-1"));
         await ProvisionAsync(vector: true, search: true);
         var injector = FaultInjector.Over(Collection);
-        await using MongoDBRAGProvider provider = CreateProvider(Options(), collection: injector.Collection);
+        MongoDBRAGProvider provider = CreateProvider(Options(), collection: injector.Collection);
 
         await provider.SearchAsync("blue widgets");
         Assert.Equal(1, injector.CallCount(BuildInfo));
@@ -79,7 +79,7 @@ public sealed class MongoDBRAGHybridSearchFaultTests : RAGRealServerTestBase
         // Atlas Local supports $rankFusion, so the server can't be made to reject it: the aggregate fails before it runs.
         MongoCommandException failure = ServerErrors.CommandFailed(40324, "Unrecognized pipeline stage name: '$rankFusion'");
         injector.FailBefore(Aggregate, 1, failure);
-        await using MongoDBRAGProvider provider = CreateProvider(Options(), collection: injector.Collection);
+        MongoDBRAGProvider provider = CreateProvider(Options(), collection: injector.Collection);
 
         MongoDBCapabilityException exception = await Assert.ThrowsAsync<MongoDBCapabilityException>(
             () => provider.SearchAsync("blue widgets"));
@@ -104,7 +104,7 @@ public sealed class MongoDBRAGHybridSearchFaultTests : RAGRealServerTestBase
         // Atlas Local supports $rankFusion, so the server can't be made to reject it: the aggregate fails before it runs.
         MongoCommandException failure = ServerErrors.CommandFailed(code, message);
         injector.FailBefore(Aggregate, 1, failure);
-        await using MongoDBRAGProvider provider = CreateProvider(Options(), collection: injector.Collection);
+        MongoDBRAGProvider provider = CreateProvider(Options(), collection: injector.Collection);
 
         MongoDBCapabilityException exception = await Assert.ThrowsAsync<MongoDBCapabilityException>(
             () => provider.SearchAsync("blue widgets"));
@@ -122,7 +122,7 @@ public sealed class MongoDBRAGHybridSearchFaultTests : RAGRealServerTestBase
         // A command error the server can't be made to produce on demand.
         MongoCommandException failure = ServerErrors.CommandFailed(11600, "InterruptedAtShutdown");
         injector.FailBefore(Aggregate, 1, failure);
-        await using MongoDBRAGProvider provider = CreateProvider(Options(), collection: injector.Collection);
+        MongoDBRAGProvider provider = CreateProvider(Options(), collection: injector.Collection);
 
         MongoDBRetrievalException exception = await Assert.ThrowsAsync<MongoDBRetrievalException>(
             () => provider.SearchAsync("blue widgets"));
@@ -141,7 +141,7 @@ public sealed class MongoDBRAGHybridSearchFaultTests : RAGRealServerTestBase
         await ProvisionAsync(vector: true, search: true);
         List<BsonDocument> before = await RAGSearchHelpers.ListIndexesAsync(Collection);
         var injector = FaultInjector.Over(Collection);
-        await using MongoDBRAGProvider provider = CreateProvider(Options(), collection: injector.Collection);
+        MongoDBRAGProvider provider = CreateProvider(Options(), collection: injector.Collection);
 
         await RAGSearchHelpers.SearchUntilCountAsync(provider, "blue widgets", 1, Deadline);
 

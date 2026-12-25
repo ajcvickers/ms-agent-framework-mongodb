@@ -10,7 +10,7 @@ public sealed class HistoryRealServerTestBaseTests : HistoryRealServerTestBase
     public async Task ASavedMessageIsAMessageDocumentInSequenceOrder()
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
 
         await provider.SaveMessagesAsync(
             new("session"),

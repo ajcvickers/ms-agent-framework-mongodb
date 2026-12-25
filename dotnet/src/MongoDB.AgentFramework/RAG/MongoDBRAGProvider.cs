@@ -22,7 +22,7 @@ namespace MongoDB.AgentFramework;
 /// there is no separate scope/state concept as in <see cref="MongoDBMemoryProvider"/> because RAG retrieval is
 /// read-only and stateless per call.
 /// </summary>
-public sealed class MongoDBRAGProvider : IAsyncDisposable
+public sealed class MongoDBRAGProvider
 {
     /// <summary>
     /// How long a successful <see cref="ValidateSearchIndexAsync"/> result is trusted before the next call
@@ -74,7 +74,6 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
     private readonly IEmbeddingGenerator<string, Embedding<float>>? _embeddingGenerator;
     private readonly MongoDBRAGProviderOptions _options;
     private readonly int _vectorDimensions;
-    private readonly OwnedResource<IMongoClient>? _client;
     private readonly ILogger<MongoDBRAGProvider> _logger;
     private (DateTimeOffset ValidatedAt, bool RequireReady)? _searchIndexValidation;
     private HybridValidation? _hybridCapabilityValidation;
@@ -100,384 +99,49 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
     /// </summary>
     internal TimeProvider TimeProvider { get; set; } = TimeProvider.System;
 
-    /// <summary>Creates a provider over an injected database, which remains caller-owned.</summary>
+    /// <summary>
+    /// Creates the provider. The caller keeps the database and the embedding generator: nothing here is disposed.
+    /// </summary>
+    /// <param name="database">The database that has the collection.</param>
+    /// <param name="embeddingGenerator">
+    /// Embeds what is searched for. It can be <see langword="null"/> for <see cref="MongoDBSearchMode.FullText"/>, which
+    /// does not use it.
+    /// </param>
+    /// <param name="options">What to search, and how.</param>
+    /// <param name="loggerFactory">Creates the logger.</param>
     public MongoDBRAGProvider(
         IMongoDatabase database,
-        string collectionName,
-        IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
-        int vectorDimensions,
+        IEmbeddingGenerator<string, Embedding<float>>? embeddingGenerator,
         MongoDBRAGProviderOptions options,
-        ILogger<MongoDBRAGProvider>? logger = null)
+        ILoggerFactory? loggerFactory = null)
         : this(
-            (database ?? throw new ArgumentNullException(nameof(database)))
-                .GetCollection<BsonDocument>(
-                    MongoDBRAGProviderOptions.RequireText(collectionName, nameof(collectionName))),
+            OptionChecks.GetCollection(
+                database, (options ?? throw new ArgumentNullException(nameof(options))).CollectionName),
             embeddingGenerator,
-            vectorDimensions,
             options,
-            logger)
+            loggerFactory?.CreateLogger<MongoDBRAGProvider>())
     {
     }
 
-    /// <summary>Creates a provider over an injected collection, which remains caller-owned.</summary>
-    public MongoDBRAGProvider(
+    /// <summary>For tests, which wrap the collection. It ignores <see cref="MongoDBRAGProviderOptions.CollectionName"/>.</summary>
+    internal MongoDBRAGProvider(
         IMongoCollection<BsonDocument> collection,
-        IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
-        int vectorDimensions,
+        IEmbeddingGenerator<string, Embedding<float>>? embeddingGenerator,
         MongoDBRAGProviderOptions options,
         ILogger<MongoDBRAGProvider>? logger = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         _options = options.Copy();
-        EmbeddingValidator.ValidateDimensions(vectorDimensions);
-
         _collection = collection ?? throw new ArgumentNullException(nameof(collection));
-        _embeddingGenerator = embeddingGenerator ??
-            throw new ArgumentNullException(nameof(embeddingGenerator));
-        _vectorDimensions = vectorDimensions;
-        _logger = logger ?? NullLogger<MongoDBRAGProvider>.Instance;
-    }
-
-    /// <summary>
-    /// Wraps an <see cref="MongoDBRAGProviderOptions"/> value already known to be a validated, independent
-    /// snapshot (produced by a single <see cref="MongoDBRAGProviderOptions.Copy"/> call). It exists purely to give
-    /// the "already validated, do not copy again" core constructors a distinct parameter type from the public
-    /// collection constructors, which must still validate and copy caller-supplied options themselves; it carries
-    /// no behavior of its own.
-    /// </summary>
-    private readonly record struct ValidatedOptions(MongoDBRAGProviderOptions Value);
-
-    /// <summary>
-    /// Core constructor for the connection-string-owned-client family only: unlike every other constructor,
-    /// <paramref name="options"/> here is already a validated, independent snapshot (produced by
-    /// <see cref="Connect"/> before the owned client was created), so this does not call
-    /// <see cref="MongoDBRAGProviderOptions.Copy"/> again. A second call would re-enumerate any caller-controlled
-    /// <see cref="IReadOnlyList{T}"/> option value (for example <see cref="MongoDBRAGProviderOptions.MetadataFieldNames"/>)
-    /// after the client already exists; if that second enumeration ever threw, the owned client would leak, since
-    /// no <see cref="MongoDBRAGProvider"/> instance would ever exist to dispose it. <see cref="ValidatedOptions"/>
-    /// exists purely so this overload cannot be confused with (or accidentally called in place of) the public
-    /// collection constructor above, which must copy caller-supplied options itself.
-    /// </summary>
-    private MongoDBRAGProvider(
-        IMongoCollection<BsonDocument> collection,
-        ValidatedOptions options,
-        IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
-        int vectorDimensions,
-        ILogger<MongoDBRAGProvider>? logger)
-    {
-        _options = options.Value;
-        _collection = collection ?? throw new ArgumentNullException(nameof(collection));
-        _embeddingGenerator = embeddingGenerator ??
-            throw new ArgumentNullException(nameof(embeddingGenerator));
-        _vectorDimensions = vectorDimensions;
-        _logger = logger ?? NullLogger<MongoDBRAGProvider>.Instance;
-    }
-
-    /// <summary>Creates a provider over an injected client, which remains caller-owned.</summary>
-    public MongoDBRAGProvider(
-        IMongoClient client,
-        string databaseName,
-        string collectionName,
-        IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
-        int vectorDimensions,
-        MongoDBRAGProviderOptions options,
-        ILogger<MongoDBRAGProvider>? logger = null)
-        : this(
-            (client ?? throw new ArgumentNullException(nameof(client))).GetDatabase(
-                MongoDBRAGProviderOptions.RequireText(databaseName, nameof(databaseName))),
-            collectionName,
-            embeddingGenerator,
-            vectorDimensions,
-            options,
-            logger)
-    {
-    }
-
-    /// <summary>Creates a provider-owned client from a connection string.</summary>
-    public MongoDBRAGProvider(
-        string connectionString,
-        string databaseName,
-        string collectionName,
-        IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
-        int vectorDimensions,
-        MongoDBRAGProviderOptions options,
-        ILogger<MongoDBRAGProvider>? logger = null)
-        : this(
-            connectionString,
-            databaseName,
-            collectionName,
-            embeddingGenerator,
-            vectorDimensions,
-            options,
-            logger,
-            clientFactory: null)
-    {
-    }
-
-    /// <summary>
-    /// Test-only seam mirroring <see cref="MongoClientFactory.FromConnectionString"/>'s existing
-    /// <c>clientFactory</c> override. It exists solely so tests can substitute the underlying
-    /// <see cref="IMongoClient"/> and prove that a validation/construction failure occurring after the owned
-    /// client is created still disposes it; it is internal because it is not part of the public surface.
-    /// </summary>
-    internal MongoDBRAGProvider(
-        string connectionString,
-        string databaseName,
-        string collectionName,
-        IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
-        int vectorDimensions,
-        MongoDBRAGProviderOptions options,
-        ILogger<MongoDBRAGProvider>? logger,
-        Func<string, IMongoClient>? clientFactory)
-        : this(
-            Connect(
-                connectionString,
-                databaseName,
-                collectionName,
-                embeddingGenerator,
-                vectorDimensions,
-                options,
-                clientFactory),
-            embeddingGenerator,
-            vectorDimensions,
-            logger)
-    {
-    }
-
-    private MongoDBRAGProvider(
-        (OwnedResource<IMongoClient> Client, IMongoCollection<BsonDocument> Collection, MongoDBRAGProviderOptions Options) connected,
-        IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
-        int vectorDimensions,
-        ILogger<MongoDBRAGProvider>? logger)
-        : this(connected.Collection, new ValidatedOptions(connected.Options), embeddingGenerator, vectorDimensions, logger)
-    {
-        _client = connected.Client;
-    }
-
-    /// <summary>
-    /// Creates a <see cref="MongoDBSearchMode.FullText"/>-only provider over an injected database, which remains
-    /// caller-owned. This overload accepts no embedding generator or vector dimensions: unlike the vector-family
-    /// constructors, it never embeds a query, so a caller that only needs <see cref="MongoDBSearchMode.FullText"/>
-    /// retrieval is not required to supply an <see cref="IEmbeddingGenerator{TInput,TEmbedding}"/> it would never
-    /// use. <paramref name="options"/> must configure <see cref="MongoDBSearchMode.FullText"/>.
-    /// </summary>
-    /// <exception cref="MongoDBConfigurationException">
-    /// <paramref name="options"/> configures a mode other than <see cref="MongoDBSearchMode.FullText"/>.
-    /// </exception>
-    public MongoDBRAGProvider(
-        IMongoDatabase database,
-        string collectionName,
-        MongoDBRAGProviderOptions options,
-        ILogger<MongoDBRAGProvider>? logger = null)
-        : this(
-            (database ?? throw new ArgumentNullException(nameof(database)))
-                .GetCollection<BsonDocument>(
-                    MongoDBRAGProviderOptions.RequireText(collectionName, nameof(collectionName))),
-            options,
-            logger)
-    {
-    }
-
-    /// <summary>
-    /// Creates a <see cref="MongoDBSearchMode.FullText"/>-only provider over an injected collection, which remains
-    /// caller-owned. See the database-constructor overload's remarks for why this family accepts no embedding
-    /// generator or vector dimensions.
-    /// </summary>
-    /// <exception cref="MongoDBConfigurationException">
-    /// <paramref name="options"/> configures a mode other than <see cref="MongoDBSearchMode.FullText"/>.
-    /// </exception>
-    public MongoDBRAGProvider(
-        IMongoCollection<BsonDocument> collection,
-        MongoDBRAGProviderOptions options,
-        ILogger<MongoDBRAGProvider>? logger = null)
-    {
-        ArgumentNullException.ThrowIfNull(options);
-        _options = options.Copy();
-        RequireFullTextOnlyConstructionMode(_options.SearchMode);
-
-        _collection = collection ?? throw new ArgumentNullException(nameof(collection));
-        _embeddingGenerator = null;
-        _vectorDimensions = 0;
-        _logger = logger ?? NullLogger<MongoDBRAGProvider>.Instance;
-    }
-
-    /// <summary>
-    /// The <see cref="MongoDBSearchMode.FullText"/>-only analogue of the vector family's <c>ValidatedOptions</c>
-    /// core constructor; see its remarks for why this does not call <see cref="MongoDBRAGProviderOptions.Copy"/>.
-    /// </summary>
-    private MongoDBRAGProvider(
-        IMongoCollection<BsonDocument> collection,
-        ValidatedOptions options,
-        ILogger<MongoDBRAGProvider>? logger)
-    {
-        _options = options.Value;
-        _collection = collection ?? throw new ArgumentNullException(nameof(collection));
-        _embeddingGenerator = null;
-        _vectorDimensions = 0;
-        _logger = logger ?? NullLogger<MongoDBRAGProvider>.Instance;
-    }
-
-    /// <summary>
-    /// Creates a <see cref="MongoDBSearchMode.FullText"/>-only provider over an injected client, which remains
-    /// caller-owned. See the database-constructor overload's remarks for why this family accepts no embedding
-    /// generator or vector dimensions.
-    /// </summary>
-    /// <exception cref="MongoDBConfigurationException">
-    /// <paramref name="options"/> configures a mode other than <see cref="MongoDBSearchMode.FullText"/>.
-    /// </exception>
-    public MongoDBRAGProvider(
-        IMongoClient client,
-        string databaseName,
-        string collectionName,
-        MongoDBRAGProviderOptions options,
-        ILogger<MongoDBRAGProvider>? logger = null)
-        : this(
-            (client ?? throw new ArgumentNullException(nameof(client))).GetDatabase(
-                MongoDBRAGProviderOptions.RequireText(databaseName, nameof(databaseName))),
-            collectionName,
-            options,
-            logger)
-    {
-    }
-
-    /// <summary>
-    /// Creates a <see cref="MongoDBSearchMode.FullText"/>-only provider-owned client from a connection string. See
-    /// the database-constructor overload's remarks for why this family accepts no embedding generator or vector
-    /// dimensions.
-    /// </summary>
-    /// <exception cref="MongoDBConfigurationException">
-    /// <paramref name="options"/> configures a mode other than <see cref="MongoDBSearchMode.FullText"/>.
-    /// </exception>
-    public MongoDBRAGProvider(
-        string connectionString,
-        string databaseName,
-        string collectionName,
-        MongoDBRAGProviderOptions options,
-        ILogger<MongoDBRAGProvider>? logger = null)
-        : this(connectionString, databaseName, collectionName, options, logger, clientFactory: null)
-    {
-    }
-
-    /// <summary>
-    /// Test-only <see cref="MongoDBSearchMode.FullText"/>-only seam mirroring the vector-family internal
-    /// connection-string constructor's <c>clientFactory</c> override; see its remarks for why it exists.
-    /// </summary>
-    internal MongoDBRAGProvider(
-        string connectionString,
-        string databaseName,
-        string collectionName,
-        MongoDBRAGProviderOptions options,
-        ILogger<MongoDBRAGProvider>? logger,
-        Func<string, IMongoClient>? clientFactory)
-        : this(
-            ConnectFullTextOnly(connectionString, databaseName, collectionName, options, clientFactory),
-            logger)
-    {
-    }
-
-    private MongoDBRAGProvider(
-        (OwnedResource<IMongoClient> Client, IMongoCollection<BsonDocument> Collection, MongoDBRAGProviderOptions Options) connected,
-        ILogger<MongoDBRAGProvider>? logger)
-        : this(connected.Collection, new ValidatedOptions(connected.Options), logger)
-    {
-        _client = connected.Client;
-    }
-
-    /// <summary>
-    /// Validates every argument that does not require a MongoDB client first, producing a single validated,
-    /// independent <paramref name="options"/> snapshot via <see cref="MongoDBRAGProviderOptions.Copy"/> — entirely
-    /// before this creates a client. The tuple-connected core constructor threads that snapshot through
-    /// unmodified and never calls <c>Copy()</c>/<c>Validate()</c> a second time, so a caller-controlled
-    /// <see cref="IReadOnlyList{T}"/> option value can never be enumerated again after the client already exists;
-    /// if it threw only on a later enumeration, the owned client would otherwise leak, since no
-    /// <see cref="MongoDBRAGProvider"/> instance would ever exist to dispose it. If resolving the
-    /// database/collection afterward throws, the client is disposed here before rethrowing, since no
-    /// <see cref="MongoDBRAGProvider"/> instance will ever exist to do it.
-    /// </summary>
-    private static (OwnedResource<IMongoClient> Client, IMongoCollection<BsonDocument> Collection, MongoDBRAGProviderOptions Options) Connect(
-        string connectionString,
-        string databaseName,
-        string collectionName,
-        IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
-        int vectorDimensions,
-        MongoDBRAGProviderOptions options,
-        Func<string, IMongoClient>? clientFactory)
-    {
-        ArgumentNullException.ThrowIfNull(options);
-        MongoDBRAGProviderOptions snapshot = options.Copy();
-        EmbeddingValidator.ValidateDimensions(vectorDimensions);
-        ArgumentNullException.ThrowIfNull(embeddingGenerator);
-        (OwnedResource<IMongoClient> client, IMongoCollection<BsonDocument> collection) =
-            ConnectClient(connectionString, databaseName, collectionName, clientFactory);
-        return (client, collection, snapshot);
-    }
-
-    /// <summary>
-    /// The <see cref="MongoDBSearchMode.FullText"/>-only analogue of <see cref="Connect"/>: it produces a single
-    /// validated <paramref name="options"/> snapshot and requires <see cref="MongoDBSearchMode.FullText"/> — since
-    /// this family accepts no embedding generator to validate — before creating a client, with the same
-    /// single-snapshot and client-disposal-on-later-failure guarantees.
-    /// </summary>
-    private static (OwnedResource<IMongoClient> Client, IMongoCollection<BsonDocument> Collection, MongoDBRAGProviderOptions Options) ConnectFullTextOnly(
-        string connectionString,
-        string databaseName,
-        string collectionName,
-        MongoDBRAGProviderOptions options,
-        Func<string, IMongoClient>? clientFactory)
-    {
-        ArgumentNullException.ThrowIfNull(options);
-        MongoDBRAGProviderOptions snapshot = options.Copy();
-        RequireFullTextOnlyConstructionMode(snapshot.SearchMode);
-        (OwnedResource<IMongoClient> client, IMongoCollection<BsonDocument> collection) =
-            ConnectClient(connectionString, databaseName, collectionName, clientFactory);
-        return (client, collection, snapshot);
-    }
-
-    private static (OwnedResource<IMongoClient> Client, IMongoCollection<BsonDocument> Collection) ConnectClient(
-        string connectionString,
-        string databaseName,
-        string collectionName,
-        Func<string, IMongoClient>? clientFactory)
-    {
-        string validDatabaseName = MongoDBRAGProviderOptions.RequireText(databaseName, nameof(databaseName));
-        string validCollectionName = MongoDBRAGProviderOptions.RequireText(collectionName, nameof(collectionName));
-
-        OwnedResource<IMongoClient> client = MongoClientFactory.FromConnectionString(
-            connectionString,
-            clientFactory);
-        try
+        if (_options.SearchMode != MongoDBSearchMode.FullText)
         {
-            IMongoCollection<BsonDocument> collection = client.Value
-                .GetDatabase(validDatabaseName)
-                .GetCollection<BsonDocument>(validCollectionName);
-            return (client, collection);
+            _embeddingGenerator = embeddingGenerator ?? throw new ArgumentNullException(
+                nameof(embeddingGenerator), $"{_options.SearchMode} needs an embedding generator. Only FullText does not.");
+            _vectorDimensions = EmbeddingValidator.ResolveDimensions(_options.VectorDimensions, embeddingGenerator);
         }
-        catch
-        {
-            client.DisposeAsync().AsTask().GetAwaiter().GetResult();
-            throw;
-        }
+
+        _logger = logger ?? NullLogger<MongoDBRAGProvider>.Instance;
     }
-
-    /// <summary>
-    /// Guards the <see cref="MongoDBSearchMode.FullText"/>-only constructor family: since it accepts no embedding
-    /// generator or vector dimensions, any other configured mode would be silently unusable at search time, so
-    /// this fails fast and actionably at construction instead.
-    /// </summary>
-    private static void RequireFullTextOnlyConstructionMode(MongoDBSearchMode mode)
-    {
-        if (mode != MongoDBSearchMode.FullText)
-        {
-            throw new MongoDBConfigurationException(
-                $"This constructor overload does not accept an embedding generator, so it only supports " +
-                $"'{MongoDBSearchMode.FullText}'; configured mode was '{mode}'. Use a constructor overload that " +
-                "accepts an embedding generator and vector dimensions for modes that require vector search.");
-        }
-    }
-
-
-    /// <summary>Gets whether the provider owns its MongoDB client.</summary>
-    public bool OwnsClient => _client?.OwnsValue is true;
 
     /// <summary>
     /// The Vector Search index definition Hybrid's vector branch and <see cref="ValidateHybridSearchCapabilityAsync"/>
@@ -501,7 +165,7 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
     /// <see cref="ValidateHybridSearchCapabilityAsync"/> validate against.
     /// </summary>
     private MongoDBSearchIndexDefinition SearchIndexDefinition =>
-        new(_options.SearchIndexName, _options.SearchTextFieldNames, _options.MandatoryFilter);
+        new(_options.SearchIndexName, _options.SearchTextFieldNames!, _options.MandatoryFilter);
 
     /// <summary>
     /// Validates the <see cref="MongoDBSearchMode.FullText"/> Search index (rag.md's capability matrix, 291-314)
@@ -933,7 +597,7 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
         string query,
         CancellationToken cancellationToken)
     {
-        string validQuery = MongoDBRAGProviderOptions.RequireText(query, nameof(query));
+        string validQuery = OptionChecks.RequireText(query, nameof(query));
         RequireSupportedMode();
 
         // Unlike the analogous FullText ValidateSearchIndexAsync seam (which a caller must invoke explicitly),
@@ -1200,18 +864,18 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
         RAGPipelineBuilder.RerankSpec? rerankSpec = CreateRerankSpec(query);
         int? numCandidates = exact
             ? null
-            : _options.NumCandidates ?? AnnCandidates.Default(rerankSpec?.CandidateCount ?? _options.TopK);
+            : _options.NumCandidates ?? AnnCandidates.Default(rerankSpec?.CandidateCount ?? _options.MaxResults);
         BsonDocument? filter = RAGFilterTranslator.TranslateVectorFilter(_options.MandatoryFilter);
         if (rerankSpec is { } rerank)
         {
-            // The rerank candidate count, not TopK, becomes $vectorSearch.limit so the reranker re-sorts a real
-            // candidate pool; numCandidates (already >= TopK by validation) must also cover the wider limit,
+            // The rerank candidate count, not MaxResults, becomes $vectorSearch.limit so the reranker re-sorts a real
+            // candidate pool; numCandidates (already >= MaxResults by validation) must also cover the wider limit,
             // which $vectorSearch requires.
             return RAGPipelineBuilder.BuildVectorSearchPipeline(
                 _options.VectorIndexName,
                 _options.VectorFieldName,
                 vector,
-                _options.TopK,
+                _options.MaxResults,
                 exact,
                 Math.Max(numCandidates ?? 0, rerank.CandidateCount),
                 filter,
@@ -1222,7 +886,7 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
             _options.VectorIndexName,
             _options.VectorFieldName,
             vector,
-            _options.TopK,
+            _options.MaxResults,
             exact,
             numCandidates,
             filter);
@@ -1235,18 +899,18 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
         {
             return RAGPipelineBuilder.BuildFullTextSearchPipeline(
                 _options.SearchIndexName,
-                _options.SearchTextFieldNames,
+                _options.SearchTextFieldNames!,
                 query,
-                _options.TopK,
+                _options.MaxResults,
                 filter,
                 rerank);
         }
 
         return RAGPipelineBuilder.BuildFullTextSearchPipeline(
             _options.SearchIndexName,
-            _options.SearchTextFieldNames,
+            _options.SearchTextFieldNames!,
             query,
-            _options.TopK,
+            _options.MaxResults,
             filter);
     }
 
@@ -1258,9 +922,9 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
     private async Task<BsonDocument[]> BuildHybridSearchStagesAsync(string query, CancellationToken cancellationToken)
     {
         float[] vector = (await EmbedAsync([query], cancellationToken).ConfigureAwait(false))[0];
-        int vectorCandidateLimit = _options.VectorCandidateLimit ?? MongoDBRAGProviderOptions.DefaultHybridLimit(_options.TopK);
+        int vectorCandidateLimit = _options.VectorCandidateLimit ?? MongoDBRAGProviderOptions.DefaultHybridLimit(_options.MaxResults);
         int vectorNumCandidates = _options.NumCandidates ?? AnnCandidates.Default(vectorCandidateLimit);
-        int textCandidateLimit = _options.TextCandidateLimit ?? MongoDBRAGProviderOptions.DefaultHybridLimit(_options.TopK);
+        int textCandidateLimit = _options.TextCandidateLimit ?? MongoDBRAGProviderOptions.DefaultHybridLimit(_options.MaxResults);
         BsonDocument? vectorFilter = RAGFilterTranslator.TranslateVectorFilter(_options.MandatoryFilter);
         BsonArray? searchFilter = RAGFilterTranslator.TranslateSearchFilter(_options.MandatoryFilter);
         if (CreateRerankSpec(query) is { } rerank)
@@ -1275,14 +939,14 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
                 vectorCandidateLimit,
                 vectorFilter,
                 _options.SearchIndexName,
-                _options.SearchTextFieldNames,
+                _options.SearchTextFieldNames!,
                 query,
                 textCandidateLimit,
                 searchFilter,
                 _options.VectorWeight,
                 _options.TextWeight,
                 _options.IncludeScoreDetails,
-                _options.TopK,
+                _options.MaxResults,
                 rerank);
         }
 
@@ -1294,14 +958,14 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
             vectorCandidateLimit,
             vectorFilter,
             _options.SearchIndexName,
-            _options.SearchTextFieldNames,
+            _options.SearchTextFieldNames!,
             query,
             textCandidateLimit,
             searchFilter,
             _options.VectorWeight,
             _options.TextWeight,
             _options.IncludeScoreDetails,
-            _options.TopK);
+            _options.MaxResults);
     }
 
     /// <summary>
@@ -1317,7 +981,7 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
                 [_options.ChunkTextFieldName],
                 _options.EffectiveRerankCandidateCount(),
                 _options.RerankModel ?? MongoDBRAGProviderOptions.DefaultRerankModel,
-                _options.TopK)
+                _options.MaxResults)
             : null;
 
     private void RequireSupportedMode()
@@ -1427,13 +1091,8 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
     {
         if (_embeddingGenerator is null)
         {
-            // Structurally unreachable: only the FullText-only constructor family leaves this null, and that
-            // family also rejects any mode other than FullText, which SearchCoreAsync never routes through this
-            // vector embedding path. Guarded defensively so a future mode-gating regression fails loudly with an
-            // actionable message instead of a NullReferenceException.
-            throw new MongoDBConfigurationException(
-                "An embedding generator is required for this search mode, but none was configured. Use a " +
-                "constructor overload that accepts an embedding generator and vector dimensions.");
+            // The constructor requires one for every mode that searches vectors.
+            throw new MongoDBConfigurationException("An embedding generator is required for this search mode.");
         }
 
         string[] inputs = values.ToArray();
@@ -1628,15 +1287,6 @@ public sealed class MongoDBRAGProvider : IAsyncDisposable
         catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
         {
             throw new MongoDBTimeoutException(message, exception);
-        }
-    }
-
-    /// <inheritdoc />
-    public async ValueTask DisposeAsync()
-    {
-        if (_client is not null)
-        {
-            await _client.DisposeAsync().ConfigureAwait(false);
         }
     }
 }

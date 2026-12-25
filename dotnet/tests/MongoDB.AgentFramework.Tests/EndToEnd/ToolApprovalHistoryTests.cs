@@ -36,7 +36,7 @@ public sealed class ToolApprovalHistoryTests : IAsyncLifetime
     {
         IMongoCollection<BsonDocument> collection =
             _db.Client.GetDatabase(_db.Name).GetCollection<BsonDocument>("chat_history");
-        await using var mongo = new MongoDBChatHistoryProvider(
+        var mongo = new MongoDBChatHistoryProvider(
             collection,
             new MongoDBChatHistoryProviderOptions { ApplicationId = "e2e", AgentId = "approval" });
         await mongo.EnsureIndexesAsync();

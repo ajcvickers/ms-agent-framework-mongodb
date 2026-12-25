@@ -44,7 +44,7 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
         using MongoClient interruptedApplication = PrivateClient("interrupted");
         IMongoCollection<BsonDocument> real =
             interruptedApplication.GetDatabase(database).GetCollection<BsonDocument>("chat_history");
-        await using var seed = new MongoDBChatHistoryProvider(real, Options());
+        var seed = new MongoDBChatHistoryProvider(real, Options());
         await seed.EnsureIndexesAsync();
         await seed.SaveMessagesAsync(new("s"), [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
         using var cancellation = new CancellationTokenSource();
@@ -60,8 +60,8 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
                     cancellation.Cancel();
                     return Task.CompletedTask;
                 });
-        await using var interrupted = new MongoDBChatHistoryProvider(
-            injector.Collection, Options() with { PersistenceTimeout = TimeSpan.FromSeconds(2) });
+        var interrupted = new MongoDBChatHistoryProvider(
+            injector.Collection, Options().With(o => o.PersistenceTimeout = TimeSpan.FromSeconds(2)));
 
         Exception thrown = await Assert.ThrowsAnyAsync<Exception>(
             () => interrupted.ClearMessagesAsync(new("s"), cancellation.Token));
@@ -69,9 +69,9 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
         Assert.Equal(["FindAsync", "DeleteOneAsync", "DeleteManyAsync"], injector.Calls);
 
         using MongoClient otherApplication = PrivateClient("other");
-        await using var next = new MongoDBChatHistoryProvider(
+        var next = new MongoDBChatHistoryProvider(
             otherApplication.GetDatabase(database).GetCollection<BsonDocument>("chat_history"),
-            Options() with { PersistenceTimeout = TimeSpan.FromSeconds(5) });
+            Options().With(o => o.PersistenceTimeout = TimeSpan.FromSeconds(5)));
         await next.SaveMessagesAsync(new("s"), [new ChatMessage(ChatRole.User, "y") { MessageId = "y" }]);
         Assert.Equal(2, await next.ClearMessagesAsync(new("s")));
     }
@@ -100,7 +100,7 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
         });
         using var application = new MongoClient(settings);
         IMongoCollection<BsonDocument> real = application.GetDatabase(database).GetCollection<BsonDocument>("chat_history");
-        await using var provider = new MongoDBChatHistoryProvider(real, Options() with { MaxMessages = 1000 });
+        var provider = new MongoDBChatHistoryProvider(real, Options().With(o => o.MaxMessages = 1000));
         await provider.EnsureIndexesAsync();
         CancellationTokenSource? cancellation = null;
         // Each cancelled save cancels once its counter findAndModify has run inside the transaction.
@@ -117,7 +117,7 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
                 });
         }
 
-        await using var cancelling = new MongoDBChatHistoryProvider(injector.Collection, Options());
+        var cancelling = new MongoDBChatHistoryProvider(injector.Collection, Options());
         var cancelledLsids = new List<BsonValue>();
 
         for (int i = 0; i < 10; i++)
@@ -156,7 +156,7 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
     public async Task PreCheckChunksAreIdempotentAndFindStoredMessagesInAnyChunk()
     {
         IMongoCollection<BsonDocument> real = _db.Collection(CollectionName);
-        await using var provider = new MongoDBChatHistoryProvider(real, Options() with { MaxMessages = 10_000 });
+        var provider = new MongoDBChatHistoryProvider(real, Options().With(o => o.MaxMessages = 10_000));
         await provider.EnsureIndexesAsync();
         ChatMessage[] fiveThousandAndOne = Batch(Enumerable.Range(0, 5_001).Select(i => $"m{i}"));
         ChatMessage[] tenThousand = Batch(Enumerable.Range(0, 10_000).Select(i => $"k{i}"));
@@ -185,30 +185,20 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
     public async Task ConcurrentWritersAllRepairADeletedCounterAndCommit()
     {
         IMongoCollection<BsonDocument> real = _db.Collection(CollectionName);
-        await using var setup = new MongoDBChatHistoryProvider(real, Options());
+        var setup = new MongoDBChatHistoryProvider(real, Options());
         await setup.EnsureIndexesAsync();
 
         for (int round = 0; round < 15; round++)
         {
             string sessionId = $"repair-{round}";
-            await using var seed = new MongoDBChatHistoryProvider(real, Options());
+            var seed = new MongoDBChatHistoryProvider(real, Options());
             await seed.SaveMessagesAsync(new(sessionId), Batch(["a", "b", "c"]));
             await real.DeleteOneAsync(Kind("sequence") & Builders<BsonDocument>.Filter.Eq("session_id", sessionId));
             var writers = Enumerable.Range(0, 3)
                 .Select(_ => new MongoDBChatHistoryProvider(real, Options()))
                 .ToArray();
-            try
-            {
-                await Task.WhenAll(writers.Select((writer, w) =>
-                    writer.SaveMessagesAsync(new(sessionId), Batch([$"w{w}-1", $"w{w}-2"]))));
-            }
-            finally
-            {
-                foreach (MongoDBChatHistoryProvider writer in writers)
-                {
-                    await writer.DisposeAsync();
-                }
-            }
+            await Task.WhenAll(writers.Select((writer, w) =>
+                writer.SaveMessagesAsync(new(sessionId), Batch([$"w{w}-1", $"w{w}-2"]))));
 
             FilterDefinition<BsonDocument> session = Builders<BsonDocument>.Filter.Eq("session_id", sessionId);
             List<long> sequences = (await real.Find(Kind("message") & session)
@@ -226,7 +216,7 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
     public async Task ANonSequenceDuplicateIsAConflictAndTheRepairDoesNotLowerTheCounter()
     {
         IMongoCollection<BsonDocument> real = _db.Collection(CollectionName);
-        await using var provider = new MongoDBChatHistoryProvider(real, Options());
+        var provider = new MongoDBChatHistoryProvider(real, Options());
         await provider.EnsureIndexesAsync();
         await provider.SaveMessagesAsync(new("s"), Batch(["a"]));
         await real.UpdateOneAsync(Kind("sequence"), Builders<BsonDocument>.Update.Set("sequence", 10L));
@@ -257,7 +247,7 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
     public async Task ATamperedStoredSequenceIsNotWrittenIntoTheCounter(string tamper)
     {
         IMongoCollection<BsonDocument> real = _db.Collection(CollectionName);
-        await using var provider = new MongoDBChatHistoryProvider(real, Options());
+        var provider = new MongoDBChatHistoryProvider(real, Options());
         await provider.EnsureIndexesAsync();
         await provider.SaveMessagesAsync(new("s"), Batch(["a", "b", "c"]));
         BsonValue bad = tamper switch
@@ -299,7 +289,7 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
     public async Task ARepairUpsertThatLosesTheCounterCreationRaceIsRetried()
     {
         IMongoCollection<BsonDocument> real = _db.Collection(CollectionName);
-        await using var setup = new MongoDBChatHistoryProvider(real, Options());
+        var setup = new MongoDBChatHistoryProvider(real, Options());
         await setup.EnsureIndexesAsync();
         await setup.SaveMessagesAsync(new("s"), Batch(["a", "b", "c"]));
         MongoCommandException lostRace = await CounterCreationDuplicateAsync(real);
@@ -314,7 +304,7 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
                 Assert.IsNotAssignableFrom<IClientSessionHandle>(args[0]);
                 return Task.FromException(lostRace);
             });
-        await using var provider = new MongoDBChatHistoryProvider(injector.Collection, Options());
+        var provider = new MongoDBChatHistoryProvider(injector.Collection, Options());
 
         await provider.SaveMessagesAsync(new("s"), Batch(["d"]));
 
@@ -337,7 +327,7 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
     public async Task ARepairThatFindsNothingAfterARacingClearStillCommitsTheRetriedSave()
     {
         IMongoCollection<BsonDocument> real = _db.Collection(CollectionName);
-        await using var setup = new MongoDBChatHistoryProvider(real, Options());
+        var setup = new MongoDBChatHistoryProvider(real, Options());
         await setup.EnsureIndexesAsync();
         await setup.SaveMessagesAsync(new("s"), Batch(["a", "b", "c"]));
         await real.DeleteOneAsync(Kind("sequence"));
@@ -348,7 +338,7 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
             "FindAsync",
             3,
             async () => Assert.Equal(3, (await real.DeleteManyAsync(Kind("message"))).DeletedCount));
-        await using var provider = new MongoDBChatHistoryProvider(injector.Collection, Options());
+        var provider = new MongoDBChatHistoryProvider(injector.Collection, Options());
 
         await provider.SaveMessagesAsync(new("s"), Batch(["d"]));
 
@@ -389,7 +379,7 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
     public async Task ARepairRacingAnotherWritersCommitDoesNotLowerTheCounter()
     {
         IMongoCollection<BsonDocument> real = _db.Collection(CollectionName);
-        await using var other = new MongoDBChatHistoryProvider(real, Options());
+        var other = new MongoDBChatHistoryProvider(real, Options());
         await other.EnsureIndexesAsync();
         await other.SaveMessagesAsync(new("s"), Batch(["a", "b", "c"]));
         await real.DeleteOneAsync(Kind("sequence"));
@@ -406,7 +396,7 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
                 Interlocked.Increment(ref raced);
                 await other.SaveMessagesAsync(new("s"), Batch(["q"]));
             });
-        await using var repairing = new MongoDBChatHistoryProvider(injector.Collection, Options());
+        var repairing = new MongoDBChatHistoryProvider(injector.Collection, Options());
 
         await repairing.SaveMessagesAsync(new("s"), Batch(["d"]));
 
@@ -427,7 +417,7 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
     public async Task ARepairedCounterIsScopedSoClearResetsIt()
     {
         IMongoCollection<BsonDocument> real = _db.Collection(CollectionName);
-        await using var provider = new MongoDBChatHistoryProvider(real, Options());
+        var provider = new MongoDBChatHistoryProvider(real, Options());
         var identity = new MongoDBSessionIdentity("s", "u", "t");
         await provider.EnsureIndexesAsync();
         await provider.SaveMessagesAsync(identity, Batch(["a", "b"]));
@@ -468,11 +458,11 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
         });
         using var recording = new MongoClient(settings);
         IMongoCollection<BsonDocument> primary = recording.GetDatabase(database).GetCollection<BsonDocument>("chat_history");
-        await using var seed = new MongoDBChatHistoryProvider(primary, Options());
+        var seed = new MongoDBChatHistoryProvider(primary, Options());
         await seed.EnsureIndexesAsync();
         await seed.SaveMessagesAsync(new("s"), Batch(["a"]));
         await primary.DeleteOneAsync(Kind("sequence"));
-        await using var provider = new MongoDBChatHistoryProvider(
+        var provider = new MongoDBChatHistoryProvider(
             primary.WithReadPreference(ReadPreference.Secondary), Options());
         lock (finds)
         {
@@ -493,7 +483,7 @@ public sealed class MongoDBChatHistoryRepairAndChunkingTests : IAsyncLifetime
     public async Task IdlessMessagesAreSavedThroughARepair()
     {
         IMongoCollection<BsonDocument> real = _db.Collection(CollectionName);
-        await using var provider = new MongoDBChatHistoryProvider(real, Options());
+        var provider = new MongoDBChatHistoryProvider(real, Options());
         await provider.EnsureIndexesAsync();
         await provider.SaveMessagesAsync(new("s"), Batch(["a", "b"]));
         await real.DeleteOneAsync(Kind("sequence"));

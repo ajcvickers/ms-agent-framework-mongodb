@@ -40,39 +40,47 @@ var ragSearchDefinition = new MongoDBSearchIndexDefinition(
     mandatoryFilter: MongoDBRAGFilter.Equal("tenant_id", "quickstart"));
 
 Console.WriteLine("== Provisioner role: Ensure + WaitUntilReady (deployment-time identity) ==");
-await using (var memoryProvisioner = new MongoDBMemoryIndexManager(
-    client, databaseName, memoryCollectionName, memoryDefinition))
-await using (var ragProvisioner = new MongoDBRAGIndexManager(
-    client, databaseName, ragCollectionName, ragVectorDefinition, ragSearchDefinition))
-{
-    MongoDBIndexInfo memoryIndex = await memoryProvisioner.EnsureIndexAsync(
-        waitUntilReady: true,
-        timeout: TimeSpan.FromMinutes(2));
-    Console.WriteLine(
-        $"  Memory index '{memoryIndex.Name}': status={memoryIndex.Status}, queryable={memoryIndex.Queryable}");
+var memoryProvisioner = new MongoDBMemoryIndexManager(
+    client.GetDatabase(databaseName),
+    memoryCollectionName,
+    memoryDefinition);
+var ragProvisioner = new MongoDBRAGIndexManager(
+    client.GetDatabase(databaseName),
+    ragCollectionName,
+    ragVectorDefinition,
+    ragSearchDefinition);
+MongoDBIndexInfo memoryIndex = await memoryProvisioner.EnsureIndexAsync(
+    waitUntilReady: true,
+    timeout: TimeSpan.FromMinutes(2));
+Console.WriteLine(
+    $"  Memory index '{memoryIndex.Name}': status={memoryIndex.Status}, queryable={memoryIndex.Queryable}");
 
-    await ragProvisioner.EnsureHybridAsync(waitUntilReady: true, timeout: TimeSpan.FromMinutes(2));
-    Console.WriteLine("  RAG vector + search indexes are both READY/queryable.");
+await ragProvisioner.EnsureHybridAsync(waitUntilReady: true, timeout: TimeSpan.FromMinutes(2));
+Console.WriteLine("  RAG vector + search indexes are both READY/queryable.");
 
-    Console.WriteLine();
-    Console.WriteLine("== Runtime role: Validate-only (the identity MongoDBMemoryProvider/MongoDBRAGProvider use) ==");
-    await using var memoryRuntime = new MongoDBMemoryIndexManager(
-        client, databaseName, memoryCollectionName, memoryDefinition);
-    await using var ragRuntime = new MongoDBRAGIndexManager(
-        client, databaseName, ragCollectionName, ragVectorDefinition, ragSearchDefinition);
+Console.WriteLine();
+Console.WriteLine("== Runtime role: Validate-only (the identity MongoDBMemoryProvider/MongoDBRAGProvider use) ==");
+var memoryRuntime = new MongoDBMemoryIndexManager(
+    client.GetDatabase(databaseName),
+    memoryCollectionName,
+    memoryDefinition);
+var ragRuntime = new MongoDBRAGIndexManager(
+    client.GetDatabase(databaseName),
+    ragCollectionName,
+    ragVectorDefinition,
+    ragSearchDefinition);
 
-    MongoDBIndexComparison memoryComparison = await memoryRuntime.ValidateIndexAsync();
-    Console.WriteLine(
-        $"  Memory index compatible: {memoryComparison.IsCompatible} " +
-        $"(compatible differences: {memoryComparison.CompatibleDifferences.Count})");
+MongoDBIndexComparison memoryComparison = await memoryRuntime.ValidateIndexAsync();
+Console.WriteLine(
+    $"  Memory index compatible: {memoryComparison.IsCompatible} " +
+    $"(compatible differences: {memoryComparison.CompatibleDifferences.Count})");
 
-    await ragRuntime.ValidateHybridAsync();
-    Console.WriteLine("  RAG vector + search indexes are both compatible with their configured definitions.");
+await ragRuntime.ValidateHybridAsync();
+Console.WriteLine("  RAG vector + search indexes are both compatible with their configured definitions.");
 
-    Console.WriteLine();
-    Console.WriteLine("== Cleanup: Drop (provisioner role only) ==");
-    await memoryProvisioner.DropIndexAsync();
-    await ragProvisioner.DropVectorSearchIndexAsync();
-    await ragProvisioner.DropSearchIndexAsync();
-    Console.WriteLine("  Dropped all three indexes.");
-}
+Console.WriteLine();
+Console.WriteLine("== Cleanup: Drop (provisioner role only) ==");
+await memoryProvisioner.DropIndexAsync();
+await ragProvisioner.DropVectorSearchIndexAsync();
+await ragProvisioner.DropSearchIndexAsync();
+Console.WriteLine("  Dropped all three indexes.");

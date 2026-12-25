@@ -24,9 +24,9 @@ public sealed class MongoDBChatHistoryDeadlineReachTests : HistoryRealServerTest
         await PrepareAsync();
         var injector = FaultInjector.Over(Collection).Hang("FindAsync", 1);
         var clock = new FakeTimeProvider();
-        await using MongoDBChatHistoryProvider provider = CreateProvider(
+        MongoDBChatHistoryProvider provider = CreateProvider(
             injector.Collection,
-            Options() with { RetrievalTimeout = Deadline });
+            Options().With(o => o.RetrievalTimeout = Deadline));
         provider.TimeProvider = clock;
         DateTimeOffset start = clock.GetUtcNow();
 
@@ -47,9 +47,9 @@ public sealed class MongoDBChatHistoryDeadlineReachTests : HistoryRealServerTest
     {
         await PrepareAsync();
         var injector = FaultInjector.Over(Collection).Hang("FindAsync", 1);
-        await using MongoDBChatHistoryProvider provider = CreateProvider(
+        MongoDBChatHistoryProvider provider = CreateProvider(
             injector.Collection,
-            Options() with { RetrievalTimeout = Deadline });
+            Options().With(o => o.RetrievalTimeout = Deadline));
         provider.TimeProvider = new FakeTimeProvider();
         using var cancellation = new CancellationTokenSource();
 
@@ -73,9 +73,9 @@ public sealed class MongoDBChatHistoryDeadlineReachTests : HistoryRealServerTest
     {
         Held held = await ArrangeAsync(call);
         var clock = new FakeTimeProvider();
-        await using MongoDBChatHistoryProvider provider = CreateProvider(
+        MongoDBChatHistoryProvider provider = CreateProvider(
             held.Injector.Collection,
-            Options() with { PersistenceTimeout = Deadline });
+            Options().With(o => o.PersistenceTimeout = Deadline));
         provider.TimeProvider = clock;
         DateTimeOffset start = clock.GetUtcNow();
 
@@ -102,9 +102,9 @@ public sealed class MongoDBChatHistoryDeadlineReachTests : HistoryRealServerTest
     public async Task ACallerCancellationAtAServerCallSurfacesAsACancellation(HeldCall call)
     {
         Held held = await ArrangeAsync(call);
-        await using MongoDBChatHistoryProvider provider = CreateProvider(
+        MongoDBChatHistoryProvider provider = CreateProvider(
             held.Injector.Collection,
-            Options() with { PersistenceTimeout = Deadline });
+            Options().With(o => o.PersistenceTimeout = Deadline));
         provider.TimeProvider = new FakeTimeProvider();
         using var cancellation = new CancellationTokenSource();
 
@@ -175,8 +175,8 @@ public sealed class MongoDBChatHistoryDeadlineReachTests : HistoryRealServerTest
                 // finds none of the batch, and the repair reads the highest stored sequence (FindAsync call 3), then
                 // upserts the counter outside a transaction (FindOneAndUpdateAsync call 2; call 1 is the save's own
                 // counter, in the transaction that was aborted).
-                await using (MongoDBChatHistoryProvider setup = CreateProvider())
                 {
+                    MongoDBChatHistoryProvider setup = CreateProvider();
                     await setup.SaveMessagesAsync(new("session"), [Message("a"), Message("b"), Message("c")]);
                 }
 
@@ -228,8 +228,8 @@ public sealed class MongoDBChatHistoryDeadlineReachTests : HistoryRealServerTest
 
     private async Task SeedAsync(int total)
     {
-        await using (MongoDBChatHistoryProvider setup = CreateProvider())
         {
+            MongoDBChatHistoryProvider setup = CreateProvider();
             await setup.SaveMessagesAsync(new("session"), [Message("seed")]);
         }
 

@@ -16,7 +16,7 @@ public sealed class MongoDBChatHistoryIdlessIdentityTests : HistoryRealServerTes
     public async Task TheSameTextIsStoredAsOftenAsItIsSaid()
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
 
         await provider.SaveMessagesAsync(new("session"), [User("ok"), User("ok")]);
         await provider.SaveMessagesAsync(new("session"), [User("ok")]);
@@ -32,7 +32,7 @@ public sealed class MongoDBChatHistoryIdlessIdentityTests : HistoryRealServerTes
     public async Task AMixedBatchKeepsTheIdsItHas()
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
 
         await provider.SaveMessagesAsync(new("session"), [User("first"), User("with id", "m-1"), User("last")]);
 

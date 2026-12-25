@@ -45,7 +45,7 @@ public sealed class MongoDBChatHistoryIndexUseTests : IAsyncLifetime
         {
             ApplicationId = "index", AgentId = "index",
         };
-        await using var provider = new MongoDBChatHistoryProvider(collection, options);
+        var provider = new MongoDBChatHistoryProvider(collection, options);
         await provider.EnsureIndexesAsync();
         // Other sessions' messages, so a collection scan is visible in docsExamined.
         foreach (string other in new[] { "o1", "o2", "o3" })
@@ -108,7 +108,7 @@ public sealed class MongoDBChatHistoryIndexUseTests : IAsyncLifetime
         {
             ApplicationId = "index", AgentId = "index",
         };
-        await using var provider = new MongoDBChatHistoryProvider(collection, options);
+        var provider = new MongoDBChatHistoryProvider(collection, options);
         await provider.EnsureIndexesAsync();
         // Other sessions of the same agent, and the same session id under another user, tenant and agent.
         (string AgentId, MongoDBSessionIdentity Identity)[] neighbours =
@@ -121,7 +121,7 @@ public sealed class MongoDBChatHistoryIndexUseTests : IAsyncLifetime
         ];
         foreach ((string agentId, MongoDBSessionIdentity identity) in neighbours)
         {
-            await using var neighbour = new MongoDBChatHistoryProvider(collection, options with { AgentId = agentId });
+            var neighbour = new MongoDBChatHistoryProvider(collection, options.With(o => o.AgentId = agentId));
             await neighbour.SaveMessagesAsync(identity, Enumerable.Range(0, 20)
                 .Select(i => new ChatMessage(ChatRole.User, $"m{i}") { MessageId = $"m{i}" }).ToArray());
         }

@@ -39,7 +39,7 @@ public sealed class MongoDBChatHistoryInFlightCancelTests : IAsyncLifetime
         using MongoClient interruptedApplication = PrivateClient("interrupted");
         IMongoCollection<BsonDocument> real =
             interruptedApplication.GetDatabase(database).GetCollection<BsonDocument>("chat_history");
-        await using var seed = new MongoDBChatHistoryProvider(real, Options());
+        var seed = new MongoDBChatHistoryProvider(real, Options());
         await seed.EnsureIndexesAsync();
         await seed.SaveMessagesAsync(new("s"), [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
         using var cancellation = new CancellationTokenSource();
@@ -52,7 +52,7 @@ public sealed class MongoDBChatHistoryInFlightCancelTests : IAsyncLifetime
                 cancellation.CancelAfter(delayMs);
                 return Task.CompletedTask;
             });
-        await using var interrupted = new MongoDBChatHistoryProvider(injector.Collection, Options());
+        var interrupted = new MongoDBChatHistoryProvider(injector.Collection, Options());
         ChatMessage[] large = Enumerable.Range(0, 40)
             .Select(i => new ChatMessage(ChatRole.User, new string('x', 1024 * 1024)) { MessageId = $"big{i}" })
             .ToArray();
@@ -66,9 +66,9 @@ public sealed class MongoDBChatHistoryInFlightCancelTests : IAsyncLifetime
         Assert.Equal(["FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync"], injector.Calls);
 
         using MongoClient otherApplication = PrivateClient("other");
-        await using var next = new MongoDBChatHistoryProvider(
+        var next = new MongoDBChatHistoryProvider(
             otherApplication.GetDatabase(database).GetCollection<BsonDocument>("chat_history"),
-            Options() with { PersistenceTimeout = TimeSpan.FromSeconds(5) });
+            Options().With(o => o.PersistenceTimeout = TimeSpan.FromSeconds(5)));
         await next.SaveMessagesAsync(new("s"), [new ChatMessage(ChatRole.User, "y") { MessageId = "y" }]);
     }
 

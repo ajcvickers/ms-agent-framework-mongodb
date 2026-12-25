@@ -304,7 +304,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task TamperedContinuationTokenIsRejected()
+    public async Task AChangedContinuationTokenOnlyStartsTheCallersOwnListElsewhere()
     {
         var store = CreateStore();
         JsonElement payload = JsonSerializer.SerializeToElement("value");
@@ -314,14 +314,17 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
         }
 
         MongoDBCheckpointPage firstPage = await store.ListCheckpointsAsync("session-9", limit: 1);
-        string[] parts = firstPage.ContinuationToken!.Split('.');
+        await CreateStore(tenantId: "other").SaveCheckpointAsync("session-9", "other-tenant", payload);
 
-        // Flip the first signature character: every bit of it is significant (the last base64url character of a
-        // 32-byte signature carries two padding bits, so changing only those could leave the decoded bytes intact).
-        string tampered = parts[0] + "." + (parts[1][0] == 'A' ? 'B' : 'A') + parts[1][1..];
+        // The token ends with the position, in eight bytes. Position 0 is before the first checkpoint.
+        string token = firstPage.ContinuationToken!.Replace('-', '+').Replace('_', '/');
+        byte[] bytes = Convert.FromBase64String(token.PadRight((token.Length + 3) / 4 * 4, '='));
+        bytes.AsSpan(bytes.Length - 8).Clear();
+        string changed = Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
-        await Assert.ThrowsAsync<MongoDBConfigurationException>(() =>
-            store.ListCheckpointsAsync("session-9", limit: 1, tampered));
+        MongoDBCheckpointPage page = await store.ListCheckpointsAsync("session-9", limit: 10, changed);
+
+        Assert.Equal(["cp-0", "cp-1", "cp-2"], page.Items.Select(static item => item.CheckpointId));
     }
 
     [Fact]
@@ -394,7 +397,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task SaveCheckpointAsyncAppliesDefaultExpirationWhenNoneIsExplicitlyProvided()
+    public async Task SaveCheckpointAsyncAppliesRetentionWhenNoneIsExplicitlyProvided()
     {
         // A whole-second timestamp avoids a spurious mismatch against the BSON DateTime round-trip, which
         // truncates to millisecond precision (DateTimeOffset.UtcNow carries sub-millisecond ticks).
@@ -782,14 +785,13 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     }
 
     // ---------------------------------------------------------------------------------------------------
-    // Blocker 5: configurable, redacted HMAC signing key for continuation tokens.
+    // Blocker 5: continuation tokens.
     // ---------------------------------------------------------------------------------------------------
 
     [Fact]
-    public async Task ContinuationTokensDecodeAcrossStoreInstancesSharingTheSameSigningKeyAndScope()
+    public async Task ContinuationTokensWorkInEveryStoreWithTheSameScope()
     {
-        byte[] key = RandomNumberGenerator.GetBytes(32);
-        var storeA = CreateStore(signingKey: key);
+        var storeA = CreateStore();
         JsonElement payload = JsonSerializer.SerializeToElement("value");
         for (int i = 0; i < 3; i++)
         {
@@ -799,69 +801,13 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
         MongoDBCheckpointPage firstPage = await storeA.ListCheckpointsAsync("session-token", limit: 2);
         Assert.NotNull(firstPage.ContinuationToken);
 
-        // A second store instance with the same key and same scope must decode the first store's token --
-        // proves validity is determined by the configured secret key, not per-instance state.
-        var storeB = CreateStore(signingKey: key);
+        // Another replica of the application, say.
+        var storeB = CreateStore();
         MongoDBCheckpointPage secondPage = await storeB.ListCheckpointsAsync(
             "session-token", limit: 2, continuationToken: firstPage.ContinuationToken);
 
         Assert.Single(secondPage.Items);
         Assert.Equal("cp-2", secondPage.Items[0].CheckpointId);
-    }
-
-    [Fact]
-    public async Task ContinuationTokenIsRejectedWhenDecodedByAStoreConfiguredWithADifferentSigningKey()
-    {
-        var storeA = CreateStore(signingKey: RandomNumberGenerator.GetBytes(32));
-        JsonElement payload = JsonSerializer.SerializeToElement("value");
-        for (int i = 0; i < 3; i++)
-        {
-            await storeA.SaveCheckpointAsync("session-token-2", $"cp-{i}", payload);
-        }
-
-        MongoDBCheckpointPage firstPage = await storeA.ListCheckpointsAsync("session-token-2", limit: 2);
-        Assert.NotNull(firstPage.ContinuationToken);
-
-        var storeB = CreateStore(signingKey: RandomNumberGenerator.GetBytes(32));
-        await Assert.ThrowsAsync<MongoDBConfigurationException>(() =>
-            storeB.ListCheckpointsAsync("session-token-2", limit: 2, continuationToken: firstPage.ContinuationToken));
-    }
-
-    [Fact]
-    public async Task ConstructorClonesTheContinuationTokenSigningKeyDefensivelyAsync()
-    {
-        // Keep an independent copy of the original key bytes to reconstruct a second, unrelated store below --
-        // this proves what the first store's *token production* actually depended on, without reaching into
-        // private state.
-        byte[] originalKeyBytes = (byte[])CheckpointStoreTestSigningKey.Bytes.Clone();
-        byte[] callerOwnedKey = (byte[])CheckpointStoreTestSigningKey.Bytes.Clone();
-
-        var store = CreateStore(signingKey: callerOwnedKey);
-
-        JsonElement payload = JsonSerializer.SerializeToElement("value");
-        for (int i = 0; i < 2; i++)
-        {
-            await store.SaveCheckpointAsync("session-defensive-copy", $"cp-{i}", payload);
-        }
-
-        // Mutate the caller's original array *after* construction. If the store had merely retained a reference
-        // to this array (instead of cloning it), every continuation token it signs from this point on would be
-        // signed with all-zero bytes instead of the original key material.
-        Array.Clear(callerOwnedKey);
-
-        MongoDBCheckpointPage page = await store.ListCheckpointsAsync("session-defensive-copy", limit: 1);
-        Assert.NotNull(page.ContinuationToken);
-
-        // An independent store on the same collection, constructed with a fresh copy of the *original*
-        // (pre-mutation) key bytes, must still be able to decode the token the first store produced after the
-        // mutation. This is only possible if the first store's internal signing key still held the original bytes --
-        // i.e. it took its own defensive copy at construction rather than holding a reference to the caller-owned
-        // array.
-        var verifyingStore = CreateStore(signingKey: originalKeyBytes);
-
-        MongoDBCheckpointPage decoded = await verifyingStore.ListCheckpointsAsync(
-            "session-defensive-copy", limit: 1, continuationToken: page.ContinuationToken);
-        Assert.Equal("cp-1", Assert.Single(decoded.Items).CheckpointId);
     }
 
     // ---------------------------------------------------------------------------------------------------
@@ -1339,7 +1285,6 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
         MongoDBCheckpointPage firstPage = await store.ListCheckpointsAsync("session-token-a", limit: 1);
         Assert.NotNull(firstPage.ContinuationToken);
 
-        // Same store, key and scope, so the signature verifies; only the session inside the token rejects it.
         // Accepted, it would page session B from session A's position.
         await Assert.ThrowsAsync<MongoDBConfigurationException>(() =>
             store.ListCheckpointsAsync("session-token-b", limit: 1, firstPage.ContinuationToken));
@@ -1359,7 +1304,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task AValidContinuationTokenWithAnExtraPartIsRejected()
+    public async Task AContinuationTokenWithSomethingAddedIsRejected()
     {
         var store = CreateStore();
         JsonElement payload = JsonSerializer.SerializeToElement("value");
@@ -1370,7 +1315,6 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
 
         string token = (await store.ListCheckpointsAsync("session-extra-part", limit: 1)).ContinuationToken!;
 
-        // The first two parts still verify; only the part count rejects it.
         await Assert.ThrowsAsync<MongoDBConfigurationException>(() =>
             store.ListCheckpointsAsync("session-extra-part", limit: 1, token + ".extra"));
     }
@@ -1388,7 +1332,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task AContinuationTokenWithATruncatedSignatureIsRejected()
+    public async Task ATruncatedContinuationTokenIsRejected()
     {
         var store = CreateStore();
         JsonElement payload = JsonSerializer.SerializeToElement("value");
@@ -1397,11 +1341,11 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
             await store.SaveCheckpointAsync("session-truncated", $"cp-{i}", payload);
         }
 
-        string[] parts = (await store.ListCheckpointsAsync("session-truncated", limit: 1)).ContinuationToken!.Split('.');
+        string token = (await store.ListCheckpointsAsync("session-truncated", limit: 1)).ContinuationToken!;
 
-        // Still valid base64url, but it decodes to fewer bytes than an HMAC-SHA256 signature.
+        // Still valid base64url.
         await Assert.ThrowsAsync<MongoDBConfigurationException>(() =>
-            store.ListCheckpointsAsync("session-truncated", limit: 1, parts[0] + "." + parts[1][..^4]));
+            store.ListCheckpointsAsync("session-truncated", limit: 1, token[..^4]));
     }
 
     [Fact]
@@ -1711,7 +1655,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task AnExplicitExpiryOverridesTheDefaultExpiration()
+    public async Task AnExplicitExpiryOverridesTheRetention()
     {
         var now = DateTimeOffset.Parse("2026-01-01T00:00:00Z", System.Globalization.CultureInfo.InvariantCulture);
         var store = CreateStore(defaultExpiration: TimeSpan.FromHours(2), clock: () => now);
@@ -1724,35 +1668,6 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
         Assert.Equal(
             explicitExpiry.UtcDateTime,
             Assert.Single(await CheckpointDocumentsAsync())["expires_at"].ToUniversalTime());
-    }
-
-    [Fact]
-    [FreshDatabase("It creates two collections of its own (via_database, via_client), which would change the shared structure.")]
-    public async Task DatabaseAndClientConstructorsUseTheNamedCollectionAndLeaveTheClientCallerOwned()
-    {
-        var options = new MongoDBCheckpointStoreOptions
-        {
-            WorkflowId = "workflow",
-            ContinuationTokenSigningKey = CheckpointStoreTestSigningKey.Bytes,
-        };
-        var viaDatabase = new MongoDBCheckpointStore(_db.Database, "via_database", options);
-        var viaClient = new MongoDBCheckpointStore(_db.Client, _db.Name, "via_client", options);
-        JsonElement payload = JsonSerializer.SerializeToElement("value");
-
-        await viaDatabase.SaveCheckpointAsync("session-ctor", "from-database", payload);
-        await viaClient.SaveCheckpointAsync("session-ctor", "from-client", payload);
-        Assert.False(viaDatabase.OwnsClient);
-        Assert.False(viaClient.OwnsClient);
-        await viaDatabase.DisposeAsync();
-        await viaClient.DisposeAsync();
-
-        // Both stores are disposed and the caller's client still works.
-        Assert.Equal(
-            "from-database",
-            (await _db.DocumentsAsync("via_database")).Single(d => d["doc_type"] == "checkpoint")["checkpoint_id"].AsString);
-        Assert.Equal(
-            "from-client",
-            (await _db.DocumentsAsync("via_client")).Single(d => d["doc_type"] == "checkpoint")["checkpoint_id"].AsString);
     }
 
     [Fact]
@@ -1790,7 +1705,6 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
         string? tenantId = null,
         TimeSpan? defaultExpiration = null,
         Func<DateTimeOffset>? clock = null,
-        byte[]? signingKey = null,
         TimeSpan? persistenceTimeout = null,
         IMongoCollection<BsonDocument>? collection = null,
         TimeSpan? retrievalTimeout = null)
@@ -1799,8 +1713,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
         {
             TenantId = tenantId,
             WorkflowId = "workflow",
-            DefaultExpiration = defaultExpiration,
-            ContinuationTokenSigningKey = signingKey ?? CheckpointStoreTestSigningKey.Bytes,
+            Retention = defaultExpiration,
             PersistenceTimeout = persistenceTimeout,
             RetrievalTimeout = retrievalTimeout,
         };

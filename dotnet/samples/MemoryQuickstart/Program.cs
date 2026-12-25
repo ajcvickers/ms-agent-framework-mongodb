@@ -13,12 +13,10 @@ using var client = new MongoClient(uri);
 IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator =
     new SampleEmbeddingGenerator();
 
-await using var memory = new MongoDBMemoryProvider(
+var memory = new MongoDBMemoryProvider(
     client.GetDatabase(databaseName),
-    collectionName,
     embeddingGenerator,
-    vectorDimensions: 3,
-    new MongoDBMemoryProviderOptions { ApplicationId = "quickstart" });
+    new MongoDBMemoryProviderOptions { CollectionName = collectionName, VectorDimensions = 3, ApplicationId = "quickstart" });
 
 // An agent run takes the user from its session: session.SetMongoDBIdentity(new("session-1", "user-123")). The methods
 // called here take a scope.

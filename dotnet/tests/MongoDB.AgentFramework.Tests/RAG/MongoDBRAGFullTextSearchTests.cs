@@ -45,7 +45,7 @@ public sealed class MongoDBRAGFullTextSearchTests : RAGRealServerTestBase
         await ProvisionAsync(null, definition ?? SearchDefinition());
         var recorder = new CommandRecorder();
         IMongoCollection<BsonDocument> recorded = await RecordedCollectionAsync(recorder);
-        await using MongoDBRAGProvider provider = CreateFullTextProvider(options, recorded);
+        MongoDBRAGProvider provider = CreateFullTextProvider(options, recorded);
 
         IReadOnlyList<MongoDBRAGResult> results =
             await RAGSearchHelpers.SearchUntilCountAsync(provider, "blue widgets", chunks.Length, Deadline);
@@ -64,7 +64,7 @@ public sealed class MongoDBRAGFullTextSearchTests : RAGRealServerTestBase
             SearchMode = MongoDBSearchMode.FullText,
             SearchIndexName = "search_index",
             SearchTextFieldNames = ["title", "body"],
-            TopK = 4,
+            MaxResults = 4,
         };
 
         (_, IReadOnlyList<BsonDocument> stages) = await SearchRecordedAsync(
@@ -109,7 +109,7 @@ public sealed class MongoDBRAGFullTextSearchTests : RAGRealServerTestBase
         var embeddings = new RecordingEmbeddingGenerator();
         // Uses the vector-family constructor (which still accepts an embedding generator) with FullText mode, to
         // prove EmbedAsync is never invoked for this mode regardless of which constructor family was used.
-        await using MongoDBRAGProvider provider = CreateProvider(Options(), embeddings);
+        MongoDBRAGProvider provider = CreateProvider(Options(), embeddings);
 
         IReadOnlyList<MongoDBRAGResult> results =
             await RAGSearchHelpers.SearchUntilCountAsync(provider, "blue widgets", 1, Deadline);
@@ -148,7 +148,7 @@ public sealed class MongoDBRAGFullTextSearchTests : RAGRealServerTestBase
         await ProvisionAsync(null, SearchDefinition());
         List<BsonDocument> before = await RAGSearchHelpers.ListIndexesAsync(Collection);
         var injector = FaultInjector.Over(Collection);
-        await using MongoDBRAGProvider provider = CreateFullTextProvider(Options(), injector.Collection);
+        MongoDBRAGProvider provider = CreateFullTextProvider(Options(), injector.Collection);
 
         await RAGSearchHelpers.SearchUntilCountAsync(provider, "blue widgets", 1, Deadline);
 
@@ -167,7 +167,7 @@ public sealed class MongoDBRAGFullTextSearchTests : RAGRealServerTestBase
         // provider must not "helpfully" create the index. The collection holds a matching document.
         await SeedAsync(Chunk("chunk-1"));
         var injector = FaultInjector.Over(Collection);
-        await using MongoDBRAGProvider provider = CreateFullTextProvider(Options(), injector.Collection);
+        MongoDBRAGProvider provider = CreateFullTextProvider(Options(), injector.Collection);
 
         IReadOnlyList<MongoDBRAGResult> results = await provider.SearchAsync("blue widgets");
 
@@ -184,10 +184,10 @@ public sealed class MongoDBRAGFullTextSearchTests : RAGRealServerTestBase
     {
         await SeedAsync(Chunk("a-1", "tenant-a"));
         await ProvisionAsync(null, SearchDefinition());
-        await using MongoDBRAGProvider tenantA = CreateFullTextProvider(Options());
+        MongoDBRAGProvider tenantA = CreateFullTextProvider(Options());
         MongoDBRAGProviderOptions otherOptions = Options();
         otherOptions.MandatoryFilter = MongoDBRAGFilter.Equal("tenant_id", "tenant-b");
-        await using MongoDBRAGProvider tenantB = CreateFullTextProvider(otherOptions);
+        MongoDBRAGProvider tenantB = CreateFullTextProvider(otherOptions);
 
         // The control: tenant-a finds its document, so the index is queryable and the empty answer below is the filter's.
         await RAGSearchHelpers.EmptyProofAsync(
@@ -199,8 +199,8 @@ public sealed class MongoDBRAGFullTextSearchTests : RAGRealServerTestBase
     {
         await SeedAsync(Chunk("b-1", "tenant-b"), Chunk("a-1", "tenant-a"));
         await ProvisionAsync(null, SearchDefinition());
-        await using MongoDBRAGProvider unfiltered = CreateFullTextProvider(Options(tenantFilter: false));
-        await using MongoDBRAGProvider tenantA = CreateFullTextProvider(Options());
+        MongoDBRAGProvider unfiltered = CreateFullTextProvider(Options(tenantFilter: false));
+        MongoDBRAGProvider tenantA = CreateFullTextProvider(Options());
 
         // Without the filter both chunks match: the filter alone excludes tenant-b's.
         IReadOnlyList<MongoDBRAGResult> all =

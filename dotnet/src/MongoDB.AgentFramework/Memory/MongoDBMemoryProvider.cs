@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Agents.AI;
@@ -22,10 +21,10 @@ namespace MongoDB.AgentFramework;
 /// Every stored memory has a <c>schema_version</c>. A search leaves out one of another version, but it can be listed and
 /// deleted.
 /// </remarks>
-public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
+public sealed class MongoDBMemoryProvider : AIContextProvider
 {
     /// <summary>The version of the stored memories. One without a version is from before there was one, and is the same.</summary>
-    public const int SchemaVersion = 1;
+    internal const int SchemaVersion = 1;
 
     // Not system: that is the application's instruction, not something anyone said, and recalled it could steer a later run.
     private static readonly HashSet<string> AllowedRoles =
@@ -69,7 +68,6 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
     private readonly MongoDBMemoryProviderOptions _options;
     private readonly int _vectorDimensions;
     private readonly MongoDBVectorSearchIndexDefinition _indexDefinition;
-    private readonly OwnedResource<IMongoClient>? _client;
     private readonly ILogger<MongoDBMemoryProvider> _logger;
 
     /// <summary>Defines immutable storage and retrieval scopes for an invocation.</summary>
@@ -92,247 +90,45 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
         public MongoDBMemoryScope SearchScope { get; }
     }
 
-    /// <summary>Creates a provider over an injected database, which remains caller-owned.</summary>
+    /// <summary>Creates the provider. The caller keeps the database and the embedding generator: nothing here is disposed.</summary>
     public MongoDBMemoryProvider(
         IMongoDatabase database,
-        string collectionName,
         IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
-        int vectorDimensions,
         MongoDBMemoryProviderOptions options,
-        ILogger<MongoDBMemoryProvider>? logger = null)
+        ILoggerFactory? loggerFactory = null)
         : this(
-            (database ?? throw new ArgumentNullException(nameof(database)))
-                .GetCollection<BsonDocument>(
-                    MongoDBMemoryProviderOptions.RequireText(
-                        collectionName,
-                        nameof(collectionName))),
+            OptionChecks.GetCollection(
+                database, (options ?? throw new ArgumentNullException(nameof(options))).CollectionName),
             embeddingGenerator,
-            vectorDimensions,
             options,
-            logger)
+            loggerFactory?.CreateLogger<MongoDBMemoryProvider>())
     {
     }
 
-    /// <summary>Creates a provider over an injected collection, which remains caller-owned.</summary>
-    public MongoDBMemoryProvider(
+    /// <summary>For tests, which wrap the collection. It ignores <see cref="MongoDBMemoryProviderOptions.CollectionName"/>.</summary>
+    internal MongoDBMemoryProvider(
         IMongoCollection<BsonDocument> collection,
         IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
-        int vectorDimensions,
         MongoDBMemoryProviderOptions options,
         ILogger<MongoDBMemoryProvider>? logger = null)
-        : this(
-            collection,
-            new ValidatedOptions<PreparedConfiguration>(PrepareOptions(options, vectorDimensions)),
-            embeddingGenerator,
-            vectorDimensions,
-            logger)
-    {
-    }
-
-    /// <summary>
-    /// An already-validated Memory configuration snapshot: the trimmed/validated options and the index definition
-    /// derived from them, produced exactly once by <see cref="PrepareOptions"/>. Constructing
-    /// <see cref="MongoDBVectorSearchIndexDefinition"/> independently (and more strictly) validates
-    /// <see cref="MongoDBMemoryProviderOptions.IndexName"/> against <see cref="Internal.IndexName"/>'s allowlist,
-    /// so this must happen inside <see cref="PrepareOptions"/> -- entirely before the connection-string family
-    /// below creates an owned client -- rather than in the "core" constructor. Otherwise a bad index/field name
-    /// would only throw after the owned client already existed, and since no <see cref="MongoDBMemoryProvider"/>
-    /// instance would ever exist to dispose it, that client would leak.
-    /// </summary>
-    private readonly record struct PreparedConfiguration(
-        MongoDBMemoryProviderOptions Options,
-        MongoDBVectorSearchIndexDefinition IndexDefinition);
-
-    /// <summary>
-    /// Core constructor accepting an already-validated, independent configuration snapshot (produced exactly once
-    /// by <see cref="PrepareOptions"/>), so this never re-copies, re-validates, or re-derives caller-supplied
-    /// options (or <paramref name="vectorDimensions"/>) a second time. This matters for the
-    /// connection-string-owned-client family below: if that validation/derivation ran again after the owned client
-    /// already existed and it ever threw, the client would leak, since no <see cref="MongoDBMemoryProvider"/>
-    /// instance would ever exist to dispose it.
-    /// </summary>
-    private MongoDBMemoryProvider(
-        IMongoCollection<BsonDocument> collection,
-        ValidatedOptions<PreparedConfiguration> prepared,
-        IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
-        int vectorDimensions,
-        ILogger<MongoDBMemoryProvider>? logger)
         : base(
-            prepared.Value.Options.SearchInputMessageFilter,
-            prepared.Value.Options.StorageInputRequestMessageFilter,
-            prepared.Value.Options.StorageInputResponseMessageFilter)
+            (options ?? throw new ArgumentNullException(nameof(options))).SearchInputMessageFilter,
+            options.StorageInputRequestMessageFilter,
+            options.StorageInputResponseMessageFilter)
     {
-        _options = prepared.Value.Options;
-        _indexDefinition = prepared.Value.IndexDefinition;
+        _options = options.Copy();
         _collection = collection ?? throw new ArgumentNullException(nameof(collection));
         _embeddingGenerator = embeddingGenerator ??
             throw new ArgumentNullException(nameof(embeddingGenerator));
-        _vectorDimensions = vectorDimensions;
+        _vectorDimensions = EmbeddingValidator.ResolveDimensions(_options.VectorDimensions, embeddingGenerator);
+        _indexDefinition = new MongoDBVectorSearchIndexDefinition(
+            _options.VectorIndexName,
+            _options.VectorFieldName,
+            _vectorDimensions,
+            _options.Similarity.ToIndexValue(),
+            ["tenant_id", "application_id", "agent_id", "user_id", "session_id"]);
         _logger = logger ?? NullLogger<MongoDBMemoryProvider>.Instance;
     }
-
-    /// <summary>Creates a provider over an injected client, which remains caller-owned.</summary>
-    public MongoDBMemoryProvider(
-        IMongoClient client,
-        string databaseName,
-        string collectionName,
-        IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
-        int vectorDimensions,
-        MongoDBMemoryProviderOptions options,
-        ILogger<MongoDBMemoryProvider>? logger = null)
-        : this(
-            (client ?? throw new ArgumentNullException(nameof(client))).GetDatabase(
-                MongoDBMemoryProviderOptions.RequireText(databaseName, nameof(databaseName))),
-            collectionName,
-            embeddingGenerator,
-            vectorDimensions,
-            options,
-            logger)
-    {
-    }
-
-    /// <summary>Creates a provider-owned client from a connection string.</summary>
-    public MongoDBMemoryProvider(
-        string connectionString,
-        string databaseName,
-        string collectionName,
-        IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
-        int vectorDimensions,
-        MongoDBMemoryProviderOptions options,
-        ILogger<MongoDBMemoryProvider>? logger = null)
-        : this(
-            connectionString,
-            databaseName,
-            collectionName,
-            embeddingGenerator,
-            vectorDimensions,
-            options,
-            logger,
-            clientFactory: null)
-    {
-    }
-
-    /// <summary>
-    /// Test-only seam mirroring <see cref="MongoClientFactory.FromConnectionString"/>'s existing
-    /// <c>clientFactory</c> override. It exists solely so tests can substitute the underlying
-    /// <see cref="IMongoClient"/> and prove that a validation/construction failure occurring after the owned
-    /// client is created still disposes it; it is internal because it is not part of the public surface.
-    /// </summary>
-    internal MongoDBMemoryProvider(
-        string connectionString,
-        string databaseName,
-        string collectionName,
-        IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
-        int vectorDimensions,
-        MongoDBMemoryProviderOptions options,
-        ILogger<MongoDBMemoryProvider>? logger,
-        Func<string, IMongoClient>? clientFactory)
-        : this(
-            Connect(
-                connectionString,
-                databaseName,
-                collectionName,
-                embeddingGenerator,
-                vectorDimensions,
-                    options,
-                clientFactory),
-            embeddingGenerator,
-            vectorDimensions,
-            logger)
-    {
-    }
-
-    private MongoDBMemoryProvider(
-        (OwnedResource<IMongoClient> Client,
-         IMongoCollection<BsonDocument> Collection,
-         PreparedConfiguration Prepared) connected,
-        IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
-        int vectorDimensions,
-        ILogger<MongoDBMemoryProvider>? logger)
-        : this(
-            connected.Collection,
-            new ValidatedOptions<PreparedConfiguration>(connected.Prepared),
-            embeddingGenerator,
-            vectorDimensions,
-            logger)
-    {
-        _client = connected.Client;
-    }
-
-    /// <summary>
-    /// Validates every constructor argument that does not require a MongoDB client -- including
-    /// <paramref name="options"/>, <paramref name="vectorDimensions"/>, and the derived index definition (all via
-    /// <see cref="PrepareOptions"/>), plus <paramref name="embeddingGenerator"/> -- entirely before creating an owned
-    /// client, and disposes that client if the subsequent database/collection resolution step fails. Mirrors <see cref="MongoDBRAGProvider"/>'s and
-    /// <see cref="MongoDBMemoryIndexManager"/>'s equivalent construction-exception-safety design.
-    /// </summary>
-    private static (OwnedResource<IMongoClient> Client,
-        IMongoCollection<BsonDocument> Collection,
-        PreparedConfiguration Prepared) Connect(
-        string connectionString,
-        string databaseName,
-        string collectionName,
-        IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
-        int vectorDimensions,
-        MongoDBMemoryProviderOptions options,
-        Func<string, IMongoClient>? clientFactory)
-    {
-        PreparedConfiguration prepared = PrepareOptions(options, vectorDimensions);
-        ArgumentNullException.ThrowIfNull(embeddingGenerator);
-        string validDatabaseName = MongoDBMemoryProviderOptions.RequireText(databaseName, nameof(databaseName));
-        string validCollectionName =
-            MongoDBMemoryProviderOptions.RequireText(collectionName, nameof(collectionName));
-
-        OwnedResource<IMongoClient> client =
-            MongoClientFactory.FromConnectionString(connectionString, clientFactory);
-        try
-        {
-            IMongoCollection<BsonDocument> collection = client.Value
-                .GetDatabase(validDatabaseName)
-                .GetCollection<BsonDocument>(validCollectionName);
-            return (client, collection, prepared);
-        }
-        catch
-        {
-            client.DisposeAsync().AsTask().GetAwaiter().GetResult();
-            throw;
-        }
-    }
-
-    /// <summary>
-    /// Validates <paramref name="vectorDimensions"/>, produces a single independent, validated options snapshot
-    /// via <see cref="MongoDBMemoryProviderOptions.Copy"/>, and derives the index definition from that snapshot --
-    /// all in one place, called exactly once per construction path (whether or not an owned client is created), so
-    /// a caller-supplied <see cref="MongoDBMemoryProviderOptions"/> is never copied/validated twice and the index
-    /// definition (whose construction independently validates <see cref="MongoDBMemoryProviderOptions.IndexName"/>,
-    /// <see cref="MongoDBMemoryProviderOptions.VectorFieldName"/>, and
-    /// <see cref="MongoDBMemoryProviderOptions.Similarity"/>) is never derived after an owned client already
-    /// exists.
-    /// </summary>
-    private static PreparedConfiguration PrepareOptions(
-        MongoDBMemoryProviderOptions options,
-        int vectorDimensions)
-    {
-        ArgumentNullException.ThrowIfNull(options);
-        MongoDBMemoryProviderOptions validated = options.Copy();
-        if (vectorDimensions <= 0)
-        {
-            throw new MongoDBConfigurationException(
-                "vectorDimensions must be a positive integer.");
-        }
-
-        var indexDefinition = new MongoDBVectorSearchIndexDefinition(
-            validated.IndexName,
-            validated.VectorFieldName,
-            vectorDimensions,
-            validated.Similarity,
-            ["tenant_id", "application_id", "agent_id", "user_id", "session_id"]);
-
-        return new PreparedConfiguration(validated, indexDefinition);
-    }
-
-    /// <summary>Gets whether the provider owns its MongoDB client.</summary>
-    public bool OwnsClient => _client?.OwnsValue is true;
 
     /// <inheritdoc />
     public override IReadOnlyList<string> StateKeys => [];
@@ -490,7 +286,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
         bool? exact,
         CancellationToken cancellationToken)
     {
-        MongoDBMemoryProviderOptions.RequireText(query, nameof(query));
+        OptionChecks.RequireText(query, nameof(query));
         ArgumentNullException.ThrowIfNull(scope);
         int limit = maxResults ?? _options.MaxResults;
         if (limit is < 1 or > 100)
@@ -541,7 +337,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
 
         var vectorSearch = new BsonDocument
         {
-            { "index", _options.IndexName },
+            { "index", _options.VectorIndexName },
             { "path", _options.VectorFieldName },
             { "queryVector", new BsonArray(vector) },
             { "limit", limit },
@@ -723,7 +519,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
         DeleteAsync(
             Builders<BsonDocument>.Filter.And(
                 Builders<BsonDocument>.Filter.Eq("_id",
-                    MongoDBMemoryProviderOptions.RequireText(memoryId, nameof(memoryId))),
+                    OptionChecks.RequireText(memoryId, nameof(memoryId))),
                 ScopeFilter(scope)),
             cancellationToken);
 
@@ -734,7 +530,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
         CancellationToken cancellationToken = default) =>
         DeleteAsync(
             ScopeFilter(scope.WithSession(
-                MongoDBMemoryProviderOptions.RequireText(sessionId, nameof(sessionId)))),
+                OptionChecks.RequireText(sessionId, nameof(sessionId)))),
             cancellationToken);
 
     /// <summary>
@@ -791,7 +587,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
         {
             filter &= Builders<BsonDocument>.Filter.Gt(
                 "_id",
-                MongoDBMemoryProviderOptions.RequireText(cursor, nameof(cursor)));
+                OptionChecks.RequireText(cursor, nameof(cursor)));
         }
 
         try
@@ -878,7 +674,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
             await MongoDBSearchIndexes.CreateAsync(
                 _collection,
                 new CreateSearchIndexModel(
-                    _options.IndexName,
+                    _options.VectorIndexName,
                     SearchIndexType.VectorSearch,
                     VectorSearchIndexEquivalence.BuildDefinition(_indexDefinition)),
                 MapCreateException,
@@ -893,7 +689,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
                 ValidateIndex(index, requireReady: false);
             }
 
-            return _options.IndexName;
+            return _options.VectorIndexName;
         }
 
         TimeSpan deadline = timeout ?? TimeSpan.FromSeconds(60);
@@ -909,12 +705,12 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
             async token =>
             {
                 await ValidateVectorSearchIndexAsync(true, token).ConfigureAwait(false);
-                return _options.IndexName;
+                return _options.VectorIndexName;
             },
             exception => exception is MongoDBIndexNotReadyException ||
                 (created && exception is MongoDBIndexMissingException),
             exception => new MongoDBTimeoutException(
-                $"Vector Search index '{_options.IndexName}' was not ready before timeout.",
+                $"Vector Search index '{_options.VectorIndexName}' was not ready before timeout.",
                 exception),
             deadline,
             delay,
@@ -942,15 +738,6 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
     {
         BsonDocument index = await RequireIndexAsync(cancellationToken).ConfigureAwait(false);
         ValidateIndex(index, requireReady);
-    }
-
-    /// <inheritdoc />
-    public async ValueTask DisposeAsync()
-    {
-        if (_client is not null)
-        {
-            await _client.DisposeAsync().ConfigureAwait(false);
-        }
     }
 
     // By default a run searches everything its user said, in any conversation, and stores under the current one.
@@ -1186,13 +973,13 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
     {
         BsonDocument? index = await FindIndexAsync(cancellationToken).ConfigureAwait(false);
         return index ?? throw new MongoDBIndexMissingException(
-            $"Vector Search index '{_options.IndexName}' does not exist; create it explicitly.");
+            $"Vector Search index '{_options.VectorIndexName}' does not exist; create it explicitly.");
     }
 
     private Task<BsonDocument?> FindIndexAsync(CancellationToken cancellationToken) =>
         MongoDBSearchIndexes.FindAsync(
             _collection.SearchIndexes,
-            _options.IndexName,
+            _options.VectorIndexName,
             MapInspectionException,
             cancellationToken);
 
@@ -1202,13 +989,13 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IAsyncDisposable
     private Exception MapInspectionException(MongoException exception) =>
         MongoDBSearchIndexes.IsUnauthorized(exception)
             ? new MongoDBIndexPrivilegeException(
-                $"Not authorized to inspect Vector Search index '{_options.IndexName}'.", exception)
+                $"Not authorized to inspect Vector Search index '{_options.VectorIndexName}'.", exception)
             : new MongoDBRetrievalException("MongoDB Memory index inspection failed.", exception);
 
     private Exception MapCreateException(MongoException exception) =>
         MongoDBSearchIndexes.IsUnauthorized(exception)
             ? new MongoDBIndexPrivilegeException(
-                $"Not authorized to create Vector Search index '{_options.IndexName}'.", exception)
+                $"Not authorized to create Vector Search index '{_options.VectorIndexName}'.", exception)
             : new MongoDBPersistenceException("MongoDB Memory index creation failed.", exception);
 
     private static bool IsEligible(ChatMessage message) =>

@@ -41,9 +41,9 @@ public sealed class MongoDBChatHistoryCancelKillRaceTests : IAsyncLifetime
     {
         string database = _db.Name;
         string session = "race";
-        await using (var setup = new MongoDBChatHistoryProvider(
-            _db.Client.GetDatabase(database).GetCollection<BsonDocument>("chat_history"), Options()))
         {
+            var setup = new MongoDBChatHistoryProvider(
+            _db.Client.GetDatabase(database).GetCollection<BsonDocument>("chat_history"), Options());
             await setup.EnsureIndexesAsync();
             await setup.SaveMessagesAsync(new(session), [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
         }
@@ -65,7 +65,7 @@ public sealed class MongoDBChatHistoryCancelKillRaceTests : IAsyncLifetime
             }
         });
         using var application = new MongoClient(settings);
-        await using var provider = new MongoDBChatHistoryProvider(
+        var provider = new MongoDBChatHistoryProvider(
             application.GetDatabase(database).GetCollection<BsonDocument>("chat_history"), Options());
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => operation == "save"

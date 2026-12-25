@@ -37,7 +37,7 @@ public sealed class MongoDBRAGRerankingRealServerTests : RAGRealServerTestBase
         await SeedAsync(Chunk("chunk-1"));
         await ProvisionAsync(vector: true, search: false);
         var injector = FaultInjector.Over(Collection);
-        await using MongoDBRAGProvider provider = CreateProvider(
+        MongoDBRAGProvider provider = CreateProvider(
             new MongoDBRAGProviderOptions { SearchMode = MongoDBSearchMode.VectorAnn },
             collection: injector.Collection);
 
@@ -58,7 +58,7 @@ public sealed class MongoDBRAGRerankingRealServerTests : RAGRealServerTestBase
         // 8.3.2 reported 8.3.2 itself).
         const string reportedVersion = "8.3.2";
         injector.ReplaceResult<BsonDocument>(BuildInfo, 1, _ => new BsonDocument("version", reportedVersion));
-        await using MongoDBRAGProvider provider = CreateProvider(
+        MongoDBRAGProvider provider = CreateProvider(
             new MongoDBRAGProviderOptions { SearchMode = MongoDBSearchMode.VectorAnn, EnableReranking = true },
             collection: injector.Collection);
 
@@ -80,7 +80,7 @@ public sealed class MongoDBRAGRerankingRealServerTests : RAGRealServerTestBase
         await ProvisionAsync(vector: true, search: false);
         var injector = FaultInjector.Over(Collection);
         TestServerVersion version = await TestServerVersion.GetAsync();
-        await using MongoDBRAGProvider provider = CreateProvider(
+        MongoDBRAGProvider provider = CreateProvider(
             new MongoDBRAGProviderOptions { SearchMode = MongoDBSearchMode.VectorAnn, EnableReranking = true },
             collection: injector.Collection);
 
@@ -112,7 +112,7 @@ public sealed class MongoDBRAGRerankingRealServerTests : RAGRealServerTestBase
         IReadOnlyList<BsonDocument>? stages = await HybridRerankStagesAsync(new MongoDBRAGProviderOptions
         {
             SearchMode = MongoDBSearchMode.HybridRrf,
-            TopK = 5,
+            MaxResults = 5,
             EnableReranking = true,
             RerankModel = "rerank-3",
             RerankCandidateCount = 40,
@@ -166,7 +166,7 @@ public sealed class MongoDBRAGRerankingRealServerTests : RAGRealServerTestBase
         var recorder = new CommandRecorder();
         var injector = FaultInjector.Over(await RecordedCollectionAsync(recorder));
         TestServerVersion version = await TestServerVersion.GetAsync();
-        await using MongoDBRAGProvider provider = CreateProvider(options, collection: injector.Collection);
+        MongoDBRAGProvider provider = CreateProvider(options, collection: injector.Collection);
 
         MongoDBCapabilityException exception = await Assert.ThrowsAsync<MongoDBCapabilityException>(
             () => provider.SearchAsync("blue widgets"));

@@ -1,5 +1,6 @@
 using Microsoft.Extensions.AI;
 using MongoDB.AgentFramework;
+using MongoDB.Driver;
 
 string uri = Environment.GetEnvironmentVariable("MONGODB_URI") ??
     throw new InvalidOperationException("Set MONGODB_URI.");
@@ -13,12 +14,11 @@ var conversation = new MongoDBSessionIdentity(
     Environment.GetEnvironmentVariable("MONGODB_HISTORY_SESSION_ID") ?? "history-quickstart-session",
     userId: "user-123");
 
-await using var history = new MongoDBChatHistoryProvider(
-    uri,
-    database,
-    collection,
+var history = new MongoDBChatHistoryProvider(
+    new MongoClient(uri).GetDatabase(database),
     new MongoDBChatHistoryProviderOptions
     {
+        CollectionName = collection,
         ApplicationId = Environment.GetEnvironmentVariable("MONGODB_HISTORY_APPLICATION_ID") ??
             "history-quickstart",
         AgentId = Environment.GetEnvironmentVariable("MONGODB_HISTORY_AGENT_ID") ??

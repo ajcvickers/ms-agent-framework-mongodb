@@ -45,7 +45,7 @@ public sealed class MongoDBChatHistoryCancelStrandingTests : IAsyncLifetime
             RecordingClients.Unshared(strictApi: interruption.EndsWith("strict-api", StringComparison.Ordinal));
         IMongoCollection<BsonDocument> real =
             interruptedApplication.GetDatabase(database).GetCollection<BsonDocument>("chat_history");
-        await using var seed = new MongoDBChatHistoryProvider(real, Options());
+        var seed = new MongoDBChatHistoryProvider(real, Options());
         await seed.EnsureIndexesAsync();
         await seed.SaveMessagesAsync(new("s"), [new ChatMessage(ChatRole.User, "a") { MessageId = "a" }]);
         using var cancellation = new CancellationTokenSource();
@@ -69,8 +69,8 @@ public sealed class MongoDBChatHistoryCancelStrandingTests : IAsyncLifetime
                 break;
         }
 
-        await using var interrupted = new MongoDBChatHistoryProvider(
-            injector.Collection, Options() with { PersistenceTimeout = TimeSpan.FromSeconds(2) });
+        var interrupted = new MongoDBChatHistoryProvider(
+            injector.Collection, Options().With(o => o.PersistenceTimeout = TimeSpan.FromSeconds(2)));
 
         switch (interruption)
         {
@@ -100,9 +100,9 @@ public sealed class MongoDBChatHistoryCancelStrandingTests : IAsyncLifetime
         // Connect first so the deadline below measures only the wait for a stranded transaction (60 to 90 s when
         // stranded), not client start-up under load.
         await otherApplication.GetDatabase(database).RunCommandAsync<BsonDocument>(new BsonDocument("ping", 1));
-        await using var next = new MongoDBChatHistoryProvider(
+        var next = new MongoDBChatHistoryProvider(
             otherApplication.GetDatabase(database).GetCollection<BsonDocument>("chat_history"),
-            Options() with { PersistenceTimeout = TimeSpan.FromSeconds(20) });
+            Options().With(o => o.PersistenceTimeout = TimeSpan.FromSeconds(20)));
 
         await next.SaveMessagesAsync(new("s"), [new ChatMessage(ChatRole.User, "y") { MessageId = "y" }]);
         Assert.Equal(2, await next.ClearMessagesAsync(new("s")));

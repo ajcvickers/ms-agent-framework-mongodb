@@ -208,8 +208,8 @@ public sealed class MongoDBMemoryRecallTests : MemoryRealServerTestBase
         MongoDBMemoryProvider provider = await CreateSearchableProviderAsync(
             new(Customer), options => options.Retention = TimeSpan.FromDays(1), (Customer, [new ChatMessage(ChatRole.User, "blue short")]));
         provider.TimeProvider = clock;
-        await using var keeping = new MongoDBMemoryProvider(
-            Collection, new RecordingEmbeddingGenerator(), Dimensions, new MongoDBMemoryProviderOptions { ApplicationId = "app" });
+        var keeping = new MongoDBMemoryProvider(
+            Collection, new RecordingEmbeddingGenerator(), new MongoDBMemoryProviderOptions { ApplicationId = "app" });
         await keeping.StoreAsync([new ChatMessage(ChatRole.User, "blue forever")], Customer);
         Assert.Equal(2, (await SearchUntilAsync(provider, "blue", Customer, expected: 2)).Count);
 
@@ -249,7 +249,7 @@ public sealed class MongoDBMemoryRecallTests : MemoryRealServerTestBase
     {
         var options = new MongoDBMemoryProviderOptions { StateFactory = _ => state, MaxResults = 10 };
         configure(options);
-        var provider = new MongoDBMemoryProvider(Collection, new RecordingEmbeddingGenerator(), Dimensions, options);
+        var provider = new MongoDBMemoryProvider(Collection, new RecordingEmbeddingGenerator(), options);
         await EnsureQueryableIndexAsync(provider);
         foreach ((MongoDBMemoryScope scope, ChatMessage[] messages) in memories)
         {

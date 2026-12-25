@@ -1,21 +1,22 @@
 using Microsoft.Agents.AI.Workflows;
 using MongoDB.AgentFramework;
+using MongoDB.Driver;
 
 WorkflowRetrievalOptions command = WorkflowRetrievalOptions.Parse(args);
 WorkflowRetrievalSettings settings = WorkflowRetrievalSettings.Load();
 var providerOptions = new MongoDBRAGProviderOptions
 {
+    CollectionName = settings.CollectionName,
     SearchMode = MongoDBSearchMode.FullText,
     SearchIndexName = settings.SearchIndexName,
     SearchTextFieldNames = ["text"],
-    TopK = 3,
+    MaxResults = 3,
     MandatoryFilter = MongoDBRAGFilter.Equal("tenant_id", settings.TenantId),
 };
 
-await using var provider = new MongoDBRAGProvider(
-    settings.ConnectionString,
-    settings.DatabaseName,
-    settings.CollectionName,
+var provider = new MongoDBRAGProvider(
+    new MongoClient(settings.ConnectionString).GetDatabase(settings.DatabaseName),
+    embeddingGenerator: null,
     providerOptions);
 
 async ValueTask<string> RetrieveAsync(string query, CancellationToken cancellationToken)

@@ -52,7 +52,7 @@ public sealed class MongoDBAgentSessionStoreConfigurationTests
             {
                 ApplicationId = "app",
                 AgentId = "agent",
-                DefaultExpiration = duration,
+                Retention = duration,
             }.Validate());
         Assert.Throws<MongoDBConfigurationException>(() =>
             new MongoDBAgentSessionStoreOptions
@@ -68,46 +68,5 @@ public sealed class MongoDBAgentSessionStoreConfigurationTests
                 AgentId = "agent",
                 PersistenceTimeout = duration,
             }.Validate());
-    }
-
-    [Fact]
-    public void ConstructorTrimsScopeIdentifiers()
-    {
-        var options = new MongoDBAgentSessionStoreOptions
-        {
-            ApplicationId = " app ",
-            AgentId = " agent ",
-        };
-
-        var store = new MongoDBAgentSessionStore(LazyCollection.Create(), options);
-
-        Assert.False(store.OwnsClient);
-    }
-
-    [Fact]
-    public void ConstructorRejectsNullOptions()
-    {
-        Assert.Throws<ArgumentNullException>(() =>
-            new MongoDBAgentSessionStore(LazyCollection.Create(), null!));
-    }
-
-    [Fact]
-    public void ConstructorRejectsNullCollection()
-    {
-        var options = new MongoDBAgentSessionStoreOptions { ApplicationId = "app", AgentId = "agent" };
-        Assert.Throws<ArgumentNullException>(() =>
-            new MongoDBAgentSessionStore((IMongoCollection<BsonDocument>)null!, options));
-    }
-
-    [Fact]
-    public async Task DisposeAsyncIsIdempotentWhenClientIsCallerOwned()
-    {
-        var options = new MongoDBAgentSessionStoreOptions { ApplicationId = "app", AgentId = "agent" };
-        var store = new MongoDBAgentSessionStore(LazyCollection.Create(), options);
-
-        await store.DisposeAsync();
-        await store.DisposeAsync();
-
-        Assert.False(store.OwnsClient);
     }
 }

@@ -42,7 +42,7 @@ public sealed class MongoDBRAGHybridSearchTests : RAGRealServerTestBase
         await ProvisionAsync(vector: true, search: true);
         var recorder = new CommandRecorder();
         IMongoCollection<BsonDocument> recorded = await RecordedCollectionAsync(recorder);
-        await using MongoDBRAGProvider provider = CreateProvider(options, collection: recorded);
+        MongoDBRAGProvider provider = CreateProvider(options, collection: recorded);
 
         IReadOnlyList<MongoDBRAGResult> results =
             await RAGSearchHelpers.SearchUntilCountAsync(provider, "blue widgets", chunks.Length, Deadline);
@@ -58,7 +58,6 @@ public sealed class MongoDBRAGHybridSearchTests : RAGRealServerTestBase
     public async Task ASearchWorksWhileTheIndexesAreBeingRebuilt(string status)
     {
         MongoDBRAGProvider provider = (await CreateProviderSeeingAsync(status, vectorQueryable: true, searchQueryable: true)).Provider;
-        await using MongoDBRAGProvider _ = provider;
 
         Assert.Equal("chunk-1", Assert.Single(await provider.SearchAsync("blue widgets")).Id);
 
@@ -73,7 +72,6 @@ public sealed class MongoDBRAGHybridSearchTests : RAGRealServerTestBase
     {
         (MongoDBRAGProvider provider, FaultInjector injector) =
             await CreateProviderSeeingAsync("BUILDING", vectorQueryable, searchQueryable);
-        await using MongoDBRAGProvider _ = provider;
 
         await Assert.ThrowsAsync<MongoDBIndexNotReadyException>(() => provider.SearchAsync("blue widgets"));
 
@@ -89,7 +87,7 @@ public sealed class MongoDBRAGHybridSearchTests : RAGRealServerTestBase
     {
         await SeedAsync(Chunk("chunk-1"));
         await ProvisionAsync(vector: true, search: true);
-        await using MongoDBRAGProvider settled = CreateProvider(Options());
+        MongoDBRAGProvider settled = CreateProvider(Options());
         await RAGSearchHelpers.SearchUntilCountAsync(settled, "blue widgets", 1, Deadline);
         BsonDocument[] indexes = [.. await RAGSearchHelpers.ListIndexesAsync(Collection)];
         BsonDocument vector = indexes.Single(static index => index["type"] == "vectorSearch");
@@ -137,7 +135,7 @@ public sealed class MongoDBRAGHybridSearchTests : RAGRealServerTestBase
             TextWeight = 0.5,
             VectorCandidateLimit = 25,
             TextCandidateLimit = 30,
-            TopK = 7,
+            MaxResults = 7,
         };
 
         (_, IReadOnlyList<BsonDocument> stages) = await SearchRecordedAsync(options, Chunk("chunk-1"));
@@ -241,10 +239,10 @@ public sealed class MongoDBRAGHybridSearchTests : RAGRealServerTestBase
     {
         await SeedAsync(Chunk("a-1", "tenant-a"));
         await ProvisionAsync(vector: true, search: true);
-        await using MongoDBRAGProvider tenantA = CreateProvider(Options());
+        MongoDBRAGProvider tenantA = CreateProvider(Options());
         MongoDBRAGProviderOptions otherOptions = Options();
         otherOptions.MandatoryFilter = MongoDBRAGFilter.Equal("tenant_id", "tenant-b");
-        await using MongoDBRAGProvider tenantB = CreateProvider(otherOptions);
+        MongoDBRAGProvider tenantB = CreateProvider(otherOptions);
 
         // The control: tenant-a finds its document, so both indexes are queryable and the empty answer below is the filter's.
         await RAGSearchHelpers.EmptyProofAsync(
@@ -256,8 +254,8 @@ public sealed class MongoDBRAGHybridSearchTests : RAGRealServerTestBase
     {
         await SeedAsync(Chunk("b-1", "tenant-b"), Chunk("a-1", "tenant-a"));
         await ProvisionAsync(vector: true, search: true);
-        await using MongoDBRAGProvider unfiltered = CreateProvider(Options(tenantFilter: false));
-        await using MongoDBRAGProvider tenantA = CreateProvider(Options());
+        MongoDBRAGProvider unfiltered = CreateProvider(Options(tenantFilter: false));
+        MongoDBRAGProvider tenantA = CreateProvider(Options());
 
         // Without the filter both chunks match in both inputs: the filter alone excludes tenant-b's.
         IReadOnlyList<MongoDBRAGResult> all =

@@ -34,7 +34,7 @@ public sealed class MongoDBChatHistoryBatchedClearUnitTests : HistoryRealServerT
             });
         }
 
-        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
+        MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
         long cleared = await provider.ClearMessagesAsync(new("session"));
 
@@ -67,7 +67,7 @@ public sealed class MongoDBChatHistoryBatchedClearUnitTests : HistoryRealServerT
         var recorder = new CommandRecorder { DatabaseName = Db.Name };
         using MongoClient recording = RecordingClients.Create(MongoTestEnvironment.Uri, recorder);
         var injector = FaultInjector.Over(RecordingCollection(recording));
-        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
+        MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
         long cleared = await provider.ClearMessagesAsync(new("session"));
 
@@ -94,7 +94,7 @@ public sealed class MongoDBChatHistoryBatchedClearUnitTests : HistoryRealServerT
             cancellation.Cancel();
             return Task.CompletedTask;
         });
-        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
+        MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => provider.ClearMessagesAsync(new("session"), cancellation.Token));
@@ -121,7 +121,7 @@ public sealed class MongoDBChatHistoryBatchedClearUnitTests : HistoryRealServerT
             cancellation.Cancel();
             return Task.CompletedTask;
         });
-        await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
+        MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => provider.ClearMessagesAsync(new("session"), cancellation.Token));
@@ -142,7 +142,7 @@ public sealed class MongoDBChatHistoryBatchedClearUnitTests : HistoryRealServerT
     public async Task AMessageDocumentWithANonStringIdDoesNotStopTheClear()
     {
         await PrepareAsync();
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
         await provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "seed") { MessageId = "seed" }]);
         BsonDocument foreign = Assert.Single(await MessageDocumentsAsync()).DeepClone().AsBsonDocument;
         foreign["_id"] = 12345;
@@ -181,14 +181,14 @@ public sealed class MongoDBChatHistoryBatchedClearUnitTests : HistoryRealServerT
             client.GetDatabase(databaseName).GetCollection<BsonDocument>(CollectionName);
         try
         {
-            await using (MongoDBChatHistoryProvider setup = CreateProvider(standalone))
             {
+                MongoDBChatHistoryProvider setup = CreateProvider(standalone);
                 await setup.EnsureIndexesAsync();
             }
 
             await LargeHistory.InsertAsync(standalone, [counter, message, .. LargeHistory.Copies(message, TwoBatchesAndFive)]);
             var injector = FaultInjector.Over(standalone);
-            await using MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
+            MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
             MongoDBCapabilityException exception = await Assert.ThrowsAsync<MongoDBCapabilityException>(
                 () => provider.ClearMessagesAsync(new("session")));
@@ -207,8 +207,8 @@ public sealed class MongoDBChatHistoryBatchedClearUnitTests : HistoryRealServerT
     // Saves one message through the provider, then copies it to sequences 2..total and raises the counter to match.
     private async Task SeedAsync(int total, Random? random = null)
     {
-        await using (MongoDBChatHistoryProvider setup = CreateProvider())
         {
+            MongoDBChatHistoryProvider setup = CreateProvider();
             await setup.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "seed") { MessageId = "seed" }]);
         }
 
@@ -231,7 +231,7 @@ public sealed class MongoDBChatHistoryBatchedClearIntegrationTests : HistoryReal
         await SeedAsync(TwoBatchesAndFive);
         var recorder = new CommandRecorder { DatabaseName = Db.Name };
         using MongoClient recording = RecordingClients.Create(MongoTestEnvironment.Uri, recorder);
-        await using MongoDBChatHistoryProvider provider = CreateProvider(RecordingCollection(recording));
+        MongoDBChatHistoryProvider provider = CreateProvider(RecordingCollection(recording));
 
         long cleared = await provider.ClearMessagesAsync(new("session"));
 
@@ -250,8 +250,8 @@ public sealed class MongoDBChatHistoryBatchedClearIntegrationTests : HistoryReal
 
     private async Task SeedAsync(int total)
     {
-        await using (MongoDBChatHistoryProvider setup = CreateProvider())
         {
+            MongoDBChatHistoryProvider setup = CreateProvider();
             await setup.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "seed") { MessageId = "seed" }]);
         }
 

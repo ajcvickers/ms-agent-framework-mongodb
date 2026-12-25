@@ -67,10 +67,10 @@ public sealed class UnreachableServerTests
     private static MongoDBMemoryIndexManager Memory(IMongoCollection<BsonDocument> collection) => new(collection, Vector);
 
     private static MongoDBMemoryProvider MemoryProvider(IMongoCollection<BsonDocument> collection) =>
-        new(collection, new RecordingEmbeddingGenerator(), 3, new MongoDBMemoryProviderOptions { ApplicationId = "app" });
+        new(collection, new RecordingEmbeddingGenerator(), new MongoDBMemoryProviderOptions { ApplicationId = "app" });
 
     private static MongoDBRAGIndexManager Rag(IMongoCollection<BsonDocument> collection) => new(collection, Vector, Search);
 
     private static MongoDBRAGProvider RagProvider(IMongoCollection<BsonDocument> collection, MongoDBSearchMode mode) =>
-        new(collection, new RecordingEmbeddingGenerator(), 3, new MongoDBRAGProviderOptions { SearchMode = mode });
+        new(collection, new RecordingEmbeddingGenerator(), new MongoDBRAGProviderOptions { SearchMode = mode });
 }

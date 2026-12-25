@@ -10,6 +10,8 @@ using MongoDB.Driver;
 
 MemoryAndRagOptions command = MemoryAndRagOptions.Parse(args);
 MemoryAndRagSettings settings = MemoryAndRagSettings.Load();
+using var client = new MongoClient(settings.ConnectionString);
+IMongoDatabase database = client.GetDatabase(settings.DatabaseName);
 var embeddingGenerator = new SampleEmbeddingGenerator();
 var retrievalScope = new MongoDBMemoryScope(
     applicationId: "memory-rag-sample",
@@ -18,14 +20,13 @@ var retrievalScope = new MongoDBMemoryScope(
 // The provider leaves out memories of the current session, so the seeded one belongs to an earlier session.
 string earlierSessionId = $"{settings.MemorySessionId}-earlier";
 
-await using var memoryProvider = new MongoDBMemoryProvider(
-    settings.ConnectionString,
-    settings.DatabaseName,
-    settings.MemoryCollectionName,
+var memoryProvider = new MongoDBMemoryProvider(
+    database,
     embeddingGenerator,
-    vectorDimensions: 3,
     new MongoDBMemoryProviderOptions
     {
+        CollectionName = settings.MemoryCollectionName,
+        VectorDimensions = 3,
         ApplicationId = "memory-rag-sample",
         MaxResults = 3,
         PersistenceFailFast = true,
@@ -33,31 +34,27 @@ await using var memoryProvider = new MongoDBMemoryProvider(
 
 var ragOptions = new MongoDBRAGProviderOptions
 {
+    CollectionName = settings.RagCollectionName,
+    VectorDimensions = 3,
     SearchMode = MongoDBSearchMode.VectorAnn,
     VectorIndexName = settings.RagVectorIndexName,
-    TopK = 3,
+    MaxResults = 3,
     MandatoryFilter = MongoDBRAGFilter.Equal("tenant_id", settings.RagTenantId),
 };
 
-await using var ragProvider = new MongoDBRAGProvider(
-    settings.ConnectionString,
-    settings.DatabaseName,
-    settings.RagCollectionName,
+var ragProvider = new MongoDBRAGProvider(
+    database,
     embeddingGenerator,
-    vectorDimensions: 3,
     ragOptions);
 
-using var client = new MongoClient(settings.ConnectionString);
-IMongoCollection<BsonDocument> ragCollection = client
-    .GetDatabase(settings.DatabaseName)
-    .GetCollection<BsonDocument>(settings.RagCollectionName);
+IMongoCollection<BsonDocument> ragCollection = database.GetCollection<BsonDocument>(settings.RagCollectionName);
 var ragVectorDefinition = new MongoDBVectorSearchIndexDefinition(
     settings.RagVectorIndexName,
     vectorFieldName: "embedding",
     vectorDimensions: 3,
     similarity: "cosine",
     filterFieldPaths: ["tenant_id"]);
-await using var ragIndexManager = new MongoDBRAGIndexManager(ragCollection, ragVectorDefinition);
+var ragIndexManager = new MongoDBRAGIndexManager(database, settings.RagCollectionName, ragVectorDefinition);
 
 TextSearchProvider ragContextProvider = ragProvider.CreateTextSearchProvider();
 var agent = new FixtureAgent(memoryProvider, ragContextProvider);

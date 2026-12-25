@@ -261,12 +261,12 @@ public sealed class RAGSecurityTests
     // -----------------------------------------------------------------------------------------------------
 
     [Fact]
-    public void TopK_is_rejected_above_its_maximum()
+    public void MaxResults_is_rejected_above_its_maximum()
     {
         var options = new MongoDBRAGProviderOptions
         {
             SearchMode = MongoDBSearchMode.VectorAnn,
-            TopK = MongoDBRAGProviderOptions.MaxTopK + 1,
+            MaxResults = MongoDBRAGProviderOptions.MaxResultsLimit + 1,
         };
         Assert.Throws<MongoDBConfigurationException>(options.Validate);
     }

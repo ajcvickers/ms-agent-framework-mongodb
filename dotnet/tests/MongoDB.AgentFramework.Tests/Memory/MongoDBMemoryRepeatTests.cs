@@ -18,8 +18,8 @@ public sealed class MongoDBMemoryRepeatTests : MemoryRealServerTestBase
     [Fact]
     public async Task ARepeatIsStoredOnceByAnyProvider()
     {
-        await using MongoDBMemoryProvider first = CreateProvider();
-        await using MongoDBMemoryProvider second = CreateProvider();
+        MongoDBMemoryProvider first = CreateProvider();
+        MongoDBMemoryProvider second = CreateProvider();
         ChatMessage[] messages = [new(ChatRole.User, "where is my order?"), new(ChatRole.User, "where is my order?")];
 
         Assert.Equal(1, await first.StoreAsync(messages, Scope));
@@ -31,7 +31,7 @@ public sealed class MongoDBMemoryRepeatTests : MemoryRealServerTestBase
     [Fact]
     public async Task AnotherScopeRoleAuthorOrTextIsAnotherMemory()
     {
-        await using MongoDBMemoryProvider provider = CreateProvider();
+        MongoDBMemoryProvider provider = CreateProvider();
         await provider.StoreAsync([new(ChatRole.User, "ok")], Scope);
 
         Assert.Equal(1, await provider.StoreAsync([new(ChatRole.User, "ok")], Scope.WithSession("other")));
@@ -47,7 +47,7 @@ public sealed class MongoDBMemoryRepeatTests : MemoryRealServerTestBase
     [Fact]
     public async Task ASessionIdCannotImitateAnotherTenant()
     {
-        await using MongoDBMemoryProvider provider = CreateProvider();
+        MongoDBMemoryProvider provider = CreateProvider();
         ChatMessage[] messages = [new(ChatRole.User, "ok") { MessageId = "m" }];
 
         await provider.StoreAsync(messages, new("app", userId: "u", sessionId: "s|tenant_id=t"));
@@ -57,7 +57,7 @@ public sealed class MongoDBMemoryRepeatTests : MemoryRealServerTestBase
     [Fact]
     public async Task ARepeatIsKeptForAsLongAsANewMemory()
     {
-        await using MongoDBMemoryProvider provider = CreateProvider(options: Keeping(TimeSpan.FromDays(10)));
+        MongoDBMemoryProvider provider = CreateProvider(options: Keeping(TimeSpan.FromDays(10)));
         await provider.StoreAsync([new(ChatRole.User, "I ride a gravel bike"), new(ChatRole.User, "said once")], Scope);
         DateTime soon = DateTime.UtcNow.AddMinutes(1);
         await Collection.UpdateManyAsync(
@@ -72,9 +72,9 @@ public sealed class MongoDBMemoryRepeatTests : MemoryRealServerTestBase
     [Fact]
     public async Task ARepeatNeverShortensHowLongAMemoryIsKept()
     {
-        await using MongoDBMemoryProvider forGood = CreateProvider(options: Keeping(null));
-        await using MongoDBMemoryProvider longer = CreateProvider(options: Keeping(TimeSpan.FromDays(100)));
-        await using MongoDBMemoryProvider shorter = CreateProvider(options: Keeping(TimeSpan.FromDays(1)));
+        MongoDBMemoryProvider forGood = CreateProvider(options: Keeping(null));
+        MongoDBMemoryProvider longer = CreateProvider(options: Keeping(TimeSpan.FromDays(100)));
+        MongoDBMemoryProvider shorter = CreateProvider(options: Keeping(TimeSpan.FromDays(1)));
         await forGood.StoreAsync([new(ChatRole.User, "for good")], Scope);
         await longer.StoreAsync([new(ChatRole.User, "longer")], Scope);
 
@@ -87,7 +87,7 @@ public sealed class MongoDBMemoryRepeatTests : MemoryRealServerTestBase
     [Fact]
     public async Task ARunLeavesNothingInTheSession()
     {
-        await using MongoDBMemoryProvider provider = CreateProvider(scope: Scope);
+        MongoDBMemoryProvider provider = CreateProvider(scope: Scope);
         var agent = new ChatClientAgent(
             new ScriptedChatClient(new ChatResponse(new ChatMessage(ChatRole.Assistant, "a nice bike"))),
             new ChatClientAgentOptions { AIContextProviders = [provider] });

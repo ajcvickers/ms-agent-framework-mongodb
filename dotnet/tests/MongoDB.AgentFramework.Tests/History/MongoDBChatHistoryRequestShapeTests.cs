@@ -34,7 +34,7 @@ public sealed class MongoDBChatHistoryRequestShapeTests
     public async Task LoadAsksTheServerForTheLatestMessagesOfTheAuthorizedScope()
     {
         CaptureFind(1);
-        await using MongoDBChatHistoryProvider provider = CreateProvider(Options() with { MaxMessages = 7 });
+        MongoDBChatHistoryProvider provider = CreateProvider(Options().With(o => o.MaxMessages = 7));
 
         await Assert.ThrowsAsync<CapturedCall>(() => provider.GetMessagesAsync(new("session")));
 
@@ -67,7 +67,7 @@ public sealed class MongoDBChatHistoryRequestShapeTests
     {
         CaptureFind(1);
         TimeSpan maxAge = TimeSpan.FromHours(2);
-        await using MongoDBChatHistoryProvider provider = CreateProvider(Options() with { MaxAge = maxAge });
+        MongoDBChatHistoryProvider provider = CreateProvider(Options().With(o => o.MaxAge = maxAge));
 
         DateTime before = DateTime.UtcNow;
         await Assert.ThrowsAsync<CapturedCall>(() => provider.GetMessagesAsync(new("session")));
@@ -90,7 +90,7 @@ public sealed class MongoDBChatHistoryRequestShapeTests
     {
         CaptureFind(1);
         CaptureFind(2);
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
 
         await Assert.ThrowsAsync<CapturedCall>(() => provider.GetMessagesAsync(new("session", tenantId: " t ")));
         await Assert.ThrowsAsync<CapturedCall>(() => provider.GetMessagesAsync(new("session", tenantId: "t")));
@@ -106,7 +106,7 @@ public sealed class MongoDBChatHistoryRequestShapeTests
     public async Task ASessionIdIsSentAsGiven()
     {
         CaptureFind(1);
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
 
         await Assert.ThrowsAsync<CapturedCall>(() => provider.GetMessagesAsync(new(" session ")));
 
@@ -119,7 +119,7 @@ public sealed class MongoDBChatHistoryRequestShapeTests
     public async Task TheUserIsPartOfTheScope()
     {
         CaptureFind(1);
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
 
         await Assert.ThrowsAsync<CapturedCall>(() => provider.GetMessagesAsync(new("session", " alice ", "tenant")));
 
@@ -134,7 +134,7 @@ public sealed class MongoDBChatHistoryRequestShapeTests
     public async Task TheFrameworkHookLoadsTheHistoryOfTheSessionsIdentity()
     {
         CaptureFind(1);
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
         var session = new TestSession();
         session.SetMongoDBIdentity(new("other", "alice", "tenant"));
 
@@ -152,7 +152,7 @@ public sealed class MongoDBChatHistoryRequestShapeTests
     public async Task TheSavePreCheckReadsTheBatchsScopedIdsOnly()
     {
         CaptureFind(1);
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
 
         var first = new ChatMessage(ChatRole.User, "a") { MessageId = "m-1" };
         var second = new ChatMessage(ChatRole.Assistant, "b") { MessageId = "m-2" };
@@ -203,7 +203,7 @@ public sealed class MongoDBChatHistoryRequestShapeTests
         string expectedDiscriminator = root.GetProperty("expected_scope_discriminator").GetString()!;
         CaptureFind(1);
         CaptureFind(2);
-        await using MongoDBChatHistoryProvider provider = CreateProvider(
+        MongoDBChatHistoryProvider provider = CreateProvider(
             new MongoDBChatHistoryProviderOptions
             {
                 ApplicationId = scope.GetProperty("application_id").GetString()!,
@@ -258,7 +258,7 @@ public sealed class MongoDBChatHistoryRequestShapeTests
     public async Task AFrameworkRunSavesTheRequestAndResponseMessages()
     {
         CaptureFind(1);
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
         var question = new ChatMessage(ChatRole.User, "question") { MessageId = "q" };
         var answer = new ChatMessage(ChatRole.Assistant, "answer") { MessageId = "a" };
 
@@ -282,7 +282,7 @@ public sealed class MongoDBChatHistoryRequestShapeTests
     public async Task StoringAContextWithoutResponseMessagesSavesTheRequestMessagesOnly()
     {
         CaptureFind(1);
-        await using MongoDBChatHistoryProvider provider = CreateProvider();
+        MongoDBChatHistoryProvider provider = CreateProvider();
         var question = new ChatMessage(ChatRole.User, "question") { MessageId = "q" };
         var context = new ChatHistoryProvider.InvokedContext(
             new StubAgent(),

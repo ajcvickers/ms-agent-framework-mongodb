@@ -43,7 +43,7 @@ var vectorDefinition = new MongoDBVectorSearchIndexDefinition(
     vectorDimensions: 3,
     similarity: "cosine",
     filterFieldPaths: [ChunkRecord.TenantIdFieldName, ChunkRecord.RecordTypeFieldName]);
-await using var indexManager = new MongoDBRAGIndexManager(collection, vectorDefinition);
+var indexManager = new MongoDBRAGIndexManager(client.GetDatabase(databaseName), collectionName, vectorDefinition);
 
 // GeneratedIndexProvisioner records ownership *before* attempting to create the index (not only after success),
 // so a failure partway through provisioning (e.g. the index is created but the bounded wait for READY times out)
@@ -91,9 +91,11 @@ await SampleCleanupOrchestration.RunAsync(
 
         var searchOptions = new MongoDBRAGProviderOptions
         {
+            CollectionName = collectionName,
+            VectorDimensions = 3,
             SearchMode = MongoDBSearchMode.VectorAnn,
             VectorIndexName = vectorIndexName,
-            TopK = 5,
+            MaxResults = 5,
             MetadataFieldNames = [ChunkRecord.ParentIdFieldName],
             // The mandatory filter is the sole authorization boundary here: it constrains Vector Search to this
             // tenant's child records only, applied inside $vectorSearch itself, not as an application-side post-filter.
@@ -101,9 +103,11 @@ await SampleCleanupOrchestration.RunAsync(
                 MongoDBRAGFilter.Equal(ChunkRecord.TenantIdFieldName, TenantId),
                 MongoDBRAGFilter.Equal(ChunkRecord.RecordTypeFieldName, ChunkRecord.ChildRecordType)),
         };
-        await using var ragProvider = new MongoDBRAGProvider(
-            client, databaseName, collectionName, embeddingGenerator, vectorDimensions: 3, searchOptions);
-        await using var childSearcher = new MongoDBRAGChildChunkSearcher(ragProvider);
+        var ragProvider = new MongoDBRAGProvider(
+            client.GetDatabase(databaseName),
+            embeddingGenerator,
+            searchOptions);
+        var childSearcher = new MongoDBRAGChildChunkSearcher(ragProvider);
         var parentLookup = new MongoParentLookup(collection);
         var retriever = new ParentDocumentRetriever(childSearcher, parentLookup, TenantId, maxParents: 5);
 

@@ -162,6 +162,15 @@ establish a public API compatibility baseline in the SemVer sense -- see
   `mongodb_memory_pending_batches` in stored sessions are ignored.
 - The ids of History messages and of memories are made in a new way, which no driver setting changes. Memories stored by earlier
   builds are still found, but the same text can be stored once more.
+- Each provider and store has one constructor, which takes an `IMongoDatabase`, the options and an optional `ILoggerFactory`
+  (and an embedding generator, for Memory and RAG). None of them is disposable any more. With a connection string, write
+  `new MongoClient(uri).GetDatabase(name)`.
+- The options are classes with setters. `CollectionName` and, for Memory and RAG, `VectorDimensions` moved there from the
+  constructors. `VectorDimensions` can be left out when the embedding generator reports it.
+- Renamed options: `DefaultExpiration` is `Retention`, `TopK` is `MaxResults`, Memory's `IndexName` is `VectorIndexName`, and
+  History's `StoreInputRequestMessageFilter` and `StoreInputResponseMessageFilter` start with `StorageInput`. Memory's
+  `Similarity` is a `MongoDBVectorSimilarity`. RAG's `SearchMode` defaults to `VectorAnn`.
+- `MongoDBCheckpointStoreOptions.ContinuationTokenSigningKey` is gone. Tokens of earlier builds are refused.
 - Memories have a `schema_version`, 1. A search leaves out one of another version with a warning; it can still be listed and
   deleted. Memories without a version, from earlier builds, are read as before.
 - A stored message, session or checkpoint of another `schema_version` is not read, and the exception names both versions.

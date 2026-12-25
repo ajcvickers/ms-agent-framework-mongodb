@@ -212,7 +212,7 @@ public sealed class MongoDBAgentSessionStoreDocumentSizeTests : IAsyncLifetime
             {
                 ApplicationId = "app",
                 AgentId = "agent",
-                DefaultExpiration = defaultExpiration,
+                Retention = defaultExpiration,
             });
 
     private async Task<long> StoredSizeAsync(string sessionId) =>

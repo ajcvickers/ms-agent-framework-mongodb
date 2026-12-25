@@ -1,6 +1,7 @@
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using MongoDB.AgentFramework;
+using MongoDB.Driver;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 
@@ -17,17 +18,16 @@ var identity = new MongoDBSessionIdentity(
     Environment.GetEnvironmentVariable("MONGODB_SESSION_ID") ?? "session-quickstart-session",
     userId: "user-123");
 
-await using var store = new MongoDBAgentSessionStore(
-    uri,
-    database,
-    collection,
+var store = new MongoDBAgentSessionStore(
+    new MongoClient(uri).GetDatabase(database),
     new MongoDBAgentSessionStoreOptions
     {
+        CollectionName = collection,
         ApplicationId = Environment.GetEnvironmentVariable("MONGODB_SESSION_APPLICATION_ID") ??
             "session-quickstart",
         AgentId = Environment.GetEnvironmentVariable("MONGODB_SESSION_AGENT_ID") ??
             "sample-agent",
-        DefaultExpiration = TimeSpan.FromDays(30),
+        Retention = TimeSpan.FromDays(30),
     });
 
 await store.EnsureIndexesAsync();

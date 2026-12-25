@@ -25,7 +25,7 @@ public sealed class MongoDBChatHistoryTransactionEdgeCaseUnitTests : HistoryReal
         // upsert's scoped filter does not match, so the upsert's insert is a real duplicate key on _id.
         var injector = FaultInjector.Over(Collection).OnCall("FindOneAndUpdateAsync", 1, args =>
             Collection.InsertOneAsync(new BsonDocument { { "_id", CounterIdOf(args) }, { "_kind", "blocker" } }));
-        await using var provider = new MongoDBChatHistoryProvider(injector.Collection, Options());
+        var provider = new MongoDBChatHistoryProvider(injector.Collection, Options());
         var session = new MongoDBChatHistoryTransactionEdgeCaseTests.EdgeCaseSession("session");
 
         MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(
@@ -50,7 +50,7 @@ public sealed class MongoDBChatHistoryTransactionEdgeCaseUnitTests : HistoryReal
         await PrepareAsync();
         var recorder = new CommandRecorder { DatabaseName = Db.Name };
         using MongoClient recording = RecordingClients.Create(MongoTestEnvironment.Uri, recorder);
-        await using var provider = new MongoDBChatHistoryProvider(
+        var provider = new MongoDBChatHistoryProvider(
             recording.GetDatabase(Db.Name).GetCollection<BsonDocument>(CollectionName),
             Options());
         ChatMessage[] batch =

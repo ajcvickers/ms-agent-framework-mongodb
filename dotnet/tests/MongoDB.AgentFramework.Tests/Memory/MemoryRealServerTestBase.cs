@@ -23,8 +23,8 @@ public abstract class MemoryRealServerTestBase : IAsyncLifetime
     /// <summary>Matches the three-dimensional vectors <see cref="RecordingEmbeddingGenerator"/> emits.</summary>
     protected const int Dimensions = 3;
 
-    /// <summary>The provider's own default index name (<see cref="MongoDBMemoryProviderOptions.IndexName"/>).</summary>
-    protected static readonly string IndexName = new MongoDBMemoryProviderOptions().IndexName;
+    /// <summary>The provider's own default index name (<see cref="MongoDBMemoryProviderOptions.VectorIndexName"/>).</summary>
+    protected static readonly string IndexName = new MongoDBMemoryProviderOptions().VectorIndexName;
 
     /// <summary>The index name the index manager tests use.</summary>
     protected const string FacadeIndex = "facade_vector";
@@ -68,7 +68,6 @@ public abstract class MemoryRealServerTestBase : IAsyncLifetime
         var provider = new MongoDBMemoryProvider(
             collection ?? Collection,
             embeddings ?? new RecordingEmbeddingGenerator(),
-            Dimensions,
             options,
             logger);
         if (clock is not null)

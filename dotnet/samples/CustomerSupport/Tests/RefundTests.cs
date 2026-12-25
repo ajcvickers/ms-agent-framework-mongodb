@@ -33,7 +33,7 @@ public sealed class RefundTests(SupportDatabase database) : SupportStoreTest(dat
         RefundResult requested = await new RefundService(Store).RequestAsync(Ines.Id, "SW-1002", "spokes keep breaking");
         Assert.Equal(RefundStatus.AwaitingApproval, requested.Refund!.Status);
 
-        await using MongoSupportStore restarted = Reopen();
+        MongoSupportStore restarted = Reopen();
         Refund waiting = Assert.Single(await restarted.GetRefundsAsync(RefundStatus.AwaitingApproval));
         RefundResult decided = await new RefundService(restarted).DecideAsync(waiting.Id, approved, "maja");
 

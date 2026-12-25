@@ -1,4 +1,5 @@
 using MongoDB.AgentFramework.Tests.Infrastructure;
+using MongoDB.Bson;
 using MongoDB.Driver;
 
 namespace MongoDB.AgentFramework.Tests.Memory;
@@ -41,11 +42,11 @@ public sealed class MongoDBMemoryIndexManagerIntegrationTests : IAsyncLifetime
 
         // The "provisioner" facade: a distinct instance, standing in for tooling that runs under a more
         // privileged, deployment-time identity than the runtime provider connects with.
-        await using var provisioner = new MongoDBMemoryIndexManager(_db.Client, _db.Name, collectionName, definition);
+        var provisioner = new MongoDBMemoryIndexManager(_db.Client.GetDatabase(_db.Name).GetCollection<BsonDocument>(collectionName), definition);
 
         // The "runtime" facade: read-only validation only, standing in for what a running MongoDBMemoryProvider
         // would do on every query path -- it must never create, update, or drop the index.
-        await using var runtime = new MongoDBMemoryIndexManager(_db.Client, _db.Name, collectionName, definition);
+        var runtime = new MongoDBMemoryIndexManager(_db.Client.GetDatabase(_db.Name).GetCollection<BsonDocument>(collectionName), definition);
 
         try
         {

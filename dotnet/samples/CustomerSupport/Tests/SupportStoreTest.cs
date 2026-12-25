@@ -31,7 +31,6 @@ public sealed class SupportDatabase(AtlasLocal atlas) : IAsyncLifetime
 
     public async ValueTask DisposeAsync()
     {
-        await Store.DisposeAsync();
         await atlas.Client.DropDatabaseAsync(_name);
     }
 }
