@@ -13,13 +13,14 @@ This document describes implementation-map
 [0015](../../decisions/0015-default-memory-persistence-to-fail-open.md).
 The ADRs remain proposed and do not override the specification.
 
-## Public boundary and ownership
+## Public boundary
 
 `MongoDBMemoryProvider` in
 `dotnet/src/MongoDB.AgentFramework/Memory/MongoDBMemoryProvider.cs` derives
 from the restored `Microsoft.Agents.AI.AIContextProvider` 1.13.0 contract. Its
-database, client, collection, and connection-string constructors perform no
-server or embedding operation. `MongoDBMemoryScope` requires at least one
+constructor takes an `IMongoDatabase`, an embedding generator, the options and an optional `ILoggerFactory`
+([ADR 0024](../../decisions/0024-create-everything-from-a-database-and-own-nothing.md)),
+and performs no server or embedding operation. `MongoDBMemoryScope` requires at least one
 application, agent, or user identity and is immutable.
 
 A run's scopes come from `MongoDBMemoryProviderOptions.ApplicationId`, the optional `AgentId` and the
@@ -36,11 +37,10 @@ so: `new MongoDBMemoryScope(applicationId: "app") { AnyUser = true }`, and `AnyA
 can't both name an identity and ask for any, and nothing can be stored under such a scope. A session left out still means
 every session.
 
-Injected resources and `IEmbeddingGenerator<string, Embedding<float>>` remain
-caller-owned. The connection-string constructor alone creates an owned
-`MongoClient`; `DisposeAsync()` closes it idempotently. Options are validated
-and copied during construction so later caller mutation cannot change field
-paths, limits, or index names.
+The number of dimensions is `VectorDimensions`, or else what the embedding generator reports; without either the
+constructor throws `MongoDBConfigurationException`. Options are validated and copied during construction so later caller
+mutation cannot change field paths, limits, or index names. Nothing is disposable: the caller keeps the client and the
+embedding generator.
 
 Optional positive `RetrievalTimeout` and `PersistenceTimeout` values bound the
 complete embedding/database operation. Deadline expiry raises
@@ -225,8 +225,7 @@ Public-seam tests are under
 `dotnet/tests/MongoDB.AgentFramework.Tests/Memory/` (updated 2026-12-14). The
 behavior tests run against Atlas Local (a container of `mongodb/mongodb-atlas-local:latest`, or the image `ATLAS_LOCAL_IMAGE` names, started once per test
 process, or the deployment `MONGODB_URI` names), with no server double and no
-skip; the Docker-free tests cover option and input validation, constructors and
-lifecycle. The index-manager tests run on Atlas Local too. Faults a real server
+skip; the Docker-free tests cover option and input validation and constructors. The index-manager tests run on Atlas Local too. Faults a real server
 can't be made to produce on demand (a lost reply, a hung call, a privilege
 error, an index stuck BUILDING or FAILED) are injected with `FaultInjector`,
 which forwards every call to a real collection. Embeddings use a small

@@ -20,10 +20,9 @@ Search/Vector Search index **provisioning** remains out of scope (implementation
 `SearchCoreAsync` now branches three ways on `_options.SearchMode`: `FullText`, `HybridRrf`, and the vector family
 (`VectorAnn`/`VectorEnn`, unchanged). For `HybridRrf`, a new `BuildHybridSearchStagesAsync` method:
 
-1. Embeds the query text via the existing `EmbedAsync` (Hybrid is only reachable through the vector-family
-   constructors, which always require an `IEmbeddingGenerator`/`vectorDimensions`, so this is never null on this
-   path).
-2. Computes `vectorCandidateLimit` (`_options.VectorCandidateLimit`, or 10 for each `TopK` and at least 100),
+1. Embeds the query text via the existing `EmbedAsync` (the constructor requires an embedding generator for
+   every mode but `FullText`, so this is never null on this path).
+2. Computes `vectorCandidateLimit` (`_options.VectorCandidateLimit`, or 10 for each of `MaxResults` and at least 100),
    `textCandidateLimit` (`_options.TextCandidateLimit`, or the same default), and `vectorNumCandidates`
    (`_options.NumCandidates`, or 20 for each document of `vectorCandidateLimit`) — Hybrid's two independent candidate-set sizes upstream of
    fusion, per rag.md's "input candidate limits SHOULD exceed final topK" guidance.

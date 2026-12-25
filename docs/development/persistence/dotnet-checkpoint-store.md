@@ -15,11 +15,11 @@ rationale without overriding those specifications.
 records the primary-source verification behind the design decisions
 summarized here.
 
-## Public surface and ownership
+## Public surface
 
 `MongoDBCheckpointStore` in
 `dotnet/src/MongoDB.AgentFramework/Persistence/MongoDBCheckpointStore.cs` is a
-`sealed class : JsonCheckpointStore, IAsyncDisposable` -- a real, direct
+`sealed class : JsonCheckpointStore` -- a real, direct
 derivation from the public
 `Microsoft.Agents.AI.Workflows.Checkpointing.JsonCheckpointStore` extension
 point, not a facade over an unrelated type. It implements all three required
@@ -32,18 +32,14 @@ surfaces delegate to the same internal storage core, so a checkpoint created
 through the raw framework hook and one created through the explicit facade
 observe identical idempotency, lineage, and version-gate behavior.
 `MongoDBCheckpointStoreOptions` fixes the tenant (optional) and workflow
-(required) authorization scope at construction, plus optional default TTL and
+(required) authorization scope at construction, plus optional default TTL (`Retention`) and
 retrieval/persistence deadlines.
 
-Injected clients, databases, and collections remain caller-owned. The
-connection-string constructor creates one owned `MongoClient`, disposed
-exactly once by `DisposeAsync`. Construction validates options and the
-resolved framework assembly version entirely *before* creating that owned
-client, so a validation failure never creates (and therefore never needs to
-dispose) a client; if a later construction step that does require the client
-fails, the constructor disposes the already-created client itself before
-rethrowing. Construction otherwise neither contacts MongoDB nor creates
-indexes. The facade passes `CancellationToken` to the driver; the three raw
+The constructor takes an `IMongoDatabase`, the options and an optional
+`ILoggerFactory`; `CollectionName` is an option
+([ADR 0024](../../decisions/0024-create-everything-from-a-database-and-own-nothing.md)).
+Construction neither contacts MongoDB nor creates indexes, and nothing is
+disposable. The facade passes `CancellationToken` to the driver; the three raw
 framework hooks cannot (see
 [dotnet-checkpoint-contract-research.md](dotnet-checkpoint-contract-research.md)),
 so they run with `CancellationToken.None` -- `CreateCheckpointAsync` still
@@ -158,7 +154,7 @@ merely allocation order.
   does not attempt cascading delete or lineage repair.
 - **`ListCheckpointsAsync`** returns metadata-only summaries (no payload) in
   ascending `sequence` order, bounded per call, with an opaque
-  scoped/versioned/tamper-rejecting continuation token for the next page.
+  scoped and versioned continuation token for the next page.
   The listing queries (this method, `RetrieveIndexAsync` and its max-sequence
   lookup) project the payload out on the server, so a listing no longer
   transfers or decodes payloads (the server still reads each document). Of the
@@ -223,16 +219,15 @@ excluded from every checkpoint query via the `doc_type` discriminator:
 ```
 
 Every document identifier (`_id` above), the internal scope discriminator,
-and the continuation-token payload are built by framing each component as a
+and the continuation token are built by framing each component as a
 big-endian 4-byte UTF-8 length followed by its exact UTF-8 bytes -- never by
-joining components with a text delimiter -- before hashing or signing.
+joining components with a text delimiter -- before hashing or encoding.
 Session, checkpoint, and parent-checkpoint identifiers are arbitrary
 caller-controlled opaque strings that may contain any character, including
 one this store might otherwise have chosen as a delimiter (for example a
 literal `|`); length-prefixed binary framing is unambiguous and injective
 regardless of component content, so two logically distinct identity tuples
-can never collide onto the same document ID, scope discriminator, or signed
-payload the way delimiter-joined text could.
+can never collide onto the same document ID, scope discriminator, or token the way delimiter-joined text could.
 
 `EnsureIndexesAsync` explicitly creates three regular/TTL indexes:
 
@@ -268,34 +263,17 @@ same transaction as the checkpoint insert), plus transaction usage (a replica
 set, sharded cluster, or `mongos` deployment); provisioning additionally needs
 index-management privileges.
 
-Continuation tokens are `Base64Url(payload) + "." + Base64Url(signature)`,
-where `payload` is length-prefixed binary (`[1-byte format version]
-[length-prefixed scope discriminator][length-prefixed session id][8-byte
-big-endian last sequence]`, never delimiter-joined text) and `signature` is
-`HMAC-SHA256(key, payload)`. The signing `key` is derived by combining the
-store's **required, server-held**
-`MongoDBCheckpointStoreOptions.ContinuationTokenSigningKey` (at least 32
-cryptographically random bytes, for example
-`RandomNumberGenerator.GetBytes(32)`, defensively copied at construction so a
-caller mutating its original array afterward cannot change the store's
-signing key, and excluded from `MongoDBCheckpointStoreOptions.ToString()` so
-it is never accidentally logged) with the same scope discriminator used for
-document identity, via HMAC domain separation -- the key is never derived
-from, or discoverable from, the token's own contents. Verification checks the
-signature (constant-time comparison via `CryptographicOperations.FixedTimeEquals`),
-the format version, the embedded scope, and the embedded session id; any
-mismatch -- including a token issued by a differently scoped
-`MongoDBCheckpointStore` (different tenant/workflow), a token decoded with a
-different signing key, or one that has been altered -- throws
-`MongoDBConfigurationException` rather than silently returning wrong-scope
-or skipped data. Because `ContinuationTokenSigningKey` is a required
-constructor-time option (there is no key-less construction path), pagination
-either works securely or fails configuration validation at construction; it
-can never silently operate with a key derived from token-visible data alone.
-This key must be configured once, kept stable, and be identical across every
-`MongoDBCheckpointStore` instance that must accept each other's tokens (for
-example every replica of a horizontally scaled service); rotating it
-invalidates every token issued under the previous key.
+Continuation tokens are Base64Url of length-prefixed binary (`[1-byte format
+version][length-prefixed scope discriminator][length-prefixed session id]
+[8-byte big-endian last sequence]`). A token of another version, scope
+(tenant/workflow) or session, or one that does not have exactly this form,
+throws `MongoDBConfigurationException`.
+
+Tokens are not signed (since 2026-12-25, L-113). A token only says where a page
+ended. The query is limited to the store's scope and to the session that the
+caller passes, so someone who changes the sequence in a token can only start the
+same list elsewhere, which they could also do by listing from the beginning. A
+token holds the session id in readable form, and a hash of the scope.
 
 The .NET payload is not claimed physically interoperable with Python;
 Workflow Checkpoint Store parity there is tracked separately in the
@@ -318,15 +296,13 @@ lossless payload round-trips (including unusual numeric literals), idempotent
 same-checkpoint-ID-and-payload convergence without a new sequence, conflict on
 a different payload or a different parent, tenant/workflow scope isolation,
 sequence monotonicity independent of timestamp ordering, `GetLatestCheckpointAsync`
-correctness, bounded pagination with stable ordering across pages, tamper and
-cross-scope continuation-token rejection, idempotent delete, load-absent
+correctness, bounded pagination with stable ordering across pages, rejection of
+malformed tokens and of tokens of another scope or session, idempotent delete, load-absent
 returning `null`, `RetrieveCheckpointAsync` throwing `KeyNotFoundException` on
 absent, incompatible-schema-version rejection (read-only, before any
 mutation), branched lineage (multiple children of the same parent, retrieved
 via `RetrieveIndexAsync(sessionId, withParent:)`), default/explicit/absent
-TTL, index provisioning/validation, resolved framework assembly version
-gating, owned-client construction exception safety, and cancellation
-propagation. A dedicated test builds a **real**
+TTL, index provisioning/validation, and cancellation propagation. A dedicated test builds a **real**
 `Microsoft.Agents.AI.Workflows.CheckpointManager` over
 `MongoDBCheckpointStore` via the public `CheckpointManager.CreateJson` factory
 and exercises `CreateCheckpointAsync`/`RetrieveIndexAsync`/
@@ -362,11 +338,9 @@ Additional fake-driver tests specifically prove each hardened behavior:
   `ValidateIndexesAsync` is proven to reject a simulated legacy index that is
   missing the `doc_type` isolation condition, for both the TTL index and a
   regular index, with `MongoDBIndexMismatchException`.
-- **Continuation-token signing key**: tokens are proven to decode
-  successfully across independent store instances that share the same
-  signing key and scope, and to be rejected with
-  `MongoDBConfigurationException` when decoded by a store configured with a
-  different key.
+- **Continuation tokens**: tokens are proven to work in every store with the
+  same scope, to be refused by one of another scope and for another session, and
+  a changed sequence is proven to stay inside the caller's own list.
 - **Exception wrapping**: a generic (non-duplicate-key, non-transaction,
   non-cancellation) simulated driver failure injected into save, load, list,
   get-latest, and delete is proven to surface as the stable
@@ -386,10 +360,7 @@ dotnet test dotnet\MongoDB.AgentFramework.slnx
 dotnet run --project dotnet\samples\WorkflowCheckpointResumeQuickstart\WorkflowCheckpointResumeQuickstart.csproj
 ```
 
-The sample requires `MONGODB_URI`, `MONGODB_DATABASE`, and
-`MONGODB_CHECKPOINT_SIGNING_KEY` (base64-encoded, at least 32 cryptographically
-random bytes); optional Workflow Checkpoint Store variables are documented in
+The sample requires `MONGODB_URI` and `MONGODB_DATABASE`; optional Workflow Checkpoint Store variables are documented in
 `dotnet/README.md`. Logs and exceptions do not expose checkpoint payload
-content, connection strings, scope values, or the continuation-token signing
-key. MongoDB TLS, network controls, encryption at rest, and least privilege
+content, connection strings, or scope values. MongoDB TLS, network controls, encryption at rest, and least privilege
 remain deployment responsibilities.

@@ -35,8 +35,8 @@ and one for the mongot warm-up (below). `dotnet test` hides them unless it runs 
 or run the test assembly directly (`dotnet tests/MongoDB.AgentFramework.Tests/bin/Debug/net11.0/MongoDB.AgentFramework.Tests.dll -class ...`) to see them.
 
 The fast loop runs the pure unit tests, the rerank-double tests (`RAG/RerankDoubles.cs`) and the tests that need no
-server. For Persistence, History, Memory and RAG that means option and input validation, constructors, lifecycle and
-ownership over lazy clients, and a few offline tests over `LazyCollection` (a real, never-used client), some behind a
+server. For Persistence, History, Memory and RAG that means option and input validation, constructors over lazy clients
+(`ConstructorTests`), and a few offline tests over `LazyCollection` (a real, never-used client), some behind a
 `FaultInjector`. Their behavior tests are `Integration` (`integration-persistence`, `integration-history`,
 `integration-memory`, `integration-rag`, `integration-rag-search`, `integration-rag-hybrid`,
 `integration-index-management`) and need Docker; `integration-rag` is the trait the CI job `integration-rag-vector` runs.

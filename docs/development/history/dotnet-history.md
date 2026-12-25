@@ -8,7 +8,7 @@ and [system architecture](../../spec/architecture/system.md). ADRs
 [0009](../../decisions/0009-enforce-behavioral-not-physical-parity.md) record rationale
 without overriding those specifications.
 
-## Public surface and ownership
+## Public surface
 
 `MongoDBChatHistoryProvider` in
 `dotnet/src/MongoDB.AgentFramework/History/MongoDBChatHistoryProvider.cs` derives
@@ -22,9 +22,9 @@ direct APIs take it as an argument, so one provider serves every conversation
 has no identity fails with `MongoDBConfigurationException` before any server call. The
 session ID is used exactly as given; the user and tenant are trimmed.
 
-Injected clients, databases, and collections remain caller-owned. The
-connection-string constructor creates one owned `MongoClient`, disposed exactly
-once by `DisposeAsync`. Construction neither contacts MongoDB nor creates indexes.
+The constructor takes an `IMongoDatabase`, the options and an optional `ILoggerFactory`; `CollectionName` is an option
+([ADR 0024](../../decisions/0024-create-everything-from-a-database-and-own-nothing.md)).
+Construction neither contacts MongoDB nor creates indexes, and nothing is disposable.
 All APIs pass `CancellationToken` to the driver. Optional operation deadlines
 raise `MongoDBTimeoutException`; caller cancellation remains cancellation.
 Driver failures preserve their cause in stable retrieval or persistence errors.
@@ -35,7 +35,7 @@ The provider overrides only `ProvideChatHistoryAsync` and
 `StoreChatHistoryAsync`. The public base provider continues to filter stored
 request/response messages, merge loaded history with current input, and stamp loaded
 messages as `AgentRequestMessageSourceType.ChatHistory`. Unless
-`StoreInputRequestMessageFilter` is set, the provider stores only request messages
+`StorageInputRequestMessageFilter` is set, the provider stores only request messages
 whose source type is `External`, so context-provider output (RAG chunks, recalled
 memories), replayed history and custom-stamped messages are not stored (R-027, R-047,
 L-032). This is an intentional deviation from `docs/spec/features/chat-history.md`,
@@ -160,8 +160,8 @@ sharded cluster or `mongos`; a single-node replica set such as Atlas Local is en
 - **Driver timeouts.** A driver `TimeoutException` (no server could be selected in time) surfaces as
   `MongoDBPersistenceException` from save and clear and as `MongoDBRetrievalException` from load, as any other driver failure
   does.
-- **Callers that wrap `IMongoCollection`** in a decorator must forward `Database.Client`, the session overloads,
-  `InsertManyAsync`, `DeleteManyAsync` and `WithReadPreference` and `WithWriteConcern`.
+- **Callers that wrap `IMongoDatabase`** in a decorator must return collections that forward `Database.Client`, the session
+  overloads, `InsertManyAsync`, `DeleteManyAsync` and `WithReadPreference` and `WithWriteConcern`.
 
 Latest-N reads apply every scope field before a descending sequence sort and limit, then reverse the bounded
 result to chronological order. Applications must not clear and write the same
@@ -223,7 +223,7 @@ additional-property replay, tool call/result order, base lifecycle behavior,
 authorization including tenantless isolation, atomic concurrency, atomic batches
 and commit-order retry, turns sent again, latest-N, other schema versions, the stored format
 (`StoredFormat`, against the documents in `Fixtures/stored`), duplicate keys, complete index
-contracts, cancellation, errors, and ownership. Until 2026-12-11 these ran offline
+contracts, cancellation, and errors. Until 2026-12-11 these ran offline
 on a hand-written collection double; since then the behavior tests run on a real
 server, through `FaultInjector` where they need a fault, and only option and input
 validation, lifecycle and configuration tests stay offline. The integration tests run on Atlas Local (the
