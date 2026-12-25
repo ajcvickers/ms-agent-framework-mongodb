@@ -89,9 +89,8 @@ turns a session into JSON and back (`AIAgent.SerializeSessionAsync` and
   index, which uses the server's: a process whose clock runs fast can see a
   live session as expired and replace it on `CreateAsync`.
 - **`GetAsync`** returns `null` for a logically expired session (telemetry
-  reports it as empty, like an absent one). A document with an incompatible
-  `schema_version`/`framework_version` throws the migration exception below
-  whether or not it has expired.
+  reports it as empty, like an absent one). A session of another
+  `schema_version` throws, as described below, whether or not it has expired.
 - **`CreateAsync`** inserts a new document at version `1`. If a compatible,
   logically expired document is in the way, it is replaced in one atomic
   `replaceOne` that is a compare-and-swap on the document read (its version,
@@ -119,26 +118,28 @@ turns a session into JSON and back (`AIAgent.SerializeSessionAsync` and
     with no expiry, or one whose expiry has already passed, is not a
     compatible convergence target and throws instead.
 
-  If the colliding document carries an incompatible
-  `schema_version`/`framework_version`, the call throws the migration
-  exception below instead of ever comparing content. Otherwise a real content
+  If the colliding document has another `schema_version`, the call throws, as
+  described below, and never compares content. Otherwise a real content
   conflict throws `MongoDBConcurrencyException` -- a real conflict is never
   silently overwritten or silently discarded.
 - **`SetAsync`** with `expectedVersion: null` unconditionally creates or
   replaces (an upsert): there is no compare-and-swap, and no prior read is
   required -- every successful call always writes a freshly computed expiry.
+  It also replaces a session of another `schema_version`. When another writer
+  inserts the session at the same moment, the call tries again, three times at
+  most, and then throws `MongoDBConcurrencyException`.
   With a non-null `expectedVersion`, it performs an atomic compare-and-swap
   (`FindOneAndUpdateAsync` filtered on the exact stored version *and* the
-  current `schema_version`/`framework_version`) that increments the version by
+  current `schema_version`) that increments the version by
   exactly one on success (and, on that success path, always applies a freshly
   computed expiry, since an intentional content change is not a retry). If the
   filter does not match because a *prior, already-applied* attempt already
   produced that exact version and content, the call converges rather than
   conflicting (retry idempotency without last-write-wins), using the same
   explicit-exact-match versus default-derived-still-future-and-not-extended
-  expiry rule as `CreateAsync` above. If the scoped document exists but its
-  schema/framework markers are incompatible, the call throws the migration
-  exception below instead of a compare-and-swap conflict. If the stored
+  expiry rule as `CreateAsync` above. If the stored session has another
+  `schema_version`, the call throws that, as described below, instead of a
+  compare-and-swap conflict. If the stored
   document differs in version or content from what this call expected, it
   throws `MongoDBConcurrencyException`. With an `expectedVersion`, a logically
   expired session is not found: the call throws the same "no session exists"
@@ -146,11 +147,8 @@ turns a session into JSON and back (`AIAgent.SerializeSessionAsync` and
   expired one. `expectedVersion: null` is unchanged: it rewrites whatever is
   stored, expired or not.
 - **`DeleteAsync`** without `expectedVersion` is an idempotent no-op
-  (`false`) when nothing matches. If the scoped document exists but its
-  schema/framework markers are incompatible, `DeleteAsync` throws the
-  migration exception below -- regardless of whether `expectedVersion` was
-  supplied -- rather than deleting a document it cannot safely read first.
-  With `expectedVersion` against a compatible document, a version mismatch
+  (`false`) when nothing matches. It deletes a session of any
+  `schema_version`. With `expectedVersion`, a version mismatch
   throws `MongoDBConcurrencyException` rather than silently deleting (or
   silently not deleting) the wrong version. It deletes a logically expired
   document like any other, so erasure does not depend on the TTL index.
@@ -165,18 +163,13 @@ turns a session into JSON and back (`AIAgent.SerializeSessionAsync` and
   any session whose `expires_at` has already passed (logically expired even
   if the TTL index has not yet physically reaped it).
 
-Every `CreateAsync`/`SetAsync`/`DeleteAsync` mutation filter requires an exact
-match on this build's `schema_version` and `framework_version` constants, not
-just the identity scope. A scoped record that exists but was written by an
-incompatible schema/framework version is therefore always detected
-**read-only, before any mutation is attempted** -- never partially updated or
-deleted -- and raises `MongoDBMappingException` with a message that states the
-expected markers, confirms no read/update/delete was attempted, and links
-[dotnet-session-store-migration.md](dotnet-session-store-migration.md)
-verbatim. This is a distinct failure mode from both "not found" (no scoped
-document exists at all) and a compare-and-swap conflict (the document is
-readable but its `version` does not match); callers must not conflate any of
-the three.
+A session of another `schema_version` is not read. `GetAsync`, `ListAsync`,
+`CreateAsync` and `SetAsync` with an expected version throw
+`MongoDBMappingException`, which names both versions, and change nothing;
+`DeleteAsync` and `SetAsync` without an expected version work on any version.
+See [the rule](../../decisions/0023-give-stored-ids-and-versions-one-rule.md)
+and [what to do](dotnet-session-store-migration.md). This is neither "not
+found" nor a compare-and-swap conflict; callers must not conflate the three.
 
 `session_id` is treated as opaque and is never trimmed: `RequireText` still
 rejects `null`/empty/whitespace-only values (there is no such thing as a
@@ -192,11 +185,7 @@ the same JSON back or would not fit. The rules are Chat History's: see
 no meaning to individual fields inside that payload; unknown or future
 `AgentSessionStateBag` entries -- including numeric literals beyond `double`
 precision and decimals with trailing zeros -- survive a round trip exactly.
-Whitespace and the choice of escapes in the JSON are not kept. Every envelope carries `schema_version` and
-`framework_version` markers; every read and mutation path requires an exact
-match against this build's constants (see above), and a mismatch always
-throws `MongoDBMappingException` with migration guidance rather than
-attempting a lossy or silent migration.
+Whitespace and the choice of escapes in the JSON are not kept.
 
 ## Schema and indexes
 
@@ -206,7 +195,6 @@ Representative document:
 {
   "_id": "scoped SHA-256 identity hash",
   "schema_version": 2,
-  "framework_version": 1,
   "scope_discriminator": "canonical SHA-256 discriminator",
   "tenant_id": null,
   "application_id": "app",

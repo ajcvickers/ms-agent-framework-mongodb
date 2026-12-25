@@ -1,0 +1,23 @@
+{
+  "_id" : "f87121d554c3561923d41b87329c2a27646eff6650ca97a3c893392803aa18f3",
+  "doc_type" : "checkpoint",
+  "schema_version" : { "$numberInt" : "2" },
+  "tenant_id" : "tenant",
+  "workflow_id" : "workflow",
+  "session_id" : "session",
+  "checkpoint_id" : "checkpoint-1",
+  "parent_checkpoint_id" : null,
+  "sequence" : { "$numberLong" : "1" },
+  "created_at" : { "$date" : { "$numberLong" : "1798191000000" } },
+  "expires_at" : { "$date" : { "$numberLong" : "4951791000000" } },
+  "checkpoint" : {
+    "step" : { "$numberInt" : "3" },
+    "big" : { "$numberLong" : "9007199254740993" },
+    "ratio" : { "$numberDecimal" : "1.50" },
+    "pending" : [{
+        "id" : "r1",
+        "done" : false
+      }],
+    "none" : null
+  }
+}

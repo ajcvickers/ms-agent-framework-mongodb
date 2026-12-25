@@ -22,7 +22,7 @@ says otherwise.
 | [0005](0005-fix-resource-ownership-at-construction.md) | Fix resource ownership at construction | Proposed |
 | [0006](0006-make-index-provisioning-explicit.md) | Make index provisioning explicit | Proposed |
 | [0007](0007-use-typed-filters-and-native-search-pipelines.md) | Use typed filters and native search pipelines | Proposed |
-| [0008](0008-store-versioned-exact-history-with-atomic-ordering.md) | Store versioned exact history with atomic ordering | Proposed (revised for .NET by R-032, L-037 and ADR 0020; stands for Python) |
+| [0008](0008-store-versioned-exact-history-with-atomic-ordering.md) | Store versioned exact history with atomic ordering | Proposed (revised for .NET by R-032, L-037, ADR 0020 and ADR 0023; stands for Python) |
 | [0009](0009-enforce-behavioral-not-physical-parity.md) | Enforce behavioral rather than physical parity | Proposed |
 | [0010](0010-fail-open-only-at-agent-adapter-boundaries.md) | Fail open only at agent adapter boundaries | Proposed (revised for .NET RAG by ADR 0021) |
 | [0011](0011-release-features-through-staged-quality-gates.md) | Release features through staged quality gates | Proposed (superseded for .NET by the Evergreen pipeline, L-019; stands for Python) |
@@ -32,11 +32,12 @@ says otherwise.
 | [0015](0015-default-memory-persistence-to-fail-open.md) | Default Memory persistence to fail open | Proposed |
 | [0016](0016-keep-index-facades-in-runtime-packages.md) | Keep explicit index facades in runtime packages | Proposed |
 | [0017](0017-use-standard-telemetry-without-unapproved-markers.md) | Use standard telemetry without unapproved markers | Proposed |
-| [0018](0018-version-gate-persistence-contracts.md) | Version-gate persistence contracts | Proposed (revised for .NET by 0022 and D4, L-022; stands for Python) |
+| [0018](0018-version-gate-persistence-contracts.md) | Version-gate persistence contracts | Proposed (revised for .NET by 0022, 0023 and D4, L-022; stands for Python) |
 | [0019](0019-take-identity-from-the-session.md) | Take identity from the session | Proposed (.NET only) |
 | [0020](0020-store-payloads-as-readable-documents.md) | Store payloads as readable documents | Proposed (.NET only) |
 | [0021](0021-give-agents-rag-through-text-search-provider.md) | Give agents RAG through the framework's TextSearchProvider | Proposed (.NET only) |
 | [0022](0022-be-the-frameworks-session-store.md) | Be the framework's session store | Proposed (.NET only) |
+| [0023](0023-give-stored-ids-and-versions-one-rule.md) | Give stored ids and versions one rule | Proposed (.NET only) |
 
 External release prerequisites are tracked in the [resolved implementation decisions](../spec/project/scope.md#resolved-implementation-decisions) and Foundation gate.
 

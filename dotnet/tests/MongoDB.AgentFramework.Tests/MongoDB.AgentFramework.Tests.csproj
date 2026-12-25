@@ -47,5 +47,6 @@
     <None Include="..\..\..\python\tests\contracts\fixtures\history_contract.json"
           Link="Fixtures\history_contract.json"
           CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Fixtures\stored\*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

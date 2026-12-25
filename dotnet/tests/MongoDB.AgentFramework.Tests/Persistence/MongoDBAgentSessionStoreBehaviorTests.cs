@@ -1389,18 +1389,21 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     [Fact]
     public async Task AnUnconditionalSetWhoseIdIsTakenByADocumentOutsideTheScopeConflictsOnTheRealDuplicateKey()
     {
+        FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName));
         var store = CreateStore();
         var agent = new FakeSessionAgent();
         await store.CreateAsync(new("session-moved", tenantId: "tenant-a"), new TestSession(), agent);
         await SetStoredFieldAsync("tenant_id", "tenant-b");
         byte[] before = await StoredBytesAsync();
 
-        // The upsert's filter doesn't match the hand-edited document, so the server tries to insert at the same _id.
+        // The upsert's filter doesn't match the hand-edited document, so the server tries to insert at the same _id,
+        // each of the three times.
         MongoDBConcurrencyException conflict = await Assert.ThrowsAsync<MongoDBConcurrencyException>(() =>
-            store.SetAsync(new("session-moved", tenantId: "tenant-a"), new TestSession(), agent));
+            CreateStore(collection: injector.Collection).SetAsync(new("session-moved", tenantId: "tenant-a"), new TestSession(), agent));
 
         MongoCommandException duplicate = Assert.IsAssignableFrom<MongoCommandException>(conflict.InnerException);
         Assert.Equal(11000, duplicate.Code);
+        Assert.Equal(3, injector.CallCount("FindOneAndUpdateAsync"));
         Assert.Equal(before, await StoredBytesAsync());
     }
 

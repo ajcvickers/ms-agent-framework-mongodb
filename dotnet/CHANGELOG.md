@@ -148,30 +148,23 @@ establish a public API compatibility baseline in the SemVer sense -- see
 - `MongoDBChatHistoryProvider`, `MongoDBAgentSessionStore` and `MongoDBCheckpointStore` store messages, sessions and
   checkpoints as documents that can be read and queried, and that give exactly the same JSON back (large `ulong` and `decimal`
   values, `1.50` and `-0.0` included). What a document could not give back exactly, or what fits MongoDB's size limit only
-  as text, is stored as its JSON text in the same field. The schema versions are 5 (History), 2 (sessions) and 2
-  (checkpoints); documents from earlier builds, which held the JSON as BSON Binary, are rejected when read. Stop old writers
-  before upgrading.
+  as text, is stored as its JSON text in the same field. The schema versions are 6 (History), 2 (sessions) and 2
+  (checkpoints); documents from earlier builds are not read. Stop old writers before upgrading.
 - `MongoDBChatHistoryProvider`, `MongoDBAgentSessionStore` and `MongoDBCheckpointStore` reject a document over MongoDB's 16 MiB
   limit with `MongoDBPersistenceException`, before anything is sent, instead of a raw driver `FormatException` (or, for
   `SetAsync`, a generic persistence error wrapping the server's refusal). Sizes are serialized document bytes, not characters; the message never contains the content.
-- `MongoDBChatHistoryProvider` identifies a message by its id and its content (`stable_message_id` is `<MessageId>#<SHA-256 of
-  the payload>`), so a message id re-emitted with different content is stored as a new message instead of
-  failing the batch. This fixes tool approval (`ApprovalRequiredAIFunction`) with the default per-run persistence, which broke
-  the session. A retry of an identical batch is still a no-op. Limitations: the same id and content emitted again after
-  other content is skipped as a retry only when the whole batch is already stored, and otherwise fails as partly stored; a
-  retry whose serialized bytes differ (for example across serializer or package versions) is stored again, or fails as
-  partly stored when only some messages differ. Schema version 3 documents are rejected when read: clear the session with
-  `ClearMessagesAsync`.
-- `MongoDBChatHistoryProvider` identifies a message without a `MessageId` by a lineage and a position reserved in the session's
-  retry state (`~pos:<lineage>:<position>`) instead of a random GUID, so a batch with an unknown commit outcome that is retried
-  from the same or an older restored session state is stored once, while a genuine repeat is still stored; the restored state
-  must already carry the lineage, so a state persisted before the session's first id-less save starts a new lineage (limitation
-  below). A serialized session now carries the lineage and position after an id-less save. The retry state is version 3: a stored
-  version 2 is rejected (clear `mongodb_history_pending_batches`). Limitations: a process with no persisted state starts a new
-  lineage and stores a replayed batch again (the direct `SaveMessagesAsync` API keeps in-process retry safety only); two
-  processes restoring the same state and saving the same content store one message. A restored older or forked state whose
-  batch has different content from the rows at its positions starts a new lineage and appends the batch (a message it shares
-  with them is stored again) instead of failing; identical content stays idempotent.
+- `MongoDBChatHistoryProvider` saves each message on its own terms, so a turn can be sent again after a failure: a message with an
+  id is stored once and the new answer is added. It used to fail as "partly stored". The same id with different content is
+  another message, which tool approval (`ApprovalRequiredAIFunction`) needs. A message without an id is always new.
+- `MongoDBMemoryProvider` stores the same text by the same author in the same scope once. A repeat moves its expiry on, and
+  `StoreAsync` does not count it.
+- Neither provider keeps anything in the session any more. `mongodb_history_pending_batches` and
+  `mongodb_memory_pending_batches` in stored sessions are ignored.
+- The ids of History messages and of memories are made in a new way, which no driver setting changes. Memories stored by earlier
+  builds are still found, but the same text can be stored once more.
+- A stored message, session or checkpoint of another `schema_version` is not read, and the exception names both versions.
+  Deleting and clearing work on any version, and so does `SetAsync` without an expected version, which replaces the
+  session. It also tries again when another writer inserts the session at the same moment.
 - `MongoDBAgentSessionStore.ListAsync` filters on the scope discriminator, so it uses an index instead of
   scanning the collection.
 - `MongoDBChatHistoryProvider.ClearMessagesAsync` no longer deletes the `_kind: "reservation"` documents that pre-release builds wrote
@@ -184,8 +177,6 @@ establish a public API compatibility baseline in the SemVer sense -- see
 - An approximate vector search considers 20 candidates for each result by default, in Memory and RAG, and at least 100. It
   was 30 in all in Memory, and 10 for each result (at least 100) in RAG. With reranking, the results counted are those handed to the reranker.
   `MongoDBMemoryProviderOptions.NumCandidates` is now `int?`; `null` means this default.
-- `MongoDBMemoryProvider` and `MongoDBChatHistoryProvider` keep the ids of the 1,000 most recent failed direct saves instead
-  of all of them.
 - `MongoDBMemoryProvider.StoreAsync` ignores messages that context providers added to a run, so retrieved chunks passed by a direct
   caller are not stored as memories.
 - `MongoDBAgentSessionStore` treats a logically expired session (its `expires_at` is not in the future) as absent
@@ -198,6 +189,8 @@ establish a public API compatibility baseline in the SemVer sense -- see
 
 ### Removed
 
+- `MongoDBAgentSessionStore.FrameworkSerializationVersion` and `MongoDBChatHistoryProvider.FrameworkSerializationVersion`, and the
+  stored field `framework_version`.
 - The runtime Agent Framework assembly-version check in
   `MongoDBAgentSessionStore` and `MongoDBCheckpointStore` constructors; they no
   longer throw `MongoDBConfigurationException` for Agent Framework 1.17 or later.

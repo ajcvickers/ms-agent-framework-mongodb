@@ -12,7 +12,9 @@ informed: [Contributors]
 > **.NET status (2026-12-04):** Revised for .NET by R-029 / L-035 (schema version 3 stores each message as the
 > serializer's exact JSON bytes, BSON Binary) and by R-032 / L-037 (save and clear use a transaction, no reservation
 > documents), and by L-086 (schema version 4: message identity is id plus content) and L-088 (id-less messages are identified by a reserved position).
-> [ADR 0020](0020-store-payloads-as-readable-documents.md) replaces the BSON Binary payload (schema version 5, L-104). Still stands for
+> [ADR 0020](0020-store-payloads-as-readable-documents.md) replaces the BSON Binary payload (schema version 5, L-104), and
+> [ADR 0023](0023-give-stored-ids-and-versions-one-rule.md) the identity of messages without an id, the retry state and the
+> "partly stored" conflict (schema version 6, L-111). Still stands for
 > Python, which stays on schema version 2 with a structured payload and its own sequence protocol.
 
 ## Context and Problem Statement
@@ -73,6 +75,9 @@ When a majority is not reachable the transaction waits for `PersistenceTimeout`,
 majority should set one.
 
 ## Revision for .NET: message identity (2026-12-18, L-086)
+
+Partly superseded by [ADR 0023](0023-give-stored-ids-and-versions-one-rule.md) (2026-12-25, L-111): the identity of a message
+with an id still stands. The positions, the lineage, the retry state and the "partly stored" conflict are gone.
 
 For the .NET package only, a message's stored identity is its message id and its content: `stable_message_id` is
 `"<MessageId>#<hex SHA-256 of the exact payload bytes>"` for a message with a framework id, and `schema_version` is 4. The

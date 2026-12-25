@@ -1,0 +1,8 @@
+{
+  "_id" : "f948929d1421aa2eea85d579d43d811f02cbf45a6dcb7baec313b19861fc19b3",
+  "tenant_id" : "tenant",
+  "session_id" : "session",
+  "workflow_id" : "workflow",
+  "doc_type" : "sequence_counter",
+  "sequence_value" : { "$numberLong" : "1" }
+}

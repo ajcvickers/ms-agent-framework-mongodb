@@ -360,6 +360,8 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
         await Assert.ThrowsAsync<MongoDBMappingException>(() => store.LoadCheckpointAsync("session-12", "cp-1"));
         await Assert.ThrowsAsync<MongoDBMappingException>(() =>
             store.SaveCheckpointAsync("session-12", "cp-1", payload));
+        await Assert.ThrowsAsync<MongoDBMappingException>(() =>
+            store.SaveCheckpointAsync("session-12", "cp-1", JsonSerializer.SerializeToElement("other")));
     }
 
     [Fact]

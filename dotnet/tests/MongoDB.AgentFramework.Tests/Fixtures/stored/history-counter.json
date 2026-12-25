@@ -1,0 +1,12 @@
+{
+  "_id" : "84505cc04d5b67823f766ee83692f6a932844e4b280fda0530684ef590b2376e",
+  "scope_discriminator" : "2489ba148ef2b3e1c997c819c0efb95cf5575def2f0ae70c970c96fb347553ae",
+  "application_id" : "app",
+  "agent_id" : "agent",
+  "session_id" : "session",
+  "tenant_id" : "tenant",
+  "user_id" : "user",
+  "_kind" : "sequence",
+  "schema_version" : { "$numberInt" : "6" },
+  "sequence" : { "$numberLong" : "2" }
+}

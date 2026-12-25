@@ -1,0 +1,13 @@
+{
+  "_id" : "57908e04b6a7c37e877b724d932749f2d9fb49a625b0c0f325bc10b79857113b",
+  "role" : "assistant",
+  "content" : "Noted: a gravel bike",
+  "created_at" : { "$date" : { "$numberLong" : "1798191000000" } },
+  "tenant_id" : "tenant",
+  "application_id" : "app",
+  "agent_id" : "agent",
+  "user_id" : "user",
+  "session_id" : "session",
+  "content_embedding" : [{ "$numberDouble" : "0.0" }, { "$numberDouble" : "1.0" }, { "$numberDouble" : "0.0" }],
+  "expires_at" : { "$date" : { "$numberLong" : "4951791000000" } }
+}

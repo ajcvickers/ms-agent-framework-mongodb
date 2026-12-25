@@ -127,6 +127,7 @@ Optional: a line or two, only if the title isn't enough.
 | [R-098](#r-098-session-and-checkpoint-filters-leave-out-the-shard-key) | Session and checkpoint filters leave out the shard key | minor |
 | [R-099](#r-099-a-confirmation-is-lost-for-good-when-its-session-is-not-saved) | A confirmation is lost for good when its session is not saved | major |
 | [R-100](#r-100-the-support-app-does-not-survive-failures-two-windows-or-a-new-embedding-model) | The support app does not survive failures, two windows or a new embedding model | major |
+| [R-101](#r-101-a-history-index-repeats-what-the-id-guarantees) | A History index repeats what the id guarantees | minor |
 
 ## Cross-cutting
 
@@ -263,6 +264,8 @@ context.
 
 **Resolved 2026-12-19 (L-089):** no code change. Memory already saves its fallback ids in the session state before the insert, so a retry from a restored bag after a failure or lost reply is idempotent; a message with a `MessageId` is idempotent in any process. A retry with no surviving state, or the direct API through another provider instance, still duplicates; identical text in separate runs is stored separately. Documented in the Memory guide ("Retry identity") and pinned by real-server tests. A content-derived id was rejected because it deduplicates genuine repeats and stops a repeat refreshing retention.
 
+**Replaced 2026-12-25 (L-111):** the id is made from the scope, role, author and text after all. A repeat refreshes the retention, and one memory of a repeated statement is what a search needs.
+
 ### R-038: Memory stores raw messages, not facts
 
 **Severity:** question
@@ -331,6 +334,8 @@ Messages without a `MessageId` get random GUIDs held only in the `StateBag`. A c
 the transcript.
 
 **Resolved 2026-12-18 (L-088):** a message without an id is identified by a position reserved in the session's retry state (`~pos:<lineage>:<position>`), so a retry of a batch from the same or an older restored session state is idempotent. Limits: a process with no persisted session state, a state persisted before the session's first id-less save, and the direct API across processes, still duplicate a replayed batch. A restored older or forked state saving different content starts a new lineage and appends instead of failing. A crash mid-batch no longer applies (a save is one transaction, R-032).
+
+**Replaced 2026-12-25 (L-111):** the positions and the retry state are gone, because the framework never hands a batch over twice. A message with an id is stored once, one without is always new.
 
 ### R-029: Chat History stores messages lossily
 
@@ -774,6 +779,12 @@ From the deep review of 2026-12-24. Two refunds in one answer: confirming one si
 
 **Resolved 2026-12-25 (L-109).** The review's claim that any other tool call beside `request_refund` breaks a conversation was wrong: it works, and a test now covers it.
 
+### R-101: A History index repeats what the id guarantees
+
+**Severity:** minor
+
+`_id` is a hash of the scope, the session and `stable_message_id` (L-111), so the unique index `history_scoped_message_unique` on the same three can never refuse anything that `_id` does not. It costs a write and room for every message. Left alone: it can be removed later without breaking anything.
+
 ## Tests
 
 ### R-005: Test on every shipped TFM
@@ -926,6 +937,8 @@ The framework hook always adds the `MaxResults` nearest memories, however far aw
 `SaveMessagesAsync` and Memory's `StoreAsync` keep the ids of a failed batch in the provider until the same batch succeeds, and nothing removes one that is never retried. With one provider for everyone (R-015), an outage can leave many, and every later direct save reads through them. Agent runs keep this in the session. **Suggested:** a limit, dropping the oldest.
 
 **Resolved 2026-12-24 (L-107):** both keep the 1,000 most recent failed batches.
+
+**Replaced 2026-12-25 (L-111):** neither keeps anything.
 
 ### R-089: An old session version matches after a delete
 
@@ -1174,7 +1187,7 @@ sequenceDiagram
   H->>DB: insert reservation document
   H->>DB: insertOne for each new message
   H->>DB: delete reservation document
-  Note over H,DB: Retry state is kept in the session StateBag so a retried store reuses the same ids. Errors are thrown, not swallowed.
+  Note over H,DB: Nothing is kept in the session. A message with an id is stored once. Errors are thrown, not swallowed.
 ```
 
 ### Memory
