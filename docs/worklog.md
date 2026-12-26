@@ -1699,5 +1699,5 @@ with `FakeTimeProvider`. Choices, made with the user:
 - **Options:** classes with setters, copied when the provider is created. The collection name and the number of dimensions are options.
 - **Renamed:** `DefaultExpiration` to `Retention`, `TopK` to `MaxResults`, Memory's `IndexName` to `VectorIndexName`, History's `StoreInput...Filter` to `StorageInput...Filter`. `Similarity` is an enum.
 - **Signing key gone:** a checkpoint page token only says where a page ended.
-- **Tests:** the ones about owned clients are deleted with the code they tested. The public constructors have their own.
+- **Tests:** the ones about owned clients are deleted with the code they tested. The public constructors have their own. New ones reject a page token of another format version or with more bytes. The test helpers that read every page now fail when a page brings nothing new: with a token whose position was ignored, they ran for ever.
 - **Left for step 7:** an `ApplicationId` for checkpoints. It changes their ids, and so may the user in their scope (M8), so both are decided together.
