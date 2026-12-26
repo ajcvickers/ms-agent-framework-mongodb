@@ -54,4 +54,7 @@ public sealed record MongoDBSearchIndexDefinition
     /// mapping is statically deterministic.
     /// </summary>
     public MongoDBRAGFilter? MandatoryFilter { get; }
+
+    /// <summary>The analyzer of the text fields; null creates none and accepts any.</summary>
+    internal string? Analyzer { get; init; }
 }

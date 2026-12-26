@@ -53,6 +53,19 @@ public sealed class MongoDBRAGProviderOptions
     public int? VectorDimensions { get; set; }
 
     /// <summary>
+    /// Gets or sets how the Vector Search index compares vectors. When set, setup creates the index with it and
+    /// validation requires it. Unset, setup creates a cosine index and validation accepts any.
+    /// </summary>
+    public MongoDBVectorSimilarity? Similarity { get; set; }
+
+    /// <summary>
+    /// Gets or sets the Atlas Search analyzer of the text fields, such as <c>lucene.english</c>, which finds other forms
+    /// of a word. When set, setup creates the Search index with it and validation requires it. Unset, setup leaves the
+    /// server's standard analyzer and validation accepts any.
+    /// </summary>
+    public string? SearchAnalyzer { get; set; }
+
+    /// <summary>
     /// Gets or sets the text field paths queried by full-text and hybrid modes. The default, <see langword="null"/>, queries
     /// <see cref="ChunkTextFieldName"/>.
     /// </summary>
@@ -193,6 +206,12 @@ public sealed class MongoDBRAGProviderOptions
 
         ValidateMetadataFieldNames();
 
+        _ = Similarity?.ToIndexValue();
+        if (SearchAnalyzer is not null)
+        {
+            OptionChecks.RequireText(SearchAnalyzer, nameof(SearchAnalyzer));
+        }
+
         if (MaxResults is < 1 or > MaxResultsLimit)
         {
             throw new MongoDBConfigurationException($"MaxResults must be between 1 and {MaxResultsLimit}.");
@@ -266,6 +285,8 @@ public sealed class MongoDBRAGProviderOptions
             SearchIndexName = SearchIndexName,
             VectorFieldName = VectorFieldName,
             VectorDimensions = VectorDimensions,
+            Similarity = Similarity,
+            SearchAnalyzer = SearchAnalyzer,
             SearchTextFieldNames = [.. SearchTextFieldNames ?? [ChunkTextFieldName]],
             IdFieldName = IdFieldName,
             ChunkTextFieldName = ChunkTextFieldName,

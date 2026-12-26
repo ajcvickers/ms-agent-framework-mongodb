@@ -30,6 +30,11 @@ internal static class SearchIndexEquivalence
             // A dynamic mapping indexes every field automatically, so text-field mapping cannot be statically
             // disproven here; it is treated as satisfied for the purposes of Mismatches, but callers must still
             // know per-field mandatory-filter compatibility could not be checked (see below).
+            if (expected.Analyzer is { } analyzer && AnalyzerOf([], definition) != analyzer)
+            {
+                mismatches.Add(AnalyzerMismatch(expected.IndexName, string.Join("', '", expected.TextFieldNames), analyzer));
+            }
+
             dynamicMappingFieldsUnverified = expected.MandatoryFilter is not null &&
                 RAGFilterFieldReferences.Enumerate(expected.MandatoryFilter).Count > 0;
         }
@@ -45,7 +50,15 @@ internal static class SearchIndexEquivalence
                     mismatches.Add(
                         $"Search index '{expected.IndexName}' does not map configured field '{textField}'.");
                 }
-                else if (!definitions.Any(IsTextCompatible))
+                else if (definitions.Any(IsTextCompatible))
+                {
+                    if (expected.Analyzer is { } analyzer &&
+                        !definitions.Any(d => IsTextCompatible(d) && AnalyzerOf(d, definition) == analyzer))
+                    {
+                        mismatches.Add(AnalyzerMismatch(expected.IndexName, textField, analyzer));
+                    }
+                }
+                else
                 {
                     string types = string.Join(", ", definitions.Select(d => d.GetValue("type", "").AsString));
                     mismatches.Add(
@@ -84,6 +97,13 @@ internal static class SearchIndexEquivalence
             new MongoDBIndexComparison(mismatches),
             dynamicMappingFieldsUnverified);
     }
+
+    // A field's own analyzer, else the index's, else the server's default.
+    private static string AnalyzerOf(BsonDocument fieldMapping, BsonDocument definition) =>
+        fieldMapping.GetValue("analyzer", definition.GetValue("analyzer", "lucene.standard")).AsString;
+
+    private static string AnalyzerMismatch(string indexName, string field, string analyzer) =>
+        $"Search index '{indexName}' does not analyze field '{field}' with '{analyzer}'.";
 
     /// <summary>
     /// Checks whether <paramref name="index"/>'s reported <c>type</c> is <c>"search"</c>, returning the actual
@@ -173,7 +193,7 @@ internal static class SearchIndexEquivalence
         var fields = new BsonDocument();
         foreach ((string path, List<string> types) in requiredTypesByPath)
         {
-            SetFieldMapping(fields, path, types);
+            SetFieldMapping(fields, path, types, definition.Analyzer);
         }
 
         return new BsonDocument(
@@ -227,7 +247,8 @@ internal static class SearchIndexEquivalence
     /// field (for example one configured field at <c>"a"</c> and another at <c>"a.b"</c>), since a single field
     /// cannot simultaneously be a leaf value and a nested document.
     /// </summary>
-    private static void SetFieldMapping(BsonDocument root, string path, IReadOnlyList<string> types)
+    private static void SetFieldMapping(
+        BsonDocument root, string path, IReadOnlyList<string> types, string? analyzer)
     {
         string[] segments = path.Split('.');
         BsonDocument currentFields = root;
@@ -262,8 +283,13 @@ internal static class SearchIndexEquivalence
         }
 
         currentFields[terminal] = types.Count == 1
-            ? new BsonDocument("type", types[0])
-            : new BsonArray(types.Select(static type => new BsonDocument("type", type)));
+            ? Mapping(types[0])
+            : new BsonArray(types.Select(Mapping));
+
+        BsonDocument Mapping(string type) =>
+            type == "string" && analyzer is not null
+                ? new BsonDocument { { "type", type }, { "analyzer", analyzer } }
+                : new BsonDocument("type", type);
     }
 
     /// <summary>

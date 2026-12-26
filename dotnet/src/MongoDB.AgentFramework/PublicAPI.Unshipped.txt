@@ -472,11 +472,10 @@ MongoDB.AgentFramework.MongoDBRAGIndexManager.WaitUntilSearchIndexReadyAsync(Sys
 MongoDB.AgentFramework.MongoDBRAGIndexManager.WaitUntilVectorSearchIndexReadyAsync(System.TimeSpan? timeout = null, System.TimeSpan? pollInterval = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBIndexInfo!>!
 MongoDB.AgentFramework.MongoDBRAGProvider
 MongoDB.AgentFramework.MongoDBRAGProvider.CreateTextSearchProvider(System.Action<Microsoft.Agents.AI.TextSearchProviderOptions!>? configure = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null) -> Microsoft.Agents.AI.TextSearchProvider!
+MongoDB.AgentFramework.MongoDBRAGProvider.EnsureIndexesAsync(MongoDB.AgentFramework.MongoDBIndexSetupOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 MongoDB.AgentFramework.MongoDBRAGProvider.MongoDBRAGProvider(MongoDB.Driver.IMongoDatabase! database, Microsoft.Extensions.AI.IEmbeddingGenerator<string!, Microsoft.Extensions.AI.Embedding<float>!>? embeddingGenerator, MongoDB.AgentFramework.MongoDBRAGProviderOptions! options, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null) -> void
 MongoDB.AgentFramework.MongoDBRAGProvider.SearchAsync(string! query, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<MongoDB.AgentFramework.MongoDBRAGResult!>!>!
-MongoDB.AgentFramework.MongoDBRAGProvider.ValidateHybridSearchCapabilityAsync(bool requireReady = true, bool refresh = false, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
-MongoDB.AgentFramework.MongoDBRAGProvider.ValidateRerankCapabilityAsync(bool refresh = false, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
-MongoDB.AgentFramework.MongoDBRAGProvider.ValidateSearchIndexAsync(bool requireReady = true, bool refresh = false, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+MongoDB.AgentFramework.MongoDBRAGProvider.ValidateIndexesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 MongoDB.AgentFramework.MongoDBRAGProviderOptions
 MongoDB.AgentFramework.MongoDBRAGProviderOptions.ChunkTextFieldName.get -> string!
 MongoDB.AgentFramework.MongoDBRAGProviderOptions.ChunkTextFieldName.set -> void
@@ -505,12 +504,16 @@ MongoDB.AgentFramework.MongoDBRAGProviderOptions.RerankModel.get -> string?
 MongoDB.AgentFramework.MongoDBRAGProviderOptions.RerankModel.set -> void
 MongoDB.AgentFramework.MongoDBRAGProviderOptions.RetrievalTimeout.get -> System.TimeSpan?
 MongoDB.AgentFramework.MongoDBRAGProviderOptions.RetrievalTimeout.set -> void
+MongoDB.AgentFramework.MongoDBRAGProviderOptions.SearchAnalyzer.get -> string?
+MongoDB.AgentFramework.MongoDBRAGProviderOptions.SearchAnalyzer.set -> void
 MongoDB.AgentFramework.MongoDBRAGProviderOptions.SearchIndexName.get -> string!
 MongoDB.AgentFramework.MongoDBRAGProviderOptions.SearchIndexName.set -> void
 MongoDB.AgentFramework.MongoDBRAGProviderOptions.SearchMode.get -> MongoDB.AgentFramework.MongoDBSearchMode
 MongoDB.AgentFramework.MongoDBRAGProviderOptions.SearchMode.set -> void
 MongoDB.AgentFramework.MongoDBRAGProviderOptions.SearchTextFieldNames.get -> System.Collections.Generic.IReadOnlyList<string!>?
 MongoDB.AgentFramework.MongoDBRAGProviderOptions.SearchTextFieldNames.set -> void
+MongoDB.AgentFramework.MongoDBRAGProviderOptions.Similarity.get -> MongoDB.AgentFramework.MongoDBVectorSimilarity?
+MongoDB.AgentFramework.MongoDBRAGProviderOptions.Similarity.set -> void
 MongoDB.AgentFramework.MongoDBRAGProviderOptions.SourceNameFieldName.get -> string?
 MongoDB.AgentFramework.MongoDBRAGProviderOptions.SourceNameFieldName.set -> void
 MongoDB.AgentFramework.MongoDBRAGProviderOptions.SourceUrlFieldName.get -> string?
