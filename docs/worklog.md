@@ -1701,3 +1701,8 @@ with `FakeTimeProvider`. Choices, made with the user:
 - **Signing key gone:** a checkpoint page token only says where a page ended.
 - **Tests:** the ones about owned clients are deleted with the code they tested. The public constructors have their own. New ones reject a page token of another format version or with more bytes. The test helpers that read every page now fail when a page brings nothing new: with a token whose position was ignored, they ran for ever.
 - **Left for step 7:** an `ApplicationId` for checkpoints. It changes their ids, and so may the user in their scope (M8), so both are decided together.
+
+### L-114 · 2026-12-26 · fix · A session list test no longer fails when two sessions are saved in one millisecond
+
+- `SessionListUsesTheScopeIndexAndExaminesOnlyTheListedSessions` failed once in CI (#108). It saved its sessions on the real clock and allowed the second page to examine one session more than it lists: the one the first page ended with. A page's range starts at that session's `updated_at`, so another session of the same millisecond is examined too. The query is right.
+- The test now gives each session its own time. Two sessions with the same time gave exactly the failure from CI.
