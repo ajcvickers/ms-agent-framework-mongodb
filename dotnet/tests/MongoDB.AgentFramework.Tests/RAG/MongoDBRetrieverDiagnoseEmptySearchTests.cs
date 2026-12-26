@@ -57,6 +57,11 @@ public sealed class MongoDBRetrieverDiagnoseEmptySearchTests : RAGRealServerTest
     private static List<RecordedLogEntry> Warnings(RecordingLogger<MongoDBRetriever> logger) =>
         [.. logger.Entries.Where(entry => entry.Level == LogLevel.Warning)];
 
+    // Without the operation's own completion entry, which is Debug too.
+    private static List<RecordedLogEntry> DiagnosisDebug(RecordingLogger<MongoDBRetriever> logger) =>
+        [.. logger.Entries.Where(entry => entry.Level == LogLevel.Debug &&
+            !entry.Message.StartsWith("MongoDB operation completed.", StringComparison.Ordinal))];
+
     private static void AssertNoIndexName(RecordingLogger<MongoDBRetriever> logger)
     {
         foreach (RecordedLogEntry entry in logger.Entries)
@@ -171,7 +176,7 @@ public sealed class MongoDBRetrieverDiagnoseEmptySearchTests : RAGRealServerTest
 
         Assert.Equal(3, injector.CallCount(List));
         Assert.Single(Warnings(logger));
-        Assert.Single(logger.Entries, entry => entry.Level == LogLevel.Debug);
+        Assert.Single(DiagnosisDebug(logger));
         AssertNoIndexName(logger);
     }
 
@@ -309,7 +314,7 @@ public sealed class MongoDBRetrieverDiagnoseEmptySearchTests : RAGRealServerTest
 
         Assert.Equal(1, injector.CallCount(List));
         Assert.Empty(Warnings(logger));
-        RecordedLogEntry debug = Assert.Single(logger.Entries, entry => entry.Level == LogLevel.Debug);
+        RecordedLogEntry debug = Assert.Single(DiagnosisDebug(logger));
         Assert.Contains("could not inspect", debug.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("MongoDBIndexPrivilegeException", debug.Message, StringComparison.Ordinal);
         Assert.Contains("code 13", debug.Message, StringComparison.Ordinal);
@@ -338,7 +343,7 @@ public sealed class MongoDBRetrieverDiagnoseEmptySearchTests : RAGRealServerTest
 
         Assert.Equal(1, injector.CallCount(List));
         Assert.Empty(Warnings(logger));
-        RecordedLogEntry debug = Assert.Single(logger.Entries, entry => entry.Level == LogLevel.Debug);
+        RecordedLogEntry debug = Assert.Single(DiagnosisDebug(logger));
         Assert.Contains("could not inspect", debug.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Contains(kind == "command" ? "MongoDBCapabilityException (code 11600)" : "MongoDBUnavailableException", debug.Message);
         AssertNoIndexName(logger);
@@ -567,7 +572,7 @@ public sealed class MongoDBRetrieverDiagnoseEmptySearchTests : RAGRealServerTest
 
         Assert.Equal(1, injector.CallCount(List));
         Assert.Empty(Warnings(logger));
-        RecordedLogEntry debug = Assert.Single(logger.Entries, entry => entry.Level == LogLevel.Debug);
+        RecordedLogEntry debug = Assert.Single(DiagnosisDebug(logger));
         Assert.Contains("could not inspect the search index", debug.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Contains(expectedReason, debug.Message, StringComparison.Ordinal);
         AssertNoIndexName(logger);

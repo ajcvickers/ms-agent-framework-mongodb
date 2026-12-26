@@ -50,6 +50,11 @@ public sealed class MongoDBMemoryDiagnoseEmptySearchTests : MemoryRealServerTest
     private static List<RecordedLogEntry> Warnings(RecordingLogger<MongoDBMemoryProvider> logger) =>
         [.. logger.Entries.Where(entry => entry.Level == LogLevel.Warning)];
 
+    // Without the operation's own completion entry, which is Debug too.
+    private static List<RecordedLogEntry> DiagnosisDebug(RecordingLogger<MongoDBMemoryProvider> logger) =>
+        [.. logger.Entries.Where(entry => entry.Level == LogLevel.Debug &&
+            !entry.Message.StartsWith("MongoDB operation completed.", StringComparison.Ordinal))];
+
     private static void AssertNoIndexName(RecordingLogger<MongoDBMemoryProvider> logger)
     {
         foreach (RecordedLogEntry entry in logger.Entries)
@@ -221,7 +226,7 @@ public sealed class MongoDBMemoryDiagnoseEmptySearchTests : MemoryRealServerTest
 
         Assert.Equal(1, injector.CallCount(List));
         Assert.Empty(Warnings(logger));
-        RecordedLogEntry debug = Assert.Single(logger.Entries, entry => entry.Level == LogLevel.Debug);
+        RecordedLogEntry debug = Assert.Single(DiagnosisDebug(logger));
         Assert.Contains("could not inspect", debug.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("MongoDBIndexPrivilegeException", debug.Message, StringComparison.Ordinal);
         Assert.Contains("code 13", debug.Message, StringComparison.Ordinal);
@@ -249,7 +254,7 @@ public sealed class MongoDBMemoryDiagnoseEmptySearchTests : MemoryRealServerTest
         Assert.Empty(await provider.SearchAsync("blue", Scope, maxResults: 5, exact: true));
 
         Assert.Empty(Warnings(logger));
-        RecordedLogEntry debug = Assert.Single(logger.Entries, entry => entry.Level == LogLevel.Debug);
+        RecordedLogEntry debug = Assert.Single(DiagnosisDebug(logger));
         Assert.Contains("could not inspect", debug.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Contains(kind == "command" ? "MongoDBRetrievalException (code 11600)" : "MongoDBUnavailableException", debug.Message);
         AssertNoIndexName(logger);
