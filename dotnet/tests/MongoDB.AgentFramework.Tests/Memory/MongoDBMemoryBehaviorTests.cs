@@ -1,6 +1,7 @@
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Time.Testing;
+using MongoDB.AgentFramework.Tests.EndToEnd;
 using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -540,6 +541,26 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
         Assert.Equal(
             ["earlier blue", "new input", "new response"],
             stored.Select(d => d["content"].AsString).Order());
+    }
+
+    // MAF attaches context providers to an agent that is not a ChatClientAgent only through its builder.
+    [Fact]
+    [FreshDatabase("It creates a search index.")]
+    public async Task MemoryWorksThroughTheAgentBuilder()
+    {
+        MongoDBMemoryProvider provider = CreateProvider(scope: UserScope);
+        await EnsureQueryableIndexAsync(provider);
+        await provider.StoreAsync([new ChatMessage(ChatRole.User, "earlier blue")], UserScope);
+        await SearchUntilAsync(provider, "blue", UserScope);
+        var model = new ScriptedChatClient(new ChatResponse(new ChatMessage(ChatRole.Assistant, "new response")));
+        AIAgent agent = new ChatClientAgent(model).AsBuilder().UseAIContextProviders(provider).Build();
+
+        await agent.RunAsync("blue again", await agent.CreateSessionAsync());
+
+        Assert.Contains(model.Requests[0], message => message.Text.Contains("earlier blue", StringComparison.Ordinal));
+        Assert.Equal(
+            ["blue again", "earlier blue", "new response"],
+            (await AllDocumentsAsync()).Select(d => d["content"].AsString).Order());
     }
 
     [Fact]

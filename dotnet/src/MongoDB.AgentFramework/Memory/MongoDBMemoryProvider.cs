@@ -21,7 +21,7 @@ namespace MongoDB.AgentFramework;
 /// Every stored memory has a <c>schema_version</c>. A search leaves out one of another version, but it can be listed and
 /// deleted.
 /// </remarks>
-public sealed class MongoDBMemoryProvider : AIContextProvider, IMongoDBIndexSetup
+public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIndexSetup
 {
     /// <summary>The version of the stored memories. One without a version is from before there was one, and is the same.</summary>
     internal const int SchemaVersion = 1;
@@ -748,19 +748,19 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IMongoDBIndexSetu
     }
 
     /// <inheritdoc />
-    protected override async ValueTask<AIContext> ProvideAIContextAsync(
-        InvokingContext context,
+    protected override async ValueTask<IEnumerable<ChatMessage>> ProvideMessagesAsync(
+        MessageAIContextProvider.InvokingContext context,
         CancellationToken cancellationToken)
     {
         State state = GetState(context.Session);
         string query = string.Join(
             " ",
-            (context.AIContext.Messages ?? [])
+            context.RequestMessages
                 .Select(static message => message.Text)
                 .Where(static text => !string.IsNullOrWhiteSpace(text)));
         if (string.IsNullOrWhiteSpace(query))
         {
-            return new AIContext();
+            return [];
         }
 
         // Chat history already replays the current conversation. A search scope that names a session is searched as given.
@@ -781,14 +781,12 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IMongoDBIndexSetu
                 results = [.. results.Where(result => result.Score >= minScore)];
             }
 
-            return results.Count == 0
-                ? new AIContext()
-                : new AIContext { Messages = [MapContextMessage(results)] };
+            return results.Count == 0 ? [] : [MapContextMessage(results)];
         }
         catch (Exception exception) when (IsMemoryFailure(exception))
         {
             _logger.LogWarning("MongoDB Memory adapter retrieval failed: {Reason}.", FailureReason.Describe(exception));
-            return new AIContext();
+            return [];
         }
     }
 
