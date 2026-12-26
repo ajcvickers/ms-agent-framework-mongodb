@@ -942,9 +942,12 @@ public sealed class MongoDBRAGProvider : IMongoDBIndexSetup
     /// generic <see cref="MongoDBRetrievalException"/>, matching every other mode.
     /// </summary>
     private static bool IsUnsupportedRankFusionError(MongoCommandException exception) =>
-        exception.Code is 40324 or 115 ||
-        (exception.ErrorMessage is { } message &&
-         message.Contains("rankfusion", StringComparison.OrdinalIgnoreCase));
+        exception.ErrorMessage is { } message && message.Contains("rankfusion", StringComparison.OrdinalIgnoreCase) ||
+        // The codes are used for any stage the server does not know, so one that names $rerank is not about $rankFusion.
+        exception.Code is 40324 or 115 && !IsUnsupportedRerankMessage(exception);
+
+    private static bool IsUnsupportedRerankMessage(MongoCommandException exception) =>
+        exception.ErrorMessage?.Contains("rerank", StringComparison.OrdinalIgnoreCase) == true;
 
     /// <summary>
     /// Recognizes a server command failure indicating the connected deployment does not support the native
@@ -957,9 +960,7 @@ public sealed class MongoDBRAGProvider : IMongoDBIndexSetup
     /// unless the server itself names reranking in the rejection.
     /// </summary>
     private static bool IsUnsupportedRerankError(MongoCommandException exception) =>
-        exception.Code is 40324 or 115 ||
-        (exception.ErrorMessage is { } message &&
-         message.Contains("rerank", StringComparison.OrdinalIgnoreCase));
+        exception.Code is 40324 or 115 || IsUnsupportedRerankMessage(exception);
 
     private async Task<BsonDocument[]> BuildVectorSearchStagesAsync(string query, CancellationToken cancellationToken)
     {
