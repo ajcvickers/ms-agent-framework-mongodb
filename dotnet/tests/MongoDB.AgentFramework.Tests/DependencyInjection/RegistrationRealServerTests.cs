@@ -1,0 +1,287 @@
+using Microsoft.Agents.AI;
+using Microsoft.Extensions.AI;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using MongoDB.AgentFramework.Tests.Infrastructure;
+using MongoDB.AgentFramework.Tests.Memory;
+using MongoDB.Driver;
+
+namespace MongoDB.AgentFramework.Tests.DependencyInjection;
+
+/// <summary>Registration in a service collection, and setup or validation when the host starts.</summary>
+[Trait("Category", "Integration")]
+[Trait("Category", "integration-memory")]
+[FreshDatabase("Its tests need an empty database.")]
+public sealed class RegistrationRealServerTests : IAsyncLifetime
+{
+    private RealDatabase Db { get; set; } = null!;
+
+    public async ValueTask InitializeAsync() => Db = await RealDatabase.ForSharedTestAsync(GetType());
+
+    public async ValueTask DisposeAsync()
+    {
+        if (Db is not null)
+        {
+            await Db.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public void EveryTypeResolvesAndIsListedForIndexSetup()
+    {
+        var services = Services();
+        services.AddMongoDBAgentFramework(Db.Name)
+            .AddChatHistory(Identify)
+            .AddMemory(Memory)
+            .AddSessionStore(Identify)
+            .AddRAG(Help)
+            .AddCheckpointStore(o => o.WorkflowId = "workflow");
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        IMongoDBIndexSetup[] expected =
+        [
+            provider.GetRequiredService<MongoDBChatHistoryProvider>(),
+            provider.GetRequiredService<MongoDBMemoryProvider>(),
+            provider.GetRequiredService<MongoDBAgentSessionStore>(),
+            provider.GetRequiredService<MongoDBRAGProvider>(),
+            provider.GetRequiredService<MongoDBCheckpointStore>(),
+        ];
+
+        Assert.Equal(expected, provider.GetServices<IMongoDBIndexSetup>());
+        // Memory and RAG share a base type, so which one it would give is a matter of order.
+        Assert.Null(provider.GetService<AIContextProvider>());
+        Assert.Null(provider.GetService<ChatHistoryProvider>());
+    }
+
+    [Fact]
+    public void NamedRegistrationsAreSeparateAndAHistoryOrSessionNameIsItsAgent()
+    {
+        var services = Services();
+        services.AddMongoDBAgentFramework(Db.Name)
+            .AddChatHistory("billing", o => o.ApplicationId = "app")
+            .AddSessionStore("billing", o => o.ApplicationId = "app")
+            .AddMemory("billing", Memory)
+            .AddRAG("help", Help)
+            .AddRAG("terms", o => { Help(o); o.CollectionName = "terms"; });
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        Assert.NotSame(
+            provider.GetRequiredKeyedService<MongoDBRAGProvider>("help"),
+            provider.GetRequiredKeyedService<MongoDBRAGProvider>("terms"));
+        Assert.Null(provider.GetService<MongoDBRAGProvider>());
+        Assert.Equal(5, provider.GetServices<IMongoDBIndexSetup>().Count());
+
+        IOptionsMonitor<MongoDBChatHistoryProviderOptions> history =
+            provider.GetRequiredService<IOptionsMonitor<MongoDBChatHistoryProviderOptions>>();
+        Assert.Equal("billing", history.Get("billing").AgentId);
+        Assert.Equal(
+            "billing",
+            provider.GetRequiredService<IOptionsMonitor<MongoDBAgentSessionStoreOptions>>().Get("billing").AgentId);
+        // An AgentId would narrow what Memory recalls.
+        Assert.Null(provider.GetRequiredService<IOptionsMonitor<MongoDBMemoryProviderOptions>>().Get("billing").AgentId);
+
+        // The store is built from the options with its name, so it has its agent.
+        Assert.NotNull(provider.GetRequiredKeyedService<MongoDBAgentSessionStore>("billing"));
+    }
+
+    [Fact]
+    public void AnAgentIdThatIsSetWinsOverTheName()
+    {
+        var services = Services();
+        services.AddMongoDBAgentFramework(Db.Name)
+            .AddChatHistory("billing", o => { o.ApplicationId = "app"; o.AgentId = "other"; });
+        services.Configure<MongoDBChatHistoryProviderOptions>("billing", o => o.MaxMessages = 7);
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        MongoDBChatHistoryProviderOptions options =
+            provider.GetRequiredService<IOptionsMonitor<MongoDBChatHistoryProviderOptions>>().Get("billing");
+
+        Assert.Equal("other", options.AgentId);
+        Assert.Equal(7, options.MaxMessages);
+    }
+
+    [Fact]
+    public async Task RegisteringTwiceConfiguresTheSameOne()
+    {
+        var services = Services();
+        services.AddMongoDBAgentFramework(Db.Name).AddMemory(Memory).AddMemory(o => o.MaxResults = 9);
+        await using ServiceProvider provider = services.BuildServiceProvider();
+
+        Assert.Single(provider.GetServices<IMongoDBIndexSetup>());
+        Assert.Equal(
+            9, provider.GetRequiredService<IOptionsMonitor<MongoDBMemoryProviderOptions>>().CurrentValue.MaxResults);
+    }
+
+    [Fact]
+    public async Task TheDatabaseCanComeFromAFunction()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        var services = new ServiceCollection();
+        services.AddMongoDBAgentFramework(_ => Db.Database).AddCheckpointStore(o => o.WorkflowId = "workflow");
+        await using ServiceProvider provider = services.BuildServiceProvider();
+
+        await provider.GetRequiredService<MongoDBCheckpointStore>().EnsureIndexesAsync(cancellationToken: token);
+
+        await provider.GetRequiredService<MongoDBCheckpointStore>().ValidateIndexesAsync(token);
+    }
+
+    [Fact]
+    public async Task AHostThatAsksForNothingStartsWithoutIndexes()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        using IHost host = Host(framework => framework.AddMemory(Memory));
+
+        await host.StartAsync(token);
+
+        await Assert.ThrowsAsync<MongoDBIndexMissingException>(
+            () => host.Services.GetRequiredService<MongoDBMemoryProvider>().ValidateIndexesAsync(token));
+        await host.StopAsync(token);
+    }
+
+    [Fact]
+    public async Task ValidateOnStartupStopsTheHostFromStarting()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        using IHost host = Host(framework => framework.AddMemory(Memory).ValidateIndexesOnStartup());
+
+        await Assert.ThrowsAsync<MongoDBIndexMissingException>(() => host.StartAsync(token));
+    }
+
+    [Fact]
+    public async Task EnsureOnStartupCreatesEveryIndexAndLogsWhatItWaitsFor()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        var log = new RecordingLoggerProvider();
+        using IHost host = Host(
+            framework => framework.AddMemory(Memory).AddChatHistory(Identify).EnsureIndexesOnStartup(), log);
+
+        await host.StartAsync(token);
+
+        foreach (IMongoDBIndexSetup component in host.Services.GetServices<IMongoDBIndexSetup>())
+        {
+            await component.ValidateIndexesAsync(token);
+        }
+
+        Assert.Contains(log.Messages, message => message.Contains("agent_memories") && message.Contains("READY"));
+        await host.StopAsync(token);
+    }
+
+    [Fact]
+    public async Task EnsureOnStartupTakesSetupOptions()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        var log = new RecordingLoggerProvider();
+        using IHost host = Host(
+            framework => framework.AddMemory(Memory).EnsureIndexesOnStartup(o => o.WaitUntilReady = false), log);
+
+        await host.StartAsync(token);
+
+        Assert.DoesNotContain(log.Messages, message => message.Contains("READY"));
+        await host.StopAsync(token);
+    }
+
+    [Fact]
+    public async Task TheLastStartupCallWins()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        using IHost host = Host(framework =>
+            framework.AddMemory(Memory).EnsureIndexesOnStartup().ValidateIndexesOnStartup());
+
+        await Assert.ThrowsAsync<MongoDBIndexMissingException>(() => host.StartAsync(token));
+    }
+
+    [Fact]
+    public void ABlankNameIsRefused()
+    {
+        MongoDBAgentFrameworkBuilder framework = Services().AddMongoDBAgentFramework(Db.Name);
+
+        Assert.Throws<MongoDBConfigurationException>(() => framework.AddRAG(" ", Help));
+        Assert.Throws<MongoDBConfigurationException>(() => Services().AddMongoDBAgentFramework(" "));
+    }
+
+    private static void Identify(MongoDBChatHistoryProviderOptions options)
+    {
+        options.ApplicationId = "app";
+        options.AgentId = "agent";
+    }
+
+    private static void Identify(MongoDBAgentSessionStoreOptions options)
+    {
+        options.ApplicationId = "app";
+        options.AgentId = "agent";
+    }
+
+    private static void Memory(MongoDBMemoryProviderOptions options)
+    {
+        options.ApplicationId = "app";
+        options.VectorDimensions = 3;
+    }
+
+    private static void Help(MongoDBRAGProviderOptions options)
+    {
+        options.CollectionName = "help";
+        options.VectorDimensions = 3;
+    }
+
+    private ServiceCollection Services()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IMongoClient>(Db.Client);
+        services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(new RecordingEmbeddingGenerator());
+        return services;
+    }
+
+    private IHost Host(Action<MongoDBAgentFrameworkBuilder> register, RecordingLoggerProvider? log = null)
+    {
+        HostApplicationBuilder builder = Microsoft.Extensions.Hosting.Host.CreateEmptyApplicationBuilder(new());
+        foreach (ServiceDescriptor service in Services())
+        {
+            builder.Services.Add(service);
+        }
+
+        if (log is not null)
+        {
+            builder.Logging.AddProvider(log);
+        }
+
+        register(builder.Services.AddMongoDBAgentFramework(Db.Name));
+        return builder.Build();
+    }
+
+    private sealed class RecordingLoggerProvider : ILoggerProvider, ILogger
+    {
+        private readonly List<string> _messages = [];
+
+        public IReadOnlyList<string> Messages
+        {
+            get
+            {
+                lock (_messages)
+                {
+                    return [.. _messages];
+                }
+            }
+        }
+
+        public ILogger CreateLogger(string categoryName) => this;
+
+        public void Dispose()
+        {
+        }
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Information;
+
+        public void Log<TState>(
+            LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            lock (_messages)
+            {
+                _messages.Add(formatter(state, exception));
+            }
+        }
+    }
+}

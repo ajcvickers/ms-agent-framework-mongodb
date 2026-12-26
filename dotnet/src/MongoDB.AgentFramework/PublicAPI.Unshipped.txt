@@ -509,3 +509,21 @@ MongoDB.AgentFramework.MongoDBVectorSimilarity.DotProduct = 1 -> MongoDB.AgentFr
 MongoDB.AgentFramework.MongoDBVectorSimilarity.Euclidean = 2 -> MongoDB.AgentFramework.MongoDBVectorSimilarity
 MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions.AllowSessionsWithoutUser.get -> bool
 MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions.AllowSessionsWithoutUser.set -> void
+Microsoft.Extensions.DependencyInjection.MongoDBAgentFrameworkServiceCollectionExtensions
+MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder
+MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder.AddChatHistory(System.Action<MongoDB.AgentFramework.MongoDBChatHistoryProviderOptions!>! configure) -> MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder!
+MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder.AddChatHistory(string! name, System.Action<MongoDB.AgentFramework.MongoDBChatHistoryProviderOptions!>! configure) -> MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder!
+MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder.AddCheckpointStore(System.Action<MongoDB.AgentFramework.MongoDBCheckpointStoreOptions!>! configure) -> MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder!
+MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder.AddCheckpointStore(string! name, System.Action<MongoDB.AgentFramework.MongoDBCheckpointStoreOptions!>! configure) -> MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder!
+MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder.AddMemory(System.Action<MongoDB.AgentFramework.MongoDBMemoryProviderOptions!>! configure) -> MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder!
+MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder.AddMemory(string! name, System.Action<MongoDB.AgentFramework.MongoDBMemoryProviderOptions!>! configure) -> MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder!
+MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder.AddRAG(System.Action<MongoDB.AgentFramework.MongoDBRAGProviderOptions!>! configure) -> MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder!
+MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder.AddRAG(string! name, System.Action<MongoDB.AgentFramework.MongoDBRAGProviderOptions!>! configure) -> MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder!
+MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder.AddSessionStore(System.Action<MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions!>! configure) -> MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder!
+MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder.AddSessionStore(string! name, System.Action<MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions!>! configure) -> MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder!
+MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder.EnsureIndexesOnStartup() -> MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder!
+MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder.EnsureIndexesOnStartup(System.Action<MongoDB.AgentFramework.MongoDBIndexSetupOptions!>! configure) -> MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder!
+MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder.Services.get -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder.ValidateIndexesOnStartup() -> MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder!
+static Microsoft.Extensions.DependencyInjection.MongoDBAgentFrameworkServiceCollectionExtensions.AddMongoDBAgentFramework(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Func<System.IServiceProvider!, MongoDB.Driver.IMongoDatabase!>! database) -> MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder!
+static Microsoft.Extensions.DependencyInjection.MongoDBAgentFrameworkServiceCollectionExtensions.AddMongoDBAgentFramework(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! databaseName) -> MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder!

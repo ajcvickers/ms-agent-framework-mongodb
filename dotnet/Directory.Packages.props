@@ -11,6 +11,8 @@
     <AgentFrameworkVersion Condition="'$(AgentFrameworkVersion)' == ''">1.29.0</AgentFrameworkVersion>
     <ExtensionsAIVersion Condition="'$(ExtensionsAIVersion)' == ''">11.0.1</ExtensionsAIVersion>
     <ExtensionsLoggingVersion Condition="'$(ExtensionsLoggingVersion)' == ''">11.0.0</ExtensionsLoggingVersion>
+    <!-- Dependency injection and hosting: the version Microsoft.Agents.AI 1.29.0 requires of the DI abstractions. -->
+    <ExtensionsHostingVersion Condition="'$(ExtensionsHostingVersion)' == ''">11.0.0</ExtensionsHostingVersion>
     <MongoDBDriverVersion Condition="'$(MongoDBDriverVersion)' == ''">3.14.1</MongoDBDriverVersion>
     <!--
       net472 only: the BCL packages the library compiles against on .NET Framework, at the versions
@@ -34,6 +36,12 @@
     <PackageVersion Include="Microsoft.Agents.AI.Workflows" Version="$(AgentFrameworkVersion)" />
     <PackageVersion Include="Microsoft.Extensions.AI.Abstractions" Version="$(ExtensionsAIVersion)" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="$(ExtensionsLoggingVersion)" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="$(ExtensionsHostingVersion)" />
+    <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="$(ExtensionsHostingVersion)" />
+    <PackageVersion Include="Microsoft.Extensions.Options" Version="$(ExtensionsHostingVersion)" />
+    <!-- Test-only: a real host for the registration tests. -->
+    <!-- 11.0.1: 11.0.0 brings the vulnerable System.Text.Json 11.0.0 on net472. -->
+    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="11.0.1" />
     <PackageVersion Include="MongoDB.Driver" Version="$(MongoDBDriverVersion)" />
     <PackageVersion Include="Microsoft.Bcl.AsyncInterfaces" Version="$(BclAsyncInterfacesVersion)" />
     <PackageVersion Include="System.Text.Json" Version="$(SystemTextJsonVersion)" />
