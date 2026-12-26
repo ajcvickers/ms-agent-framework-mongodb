@@ -133,8 +133,11 @@ public sealed class MongoDBMemoryProviderOptions
     /// <summary>Gets or sets whether adapter persistence failures propagate.</summary>
     public bool PersistenceFailFast { get; set; }
 
-    /// <summary>Gets or sets an optional complete retrieval deadline.</summary>
-    public TimeSpan? RetrievalTimeout { get; set; }
+    /// <summary>
+    /// Gets or sets the deadline of a whole search, five seconds by default: it runs inside an agent's turn. Set it to
+    /// <see langword="null"/> for none.
+    /// </summary>
+    public TimeSpan? RetrievalTimeout { get; set; } = TimeSpan.FromSeconds(5);
 
     /// <summary>Gets or sets an optional complete persistence deadline.</summary>
     public TimeSpan? PersistenceTimeout { get; set; }
