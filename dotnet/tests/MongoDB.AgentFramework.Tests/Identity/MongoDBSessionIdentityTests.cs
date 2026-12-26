@@ -38,7 +38,7 @@ public sealed class MongoDBSessionIdentityTests
     [InlineData("s", null, " ", "tenantId")]
     public void ABlankValueIsRejected(string sessionId, string? userId, string? tenantId, string expectedName)
     {
-        MongoDBConfigurationException exception = Assert.Throws<MongoDBConfigurationException>(
+        ArgumentException exception = Assert.Throws<ArgumentException>(
             () => new MongoDBSessionIdentity(sessionId, userId, tenantId));
 
         Assert.Contains(expectedName, exception.Message, StringComparison.Ordinal);
@@ -46,7 +46,7 @@ public sealed class MongoDBSessionIdentityTests
 
     [Fact]
     public void ANullSessionIdIsRejected() =>
-        Assert.Throws<MongoDBConfigurationException>(() => new MongoDBSessionIdentity(null!));
+        Assert.Throws<ArgumentNullException>(() => new MongoDBSessionIdentity(null!));
 
     [Fact]
     public void ASessionStartsWithoutAnIdentity() => Assert.Null(new TestSession().GetMongoDBIdentity());
@@ -83,8 +83,8 @@ public sealed class MongoDBSessionIdentityTests
         session.StateBag.SetValue("mongodb_session_identity", new { SessionId = new[] { "not text" } });
         session = new TestSession(AgentSessionStateBag.Deserialize(session.StateBag.Serialize()));
 
-        MongoDBConfigurationException exception =
-            Assert.Throws<MongoDBConfigurationException>(() => session.GetMongoDBIdentity());
+        InvalidOperationException exception =
+            Assert.Throws<InvalidOperationException>(() => session.GetMongoDBIdentity());
         Assert.Contains("SetMongoDBIdentity", exception.Message, StringComparison.Ordinal);
 
         session.SetMongoDBIdentity(new MongoDBSessionIdentity("s"));

@@ -128,8 +128,8 @@ public sealed class MongoDBChatHistoryTransactionTests : IAsyncLifetime
         ChatMessage[] batch =
             [new(ChatRole.User, "a") { MessageId = "a" }, new(ChatRole.Assistant, "b") { MessageId = "b" }];
 
-        MongoDBPersistenceException lost =
-            await Assert.ThrowsAsync<MongoDBPersistenceException>(() => provider.SaveMessagesAsync(new("lost"), batch));
+        MongoDBUnavailableException lost =
+            await Assert.ThrowsAsync<MongoDBUnavailableException>(() => provider.SaveMessagesAsync(new("lost"), batch));
         Assert.IsType<MongoConnectionException>(lost.InnerException);
         Assert.Equal(["FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync"], injector.Calls);
         Assert.Equal(2, await CountAsync(real, "message"));   // the commit applied

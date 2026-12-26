@@ -88,7 +88,7 @@ public sealed class MongoDBCheckpointStoreConfigurationTests
     {
         MongoDBCheckpointStore store = LazyStore();
 
-        await Assert.ThrowsAsync<MongoDBConfigurationException>(() => store.ListCheckpointsAsync("session", limit));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => store.ListCheckpointsAsync("session", limit));
     }
 
     [Fact]

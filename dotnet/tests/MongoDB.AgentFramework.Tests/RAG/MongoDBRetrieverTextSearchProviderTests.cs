@@ -245,7 +245,7 @@ public sealed class MongoDBRetrieverTextSearchProviderTests : RAGRealServerTestB
         await RunAsync(model, rag.CreateTextSearchProvider(loggerFactory: log), "blue widgets");
 
         Assert.Equal("blue widgets", Assert.Single(Assert.Single(model.Requests)).Text);
-        Assert.IsType<MongoDBRetrievalException>(Assert.Single(log.Errors));
+        Assert.IsType<MongoDBUnavailableException>(Assert.Single(log.Errors));
     }
 
     [Fact(Timeout = 60_000)]

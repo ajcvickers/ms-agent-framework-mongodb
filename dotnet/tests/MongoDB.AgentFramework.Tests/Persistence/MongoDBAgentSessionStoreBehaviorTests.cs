@@ -1209,14 +1209,14 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     // ---------------------------------------------------------------------------------------------------
 
     [Fact]
-    public async Task CreateAsync_WhenInsertFailsWithNonDuplicateKeyMongoException_WrapsAsPersistenceExceptionPreservingInner()
+    public async Task CreateAsync_WhenInsertFailsWithNonDuplicateKeyMongoException_ReportsUnavailablePreservingInner()
     {
         MongoConnectionException injected = ConnectionFailure();
         FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
             .FailBefore("InsertOneAsync", 1, injected);
         var store = CreateStore(collection: injector.Collection);
 
-        MongoDBPersistenceException thrown = await Assert.ThrowsAsync<MongoDBPersistenceException>(
+        MongoDBUnavailableException thrown = await Assert.ThrowsAsync<MongoDBUnavailableException>(
             () => store.CreateAsync(new("session-wrap-1"), new TestSession(), new FakeSessionAgent()));
 
         Assert.Same(injected, thrown.InnerException);
@@ -1224,14 +1224,14 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task SetAsync_WhenUpdateFailsWithMongoException_WrapsAsPersistenceExceptionPreservingInner()
+    public async Task SetAsync_WhenUpdateFailsWithMongoException_ReportsUnavailablePreservingInner()
     {
         MongoConnectionException injected = ConnectionFailure();
         FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
             .FailBefore("FindOneAndUpdateAsync", 1, injected);
         var store = CreateStore(collection: injector.Collection);
 
-        MongoDBPersistenceException thrown = await Assert.ThrowsAsync<MongoDBPersistenceException>(
+        MongoDBUnavailableException thrown = await Assert.ThrowsAsync<MongoDBUnavailableException>(
             () => store.SetAsync(new("session-wrap-2"), new TestSession(), new FakeSessionAgent()));
 
         Assert.Same(injected, thrown.InnerException);
@@ -1239,7 +1239,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task DeleteAsync_WhenDeleteFailsWithMongoException_WrapsAsPersistenceExceptionPreservingInner()
+    public async Task DeleteAsync_WhenDeleteFailsWithMongoException_ReportsUnavailablePreservingInner()
     {
         await CreateStore().CreateAsync(new("session-wrap-3"), new TestSession(), new FakeSessionAgent());
         MongoConnectionException injected = ConnectionFailure();
@@ -1247,7 +1247,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
             .FailBefore("DeleteOneAsync", 1, injected);
         var store = CreateStore(collection: injector.Collection);
 
-        MongoDBPersistenceException thrown = await Assert.ThrowsAsync<MongoDBPersistenceException>(
+        MongoDBUnavailableException thrown = await Assert.ThrowsAsync<MongoDBUnavailableException>(
             () => store.DeleteAsync(new("session-wrap-3")));
 
         Assert.Same(injected, thrown.InnerException);
@@ -1437,28 +1437,28 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task GetAsyncWrapsADriverFailureAsRetrievalException()
+    public async Task GetAsyncWrapsADriverFailureAsUnavailable()
     {
         MongoConnectionException injected = ConnectionFailure();
         FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
             .FailBefore("FindAsync", 1, injected);
         var store = CreateStore(collection: injector.Collection);
 
-        MongoDBRetrievalException thrown = await Assert.ThrowsAsync<MongoDBRetrievalException>(
+        MongoDBUnavailableException thrown = await Assert.ThrowsAsync<MongoDBUnavailableException>(
             () => store.GetAsync(new("session-x"), new FakeSessionAgent()));
 
         Assert.Same(injected, thrown.InnerException);
     }
 
     [Fact]
-    public async Task ListAsyncWrapsADriverFailureAsRetrievalException()
+    public async Task ListAsyncWrapsADriverFailureAsUnavailable()
     {
         MongoConnectionException injected = ConnectionFailure();
         FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
             .FailBefore("FindAsync", 1, injected);
         var store = CreateStore(collection: injector.Collection);
 
-        MongoDBRetrievalException thrown = await Assert.ThrowsAsync<MongoDBRetrievalException>(
+        MongoDBUnavailableException thrown = await Assert.ThrowsAsync<MongoDBUnavailableException>(
             () => store.ListAsync(null, limit: 10));
 
         Assert.Same(injected, thrown.InnerException);
@@ -1468,13 +1468,13 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     // is pinned below, with the exact wrapper type (R-058).
 
     [Fact]
-    public async Task ADriverTimeoutOnCreateIsAPersistenceFailureAndWritesNothing()
+    public async Task ADriverTimeoutOnCreateIsReportedAsUnavailableAndWritesNothing()
     {
         var timeout = new TimeoutException("server selection");
         FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
             .FailBefore("InsertOneAsync", 1, timeout);
 
-        MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(() =>
+        MongoDBUnavailableException exception = await Assert.ThrowsAsync<MongoDBUnavailableException>(() =>
             CreateStore(collection: injector.Collection)
                 .CreateAsync(new("session-x"), new TestSession(), new FakeSessionAgent()));
 
@@ -1484,13 +1484,13 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ADriverTimeoutOnSetIsAPersistenceFailureAndWritesNothing()
+    public async Task ADriverTimeoutOnSetIsReportedAsUnavailableAndWritesNothing()
     {
         var timeout = new TimeoutException("server selection");
         FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
             .FailBefore("FindOneAndUpdateAsync", 1, timeout);
 
-        MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(() =>
+        MongoDBUnavailableException exception = await Assert.ThrowsAsync<MongoDBUnavailableException>(() =>
             CreateStore(collection: injector.Collection)
                 .SetAsync(new("session-x"), new TestSession(), new FakeSessionAgent()));
 
@@ -1500,14 +1500,14 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ADriverTimeoutOnDeleteIsAPersistenceFailureAndLeavesTheSession()
+    public async Task ADriverTimeoutOnDeleteIsReportedAsUnavailableAndLeavesTheSession()
     {
         await CreateStore().CreateAsync(new("session-x"), new TestSession(), new FakeSessionAgent());
         var timeout = new TimeoutException("server selection");
         FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
             .FailBefore("DeleteOneAsync", 1, timeout);
 
-        MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(() =>
+        MongoDBUnavailableException exception = await Assert.ThrowsAsync<MongoDBUnavailableException>(() =>
             CreateStore(collection: injector.Collection).DeleteAsync(new("session-x")));
 
         Assert.Same(timeout, exception.InnerException);
@@ -1518,7 +1518,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     [Theory]
     [InlineData("get")]
     [InlineData("list")]
-    public async Task ADriverTimeoutOnAReadIsARetrievalFailure(string read)
+    public async Task ADriverTimeoutOnAReadIsReportedAsUnavailable(string read)
     {
         await CreateStore().CreateAsync(new("session-x"), new TestSession(), new FakeSessionAgent());
         var timeout = new TimeoutException("server selection");
@@ -1526,7 +1526,7 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
             .FailBefore("FindAsync", 1, timeout);
         var store = CreateStore(collection: injector.Collection);
 
-        MongoDBRetrievalException exception = await Assert.ThrowsAsync<MongoDBRetrievalException>(() => read switch
+        MongoDBUnavailableException exception = await Assert.ThrowsAsync<MongoDBUnavailableException>(() => read switch
         {
             "get" => (Task)store.GetAsync(new("session-x"), new FakeSessionAgent()),
             _ => store.ListAsync(null, limit: 10),
@@ -1546,14 +1546,14 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
 
     [Theory]
     [MemberData(nameof(DriverReadFailures))]
-    public async Task ADriverFailureReadingTheExistingSessionAfterACreateConflictIsAPersistenceFailure(
+    public async Task ADriverFailureReadingTheExistingSessionAfterACreateConflictIsReportedAsUnavailable(
         Exception failure)
     {
         await CreateStore().CreateAsync(new("session-x"), new TestSession(), new FakeSessionAgent());
         FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
             .FailBefore("FindAsync", 1, failure);
 
-        MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(() =>
+        MongoDBUnavailableException exception = await Assert.ThrowsAsync<MongoDBUnavailableException>(() =>
             CreateStore(collection: injector.Collection)
                 .CreateAsync(new("session-x"), new TestSession(), new FakeSessionAgent()));
 
@@ -1563,14 +1563,14 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
 
     [Theory]
     [MemberData(nameof(DriverReadFailures))]
-    public async Task ADriverFailureReadingTheExistingSessionAfterAVersionMismatchOnSetIsAPersistenceFailure(
+    public async Task ADriverFailureReadingTheExistingSessionAfterAVersionMismatchOnSetIsReportedAsUnavailable(
         Exception failure)
     {
         await CreateStore().CreateAsync(new("session-x"), new TestSession(), new FakeSessionAgent());
         FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
             .FailBefore("FindAsync", 1, failure);
 
-        MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(() =>
+        MongoDBUnavailableException exception = await Assert.ThrowsAsync<MongoDBUnavailableException>(() =>
             CreateStore(collection: injector.Collection)
                 .SetAsync(new("session-x"), new TestSession(), new FakeSessionAgent(), expectedVersion: "99"));
 
@@ -1580,14 +1580,14 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
 
     [Theory]
     [MemberData(nameof(DriverReadFailures))]
-    public async Task ADriverFailureReadingTheExistingSessionAfterAVersionMismatchOnDeleteIsAPersistenceFailure(
+    public async Task ADriverFailureReadingTheExistingSessionAfterAVersionMismatchOnDeleteIsReportedAsUnavailable(
         Exception failure)
     {
         await CreateStore().CreateAsync(new("session-x"), new TestSession(), new FakeSessionAgent());
         FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
             .FailBefore("FindAsync", 1, failure);
 
-        MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(() =>
+        MongoDBUnavailableException exception = await Assert.ThrowsAsync<MongoDBUnavailableException>(() =>
             CreateStore(collection: injector.Collection).DeleteAsync(new("session-x"), expectedVersion: "99"));
 
         Assert.Same(failure, exception.InnerException);
@@ -1707,18 +1707,18 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ADriverTimeoutWhileProvisioningOrValidatingIndexesIsAPersistenceOrRetrievalFailure()
+    public async Task ADriverTimeoutWhileProvisioningOrValidatingIndexesIsUnavailable()
     {
         // The index calls go through the collection's index manager, which FaultInjector doesn't wrap; a real client
         // with no server behind it gets the driver's own server-selection TimeoutException instead.
         var store = CreateStore(collection: LazyCollection.Create());
 
-        MongoDBPersistenceException ensure =
-            await Assert.ThrowsAsync<MongoDBPersistenceException>(() => store.EnsureIndexesAsync());
+        MongoDBUnavailableException ensure =
+            await Assert.ThrowsAsync<MongoDBUnavailableException>(() => store.EnsureIndexesAsync());
         Assert.IsType<TimeoutException>(ensure.InnerException);
 
-        MongoDBRetrievalException validate =
-            await Assert.ThrowsAsync<MongoDBRetrievalException>(() => store.ValidateIndexesAsync());
+        MongoDBUnavailableException validate =
+            await Assert.ThrowsAsync<MongoDBUnavailableException>(() => store.ValidateIndexesAsync());
         Assert.IsType<TimeoutException>(validate.InnerException);
     }
 

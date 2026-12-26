@@ -56,7 +56,7 @@ public sealed class UnreachableServerTests
         string[] wrong = await Task.WhenAll(Calls.Select(async call =>
         {
             Exception? failure = await Record.ExceptionAsync(() => call.Value(LazyCollection.Create()));
-            return failure is MongoDBConnectionException { InnerException: TimeoutException }
+            return failure is MongoDBUnavailableException { InnerException: TimeoutException }
                 ? ""
                 : $"{call.Key}: {failure?.GetType().Name ?? "no exception"}";
         }));

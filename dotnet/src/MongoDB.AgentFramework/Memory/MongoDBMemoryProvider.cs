@@ -260,7 +260,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IMongoDBIndexSetu
         }
         catch (Exception exception) when (exception is MongoException or TimeoutException)
         {
-            throw new MongoDBPersistenceException("MongoDB Memory persistence failed.", exception);
+            throw DriverFailure.Persistence("MongoDB Memory persistence failed.", exception);
         }
     }
 
@@ -289,12 +289,12 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IMongoDBIndexSetu
         bool? exact,
         CancellationToken cancellationToken)
     {
-        OptionChecks.RequireText(query, nameof(query));
+        OptionChecks.RequireArgument(query, nameof(query));
         ArgumentNullException.ThrowIfNull(scope);
         int limit = maxResults ?? _options.MaxResults;
         if (limit is < 1 or > 100)
         {
-            throw new MongoDBConfigurationException("maxResults must be between 1 and 100.");
+            throw new ArgumentOutOfRangeException(nameof(maxResults), "maxResults must be between 1 and 100.");
         }
 
         bool useExact = exact ?? _options.Exact;
@@ -411,7 +411,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IMongoDBIndexSetu
         }
         catch (Exception exception) when (exception is MongoException or TimeoutException)
         {
-            throw new MongoDBRetrievalException(
+            throw DriverFailure.Retrieval(
                 "MongoDB Memory retrieval failed.",
                 exception);
         }
@@ -523,7 +523,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IMongoDBIndexSetu
         DeleteAsync(
             Builders<BsonDocument>.Filter.And(
                 Builders<BsonDocument>.Filter.Eq("_id",
-                    OptionChecks.RequireText(memoryId, nameof(memoryId))),
+                    OptionChecks.RequireArgument(memoryId, nameof(memoryId))),
                 ScopeFilter(scope)),
             cancellationToken);
 
@@ -534,7 +534,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IMongoDBIndexSetu
         CancellationToken cancellationToken = default) =>
         DeleteAsync(
             ScopeFilter(scope.WithSession(
-                OptionChecks.RequireText(sessionId, nameof(sessionId)))),
+                OptionChecks.RequireArgument(sessionId, nameof(sessionId)))),
             cancellationToken);
 
     /// <summary>
@@ -548,7 +548,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IMongoDBIndexSetu
         ArgumentNullException.ThrowIfNull(scope);
         if (scope.UserId is null || (scope.ApplicationId is null && scope.AgentId is null))
         {
-            throw new MongoDBConfigurationException(
+            throw new ArgumentException(
                 "ClearUserAsync requires userId and applicationId or agentId.");
         }
 
@@ -564,7 +564,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IMongoDBIndexSetu
     {
         if (pageSize is < 1 or > 100)
         {
-            throw new MongoDBConfigurationException("pageSize must be between 1 and 100.");
+            throw new ArgumentOutOfRangeException(nameof(pageSize), "pageSize must be between 1 and 100.");
         }
 
         return MongoDBTelemetry.TrackAsync(
@@ -591,7 +591,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IMongoDBIndexSetu
         {
             filter &= Builders<BsonDocument>.Filter.Gt(
                 "_id",
-                OptionChecks.RequireText(cursor, nameof(cursor)));
+                OptionChecks.RequireArgument(cursor, nameof(cursor)));
         }
 
         await _indexCheck.RequireAsync(write: false, cancellationToken).ConfigureAwait(false);
@@ -615,7 +615,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IMongoDBIndexSetu
         }
         catch (Exception exception) when (exception is MongoException or TimeoutException)
         {
-            throw new MongoDBRetrievalException(
+            throw DriverFailure.Retrieval(
                 "MongoDB Memory metadata listing failed.",
                 exception);
         }
@@ -745,7 +745,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IMongoDBIndexSetu
         MongoDBSessionIdentity identity = session.RequireMongoDBIdentity("Memory");
         if (identity.UserId is null)
         {
-            throw new MongoDBConfigurationException(
+            throw new InvalidOperationException(
                 "MongoDB Memory cannot tell whose memories to use: the session's identity has no userId. Pass one to " +
                 "MongoDBSessionIdentity, or set MongoDBMemoryProviderOptions.StateFactory to use memories that belong to " +
                 "no single user.");
@@ -804,7 +804,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IMongoDBIndexSetu
     /// <summary>What the agent can go on without: a failure of the database, the model or a stored document, never cancellation.</summary>
     private static bool IsMemoryFailure(Exception exception) =>
         exception is MongoDBRetrievalException or MongoDBPersistenceException or MongoDBEmbeddingException
-            or MongoDBTimeoutException or MongoDBMappingException;
+            or MongoDBUnavailableException or MongoDBMappingException;
 
     /// <summary>
     /// One labelled user message for all recalled memories. The framework puts it after the caller's input, so a recalled
@@ -958,7 +958,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IMongoDBIndexSetu
         }
         catch (Exception exception) when (exception is MongoException or TimeoutException)
         {
-            throw new MongoDBPersistenceException(
+            throw DriverFailure.Persistence(
                 "MongoDB Memory deletion failed.",
                 exception);
         }
@@ -985,13 +985,13 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IMongoDBIndexSetu
         MongoDBSearchIndexes.IsUnauthorized(exception)
             ? new MongoDBIndexPrivilegeException(
                 $"Not authorized to inspect Vector Search index '{_options.VectorIndexName}'.", exception)
-            : new MongoDBRetrievalException("MongoDB Memory index inspection failed.", exception);
+            : DriverFailure.Retrieval("MongoDB Memory index inspection failed.", exception);
 
     private Exception MapCreateException(MongoException exception) =>
         MongoDBSearchIndexes.IsUnauthorized(exception)
             ? new MongoDBIndexPrivilegeException(
                 $"Not authorized to create Vector Search index '{_options.VectorIndexName}'.", exception)
-            : new MongoDBPersistenceException("MongoDB Memory index creation failed.", exception);
+            : DriverFailure.Persistence("MongoDB Memory index creation failed.", exception);
 
     private static bool IsEligible(ChatMessage message) =>
         message is not null &&

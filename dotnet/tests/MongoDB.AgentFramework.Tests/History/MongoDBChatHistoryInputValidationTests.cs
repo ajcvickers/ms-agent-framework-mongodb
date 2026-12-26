@@ -33,11 +33,11 @@ public sealed class MongoDBChatHistoryInputValidationTests
 
         AgentSession? session = withSession ? new TestSession(new AgentSessionStateBag()) : null;
 
-        MongoDBConfigurationException load = await Assert.ThrowsAsync<MongoDBConfigurationException>(
+        InvalidOperationException load = await Assert.ThrowsAsync<InvalidOperationException>(
             async () => await provider.InvokingAsync(
                 new ChatHistoryProvider.InvokingContext(new StubAgent(), session, [new ChatMessage(ChatRole.User, "q")]),
                 default));
-        MongoDBConfigurationException store = await Assert.ThrowsAsync<MongoDBConfigurationException>(
+        InvalidOperationException store = await Assert.ThrowsAsync<InvalidOperationException>(
             async () => await provider.InvokedAsync(
                 new ChatHistoryProvider.InvokedContext(
                     new StubAgent(), session, [new ChatMessage(ChatRole.User, "q")], []),

@@ -151,7 +151,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
                 }
                 catch (Exception exception) when (exception is MongoException or TimeoutException)
                 {
-                    throw new MongoDBRetrievalException(
+                    throw DriverFailure.Retrieval(
                         "MongoDB Session Store retrieval failed.",
                         exception);
                 }
@@ -350,7 +350,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
                 }
                 catch (Exception exception) when (exception is MongoException or TimeoutException)
                 {
-                    throw new MongoDBPersistenceException(
+                    throw DriverFailure.Persistence(
                         "MongoDB Session Store persistence failed.",
                         exception);
                 }
@@ -526,7 +526,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
                 }
                 catch (Exception exception) when (exception is MongoException or TimeoutException)
                 {
-                    throw new MongoDBPersistenceException(
+                    throw DriverFailure.Persistence(
                         "MongoDB Session Store persistence failed.",
                         exception);
                 }
@@ -631,7 +631,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
                 }
                 catch (Exception exception) when (exception is MongoException or TimeoutException)
                 {
-                    throw new MongoDBPersistenceException(
+                    throw DriverFailure.Persistence(
                         "MongoDB Session Store persistence failed.",
                         exception);
                 }
@@ -716,7 +716,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
     {
         if (limit is < 1 or > 10_000)
         {
-            throw new MongoDBConfigurationException("limit must be between 1 and 10000.");
+            throw new ArgumentOutOfRangeException(nameof(limit), "limit must be between 1 and 10000.");
         }
 
         BsonDocument owner = OwnerScope(
@@ -784,7 +784,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
                 }
                 catch (Exception exception) when (exception is MongoException or TimeoutException)
                 {
-                    throw new MongoDBRetrievalException(
+                    throw DriverFailure.Retrieval(
                         "MongoDB Session Store list failed.",
                         exception);
                 }
@@ -835,13 +835,13 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
 
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
-    private static MongoDBConfigurationException InvalidContinuationToken(Exception? innerException = null)
+    private static ArgumentException InvalidContinuationToken(Exception? innerException = null)
     {
         const string Message =
             "continuationToken is not one that ListAsync returned. Pass null to start from the first page.";
         return innerException is null
-            ? new MongoDBConfigurationException(Message)
-            : new MongoDBConfigurationException(Message, innerException);
+            ? new ArgumentException(Message, "continuationToken")
+            : new ArgumentException(Message, "continuationToken", innerException);
     }
 
     private const string IndexFeature = "Session Store";
@@ -1028,7 +1028,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
         }
         catch (Exception exception) when (exception is MongoException or TimeoutException)
         {
-            throw new MongoDBPersistenceException("MongoDB Session Store persistence failed.", exception);
+            throw DriverFailure.Persistence("MongoDB Session Store persistence failed.", exception);
         }
     }
 
@@ -1072,7 +1072,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
         }
         catch (Exception exception) when (exception is MongoException or TimeoutException)
         {
-            throw new MongoDBPersistenceException("MongoDB Session Store persistence failed.", exception);
+            throw DriverFailure.Persistence("MongoDB Session Store persistence failed.", exception);
         }
     }
 
@@ -1092,7 +1092,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
         }
         catch (Exception exception) when (exception is MongoException or TimeoutException)
         {
-            throw new MongoDBPersistenceException("MongoDB Session Store persistence failed.", exception);
+            throw DriverFailure.Persistence("MongoDB Session Store persistence failed.", exception);
         }
     }
 
@@ -1287,7 +1287,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
         if (!long.TryParse(version, NumberStyles.None, CultureInfo.InvariantCulture, out long parsed) ||
             parsed < 1)
         {
-            throw new MongoDBConfigurationException(
+            throw new ArgumentException(
                 $"'{version}' is not a valid Session Store version token.");
         }
 

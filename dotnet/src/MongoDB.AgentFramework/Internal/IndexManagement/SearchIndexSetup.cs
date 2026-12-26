@@ -75,7 +75,7 @@ internal static class SearchIndexSetup
                     {
                         await attempt(token).ConfigureAwait(false);
                     }
-                    catch (MongoDBConnectionException exception) when (IsServiceStarting(exception))
+                    catch (MongoDBUnavailableException exception) when (IsServiceStarting(exception))
                     {
                         Report(index, "search service not reachable yet");
                         throw;
@@ -187,6 +187,6 @@ internal static class SearchIndexSetup
         new($"{index.Kind} index '{index.Name}' was not ready before timeout.", cause);
 
     private static bool IsServiceStarting(Exception exception) =>
-        exception is MongoDBConnectionException { InnerException: { } cause } &&
+        exception is MongoDBUnavailableException { InnerException: { } cause } &&
         MongoDBSearchIndexes.IsSearchServiceStarting(cause);
 }

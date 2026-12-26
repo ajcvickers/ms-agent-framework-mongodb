@@ -234,7 +234,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
                 }
                 catch (Exception exception) when (exception is MongoException or TimeoutException)
                 {
-                    throw new MongoDBRetrievalException(
+                    throw DriverFailure.Retrieval(
                         "MongoDB Workflow Checkpoint Store list failed.",
                         exception);
                 }
@@ -291,7 +291,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
         CancellationToken cancellationToken)
     {
         BsonDocument scope = Scope(sessionId);
-        OptionChecks.RequireText(checkpointId, nameof(checkpointId));
+        OptionChecks.RequireArgument(checkpointId, nameof(checkpointId));
         cancellationToken.ThrowIfCancellationRequested();
         return await WithDeadlineAsync(
             async token =>
@@ -313,7 +313,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
                 }
                 catch (Exception exception) when (exception is MongoException or TimeoutException)
                 {
-                    throw new MongoDBRetrievalException(
+                    throw DriverFailure.Retrieval(
                         "MongoDB Workflow Checkpoint Store retrieval failed.",
                         exception);
                 }
@@ -378,7 +378,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
                 }
                 catch (Exception exception) when (exception is MongoException or TimeoutException)
                 {
-                    throw new MongoDBRetrievalException(
+                    throw DriverFailure.Retrieval(
                         "MongoDB Workflow Checkpoint Store retrieval failed.",
                         exception);
                 }
@@ -418,7 +418,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
     {
         if (limit is < 1 or > 10_000)
         {
-            throw new MongoDBConfigurationException("limit must be between 1 and 10000.");
+            throw new ArgumentOutOfRangeException(nameof(limit), "limit must be between 1 and 10000.");
         }
 
         BsonDocument scope = Scope(sessionId);
@@ -453,7 +453,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
                 }
                 catch (Exception exception) when (exception is MongoException or TimeoutException)
                 {
-                    throw new MongoDBRetrievalException(
+                    throw DriverFailure.Retrieval(
                         "MongoDB Workflow Checkpoint Store list failed.",
                         exception);
                 }
@@ -490,7 +490,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
         CancellationToken cancellationToken)
     {
         BsonDocument scope = Scope(sessionId);
-        OptionChecks.RequireText(checkpointId, nameof(checkpointId));
+        OptionChecks.RequireArgument(checkpointId, nameof(checkpointId));
         cancellationToken.ThrowIfCancellationRequested();
         return await WithDeadlineAsync(
             async token =>
@@ -518,7 +518,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
                 }
                 catch (Exception exception) when (exception is MongoException or TimeoutException)
                 {
-                    throw new MongoDBPersistenceException(
+                    throw DriverFailure.Persistence(
                         "MongoDB Workflow Checkpoint Store delete failed.",
                         exception);
                 }
@@ -637,7 +637,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
         CancellationToken cancellationToken)
     {
         BsonDocument scope = Scope(sessionId);
-        OptionChecks.RequireText(checkpointId, nameof(checkpointId));
+        OptionChecks.RequireArgument(checkpointId, nameof(checkpointId));
         JsonPayload prepared = SerializePayload(payload);
         await _indexCheck.RequireAsync(write: true, cancellationToken).ConfigureAwait(false);
         DateTimeOffset now = _clock();
@@ -763,7 +763,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
         }
         catch (Exception exception) when (exception is MongoException or TimeoutException)
         {
-            throw new MongoDBPersistenceException(
+            throw DriverFailure.Persistence(
                 "MongoDB Workflow Checkpoint Store persistence failed.",
                 exception);
         }
@@ -805,7 +805,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
         }
         catch (Exception exception) when (exception is MongoException or TimeoutException)
         {
-            throw new MongoDBPersistenceException(
+            throw DriverFailure.Persistence(
                 "MongoDB Workflow Checkpoint Store persistence failed.",
                 exception);
         }
@@ -897,7 +897,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
     private BsonDocument Scope(string sessionId)
     {
         // sessionId is opaque and must not be trimmed, mirroring MongoDBAgentSessionStore's session_id handling.
-        OptionChecks.RequireText(sessionId, nameof(sessionId));
+        OptionChecks.RequireArgument(sessionId, nameof(sessionId));
         BsonDocument dimensions = IsolationScope();
         return new BsonDocument
         {
@@ -1303,12 +1303,8 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
         return Convert.FromBase64String(padded);
     }
 
-    private static MongoDBConfigurationException InvalidTokenException(Exception? innerException = null) =>
-        innerException is null
-            ? new MongoDBConfigurationException(
-                "Invalid or tampered Workflow Checkpoint Store continuation token.")
-            : new MongoDBConfigurationException(
-                "Invalid or tampered Workflow Checkpoint Store continuation token.", innerException);
+    private static ArgumentException InvalidTokenException(Exception? innerException = null) =>
+        new("Invalid or tampered Workflow Checkpoint Store continuation token.", "continuationToken", innerException);
 
     private async Task<T> WithDeadlineAsync<T>(
         Func<CancellationToken, Task<T>> operation,

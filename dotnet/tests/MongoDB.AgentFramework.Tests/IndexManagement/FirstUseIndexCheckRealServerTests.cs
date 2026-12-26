@@ -129,9 +129,9 @@ public sealed class FirstUseIndexCheckRealServerTests : IAsyncLifetime
         JsonElement element = payload.RootElement.Clone();
 
         await Assert.ThrowsAsync<ArgumentNullException>(() => memory.StoreAsync(null!, Scope, Token));
-        await Assert.ThrowsAsync<MongoDBConfigurationException>(
+        await Assert.ThrowsAsync<ArgumentException>(
             () => memory.ListAsync(Scope, cursor: " ", cancellationToken: Token));
-        await Assert.ThrowsAsync<MongoDBConfigurationException>(
+        await Assert.ThrowsAsync<ArgumentException>(
             () => checkpoints.SaveCheckpointAsync("run", " ", element, cancellationToken: Token));
     }
 

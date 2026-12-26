@@ -52,7 +52,7 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
             new(ChatRole.Assistant, "remembered"),
         ];
 
-        await Assert.ThrowsAsync<MongoDBPersistenceException>(() => provider.StoreAsync(messages, UserScope));
+        await Assert.ThrowsAsync<MongoDBUnavailableException>(() => provider.StoreAsync(messages, UserScope));
         Assert.Empty(await AllDocumentsAsync());
         Assert.Equal(2, await provider.StoreAsync(messages, UserScope));
 
@@ -639,7 +639,7 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
 
         if (failFast)
         {
-            await Assert.ThrowsAsync<MongoDBPersistenceException>(
+            await Assert.ThrowsAsync<MongoDBUnavailableException>(
                 async () => await provider.InvokedAsync(invoked, default));
         }
         else
@@ -661,7 +661,7 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
         MongoDBMemoryProvider first = CreateProvider(injector.Collection, scope: UserScope);
         ChatMessage[] messages = [new(ChatRole.User, "lost reply") { MessageId = messageId }];
 
-        await Assert.ThrowsAsync<MongoDBPersistenceException>(() => first.StoreAsync(messages, UserScope));
+        await Assert.ThrowsAsync<MongoDBUnavailableException>(() => first.StoreAsync(messages, UserScope));
         MongoDBMemoryProvider second = CreateProvider(scope: UserScope);
         int stored = await second.StoreAsync(messages, UserScope);
 

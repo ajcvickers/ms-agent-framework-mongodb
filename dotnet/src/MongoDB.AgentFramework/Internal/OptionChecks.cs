@@ -11,6 +11,12 @@ internal static class OptionChecks
             ? throw new MongoDBConfigurationException($"{name} must not be empty.")
             : value!;
 
+    /// <summary>The same check for an argument of a call, which is reported as .NET reports a bad argument.</summary>
+    public static string RequireArgument(string? value, string name) =>
+        value is null ? throw new ArgumentNullException(name)
+        : string.IsNullOrWhiteSpace(value) ? throw new ArgumentException($"{name} must not be empty.", name)
+        : value;
+
     public static void RequirePositive(TimeSpan? value, string name)
     {
         if (value is { } duration && duration <= TimeSpan.Zero)

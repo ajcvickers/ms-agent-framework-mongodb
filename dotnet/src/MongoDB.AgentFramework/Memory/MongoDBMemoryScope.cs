@@ -29,8 +29,7 @@ public sealed class MongoDBMemoryScope
         TenantId = Normalize(tenantId, nameof(tenantId));
         if (ApplicationId is null && AgentId is null && UserId is null)
         {
-            throw new MongoDBConfigurationException(
-                "At least one of applicationId, agentId, or userId is required.");
+            throw new ArgumentException("At least one of applicationId, agentId, or userId is required.");
         }
     }
 
@@ -94,7 +93,7 @@ public sealed class MongoDBMemoryScope
         string? any = AnyUser ? nameof(AnyUser) : AnyAgent ? nameof(AnyAgent) : AnyTenant ? nameof(AnyTenant) : null;
         if (any is not null)
         {
-            throw new MongoDBConfigurationException($"Memories cannot be stored under a scope with {any}: it only searches, lists and deletes.");
+            throw new ArgumentException($"Memories cannot be stored under a scope with {any}: it only searches, lists and deletes.");
         }
     }
 
@@ -148,7 +147,7 @@ public sealed class MongoDBMemoryScope
 
     private static bool OnlyWithout(string? identity, bool any, string name) =>
         any && identity is not null
-            ? throw new MongoDBConfigurationException($"{name} contradicts the one the scope names.")
+            ? throw new ArgumentException($"{name} contradicts the one the scope names.", name)
             : any;
 
     private static string? Normalize(string? value, string name) => NotBlank(value, name)?.Trim();
@@ -162,7 +161,7 @@ public sealed class MongoDBMemoryScope
 
         if (string.IsNullOrWhiteSpace(value))
         {
-            throw new MongoDBConfigurationException($"{name} must not be empty.");
+            throw new ArgumentException($"{name} must not be empty.", name);
         }
 
         return value;

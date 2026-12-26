@@ -26,7 +26,7 @@ public sealed class MongoDBChatHistoryRetryAndVersionTests : HistoryRealServerTe
         // transaction, so nothing is stored.
         var injector = FaultInjector.Over(Collection).FailAfter("InsertManyAsync", 1, Offline());
         MongoDBChatHistoryProvider failing = CreateProvider(injector.Collection);
-        MongoDBPersistenceException failure = await Assert.ThrowsAsync<MongoDBPersistenceException>(
+        MongoDBUnavailableException failure = await Assert.ThrowsAsync<MongoDBUnavailableException>(
             () => failing.SaveMessagesAsync(new("session"), LosslessMessageFixtures.Create()));
         Assert.IsType<MongoConnectionException>(failure.InnerException);
         Assert.Equal(["FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync"], injector.Calls);

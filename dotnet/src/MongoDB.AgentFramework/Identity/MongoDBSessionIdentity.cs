@@ -40,8 +40,5 @@ public sealed record MongoDBSessionIdentity
     internal static string? OptionalText(string? value, string name) =>
         value is null ? null : RequireText(value, name).Trim();
 
-    private static string RequireText(string value, string name) =>
-        string.IsNullOrWhiteSpace(value)
-            ? throw new MongoDBConfigurationException($"{name} must not be empty.")
-            : value;
+    private static string RequireText(string value, string name) => Internal.OptionChecks.RequireArgument(value, name);
 }

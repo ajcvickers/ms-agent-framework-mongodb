@@ -240,7 +240,7 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
             new(ChatRole.Assistant, "b") { MessageId = "b" },
         ];
 
-        MongoDBPersistenceException failure = await Assert.ThrowsAsync<MongoDBPersistenceException>(
+        MongoDBUnavailableException failure = await Assert.ThrowsAsync<MongoDBUnavailableException>(
             () => provider.SaveMessagesAsync(new("session"), firstBatch));
         Assert.IsType<MongoConnectionException>(failure.InnerException);
         Assert.Equal(["FindAsync", "FindOneAndUpdateAsync", "InsertManyAsync"], injector.Calls);
@@ -846,13 +846,13 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
                 });
         MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
-        MongoDBRetrievalException retrieval = await Assert.ThrowsAsync<MongoDBRetrievalException>(
+        MongoDBUnavailableException retrieval = await Assert.ThrowsAsync<MongoDBUnavailableException>(
             () => provider.GetMessagesAsync(new("session")));
         Assert.IsType<MongoConnectionException>(retrieval.InnerException);
 
         // The save's first call is its pre-check read.
-        MongoDBPersistenceException persistence =
-            await Assert.ThrowsAsync<MongoDBPersistenceException>(
+        MongoDBUnavailableException persistence =
+            await Assert.ThrowsAsync<MongoDBUnavailableException>(
                 () => provider.SaveMessagesAsync(
                     new("session"),
                     [new ChatMessage(ChatRole.User, "message") { MessageId = "m" }]));

@@ -111,4 +111,17 @@ internal static class FieldPath
         value = current;
         return true;
     }
+
+    /// <summary>The same check for an argument of a call.</summary>
+    public static string ValidateArgument(string fieldPath, string paramName)
+    {
+        try
+        {
+            return Validate(fieldPath, paramName);
+        }
+        catch (MongoDBConfigurationException exception)
+        {
+            throw new ArgumentException(exception.Message, paramName, exception);
+        }
+    }
 }

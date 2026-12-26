@@ -1,7 +1,7 @@
 namespace MongoDB.AgentFramework;
 
 /// <summary>Raised when embedding generation or validation fails.</summary>
-public sealed class MongoDBEmbeddingException : MongoDBAgentFrameworkException
+internal sealed class MongoDBEmbeddingException : MongoDBAgentFrameworkException
 {
     /// <summary>Initializes an exception with an actionable message.</summary>
     /// <param name="message">The error message.</param>

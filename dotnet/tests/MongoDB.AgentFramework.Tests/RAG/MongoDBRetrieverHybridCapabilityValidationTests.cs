@@ -101,7 +101,7 @@ public sealed class MongoDBRetrieverHybridCapabilityValidationTests : RAGRealSer
     }
 
     [Fact]
-    public async Task ASearchThatLosesItsConnectionWhileListingIndexesIsARetrievalFailure()
+    public async Task ASearchThatLosesItsConnectionWhileListingIndexesIsReportedAsUnavailable()
     {
         // The search runs the same check, but an outage says nothing about what the deployment can do.
         var offline = new MongoConnectionException(
@@ -110,7 +110,7 @@ public sealed class MongoDBRetrieverHybridCapabilityValidationTests : RAGRealSer
         FaultInjector injector = FaultInjector.Over(Collection).FailBefore(List, 1, offline);
         MongoDBRetriever provider = CreateHybridProvider(injector.Collection);
 
-        MongoDBRetrievalException failure = await Assert.ThrowsAsync<MongoDBRetrievalException>(() => provider.SearchAsync("query"));
+        MongoDBUnavailableException failure = await Assert.ThrowsAsync<MongoDBUnavailableException>(() => provider.SearchAsync("query"));
 
         Assert.Same(offline, failure.InnerException);
         Assert.Equal(1, injector.CallCount(BuildInfo));

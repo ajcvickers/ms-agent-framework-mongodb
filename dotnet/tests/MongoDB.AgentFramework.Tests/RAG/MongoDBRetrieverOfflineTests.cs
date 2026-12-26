@@ -47,7 +47,7 @@ public sealed class MongoDBRetrieverOfflineTests
     {
         MongoDBRetriever provider = CreateProvider();
 
-        await Assert.ThrowsAsync<MongoDBConfigurationException>(() => provider.SearchAsync("   "));
+        await Assert.ThrowsAsync<ArgumentException>(() => provider.SearchAsync("   "));
     }
 
     [Fact]
@@ -202,18 +202,18 @@ public sealed class MongoDBRetrieverOfflineTests
     [InlineData(MongoDBSearchMode.VectorEnn)]
     [InlineData(MongoDBSearchMode.FullText)]
     [InlineData(MongoDBSearchMode.HybridRrf)]
-    public async Task AnUnreachableServerIsARetrievalFailureAndTheAgentRunGoesOnWithoutContext(MongoDBSearchMode mode)
+    public async Task AnUnreachableServerIsReportedAsUnavailableAndTheAgentRunGoesOnWithoutContext(MongoDBSearchMode mode)
     {
         MongoDBRetriever provider = CreateProvider(LazyCollection.Create(), mode);
 
-        MongoDBRetrievalException failure = await Assert.ThrowsAsync<MongoDBRetrievalException>(() => provider.SearchAsync("query"));
+        MongoDBUnavailableException failure = await Assert.ThrowsAsync<MongoDBUnavailableException>(() => provider.SearchAsync("query"));
 
         Assert.IsType<TimeoutException>(failure.InnerException);
         await AssertSuppliesNothingAsync(provider);
     }
 
     [Fact]
-    public async Task AConnectionLostDuringTheVersionCheckOfAHybridSearchIsARetrievalFailureToo()
+    public async Task AConnectionLostDuringTheVersionCheckOfAHybridSearchIsReportedAsUnavailableToo()
     {
         var offline = new MongoConnectionException(
             new ConnectionId(new ServerId(new ClusterId(), new DnsEndPoint("localhost", 27017))), "offline");
@@ -222,7 +222,7 @@ public sealed class MongoDBRetrieverOfflineTests
             .FailBefore("Database.RunCommandAsync", 2, offline);
         MongoDBRetriever provider = CreateProvider(injector.Collection, MongoDBSearchMode.HybridRrf);
 
-        MongoDBRetrievalException failure = await Assert.ThrowsAsync<MongoDBRetrievalException>(() => provider.SearchAsync("query"));
+        MongoDBUnavailableException failure = await Assert.ThrowsAsync<MongoDBUnavailableException>(() => provider.SearchAsync("query"));
 
         Assert.Same(offline, failure.InnerException);
         await AssertSuppliesNothingAsync(provider);

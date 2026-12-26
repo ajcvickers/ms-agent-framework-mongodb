@@ -72,8 +72,8 @@ internal sealed class FirstUseIndexCheck
         {
             string message = $"MongoDB {_feature} index check failed.";
             throw write
-                ? new MongoDBPersistenceException(message, exception)
-                : new MongoDBRetrievalException(message, exception);
+                ? DriverFailure.Persistence(message, exception)
+                : DriverFailure.Retrieval(message, exception);
         }
 
         foreach (CreateIndexModel<BsonDocument> index in _required())

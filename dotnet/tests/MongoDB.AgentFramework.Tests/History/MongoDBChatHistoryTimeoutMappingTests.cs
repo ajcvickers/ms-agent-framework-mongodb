@@ -6,14 +6,14 @@ namespace MongoDB.AgentFramework.Tests.History;
 
 /// <summary>
 /// The driver throws a plain <see cref="TimeoutException"/> when it cannot select a server in time; it surfaces as
-/// the same documented exception types as any other driver failure.
+/// the same exception as a lost connection.
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("Category", "integration-history")]
 public sealed class MongoDBChatHistoryTimeoutMappingTests : HistoryRealServerTestBase
 {
     [Fact]
-    public async Task ADriverTimeoutIsReportedAsAPersistenceOrRetrievalFailure()
+    public async Task ADriverTimeoutIsReportedAsUnavailable()
     {
         await PrepareAsync();
         {
@@ -25,7 +25,7 @@ public sealed class MongoDBChatHistoryTimeoutMappingTests : HistoryRealServerTes
         FaultInjector retrieval = TimeoutOnFirstFind();
         {
             MongoDBChatHistoryProvider provider = CreateProvider(retrieval.Collection);
-            MongoDBRetrievalException exception = await Assert.ThrowsAsync<MongoDBRetrievalException>(
+            MongoDBUnavailableException exception = await Assert.ThrowsAsync<MongoDBUnavailableException>(
                 () => provider.GetMessagesAsync(new("session")));
             Assert.IsType<TimeoutException>(exception.InnerException);
         }
@@ -35,7 +35,7 @@ public sealed class MongoDBChatHistoryTimeoutMappingTests : HistoryRealServerTes
         FaultInjector save = TimeoutOnFirstFind();
         {
             MongoDBChatHistoryProvider provider = CreateProvider(save.Collection);
-            MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(
+            MongoDBUnavailableException exception = await Assert.ThrowsAsync<MongoDBUnavailableException>(
                 () => provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "x") { MessageId = "x" }]));
             Assert.IsType<TimeoutException>(exception.InnerException);
         }
@@ -45,7 +45,7 @@ public sealed class MongoDBChatHistoryTimeoutMappingTests : HistoryRealServerTes
         FaultInjector clear = TimeoutOnFirstFind();
         {
             MongoDBChatHistoryProvider provider = CreateProvider(clear.Collection);
-            MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(
+            MongoDBUnavailableException exception = await Assert.ThrowsAsync<MongoDBUnavailableException>(
                 () => provider.ClearMessagesAsync(new("session")));
             Assert.IsType<TimeoutException>(exception.InnerException);
         }
@@ -73,16 +73,16 @@ public sealed class MongoDBChatHistoryTimeoutMappingTests : HistoryRealServerTes
 public sealed class MongoDBChatHistoryIndexCallFailureTests
 {
     [Fact]
-    public async Task ADriverTimeoutWhileProvisioningOrValidatingIndexesIsAPersistenceOrRetrievalFailure()
+    public async Task ADriverTimeoutWhileProvisioningOrValidatingIndexesIsUnavailable()
     {
         var provider = new MongoDBChatHistoryProvider(LazyCollection.Create(), Options());
 
-        MongoDBPersistenceException ensure =
-            await Assert.ThrowsAsync<MongoDBPersistenceException>(() => provider.EnsureIndexesAsync());
+        MongoDBUnavailableException ensure =
+            await Assert.ThrowsAsync<MongoDBUnavailableException>(() => provider.EnsureIndexesAsync());
         Assert.IsType<TimeoutException>(ensure.InnerException);
 
-        MongoDBRetrievalException validate =
-            await Assert.ThrowsAsync<MongoDBRetrievalException>(() => provider.ValidateIndexesAsync());
+        MongoDBUnavailableException validate =
+            await Assert.ThrowsAsync<MongoDBUnavailableException>(() => provider.ValidateIndexesAsync());
         Assert.IsType<TimeoutException>(validate.InnerException);
     }
 

@@ -179,7 +179,7 @@ public sealed class MongoDBAgentFrameworkBuilder
     {
         if (named)
         {
-            OptionChecks.RequireText(name, nameof(name));
+            OptionChecks.RequireArgument(name, nameof(name));
         }
 
         ArgumentNullException.ThrowIfNull(configure);

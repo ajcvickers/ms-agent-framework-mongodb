@@ -103,7 +103,7 @@ public sealed class MongoDBMemoryProviderTelemetryTests : MemoryRealServerTestBa
     }
 
     [Fact]
-    public async Task SearchAsync_WhenDriverThrowsWithSentinelSecret_NeverLeaksSecretAndClassifiesRetrieval()
+    public async Task SearchAsync_WhenDriverThrowsWithSentinelSecret_NeverLeaksSecretAndClassifiesUnavailable()
     {
         await PrepareAsync();
         var injector = FaultInjector.Over(Collection).FailBefore(Aggregate, 1, OfflineException(SentinelSecret));
@@ -112,7 +112,7 @@ public sealed class MongoDBMemoryProviderTelemetryTests : MemoryRealServerTestBa
         using var scope = new TelemetryTestScope();
         MongoDBMemoryProvider provider = CreateLoggingProvider(logger, injector.Collection);
 
-        MongoDBRetrievalException exception = await Assert.ThrowsAsync<MongoDBRetrievalException>(
+        MongoDBUnavailableException exception = await Assert.ThrowsAsync<MongoDBUnavailableException>(
             () => provider.SearchAsync("blue", UserScope));
 
         // The secret is in the exception the caller gets, so the test proves telemetry drops it rather than never
@@ -120,7 +120,7 @@ public sealed class MongoDBMemoryProviderTelemetryTests : MemoryRealServerTestBa
         Assert.Contains(SentinelSecret, exception.InnerException!.Message, StringComparison.Ordinal);
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
         Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("outcome"));
-        Assert.Equal("retrieval", activity.GetTagItem("error_category"));
+        Assert.Equal("unavailable", activity.GetTagItem("error_category"));
         foreach (KeyValuePair<string, string?> tag in activity.TagObjects.Select(
             t => new KeyValuePair<string, string?>(t.Key, t.Value?.ToString())))
         {

@@ -226,12 +226,12 @@ public sealed class MongoDBAgentSessionStoreTelemetryTests : IAsyncLifetime
         using var scope = new TelemetryTestScope();
         MongoDBAgentSessionStore store = CreateStore(logger: logger, collection: injector.Collection);
 
-        await Assert.ThrowsAsync<MongoDBPersistenceException>(
+        await Assert.ThrowsAsync<MongoDBUnavailableException>(
             () => store.CreateAsync(new("session-6"), new TestSession(), new FakeSessionAgent()));
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
         Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("outcome"));
-        Assert.Equal("persistence", activity.GetTagItem("error_category"));
+        Assert.Equal("unavailable", activity.GetTagItem("error_category"));
         foreach (KeyValuePair<string, string?> tag in activity.TagObjects.Select(
             t => new KeyValuePair<string, string?>(t.Key, t.Value?.ToString())))
         {
@@ -281,7 +281,7 @@ public sealed class MongoDBAgentSessionStoreTelemetryTests : IAsyncLifetime
     [InlineData("create")]
     [InlineData("set")]
     [InlineData("delete")]
-    public async Task AWrite_WhenItsFollowUpReadFails_ClassifiesTheFailureAsPersistence(string trigger)
+    public async Task AWrite_WhenItsFollowUpReadFails_ClassifiesTheFailureAsUnavailable(string trigger)
     {
         FollowUpRead write = await SessionStoreFollowUpReads.ArrangeAsync(_db.Collection(CollectionName), trigger);
         FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
@@ -290,7 +290,7 @@ public sealed class MongoDBAgentSessionStoreTelemetryTests : IAsyncLifetime
         using var scope = new TelemetryTestScope();
         MongoDBAgentSessionStore store = CreateStore(collection: injector.Collection);
 
-        await Assert.ThrowsAsync<MongoDBPersistenceException>(() => write.Run(store, CancellationToken.None));
+        await Assert.ThrowsAsync<MongoDBUnavailableException>(() => write.Run(store, CancellationToken.None));
 
         Assert.Equal([write.Write, "FindAsync"], injector.Calls);
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
@@ -298,7 +298,7 @@ public sealed class MongoDBAgentSessionStoreTelemetryTests : IAsyncLifetime
             trigger == "delete" ? MongoDBTelemetryOperation.Delete : MongoDBTelemetryOperation.Persist,
             activity.GetTagItem("operation"));
         Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("outcome"));
-        Assert.Equal("persistence", activity.GetTagItem("error_category"));
+        Assert.Equal("unavailable", activity.GetTagItem("error_category"));
     }
 
     private MongoDBAgentSessionStore CreateStore(

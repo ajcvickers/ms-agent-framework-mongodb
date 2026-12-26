@@ -36,9 +36,9 @@ public static class MongoDBAgentSessionExtensions
         }
         catch (Exception exception) when (
             exception is JsonException or InvalidOperationException or NotSupportedException
-                or MongoDBConfigurationException)
+                or ArgumentException)
         {
-            throw new MongoDBConfigurationException(
+            throw new InvalidOperationException(
                 "The session's stored MongoDB identity cannot be read. Call session.SetMongoDBIdentity(...) to replace it.",
                 exception);
         }
@@ -47,7 +47,7 @@ public static class MongoDBAgentSessionExtensions
     /// <summary>The identity a provider's framework hook needs. Nothing is guessed when it is missing.</summary>
     internal static MongoDBSessionIdentity RequireMongoDBIdentity(this AgentSession? session, string feature) =>
         session?.GetMongoDBIdentity() ??
-        throw new MongoDBConfigurationException(
+        throw new InvalidOperationException(
             $"MongoDB {feature} cannot tell whose conversation this is: the run has no session with an identity. Call " +
             "session.SetMongoDBIdentity(new MongoDBSessionIdentity(sessionId, userId)) before the run, or load the " +
             "session through MongoDBAgentSessionStore.");

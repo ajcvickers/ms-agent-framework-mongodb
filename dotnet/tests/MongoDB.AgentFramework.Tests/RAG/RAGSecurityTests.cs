@@ -226,7 +226,7 @@ public sealed class RAGSecurityTests
     [InlineData("trailingDot.")]
     public void MongoDBSearchFilter_rejects_invalid_or_operator_injecting_field_paths(string fieldPath)
     {
-        Assert.Throws<MongoDBConfigurationException>(() => MongoDBSearchFilter.Equal(fieldPath, "value"));
+        Assert.Throws<ArgumentException>(() => MongoDBSearchFilter.Equal(fieldPath, "value"));
     }
 
     [Theory]
@@ -298,7 +298,7 @@ public sealed class RAGSecurityTests
     public void MembershipFilter_is_rejected_above_its_maximum_value_count()
     {
         object[] tooMany = [.. Enumerable.Range(0, MongoDBSearchFilter.MaxMembershipValues + 1).Select(i => (object)i)];
-        Assert.Throws<MongoDBConfigurationException>(() => MongoDBSearchFilter.In("field", tooMany));
+        Assert.Throws<ArgumentException>(() => MongoDBSearchFilter.In("field", tooMany));
     }
 
     [Fact]
@@ -309,14 +309,14 @@ public sealed class RAGSecurityTests
             .. Enumerable.Range(0, MongoDBSearchFilter.MaxLogicalOperands + 1)
                 .Select(i => MongoDBSearchFilter.Equal("field", i)),
         ];
-        Assert.Throws<MongoDBConfigurationException>(() => MongoDBSearchFilter.And(tooMany));
+        Assert.Throws<ArgumentException>(() => MongoDBSearchFilter.And(tooMany));
     }
 
     [Fact]
     public void LogicalFilter_nesting_is_rejected_above_its_maximum_depth()
     {
         MongoDBSearchFilter current = MongoDBSearchFilter.Equal("field", 1);
-        Assert.Throws<MongoDBConfigurationException>(() =>
+        Assert.Throws<ArgumentException>(() =>
         {
             for (int depth = 0; depth <= MongoDBSearchFilter.MaxNestingDepth + 1; depth++)
             {

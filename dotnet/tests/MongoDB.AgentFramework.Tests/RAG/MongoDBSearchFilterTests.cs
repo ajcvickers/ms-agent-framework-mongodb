@@ -7,21 +7,21 @@ public sealed class MongoDBSearchFilterTests
     [Fact]
     public void EqualRejectsEmptyFieldPath()
     {
-        Assert.Throws<MongoDBConfigurationException>(
+        Assert.Throws<ArgumentException>(
             () => MongoDBSearchFilter.Equal(string.Empty, "value"));
     }
 
     [Fact]
     public void EqualRejectsFieldPathStartingWithDollar()
     {
-        Assert.Throws<MongoDBConfigurationException>(
+        Assert.Throws<ArgumentException>(
             () => MongoDBSearchFilter.Equal("$tenant_id", "value"));
     }
 
     [Fact]
     public void EqualRejectsReservedScoreAlias()
     {
-        Assert.Throws<MongoDBConfigurationException>(
+        Assert.Throws<ArgumentException>(
             () => MongoDBSearchFilter.Equal("_ragScore", "value"));
     }
 
@@ -29,14 +29,14 @@ public sealed class MongoDBSearchFilterTests
     [InlineData(null)]
     public void EqualRejectsNullValue(object? value)
     {
-        Assert.Throws<MongoDBConfigurationException>(
+        Assert.Throws<ArgumentException>(
             () => MongoDBSearchFilter.Equal("tenant_id", value!));
     }
 
     [Fact]
     public void EqualRejectsUnsupportedValueType()
     {
-        Assert.Throws<MongoDBConfigurationException>(
+        Assert.Throws<ArgumentException>(
             () => MongoDBSearchFilter.Equal("tenant_id", new object()));
     }
 
@@ -57,7 +57,7 @@ public sealed class MongoDBSearchFilterTests
     [Fact]
     public void InRejectsEmptyValueList()
     {
-        Assert.Throws<MongoDBConfigurationException>(
+        Assert.Throws<ArgumentException>(
             () => MongoDBSearchFilter.In("tenant_id", []));
     }
 
@@ -66,7 +66,7 @@ public sealed class MongoDBSearchFilterTests
     {
         object[] values = [.. Enumerable.Range(0, MongoDBSearchFilter.MaxMembershipValues + 1).Select(static i => (object)i)];
 
-        Assert.Throws<MongoDBConfigurationException>(
+        Assert.Throws<ArgumentException>(
             () => MongoDBSearchFilter.In("tenant_id", values));
     }
 
@@ -89,7 +89,7 @@ public sealed class MongoDBSearchFilterTests
     [Fact]
     public void NumericRangeRequiresAtLeastOneBound()
     {
-        Assert.Throws<MongoDBConfigurationException>(
+        Assert.Throws<ArgumentException>(
             () => MongoDBSearchFilter.Range("score", (double?)null, (double?)null));
     }
 
@@ -104,7 +104,7 @@ public sealed class MongoDBSearchFilterTests
     [Fact]
     public void DateRangeRequiresAtLeastOneBound()
     {
-        Assert.Throws<MongoDBConfigurationException>(
+        Assert.Throws<ArgumentException>(
             () => MongoDBSearchFilter.Range("created", (DateTimeOffset?)null, (DateTimeOffset?)null));
     }
 
@@ -121,7 +121,7 @@ public sealed class MongoDBSearchFilterTests
         // Not reachable through either public Range overload (each always produces same-category bounds by
         // construction); exercised through the internal constructor directly, consistent with this class's
         // documented "eagerly validated, always fully translatable" invariant.
-        MongoDBConfigurationException exception = Assert.Throws<MongoDBConfigurationException>(
+        ArgumentException exception = Assert.Throws<ArgumentException>(
             () => new MongoDBSearchFilter.RangeFilter(
                 "mixed",
                 new BsonDouble(1.0),
@@ -135,14 +135,14 @@ public sealed class MongoDBSearchFilterTests
     [Fact]
     public void AndRequiresAtLeastTwoOperands()
     {
-        Assert.Throws<MongoDBConfigurationException>(
+        Assert.Throws<ArgumentException>(
             () => MongoDBSearchFilter.And(MongoDBSearchFilter.Equal("tenant_id", "a")));
     }
 
     [Fact]
     public void OrRequiresAtLeastTwoOperands()
     {
-        Assert.Throws<MongoDBConfigurationException>(
+        Assert.Throws<ArgumentException>(
             () => MongoDBSearchFilter.Or(MongoDBSearchFilter.Equal("tenant_id", "a")));
     }
 
@@ -153,7 +153,7 @@ public sealed class MongoDBSearchFilterTests
             .Range(0, MongoDBSearchFilter.MaxLogicalOperands + 1)
             .Select(static i => MongoDBSearchFilter.Equal($"field{i}", i))];
 
-        Assert.Throws<MongoDBConfigurationException>(
+        Assert.Throws<ArgumentException>(
             () => MongoDBSearchFilter.And(operands));
     }
 
@@ -165,7 +165,7 @@ public sealed class MongoDBSearchFilterTests
             MongoDBSearchFilter.Equal("b", 2));
 
         // Depth starts at 1 for the leaf-combining filter above; keep wrapping until the bound is exceeded.
-        Assert.Throws<MongoDBConfigurationException>(() =>
+        Assert.Throws<ArgumentException>(() =>
         {
             for (int depth = 0; depth < MongoDBSearchFilter.MaxNestingDepth + 2; depth++)
             {

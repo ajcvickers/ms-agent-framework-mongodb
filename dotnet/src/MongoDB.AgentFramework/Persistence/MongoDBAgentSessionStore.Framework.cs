@@ -226,7 +226,7 @@ public sealed partial class MongoDBAgentSessionStore : AgentSessionStore
         {
             stored = session.GetMongoDBIdentity();
         }
-        catch (MongoDBConfigurationException)
+        catch (InvalidOperationException)
         {
             return caller;
         }

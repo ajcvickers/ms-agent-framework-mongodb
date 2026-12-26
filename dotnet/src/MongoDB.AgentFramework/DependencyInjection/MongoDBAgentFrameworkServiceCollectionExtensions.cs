@@ -18,7 +18,7 @@ public static class MongoDBAgentFrameworkServiceCollectionExtensions
         this IServiceCollection services, string databaseName)
     {
         ArgumentNullException.ThrowIfNull(services);
-        OptionChecks.RequireText(databaseName, nameof(databaseName));
+        OptionChecks.RequireArgument(databaseName, nameof(databaseName));
         return services.AddMongoDBAgentFramework(
             provider => provider.GetRequiredService<IMongoClient>().GetDatabase(databaseName));
     }

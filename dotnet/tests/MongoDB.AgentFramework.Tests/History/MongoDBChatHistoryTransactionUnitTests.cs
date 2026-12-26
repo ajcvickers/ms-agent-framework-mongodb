@@ -147,7 +147,7 @@ public sealed class MongoDBChatHistoryTransactionUnitTests : HistoryRealServerTe
             .FailBefore("InsertManyAsync", 1, Offline());
         MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
-        MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(
+        MongoDBUnavailableException exception = await Assert.ThrowsAsync<MongoDBUnavailableException>(
             () => provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "x")]));
 
         Assert.IsType<MongoConnectionException>(exception.InnerException);

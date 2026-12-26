@@ -125,7 +125,7 @@ public sealed class MongoDBChatHistoryProviderTelemetryTests : HistoryRealServer
     }
 
     [Fact]
-    public async Task SaveMessagesAsync_WhenDriverThrowsWithSentinelSecret_NeverLeaksSecretAndClassifiesPersistence()
+    public async Task SaveMessagesAsync_WhenDriverThrowsWithSentinelSecret_NeverLeaksSecretAndClassifiesUnavailable()
     {
         await PrepareAsync();
         // The counter runs on the real server; the insert, inside the transaction, fails with the
@@ -137,7 +137,7 @@ public sealed class MongoDBChatHistoryProviderTelemetryTests : HistoryRealServer
         using var scope = new TelemetryTestScope();
         MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection, logger);
 
-        MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(
+        MongoDBUnavailableException exception = await Assert.ThrowsAsync<MongoDBUnavailableException>(
             () => provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "hello")]));
 
         // The secret is in the exception the caller gets, so the test proves telemetry drops it rather than never
@@ -146,7 +146,7 @@ public sealed class MongoDBChatHistoryProviderTelemetryTests : HistoryRealServer
         Assert.Equal(["FindOneAndUpdateAsync", "InsertManyAsync"], injector.Calls);
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
         Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("outcome"));
-        Assert.Equal("persistence", activity.GetTagItem("error_category"));
+        Assert.Equal("unavailable", activity.GetTagItem("error_category"));
         foreach (KeyValuePair<string, string?> tag in activity.TagObjects.Select(
             t => new KeyValuePair<string, string?>(t.Key, t.Value?.ToString())))
         {

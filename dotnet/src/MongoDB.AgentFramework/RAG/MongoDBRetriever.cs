@@ -261,7 +261,7 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
     private Exception MapCreateException(MongoException exception) =>
         MongoDBSearchIndexes.IsUnauthorized(exception)
             ? new MongoDBIndexPrivilegeException("Not authorized to create Search/Vector Search indexes.", exception)
-            : new MongoDBPersistenceException("MongoDB RAG index creation failed.", exception);
+            : DriverFailure.Persistence("MongoDB RAG index creation failed.", exception);
 
     private Exception MapListException(MongoException exception) =>
         MongoDBSearchIndexes.IsUnauthorized(exception)
@@ -679,7 +679,7 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
     /// <summary>
     /// Reports a deployment that can't be reached as a retrieval failure wherever in the search it shows. A failed server
     /// selection is a <see cref="TimeoutException"/>, not a <see cref="MongoException"/>, and the capability checks that
-    /// run before a Hybrid or reranking search report a <see cref="MongoDBConnectionException"/>.
+    /// run before a Hybrid or reranking search report a <see cref="MongoDBUnavailableException"/>.
     /// </summary>
     private async Task<IReadOnlyList<MongoDBSearchResult>> SearchOrReportOutageAsync(
         string query,
@@ -689,11 +689,11 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
         {
             return await SearchCoreAsync(query, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is TimeoutException or MongoDBConnectionException)
+        catch (Exception exception) when (exception is TimeoutException or MongoDBUnavailableException)
         {
-            throw new MongoDBRetrievalException(
+            throw DriverFailure.Retrieval(
                 "MongoDB RAG retrieval failed.",
-                exception is MongoDBConnectionException { InnerException: { } cause } ? cause : exception);
+                exception is MongoDBUnavailableException { InnerException: { } cause } ? cause : exception);
         }
     }
 
@@ -701,7 +701,7 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
         string query,
         CancellationToken cancellationToken)
     {
-        string validQuery = OptionChecks.RequireText(query, nameof(query));
+        string validQuery = OptionChecks.RequireArgument(query, nameof(query));
         RequireSupportedMode();
 
         // Unlike the analogous FullText ValidateSearchIndexAsync seam (which a caller must invoke explicitly),
@@ -786,7 +786,7 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
         }
         catch (MongoException exception)
         {
-            throw new MongoDBRetrievalException("MongoDB RAG retrieval failed.", exception);
+            throw DriverFailure.Retrieval("MongoDB RAG retrieval failed.", exception);
         }
 
         if (firstUnreadable is not null)

@@ -211,26 +211,7 @@ MongoDB.AgentFramework.MongoDBConcurrencyException.MongoDBConcurrencyException(s
 MongoDB.AgentFramework.MongoDBConfigurationException
 MongoDB.AgentFramework.MongoDBConfigurationException.MongoDBConfigurationException(string! message) -> void
 MongoDB.AgentFramework.MongoDBConfigurationException.MongoDBConfigurationException(string! message, System.Exception! innerException) -> void
-MongoDB.AgentFramework.MongoDBConnectionException
-MongoDB.AgentFramework.MongoDBConnectionException.MongoDBConnectionException(string! message) -> void
-MongoDB.AgentFramework.MongoDBConnectionException.MongoDBConnectionException(string! message, System.Exception! innerException) -> void
-MongoDB.AgentFramework.MongoDBEmbeddingException
-MongoDB.AgentFramework.MongoDBEmbeddingException.MongoDBEmbeddingException(string! message) -> void
-MongoDB.AgentFramework.MongoDBEmbeddingException.MongoDBEmbeddingException(string! message, System.Exception! innerException) -> void
 MongoDB.AgentFramework.MongoDBIndexException
-MongoDB.AgentFramework.MongoDBIndexException.MongoDBIndexException(string! message) -> void
-MongoDB.AgentFramework.MongoDBIndexException.MongoDBIndexException(string! message, System.Exception! innerException) -> void
-MongoDB.AgentFramework.MongoDBIndexFailedException
-MongoDB.AgentFramework.MongoDBIndexFailedException.MongoDBIndexFailedException(string! message) -> void
-MongoDB.AgentFramework.MongoDBIndexMismatchException
-MongoDB.AgentFramework.MongoDBIndexMismatchException.MongoDBIndexMismatchException(string! message) -> void
-MongoDB.AgentFramework.MongoDBIndexMissingException
-MongoDB.AgentFramework.MongoDBIndexMissingException.MongoDBIndexMissingException(string! message) -> void
-MongoDB.AgentFramework.MongoDBIndexNotReadyException
-MongoDB.AgentFramework.MongoDBIndexNotReadyException.MongoDBIndexNotReadyException(string! message) -> void
-MongoDB.AgentFramework.MongoDBIndexPrivilegeException
-MongoDB.AgentFramework.MongoDBIndexPrivilegeException.MongoDBIndexPrivilegeException(string! message) -> void
-MongoDB.AgentFramework.MongoDBIndexPrivilegeException.MongoDBIndexPrivilegeException(string! message, System.Exception! innerException) -> void
 MongoDB.AgentFramework.MongoDBIndexSetup
 static MongoDB.AgentFramework.MongoDBIndexSetup.EnsureIndexesAsync(System.Collections.Generic.IEnumerable<MongoDB.AgentFramework.IMongoDBIndexSetup!>! components, MongoDB.AgentFramework.MongoDBIndexSetupOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 static MongoDB.AgentFramework.MongoDBIndexSetup.ValidateIndexesAsync(System.Collections.Generic.IEnumerable<MongoDB.AgentFramework.IMongoDBIndexSetup!>! components, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
@@ -251,9 +232,6 @@ override MongoDB.AgentFramework.MongoDBIndexSetupProgress.ToString() -> string!
 MongoDB.AgentFramework.MongoDBAgentFrameworkException
 MongoDB.AgentFramework.MongoDBAgentFrameworkException.MongoDBAgentFrameworkException(string! message) -> void
 MongoDB.AgentFramework.MongoDBAgentFrameworkException.MongoDBAgentFrameworkException(string! message, System.Exception! innerException) -> void
-MongoDB.AgentFramework.MongoDBMappingException
-MongoDB.AgentFramework.MongoDBMappingException.MongoDBMappingException(string! message) -> void
-MongoDB.AgentFramework.MongoDBMappingException.MongoDBMappingException(string! message, System.Exception! innerException) -> void
 MongoDB.AgentFramework.MongoDBMemoryMetadata
 MongoDB.AgentFramework.MongoDBMemoryMetadata.<Clone>$() -> MongoDB.AgentFramework.MongoDBMemoryMetadata!
 MongoDB.AgentFramework.MongoDBMemoryMetadata.AgentId.get -> string?
@@ -389,9 +367,6 @@ MongoDB.AgentFramework.MongoDBMemorySearchResult.SessionId.init -> void
 override MongoDB.AgentFramework.MongoDBMemorySearchResult.ToString() -> string!
 static MongoDB.AgentFramework.MongoDBMemorySearchResult.operator !=(MongoDB.AgentFramework.MongoDBMemorySearchResult? left, MongoDB.AgentFramework.MongoDBMemorySearchResult? right) -> bool
 static MongoDB.AgentFramework.MongoDBMemorySearchResult.operator ==(MongoDB.AgentFramework.MongoDBMemorySearchResult? left, MongoDB.AgentFramework.MongoDBMemorySearchResult? right) -> bool
-MongoDB.AgentFramework.MongoDBPersistenceException
-MongoDB.AgentFramework.MongoDBPersistenceException.MongoDBPersistenceException(string! message) -> void
-MongoDB.AgentFramework.MongoDBPersistenceException.MongoDBPersistenceException(string! message, System.Exception! innerException) -> void
 MongoDB.AgentFramework.MongoDBSearchFilter
 static MongoDB.AgentFramework.MongoDBSearchFilter.And(params MongoDB.AgentFramework.MongoDBSearchFilter![]! operands) -> MongoDB.AgentFramework.MongoDBSearchFilter!
 static MongoDB.AgentFramework.MongoDBSearchFilter.Equal(string! fieldPath, object! value) -> MongoDB.AgentFramework.MongoDBSearchFilter!
@@ -481,9 +456,6 @@ MongoDB.AgentFramework.MongoDBSearchResult.Text.get -> string!
 override MongoDB.AgentFramework.MongoDBSearchResult.ToString() -> string!
 static MongoDB.AgentFramework.MongoDBSearchResult.operator !=(MongoDB.AgentFramework.MongoDBSearchResult? left, MongoDB.AgentFramework.MongoDBSearchResult? right) -> bool
 static MongoDB.AgentFramework.MongoDBSearchResult.operator ==(MongoDB.AgentFramework.MongoDBSearchResult? left, MongoDB.AgentFramework.MongoDBSearchResult? right) -> bool
-MongoDB.AgentFramework.MongoDBRetrievalException
-MongoDB.AgentFramework.MongoDBRetrievalException.MongoDBRetrievalException(string! message) -> void
-MongoDB.AgentFramework.MongoDBRetrievalException.MongoDBRetrievalException(string! message, System.Exception! innerException) -> void
 MongoDB.AgentFramework.MongoDBSearchMode
 MongoDB.AgentFramework.MongoDBSearchMode.FullText = 2 -> MongoDB.AgentFramework.MongoDBSearchMode
 MongoDB.AgentFramework.MongoDBSearchMode.HybridRrf = 3 -> MongoDB.AgentFramework.MongoDBSearchMode
@@ -501,8 +473,6 @@ override MongoDB.AgentFramework.MongoDBSessionIdentity.ToString() -> string!
 MongoDB.AgentFramework.MongoDBSessionIdentity.UserId.get -> string?
 static MongoDB.AgentFramework.MongoDBSessionIdentity.operator !=(MongoDB.AgentFramework.MongoDBSessionIdentity? left, MongoDB.AgentFramework.MongoDBSessionIdentity? right) -> bool
 static MongoDB.AgentFramework.MongoDBSessionIdentity.operator ==(MongoDB.AgentFramework.MongoDBSessionIdentity? left, MongoDB.AgentFramework.MongoDBSessionIdentity? right) -> bool
-MongoDB.AgentFramework.MongoDBTimeoutException
-MongoDB.AgentFramework.MongoDBTimeoutException.MongoDBTimeoutException(string! message, System.Exception! innerException) -> void
 MongoDB.AgentFramework.MongoDBVectorSimilarity
 MongoDB.AgentFramework.MongoDBVectorSimilarity.Cosine = 0 -> MongoDB.AgentFramework.MongoDBVectorSimilarity
 MongoDB.AgentFramework.MongoDBVectorSimilarity.DotProduct = 1 -> MongoDB.AgentFramework.MongoDBVectorSimilarity
@@ -527,3 +497,18 @@ MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder.Services.get -> Microsoft.Ex
 MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder.ValidateIndexesOnStartup() -> MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder!
 static Microsoft.Extensions.DependencyInjection.MongoDBAgentFrameworkServiceCollectionExtensions.AddMongoDBAgentFramework(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Func<System.IServiceProvider!, MongoDB.Driver.IMongoDatabase!>! database) -> MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder!
 static Microsoft.Extensions.DependencyInjection.MongoDBAgentFrameworkServiceCollectionExtensions.AddMongoDBAgentFramework(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! databaseName) -> MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder!
+MongoDB.AgentFramework.MongoDBUnavailableException
+MongoDB.AgentFramework.MongoDBUnavailableException.MongoDBUnavailableException(string! message) -> void
+MongoDB.AgentFramework.MongoDBUnavailableException.MongoDBUnavailableException(string! message, System.Exception! innerException) -> void
+MongoDB.AgentFramework.MongoDBIndexErrorReason
+MongoDB.AgentFramework.MongoDBIndexErrorReason.Failed = 3 -> MongoDB.AgentFramework.MongoDBIndexErrorReason
+MongoDB.AgentFramework.MongoDBIndexErrorReason.Mismatch = 1 -> MongoDB.AgentFramework.MongoDBIndexErrorReason
+MongoDB.AgentFramework.MongoDBIndexErrorReason.Missing = 0 -> MongoDB.AgentFramework.MongoDBIndexErrorReason
+MongoDB.AgentFramework.MongoDBIndexErrorReason.NotReady = 2 -> MongoDB.AgentFramework.MongoDBIndexErrorReason
+MongoDB.AgentFramework.MongoDBIndexErrorReason.Privilege = 4 -> MongoDB.AgentFramework.MongoDBIndexErrorReason
+MongoDB.AgentFramework.MongoDBIndexException.MongoDBIndexException(MongoDB.AgentFramework.MongoDBIndexErrorReason reason, string! message) -> void
+MongoDB.AgentFramework.MongoDBIndexException.MongoDBIndexException(MongoDB.AgentFramework.MongoDBIndexErrorReason reason, string! message, System.Exception! innerException) -> void
+MongoDB.AgentFramework.MongoDBIndexException.Reason.get -> MongoDB.AgentFramework.MongoDBIndexErrorReason
+override MongoDB.AgentFramework.MongoDBUnavailableException.IsTransient.get -> bool
+override MongoDB.AgentFramework.MongoDBIndexException.IsTransient.get -> bool
+virtual MongoDB.AgentFramework.MongoDBAgentFrameworkException.IsTransient.get -> bool

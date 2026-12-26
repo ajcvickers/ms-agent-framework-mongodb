@@ -46,14 +46,14 @@ public sealed class MongoDBMemoryConfigurationTests
     [Fact]
     public void ScopeRequiresDurableIdentity()
     {
-        Assert.Throws<MongoDBConfigurationException>(
+        Assert.Throws<ArgumentException>(
             () => new MongoDBMemoryScope());
-        Assert.Throws<MongoDBConfigurationException>(
+        Assert.Throws<ArgumentException>(
             () => new MongoDBMemoryScope(userId: " "));
         // Everyone's memories in a tenant are not one durable identity.
-        Assert.Throws<MongoDBConfigurationException>(
+        Assert.Throws<ArgumentException>(
             () => new MongoDBMemoryScope(tenantId: "tenant"));
-        Assert.Throws<MongoDBConfigurationException>(
+        Assert.Throws<ArgumentException>(
             () => new MongoDBMemoryScope(userId: "user", tenantId: " "));
     }
 

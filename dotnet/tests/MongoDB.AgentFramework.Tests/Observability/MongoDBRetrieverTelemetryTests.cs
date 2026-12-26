@@ -121,7 +121,7 @@ public sealed class MongoDBRetrieverTelemetryTests : RAGRealServerTestBase
     [Fact(Timeout = 30_000)]
     [Trait("Category", "Integration")]
     [Trait("Category", "integration-rag")]
-    public async Task SearchAsync_WhenDriverThrowsWithSentinelSecret_NeverLeaksSecretAndClassifiesRetrieval()
+    public async Task SearchAsync_WhenDriverThrowsWithSentinelSecret_NeverLeaksSecretAndClassifiesUnavailable()
     {
         var injector = FaultInjector.Over(Collection).FailBefore(Aggregate, 1, OfflineException(SentinelSecret));
         var logger = new RecordingLogger<MongoDBRetriever>();
@@ -129,7 +129,7 @@ public sealed class MongoDBRetrieverTelemetryTests : RAGRealServerTestBase
         using var scope = new TelemetryTestScope();
         MongoDBRetriever provider = CreateProvider(collection: injector.Collection, logger: logger);
 
-        MongoDBRetrievalException exception = await Assert.ThrowsAsync<MongoDBRetrievalException>(
+        MongoDBUnavailableException exception = await Assert.ThrowsAsync<MongoDBUnavailableException>(
             () => provider.SearchAsync("query"));
 
         // The secret is in the exception the caller gets, so the test proves telemetry drops it rather than never
@@ -138,7 +138,7 @@ public sealed class MongoDBRetrieverTelemetryTests : RAGRealServerTestBase
         Assert.Equal(1, injector.CallCount(Aggregate));
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
         Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("outcome"));
-        Assert.Equal("retrieval", activity.GetTagItem("error_category"));
+        Assert.Equal("unavailable", activity.GetTagItem("error_category"));
         foreach (KeyValuePair<string, string?> tag in activity.TagObjects.Select(
             t => new KeyValuePair<string, string?>(t.Key, t.Value?.ToString())))
         {

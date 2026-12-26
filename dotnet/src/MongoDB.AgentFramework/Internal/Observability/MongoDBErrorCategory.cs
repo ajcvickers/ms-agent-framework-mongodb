@@ -24,6 +24,7 @@ internal static class MongoDBErrorCategory
     public const string Retrieval = "retrieval";
     public const string Persistence = "persistence";
     public const string Timeout = "timeout";
+    public const string Unavailable = "unavailable";
     public const string Concurrency = "concurrency";
     public const string Unknown = "unknown";
 
@@ -45,6 +46,7 @@ internal static class MongoDBErrorCategory
         MongoDBRetrievalException => Retrieval,
         MongoDBPersistenceException => Persistence,
         MongoDBTimeoutException => Timeout,
+        MongoDBUnavailableException => Unavailable,
         MongoDBConcurrencyException => Concurrency,
         MongoDBConfigurationException => Configuration,
         ArgumentException => Configuration,

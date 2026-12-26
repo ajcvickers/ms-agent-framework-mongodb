@@ -26,7 +26,7 @@ public sealed class MongoDBMemoryScopeTests
 
         static void AssertRejected(string property, Func<MongoDBMemoryScope> create) =>
             Assert.Contains(
-                property, Assert.Throws<MongoDBConfigurationException>(create).Message, StringComparison.Ordinal);
+                property, Assert.Throws<ArgumentException>(create).Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -58,10 +58,10 @@ public sealed class MongoDBMemoryScopeTests
         var provider = new MongoDBMemoryProvider(
             injector.Collection, embeddings, new MongoDBMemoryProviderOptions { ApplicationId = "app" });
 
-        MongoDBConfigurationException direct = await Assert.ThrowsAsync<MongoDBConfigurationException>(
+        ArgumentException direct = await Assert.ThrowsAsync<ArgumentException>(
             () => provider.StoreAsync([new ChatMessage(ChatRole.User, "blue")], scope));
-        MongoDBConfigurationException state =
-            Assert.Throws<MongoDBConfigurationException>(() => new MongoDBMemoryProvider.State(scope));
+        ArgumentException state =
+            Assert.Throws<ArgumentException>(() => new MongoDBMemoryProvider.State(scope));
 
         Assert.Contains(property, direct.Message, StringComparison.Ordinal);
         Assert.Contains(property, state.Message, StringComparison.Ordinal);

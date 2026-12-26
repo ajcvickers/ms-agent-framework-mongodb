@@ -48,7 +48,7 @@ public sealed class MongoDBRetrieverSearchFaultTests : RAGRealServerTestBase
         injector.FailBefore(Aggregate, 1, failure);
         MongoDBRetriever provider = CreateProvider(Options(), collection: injector.Collection);
 
-        MongoDBRetrievalException exception = await Assert.ThrowsAsync<MongoDBRetrievalException>(
+        MongoDBUnavailableException exception = await Assert.ThrowsAsync<MongoDBUnavailableException>(
             () => provider.SearchAsync("query"));
 
         Assert.Same(failure, exception.InnerException);

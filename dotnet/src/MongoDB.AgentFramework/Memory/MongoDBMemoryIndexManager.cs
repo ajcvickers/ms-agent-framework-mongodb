@@ -357,13 +357,13 @@ internal sealed class MongoDBMemoryIndexManager
         MongoDBSearchIndexes.IsUnauthorized(exception)
             ? new MongoDBIndexPrivilegeException(
                 $"Not authorized to inspect Vector Search index '{Definition.IndexName}'.", exception)
-            : new MongoDBRetrievalException("MongoDB Memory index inspection failed.", exception);
+            : DriverFailure.Retrieval("MongoDB Memory index inspection failed.", exception);
 
     private Exception MapCreateException(MongoException exception) =>
         MongoDBSearchIndexes.IsUnauthorized(exception)
             ? new MongoDBIndexPrivilegeException(
                 $"Not authorized to create Vector Search index '{Definition.IndexName}'.", exception)
-            : new MongoDBPersistenceException("MongoDB Memory index creation failed.", exception);
+            : DriverFailure.Persistence("MongoDB Memory index creation failed.", exception);
 
     private Exception MapAlreadyExistsException(Exception? raceException) =>
         raceException is null
@@ -379,11 +379,11 @@ internal sealed class MongoDBMemoryIndexManager
         MongoDBSearchIndexes.IsUnauthorized(exception)
             ? new MongoDBIndexPrivilegeException(
                 $"Not authorized to update Vector Search index '{Definition.IndexName}'.", exception)
-            : new MongoDBPersistenceException("MongoDB Memory index update failed.", exception);
+            : DriverFailure.Persistence("MongoDB Memory index update failed.", exception);
 
     private Exception MapDropException(MongoException exception) =>
         MongoDBSearchIndexes.IsUnauthorized(exception)
             ? new MongoDBIndexPrivilegeException(
                 $"Not authorized to drop Vector Search index '{Definition.IndexName}'.", exception)
-            : new MongoDBPersistenceException("MongoDB Memory index drop failed.", exception);
+            : DriverFailure.Persistence("MongoDB Memory index drop failed.", exception);
 }

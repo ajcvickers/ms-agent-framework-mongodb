@@ -790,7 +790,7 @@ internal sealed class MongoDBRetrieverIndexManager
         MongoDBSearchIndexes.IsUnauthorized(exception)
             ? new MongoDBIndexPrivilegeException(
                 $"Not authorized to {operation} index '{indexName}'.", exception)
-            : new MongoDBPersistenceException($"MongoDB RAG index {operation} failed for '{indexName}'.", exception);
+            : DriverFailure.Persistence($"MongoDB RAG index {operation} failed for '{indexName}'.", exception);
 
     private static Exception MapAlreadyExistsException(string indexName, Exception? raceException) =>
         raceException is null

@@ -197,8 +197,8 @@ public sealed class RegistrationRealServerTests : IAsyncLifetime
     {
         MongoDBAgentFrameworkBuilder framework = Services().AddMongoDBAgentFramework(Db.Name);
 
-        Assert.Throws<MongoDBConfigurationException>(() => framework.AddRetriever(" ", Help));
-        Assert.Throws<MongoDBConfigurationException>(() => Services().AddMongoDBAgentFramework(" "));
+        Assert.Throws<ArgumentException>(() => framework.AddRetriever(" ", Help));
+        Assert.Throws<ArgumentException>(() => Services().AddMongoDBAgentFramework(" "));
     }
 
     private static void Identify(MongoDBChatHistoryProviderOptions options)

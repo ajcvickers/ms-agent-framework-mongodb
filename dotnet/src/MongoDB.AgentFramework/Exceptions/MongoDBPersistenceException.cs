@@ -1,7 +1,7 @@
 namespace MongoDB.AgentFramework;
 
 /// <summary>Raised when a MongoDB persistence operation fails.</summary>
-public sealed class MongoDBPersistenceException : MongoDBAgentFrameworkException
+internal sealed class MongoDBPersistenceException : MongoDBAgentFrameworkException
 {
     /// <summary>Initializes an exception with an actionable message.</summary>
     /// <param name="message">The error message.</param>

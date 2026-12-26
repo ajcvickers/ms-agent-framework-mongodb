@@ -23,8 +23,8 @@ public sealed class MongoDBAgentSessionStoreValidationTests
     [Fact]
     public async Task ListAsyncRejectsOutOfRangeLimit()
     {
-        await Assert.ThrowsAsync<MongoDBConfigurationException>(() => _store.ListAsync(null, limit: 0));
-        await Assert.ThrowsAsync<MongoDBConfigurationException>(() => _store.ListAsync(null, limit: 10_001));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => _store.ListAsync(null, limit: 0));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => _store.ListAsync(null, limit: 10_001));
     }
 
     [Theory]
@@ -33,10 +33,10 @@ public sealed class MongoDBAgentSessionStoreValidationTests
     public async Task ListAsyncRejectsABlankUserOrTenant(string blank)
     {
         // A blank value is a mistake, not "no user": it must not list the sessions stored without one.
-        MongoDBConfigurationException user =
-            await Assert.ThrowsAsync<MongoDBConfigurationException>(() => _store.ListAsync(blank));
-        MongoDBConfigurationException tenant =
-            await Assert.ThrowsAsync<MongoDBConfigurationException>(() => _store.ListAsync("user", blank));
+        ArgumentException user =
+            await Assert.ThrowsAsync<ArgumentException>(() => _store.ListAsync(blank));
+        ArgumentException tenant =
+            await Assert.ThrowsAsync<ArgumentException>(() => _store.ListAsync("user", blank));
 
         Assert.Contains("userId", user.Message, StringComparison.Ordinal);
         Assert.Contains("tenantId", tenant.Message, StringComparison.Ordinal);
@@ -50,7 +50,7 @@ public sealed class MongoDBAgentSessionStoreValidationTests
     [InlineData("MTr/")] // "1:" and an id that is not UTF-8.
     public async Task ListAsyncRejectsATokenItDidNotReturn(string token)
     {
-        MongoDBConfigurationException exception = await Assert.ThrowsAsync<MongoDBConfigurationException>(() =>
+        ArgumentException exception = await Assert.ThrowsAsync<ArgumentException>(() =>
             _store.ListAsync("user", continuationToken: token));
 
         Assert.Contains("continuationToken", exception.Message, StringComparison.Ordinal);
@@ -84,7 +84,7 @@ public sealed class MongoDBAgentSessionStoreValidationTests
     [Fact]
     public async Task InvalidExpectedVersionTokenIsRejected()
     {
-        await Assert.ThrowsAsync<MongoDBConfigurationException>(() =>
+        await Assert.ThrowsAsync<ArgumentException>(() =>
             _store.SetAsync(new("session-16"), new TestSession(), new FakeSessionAgent(), expectedVersion: "not-a-number"));
     }
 

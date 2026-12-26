@@ -30,7 +30,7 @@ internal static class RegularIndexes
         }
         catch (Exception exception) when (exception is MongoException or TimeoutException)
         {
-            throw new MongoDBPersistenceException($"MongoDB {feature} index provisioning failed.", exception);
+            throw DriverFailure.Persistence($"MongoDB {feature} index provisioning failed.", exception);
         }
     }
 
@@ -58,7 +58,7 @@ internal static class RegularIndexes
         }
         catch (Exception exception) when (exception is MongoException or TimeoutException)
         {
-            throw new MongoDBRetrievalException($"MongoDB {feature} index validation failed.", exception);
+            throw DriverFailure.Retrieval($"MongoDB {feature} index validation failed.", exception);
         }
 
         foreach (CreateIndexModel<BsonDocument> definition in definitions)

@@ -57,7 +57,7 @@ public sealed record MongoDBSearchResult
     {
         if (string.IsNullOrWhiteSpace(id))
         {
-            throw new MongoDBConfigurationException("id must not be empty.");
+            throw new ArgumentException("id must not be empty.");
         }
 
         ArgumentNullException.ThrowIfNull(text);

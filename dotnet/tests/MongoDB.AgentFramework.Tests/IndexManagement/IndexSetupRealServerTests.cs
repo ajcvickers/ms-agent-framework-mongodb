@@ -34,7 +34,10 @@ public sealed class IndexSetupRealServerTests : IAsyncLifetime
         CancellationToken token = TestContext.Current.CancellationToken;
         IMongoDBIndexSetup component = Create(store);
 
-        await Assert.ThrowsAsync<MongoDBIndexMissingException>(() => component.ValidateIndexesAsync(token));
+        MongoDBIndexException missing =
+            await Assert.ThrowsAnyAsync<MongoDBIndexException>(() => component.ValidateIndexesAsync(token));
+        Assert.Equal(MongoDBIndexErrorReason.Missing, missing.Reason);
+        Assert.False(missing.IsTransient);
         await component.EnsureIndexesAsync(cancellationToken: token);
         await component.EnsureIndexesAsync(cancellationToken: token);
         await component.ValidateIndexesAsync(token);
@@ -145,7 +148,7 @@ public sealed class IndexSetupRealServerTests : IAsyncLifetime
         var injector = FaultInjector.Over(Db.Collection("memories"))
             .FailBefore("SearchIndexes.ListAsync", 1, ServiceStarting());
 
-        MongoDBConnectionException failure = await Assert.ThrowsAsync<MongoDBConnectionException>(
+        MongoDBUnavailableException failure = await Assert.ThrowsAsync<MongoDBUnavailableException>(
             () => Memory(injector.Collection).EnsureIndexesAsync(
                 new MongoDBIndexSetupOptions { WaitUntilReady = false }, TestContext.Current.CancellationToken));
 

@@ -8,7 +8,7 @@ internal static class RAGFilterValues
     {
         if (value is null)
         {
-            throw new MongoDBConfigurationException($"{paramName} must not contain a null value.");
+            throw new ArgumentException($"{paramName} must not contain a null value.");
         }
 
         return value switch
@@ -22,7 +22,7 @@ internal static class RAGFilterValues
             DateTime dateTime => new BsonDateTime(dateTime.ToUniversalTime()),
             DateTimeOffset dateTimeOffset => new BsonDateTime(dateTimeOffset.UtcDateTime),
             ObjectId objectId => new BsonObjectId(objectId),
-            _ => throw new MongoDBConfigurationException(
+            _ => throw new ArgumentException(
                 $"{paramName} type '{value.GetType().Name}' is not a supported filter value type."),
         };
     }

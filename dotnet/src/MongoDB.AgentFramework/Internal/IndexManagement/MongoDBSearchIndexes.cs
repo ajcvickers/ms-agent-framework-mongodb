@@ -13,7 +13,7 @@ namespace MongoDB.AgentFramework.Internal.IndexManagement;
 /// type for a given failure (for example Memory wraps index-inspection failures as
 /// <see cref="MongoDBRetrievalException"/>, while RAG wraps the same failure as <see cref="MongoDBCapabilityException"/>
 /// because an unsupported <c>$listSearchIndexes</c> is itself a deployment capability gap for RAG). A
-/// connection failure is the exception: it is a <see cref="MongoDBConnectionException"/> everywhere.
+/// connection failure is the exception: it is a <see cref="MongoDBUnavailableException"/> everywhere.
 /// </summary>
 internal static class MongoDBSearchIndexes
 {
@@ -371,7 +371,7 @@ internal static class MongoDBSearchIndexes
             "Error connecting to Search Index Management service", StringComparison.OrdinalIgnoreCase) == true;
 
     /// <summary>The exception for a failure <see cref="IsConnectionFailure"/> recognises.</summary>
-    public static MongoDBConnectionException ConnectionFailure(Exception exception) =>
+    public static MongoDBUnavailableException ConnectionFailure(Exception exception) =>
         new(
             IsSearchServiceStarting(exception)
                 ? "The deployment's search service is not reachable yet; see the inner exception."

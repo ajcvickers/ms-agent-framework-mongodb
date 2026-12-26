@@ -117,14 +117,14 @@ public sealed class MongoDBChatHistoryBatchedClearBranchTests : HistoryRealServe
     }
 
     [Fact(Timeout = 60_000)]
-    public async Task ADriverTimeoutOnSaveIsAPersistenceFailureAndStoresNothing()
+    public async Task ADriverTimeoutOnSaveIsReportedAsUnavailableAndStoresNothing()
     {
         await PrepareAsync();
         var timeout = new TimeoutException("server selection");
         var injector = FaultInjector.Over(Collection).FailBefore("InsertManyAsync", 1, timeout);
         MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
 
-        MongoDBPersistenceException failure = await Assert.ThrowsAsync<MongoDBPersistenceException>(
+        MongoDBUnavailableException failure = await Assert.ThrowsAsync<MongoDBUnavailableException>(
             () => provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "same")]));
 
         Assert.Same(timeout, failure.InnerException);

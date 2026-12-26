@@ -7,7 +7,7 @@ public sealed class MongoDBSearchResultTests
     [Fact]
     public void RejectsEmptyId()
     {
-        Assert.Throws<MongoDBConfigurationException>(
+        Assert.Throws<ArgumentException>(
             () => new MongoDBSearchResult(string.Empty, "chunk text", 0.9));
     }
 

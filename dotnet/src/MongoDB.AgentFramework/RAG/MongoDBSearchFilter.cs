@@ -23,7 +23,7 @@ public abstract class MongoDBSearchFilter
     {
         if (depth > MaxNestingDepth)
         {
-            throw new MongoDBConfigurationException(
+            throw new ArgumentException(
                 $"Filter nesting depth must not exceed {MaxNestingDepth}.");
         }
 
@@ -98,7 +98,7 @@ public abstract class MongoDBSearchFilter
         internal EqualityFilter(string fieldPath, object value, bool negate)
             : base(1)
         {
-            FieldPath = Internal.FieldPath.Validate(fieldPath, nameof(fieldPath));
+            FieldPath = Internal.FieldPath.ValidateArgument(fieldPath, nameof(fieldPath));
             Value = RAGFilterValues.ToBsonValue(value, nameof(value));
             Negate = negate;
         }
@@ -115,17 +115,17 @@ public abstract class MongoDBSearchFilter
         internal MembershipFilter(string fieldPath, IEnumerable<object> values, bool negate)
             : base(1)
         {
-            FieldPath = Internal.FieldPath.Validate(fieldPath, nameof(fieldPath));
+            FieldPath = Internal.FieldPath.ValidateArgument(fieldPath, nameof(fieldPath));
             ArgumentNullException.ThrowIfNull(values);
             BsonValue[] materialized = [.. values.Select(value => RAGFilterValues.ToBsonValue(value, nameof(values)))];
             if (materialized.Length == 0)
             {
-                throw new MongoDBConfigurationException("values must contain at least one entry.");
+                throw new ArgumentException("values must contain at least one entry.");
             }
 
             if (materialized.Length > MaxMembershipValues)
             {
-                throw new MongoDBConfigurationException(
+                throw new ArgumentException(
                     $"values must not exceed {MaxMembershipValues} entries.");
             }
 
@@ -150,17 +150,17 @@ public abstract class MongoDBSearchFilter
             bool maximumInclusive)
             : base(1)
         {
-            FieldPath = Internal.FieldPath.Validate(fieldPath, nameof(fieldPath));
+            FieldPath = Internal.FieldPath.ValidateArgument(fieldPath, nameof(fieldPath));
             if (minimum is null && maximum is null)
             {
-                throw new MongoDBConfigurationException(
+                throw new ArgumentException(
                     "A range filter requires a minimum, a maximum, or both.");
             }
 
             if (minimum is not null && maximum is not null &&
                 BsonValueCategories.Of(minimum) != BsonValueCategories.Of(maximum))
             {
-                throw new MongoDBConfigurationException(
+                throw new ArgumentException(
                     "A range filter's minimum and maximum must be the same value category (for example both " +
                     "numeric or both date); mixed-category bounds are not supported.");
             }
@@ -215,12 +215,12 @@ public abstract class MongoDBSearchFilter
 
             if (copy.Length < 2)
             {
-                throw new MongoDBConfigurationException("A logical filter requires at least two operands.");
+                throw new ArgumentException("A logical filter requires at least two operands.");
             }
 
             if (copy.Length > MaxLogicalOperands)
             {
-                throw new MongoDBConfigurationException(
+                throw new ArgumentException(
                     $"A logical filter must not exceed {MaxLogicalOperands} operands.");
             }
 

@@ -277,7 +277,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
         MongoDBCheckpointPage firstPage = await storeA.ListCheckpointsAsync("session-8", limit: 1);
         Assert.NotNull(firstPage.ContinuationToken);
 
-        await Assert.ThrowsAsync<MongoDBConfigurationException>(() =>
+        await Assert.ThrowsAsync<ArgumentException>(() =>
             storeB.ListCheckpointsAsync("session-8", limit: 1, firstPage.ContinuationToken));
     }
 
@@ -871,13 +871,13 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     // is pinned below, with the exact wrapper type.
 
     [Fact]
-    public async Task ADriverTimeoutInTheSavesPreCheckReadIsAPersistenceFailureAndWritesNothing()
+    public async Task ADriverTimeoutInTheSavesPreCheckReadIsReportedAsUnavailableAndWritesNothing()
     {
         var timeout = new TimeoutException("server selection");
         FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
             .FailBefore("FindAsync", 1, timeout);
 
-        MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(() =>
+        MongoDBUnavailableException exception = await Assert.ThrowsAsync<MongoDBUnavailableException>(() =>
             CreateStore(collection: injector.Collection)
                 .SaveCheckpointAsync("session-x", "cp-1", JsonSerializer.SerializeToElement("value")));
 
@@ -887,13 +887,13 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ADriverTimeoutInTheSavesTransactionIsAPersistenceFailureAndWritesNothing()
+    public async Task ADriverTimeoutInTheSavesTransactionIsReportedAsUnavailableAndWritesNothing()
     {
         var timeout = new TimeoutException("server selection");
         FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
             .FailBefore("InsertOneAsync", 1, timeout);
 
-        MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(() =>
+        MongoDBUnavailableException exception = await Assert.ThrowsAsync<MongoDBUnavailableException>(() =>
             CreateStore(collection: injector.Collection)
                 .SaveCheckpointAsync("session-x", "cp-1", JsonSerializer.SerializeToElement("value")));
 
@@ -904,14 +904,14 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ADriverTimeoutOnDeleteIsAPersistenceFailureAndLeavesTheCheckpoint()
+    public async Task ADriverTimeoutOnDeleteIsReportedAsUnavailableAndLeavesTheCheckpoint()
     {
         await CreateStore().SaveCheckpointAsync("session-x", "cp-1", JsonSerializer.SerializeToElement("value"));
         var timeout = new TimeoutException("server selection");
         FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
             .FailBefore("DeleteOneAsync", 1, timeout);
 
-        MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(() =>
+        MongoDBUnavailableException exception = await Assert.ThrowsAsync<MongoDBUnavailableException>(() =>
             CreateStore(collection: injector.Collection).DeleteCheckpointAsync("session-x", "cp-1"));
 
         Assert.Same(timeout, exception.InnerException);
@@ -925,7 +925,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     [InlineData("list", 1)]
     [InlineData("index", 1)] // RetrieveIndexAsync's upper-bound lookup
     [InlineData("index", 2)] // its first page
-    public async Task ADriverTimeoutOnAReadIsARetrievalFailure(string read, int failingFind)
+    public async Task ADriverTimeoutOnAReadIsReportedAsUnavailable(string read, int failingFind)
     {
         await CreateStore().SaveCheckpointAsync("session-x", "cp-1", JsonSerializer.SerializeToElement("value"));
         var timeout = new TimeoutException("server selection");
@@ -933,7 +933,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
             .FailBefore("FindAsync", failingFind, timeout);
         var store = CreateStore(collection: injector.Collection);
 
-        MongoDBRetrievalException exception = await Assert.ThrowsAsync<MongoDBRetrievalException>(() => read switch
+        MongoDBUnavailableException exception = await Assert.ThrowsAsync<MongoDBUnavailableException>(() => read switch
         {
             "load" => (Task)store.LoadCheckpointAsync("session-x", "cp-1"),
             "latest" => store.GetLatestCheckpointAsync("session-x"),
@@ -946,18 +946,18 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ADriverTimeoutWhileProvisioningOrValidatingIndexesIsAPersistenceOrRetrievalFailure()
+    public async Task ADriverTimeoutWhileProvisioningOrValidatingIndexesIsUnavailable()
     {
         // The index calls go through the collection's index manager, which FaultInjector doesn't wrap; a real client
         // with no server behind it gets the driver's own server-selection TimeoutException instead.
         var store = CreateStore(collection: LazyCollection.Create());
 
-        MongoDBPersistenceException ensure =
-            await Assert.ThrowsAsync<MongoDBPersistenceException>(() => store.EnsureIndexesAsync());
+        MongoDBUnavailableException ensure =
+            await Assert.ThrowsAsync<MongoDBUnavailableException>(() => store.EnsureIndexesAsync());
         Assert.IsType<TimeoutException>(ensure.InnerException);
 
-        MongoDBRetrievalException validate =
-            await Assert.ThrowsAsync<MongoDBRetrievalException>(() => store.ValidateIndexesAsync());
+        MongoDBUnavailableException validate =
+            await Assert.ThrowsAsync<MongoDBUnavailableException>(() => store.ValidateIndexesAsync());
         Assert.IsType<TimeoutException>(validate.InnerException);
     }
 
@@ -1286,7 +1286,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
         Assert.NotNull(firstPage.ContinuationToken);
 
         // Accepted, it would page session B from session A's position.
-        await Assert.ThrowsAsync<MongoDBConfigurationException>(() =>
+        await Assert.ThrowsAsync<ArgumentException>(() =>
             store.ListCheckpointsAsync("session-token-b", limit: 1, firstPage.ContinuationToken));
     }
 
@@ -1299,7 +1299,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
         var store = CreateStore();
         await store.SaveCheckpointAsync("session-malformed", "cp-1", JsonSerializer.SerializeToElement("value"));
 
-        await Assert.ThrowsAsync<MongoDBConfigurationException>(() =>
+        await Assert.ThrowsAsync<ArgumentException>(() =>
             store.ListCheckpointsAsync("session-malformed", limit: 10, token));
     }
 
@@ -1315,7 +1315,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
 
         string token = (await store.ListCheckpointsAsync("session-extra-part", limit: 1)).ContinuationToken!;
 
-        await Assert.ThrowsAsync<MongoDBConfigurationException>(() =>
+        await Assert.ThrowsAsync<ArgumentException>(() =>
             store.ListCheckpointsAsync("session-extra-part", limit: 1, token + ".extra"));
     }
 
@@ -1342,7 +1342,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
             bytes = [.. bytes, 0];
         }
 
-        await Assert.ThrowsAsync<MongoDBConfigurationException>(() =>
+        await Assert.ThrowsAsync<ArgumentException>(() =>
             store.ListCheckpointsAsync("session-format", limit: 1, TokenFrom(bytes)));
     }
 
@@ -1352,7 +1352,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
         var store = CreateStore();
         await store.SaveCheckpointAsync("session-malformed", "cp-1", JsonSerializer.SerializeToElement("value"));
 
-        MongoDBConfigurationException exception = await Assert.ThrowsAsync<MongoDBConfigurationException>(() =>
+        ArgumentException exception = await Assert.ThrowsAsync<ArgumentException>(() =>
             store.ListCheckpointsAsync("session-malformed", limit: 10, "!!!!.!!!!"));
 
         Assert.IsType<FormatException>(exception.InnerException);
@@ -1371,7 +1371,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
         string token = (await store.ListCheckpointsAsync("session-truncated", limit: 1)).ContinuationToken!;
 
         // Still valid base64url.
-        await Assert.ThrowsAsync<MongoDBConfigurationException>(() =>
+        await Assert.ThrowsAsync<ArgumentException>(() =>
             store.ListCheckpointsAsync("session-truncated", limit: 1, token[..^4]));
     }
 

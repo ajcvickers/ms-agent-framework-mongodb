@@ -339,7 +339,7 @@ public sealed class MongoDBSearchIndexesTests
 
         foreach (Func<Task> call in calls)
         {
-            MongoDBConnectionException failure = await Assert.ThrowsAsync<MongoDBConnectionException>(call);
+            MongoDBUnavailableException failure = await Assert.ThrowsAsync<MongoDBUnavailableException>(call);
             Assert.Same(outage, failure.InnerException);
         }
     }

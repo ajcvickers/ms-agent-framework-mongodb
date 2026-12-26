@@ -144,7 +144,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
                 }
                 catch (Exception exception) when (exception is MongoException or TimeoutException)
                 {
-                    throw new MongoDBRetrievalException(
+                    throw DriverFailure.Retrieval(
                         "MongoDB History retrieval failed.",
                         exception);
                 }
@@ -239,7 +239,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
         }
         catch (Exception exception) when (exception is MongoException or TimeoutException)
         {
-            throw new MongoDBPersistenceException(
+            throw DriverFailure.Persistence(
                 "MongoDB History persistence failed.",
                 exception);
         }
@@ -381,7 +381,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
                 }
                 catch (Exception exception) when (exception is MongoException or TimeoutException)
                 {
-                    throw new MongoDBPersistenceException(
+                    throw DriverFailure.Persistence(
                         "MongoDB History persistence failed.",
                         exception);
                 }
@@ -741,7 +741,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
                 // have removed them). Any other duplicate, or one that survives the retry, is reported as a conflict.
                 if (counterRepaired || !IsSequenceIndexDuplicate(duplicate))
                 {
-                    throw new MongoDBPersistenceException(
+                    throw DriverFailure.Persistence(
                         "A duplicate key error was not caused by a concurrent save of these messages (" +
                         (IsSequenceIndexDuplicate(duplicate)
                             ? "stored messages sit at or above the sequence counter and raising the counter did not help"
