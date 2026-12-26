@@ -1735,3 +1735,7 @@ with `FakeTimeProvider`. Choices, made with the user:
 
 - `MongoDBMemoryIndexManager`, `MongoDBRAGIndexManager`, the two index definitions, `MongoDBIndexInfo`, `MongoDBIndexComparison`, `MongoDBIndexStatus` and `MongoDBIndexAlreadyExistsException` (only the create-only methods threw it). `IMongoDBIndexSetup` is the public way to set up and validate. The managers are now used only by tests.
 - Samples, the support app and the package smoke test use `IMongoDBIndexSetup`. Samples that drop the index they made use the driver. `MemoryAndRAG` now sets up its own Memory collection, and `MemoryQuickstart` sets up before it stores: both would have failed at their first call (L-117).
+
+### L-120 · 2026-12-26 · fix · A rejected `$rerank` in hybrid search is no longer reported as `$rankFusion`
+
+- Found by running the `RAGReranking` sample. With reranking on, the server's "unrecognized stage" code (40324) matched the `$rankFusion` case first, whichever stage it named. A rejection that names `rerank` is now the reranking error. Older than this branch.

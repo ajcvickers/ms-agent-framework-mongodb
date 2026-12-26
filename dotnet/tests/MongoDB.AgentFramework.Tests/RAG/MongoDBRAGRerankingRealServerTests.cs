@@ -107,6 +107,34 @@ public sealed class MongoDBRAGRerankingRealServerTests : RAGRealServerTestBase
     [Fact(Timeout = 90_000)]
     [Trait("Category", "integration-rag-hybrid")]
     [FreshDatabase("It creates and waits for vector and search indexes.")]
+    public async Task AHybridRerankRejectionBlamesRerankNotRankFusion()
+    {
+        TestServerVersion version = await TestServerVersion.GetAsync();
+        if (version.Major < 9)
+        {
+            return; // the version gate answers first, as the vector test above asserts
+        }
+
+        await SeedAsync(Chunk("chunk-1"));
+        await ProvisionAsync(vector: true, search: true);
+        MongoDBRAGProvider provider = CreateProvider(new MongoDBRAGProviderOptions
+        {
+            SearchMode = MongoDBSearchMode.HybridRrf,
+            EnableReranking = true,
+            MandatoryFilter = MongoDBRAGFilter.Equal("tenant_id", "tenant-a"),
+        });
+
+        // Atlas Local has no $rerank, and says so with the code it uses for any stage it does not know.
+        MongoDBCapabilityException exception = await Assert.ThrowsAsync<MongoDBCapabilityException>(
+            () => provider.SearchAsync("blue widgets"));
+
+        Assert.Contains("$rerank aggregation stage", exception.Message);
+        Assert.DoesNotContain("rankFusion", exception.Message);
+    }
+
+    [Fact(Timeout = 90_000)]
+    [Trait("Category", "integration-rag-hybrid")]
+    [FreshDatabase("It creates and waits for vector and search indexes.")]
     public async Task HybridRerankingAppendsRerankAfterRetrievalAndNarrowsToTopK()
     {
         IReadOnlyList<BsonDocument>? stages = await HybridRerankStagesAsync(new MongoDBRAGProviderOptions
