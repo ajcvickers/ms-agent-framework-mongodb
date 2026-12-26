@@ -113,8 +113,8 @@ public sealed class FirstUseIndexCheckRealServerTests : IAsyncLifetime
             "store" => () => memory.StoreAsync(Messages, Scope, Token),
             "search" => () => memory.SearchAsync("hello", Scope, cancellationToken: Token),
             "delete" => () => memory.DeleteByIdAsync("id", Scope, Token),
-            "clear session" => () => memory.ClearSessionAsync("conversation", Scope, Token),
-            "clear user" => () => memory.ClearUserAsync(Scope, Token),
+            "clear session" => () => memory.ClearAsync(Scope.WithSession("conversation"), Token),
+            "clear user" => () => memory.ClearAsync(Scope, Token),
             _ => () => memory.ListAsync(Scope, cancellationToken: Token),
         });
     }
@@ -130,7 +130,7 @@ public sealed class FirstUseIndexCheckRealServerTests : IAsyncLifetime
 
         await Assert.ThrowsAsync<ArgumentNullException>(() => memory.StoreAsync(null!, Scope, Token));
         await Assert.ThrowsAsync<ArgumentException>(
-            () => memory.ListAsync(Scope, cursor: " ", cancellationToken: Token));
+            () => memory.ListAsync(Scope, continuationToken: " ", cancellationToken: Token));
         await Assert.ThrowsAsync<ArgumentException>(
             () => checkpoints.SaveCheckpointAsync("run", " ", element, cancellationToken: Token));
     }

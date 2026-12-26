@@ -87,8 +87,8 @@ finally
 {
     if (!command.KeepMemory)
     {
-        cleaned = await memoryProvider.ClearSessionAsync(settings.MemorySessionId, retrievalScope)
-            + await memoryProvider.ClearSessionAsync(earlierSessionId, retrievalScope);
+        cleaned = await memoryProvider.ClearAsync(retrievalScope.WithSession(settings.MemorySessionId))
+            + await memoryProvider.ClearAsync(retrievalScope.WithSession(earlierSessionId));
         Console.WriteLine($"Cleared {cleaned} memory record(s) from sessions '{settings.MemorySessionId}' and '{earlierSessionId}'.");
     }
 }

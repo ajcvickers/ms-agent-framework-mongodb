@@ -24,4 +24,4 @@ public sealed record MongoDBMemoryMetadata(
 /// <summary>A bounded keyset-paginated metadata page.</summary>
 public sealed record MongoDBMemoryMetadataPage(
     IReadOnlyList<MongoDBMemoryMetadata> Items,
-    string? NextCursor);
+    string? ContinuationToken);

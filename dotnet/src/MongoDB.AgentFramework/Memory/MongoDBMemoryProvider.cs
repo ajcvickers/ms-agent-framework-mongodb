@@ -422,7 +422,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IMongoDBIndexSetu
             {
                 throw otherVersion is not null
                     ? StoredVersion.Unsupported(
-                        otherVersion, SchemaVersion, "A stored memory", "Delete it with DeleteByIdAsync or ClearUserAsync.")
+                        otherVersion, SchemaVersion, "A stored memory", "Delete it with DeleteByIdAsync or ClearAsync.")
                     : new MongoDBMappingException("Memory result requires a supported role and text content.");
             }
 
@@ -527,44 +527,35 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IMongoDBIndexSetu
                 ScopeFilter(scope)),
             cancellationToken);
 
-    /// <summary>Clears one session inside the mandatory authorization scope.</summary>
-    public Task<long> ClearSessionAsync(
-        string sessionId,
-        MongoDBMemoryScope scope,
-        CancellationToken cancellationToken = default) =>
-        DeleteAsync(
-            ScopeFilter(scope.WithSession(
-                OptionChecks.RequireArgument(sessionId, nameof(sessionId)))),
-            cancellationToken);
-
     /// <summary>
-    /// Clears a user while retaining its application or agent authorization boundary. A scope without an agent leaves the
-    /// memories that single agents keep: to delete everything about the user, set <see cref="MongoDBMemoryScope.AnyAgent"/>.
+    /// Deletes what the scope reaches. A scope with a session clears that session alone. Without one it must name a user
+    /// and an application or agent. A scope without an agent leaves the memories that single agents keep: to delete
+    /// everything about a user, set <see cref="MongoDBMemoryScope.AnyAgent"/>.
     /// </summary>
-    public Task<long> ClearUserAsync(
+    public Task<long> ClearAsync(
         MongoDBMemoryScope scope,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(scope);
-        if (scope.UserId is null || (scope.ApplicationId is null && scope.AgentId is null))
+        if (scope.SessionId is null && (scope.UserId is null || (scope.ApplicationId is null && scope.AgentId is null)))
         {
             throw new ArgumentException(
-                "ClearUserAsync requires userId and applicationId or agentId.");
+                "ClearAsync requires a sessionId, or a userId and an applicationId or agentId.", nameof(scope));
         }
 
-        return DeleteAsync(ScopeFilter(scope.WithSession(null)), cancellationToken);
+        return DeleteAsync(ScopeFilter(scope), cancellationToken);
     }
 
     /// <summary>Lists bounded, content-free metadata using keyset pagination.</summary>
     public Task<MongoDBMemoryMetadataPage> ListAsync(
         MongoDBMemoryScope scope,
-        int pageSize = 50,
-        string? cursor = null,
+        int limit = 50,
+        string? continuationToken = null,
         CancellationToken cancellationToken = default)
     {
-        if (pageSize is < 1 or > 100)
+        if (limit is < 1 or > 100)
         {
-            throw new ArgumentOutOfRangeException(nameof(pageSize), "pageSize must be between 1 and 100.");
+            throw new ArgumentOutOfRangeException(nameof(limit), "limit must be between 1 and 100.");
         }
 
         return MongoDBTelemetry.TrackAsync(
@@ -572,7 +563,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IMongoDBIndexSetu
             MongoDBTelemetryFeature.Memory,
             MongoDBTelemetryOperation.List,
             mode: null,
-            () => ListInnerAsync(scope, pageSize, cursor, cancellationToken),
+            () => ListInnerAsync(scope, limit, continuationToken, cancellationToken),
             static page => new MongoDBTelemetryResult(
                 page.Items.Count > 0 ? MongoDBTelemetryOutcome.Success : MongoDBTelemetryOutcome.Empty,
                 page.Items.Count,
@@ -582,16 +573,16 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IMongoDBIndexSetu
 
     private async Task<MongoDBMemoryMetadataPage> ListInnerAsync(
         MongoDBMemoryScope scope,
-        int pageSize,
-        string? cursor,
+        int limit,
+        string? continuationToken,
         CancellationToken cancellationToken)
     {
         FilterDefinition<BsonDocument> filter = ScopeFilter(scope);
-        if (cursor is not null)
+        if (continuationToken is not null)
         {
             filter &= Builders<BsonDocument>.Filter.Gt(
                 "_id",
-                OptionChecks.RequireArgument(cursor, nameof(cursor)));
+                OptionChecks.RequireArgument(continuationToken, nameof(continuationToken)));
         }
 
         await _indexCheck.RequireAsync(write: false, cancellationToken).ConfigureAwait(false);
@@ -603,10 +594,10 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IMongoDBIndexSetu
                     .Include("tenant_id").Include("application_id").Include("agent_id").Include("user_id")
                     .Include("session_id").Include("expires_at"))
                 .Sort(Builders<BsonDocument>.Sort.Ascending("_id"))
-                .Limit(pageSize + 1)
+                .Limit(limit + 1)
                 .ToListAsync(cancellationToken).ConfigureAwait(false);
-            bool hasMore = documents.Count > pageSize;
-            List<MongoDBMemoryMetadata> items = documents.Take(pageSize).Select(MapMetadata).ToList();
+            bool hasMore = documents.Count > limit;
+            List<MongoDBMemoryMetadata> items = documents.Take(limit).Select(MapMetadata).ToList();
             return new(items, hasMore ? items[^1].MemoryId : null);
         }
         catch (OperationCanceledException)

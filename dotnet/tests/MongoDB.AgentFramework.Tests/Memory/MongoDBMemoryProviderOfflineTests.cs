@@ -252,11 +252,11 @@ public sealed class MongoDBMemoryProviderOfflineTests
     [InlineData(0)]
     [InlineData(-1)]
     [InlineData(101)]
-    public async Task ListRejectsAPageSizeOutsideOneToOneHundred(int pageSize)
+    public async Task ListRejectsALimitOutsideOneToOneHundred(int limit)
     {
         (MongoDBMemoryProvider provider, FaultInjector injector, _) = Create();
 
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => provider.ListAsync(Scope, pageSize));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => provider.ListAsync(Scope, limit));
 
         Assert.Empty(injector.Calls);
     }
@@ -264,12 +264,12 @@ public sealed class MongoDBMemoryProviderOfflineTests
     [Theory]
     [InlineData(1)]
     [InlineData(100)]
-    public async Task ListAcceptsTheLowestAndHighestPageSize(int pageSize)
+    public async Task ListAcceptsTheLowestAndHighestLimit(int limit)
     {
         (MongoDBMemoryProvider provider, FaultInjector injector, _) =
             Create(rules: rules => rules.FailBefore(Find, 1, Offline()));
 
-        await Assert.ThrowsAsync<MongoDBUnavailableException>(() => provider.ListAsync(Scope, pageSize));
+        await Assert.ThrowsAsync<MongoDBUnavailableException>(() => provider.ListAsync(Scope, limit));
 
         Assert.Equal(1, injector.CallCount(Find));
     }
@@ -277,11 +277,11 @@ public sealed class MongoDBMemoryProviderOfflineTests
     [Theory]
     [InlineData("")]
     [InlineData("   ")]
-    public async Task ListRejectsABlankCursorBeforeTheServerIsCalled(string cursor)
+    public async Task ListRejectsABlankContinuationTokenBeforeTheServerIsCalled(string continuationToken)
     {
         (MongoDBMemoryProvider provider, FaultInjector injector, _) = Create();
 
-        await Assert.ThrowsAsync<ArgumentException>(() => provider.ListAsync(Scope, cursor: cursor));
+        await Assert.ThrowsAsync<ArgumentException>(() => provider.ListAsync(Scope, continuationToken: continuationToken));
 
         Assert.Empty(injector.Calls);
     }
@@ -310,12 +310,11 @@ public sealed class MongoDBMemoryProviderOfflineTests
     [Theory]
     [InlineData("")]
     [InlineData("  ")]
-    public async Task DeleteByIdAndClearSessionRejectABlankIdBeforeTheServerIsCalled(string id)
+    public async Task DeleteByIdRejectsABlankIdBeforeTheServerIsCalled(string id)
     {
         (MongoDBMemoryProvider provider, FaultInjector injector, _) = Create();
 
         await Assert.ThrowsAsync<ArgumentException>(async () => await provider.DeleteByIdAsync(id, Scope));
-        await Assert.ThrowsAsync<ArgumentException>(async () => await provider.ClearSessionAsync(id, Scope));
 
         Assert.Empty(injector.Calls);
     }
@@ -324,12 +323,12 @@ public sealed class MongoDBMemoryProviderOfflineTests
     [InlineData(null, null, "user")]
     [InlineData("app", null, null)]
     [InlineData(null, "agent", null)]
-    public async Task ClearUserNeedsAUserAndAnApplicationOrAnAgent(string? application, string? agent, string? user)
+    public async Task ClearingBeyondOneSessionNeedsAUserAndAnApplicationOrAnAgent(string? application, string? agent, string? user)
     {
         (MongoDBMemoryProvider provider, FaultInjector injector, _) = Create();
         var scope = new MongoDBMemoryScope(application, agent, user);
 
-        await Assert.ThrowsAsync<ArgumentException>(() => provider.ClearUserAsync(scope));
+        await Assert.ThrowsAsync<ArgumentException>(() => provider.ClearAsync(scope));
 
         Assert.Empty(injector.Calls);
     }
@@ -337,13 +336,13 @@ public sealed class MongoDBMemoryProviderOfflineTests
     [Theory]
     [InlineData("app", null)]
     [InlineData(null, "agent")]
-    public async Task ClearUserAcceptsAUserWithEitherAnApplicationOrAnAgent(string? application, string? agent)
+    public async Task ClearAcceptsAUserWithEitherAnApplicationOrAnAgent(string? application, string? agent)
     {
         (MongoDBMemoryProvider provider, FaultInjector injector, _) =
             Create(rules: rules => rules.FailBefore(DeleteMany, 1, Offline()));
 
         await Assert.ThrowsAsync<MongoDBUnavailableException>(
-            () => provider.ClearUserAsync(new MongoDBMemoryScope(application, agent, "user")));
+            () => provider.ClearAsync(new MongoDBMemoryScope(application, agent, "user")));
 
         Assert.Equal(1, injector.CallCount(DeleteMany));
     }
@@ -355,7 +354,7 @@ public sealed class MongoDBMemoryProviderOfflineTests
         (MongoDBMemoryProvider provider, _, _) = Create(rules: rules => rules.FailBefore(DeleteMany, 1, failure));
 
         MongoDBUnavailableException exception =
-            await Assert.ThrowsAsync<MongoDBUnavailableException>(() => provider.ClearSessionAsync("s1", Scope));
+            await Assert.ThrowsAsync<MongoDBUnavailableException>(() => provider.ClearAsync(Scope.WithSession("s1")));
 
         Assert.Same(failure, exception.InnerException);
     }
@@ -366,7 +365,7 @@ public sealed class MongoDBMemoryProviderOfflineTests
         (MongoDBMemoryProvider provider, _, _) =
             Create(rules: rules => rules.FailBefore(DeleteMany, 1, new OperationCanceledException()));
 
-        await Assert.ThrowsAsync<OperationCanceledException>(() => provider.ClearSessionAsync("s1", Scope));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => provider.ClearAsync(Scope.WithSession("s1")));
     }
 
     // ---- Failed writes keep their ids for the next attempt ----

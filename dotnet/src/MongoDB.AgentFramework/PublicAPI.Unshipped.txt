@@ -262,24 +262,23 @@ static MongoDB.AgentFramework.MongoDBMemoryMetadata.operator !=(MongoDB.AgentFra
 static MongoDB.AgentFramework.MongoDBMemoryMetadata.operator ==(MongoDB.AgentFramework.MongoDBMemoryMetadata? left, MongoDB.AgentFramework.MongoDBMemoryMetadata? right) -> bool
 MongoDB.AgentFramework.MongoDBMemoryMetadataPage
 MongoDB.AgentFramework.MongoDBMemoryMetadataPage.<Clone>$() -> MongoDB.AgentFramework.MongoDBMemoryMetadataPage!
-MongoDB.AgentFramework.MongoDBMemoryMetadataPage.Deconstruct(out System.Collections.Generic.IReadOnlyList<MongoDB.AgentFramework.MongoDBMemoryMetadata!>! Items, out string? NextCursor) -> void
+MongoDB.AgentFramework.MongoDBMemoryMetadataPage.Deconstruct(out System.Collections.Generic.IReadOnlyList<MongoDB.AgentFramework.MongoDBMemoryMetadata!>! Items, out string? ContinuationToken) -> void
 MongoDB.AgentFramework.MongoDBMemoryMetadataPage.Equals(MongoDB.AgentFramework.MongoDBMemoryMetadataPage? other) -> bool
 override MongoDB.AgentFramework.MongoDBMemoryMetadataPage.Equals(object? obj) -> bool
 override MongoDB.AgentFramework.MongoDBMemoryMetadataPage.GetHashCode() -> int
 MongoDB.AgentFramework.MongoDBMemoryMetadataPage.Items.get -> System.Collections.Generic.IReadOnlyList<MongoDB.AgentFramework.MongoDBMemoryMetadata!>!
 MongoDB.AgentFramework.MongoDBMemoryMetadataPage.Items.init -> void
-MongoDB.AgentFramework.MongoDBMemoryMetadataPage.MongoDBMemoryMetadataPage(System.Collections.Generic.IReadOnlyList<MongoDB.AgentFramework.MongoDBMemoryMetadata!>! Items, string? NextCursor) -> void
-MongoDB.AgentFramework.MongoDBMemoryMetadataPage.NextCursor.get -> string?
-MongoDB.AgentFramework.MongoDBMemoryMetadataPage.NextCursor.init -> void
+MongoDB.AgentFramework.MongoDBMemoryMetadataPage.MongoDBMemoryMetadataPage(System.Collections.Generic.IReadOnlyList<MongoDB.AgentFramework.MongoDBMemoryMetadata!>! Items, string? ContinuationToken) -> void
+MongoDB.AgentFramework.MongoDBMemoryMetadataPage.ContinuationToken.get -> string?
+MongoDB.AgentFramework.MongoDBMemoryMetadataPage.ContinuationToken.init -> void
 override MongoDB.AgentFramework.MongoDBMemoryMetadataPage.ToString() -> string!
 static MongoDB.AgentFramework.MongoDBMemoryMetadataPage.operator !=(MongoDB.AgentFramework.MongoDBMemoryMetadataPage? left, MongoDB.AgentFramework.MongoDBMemoryMetadataPage? right) -> bool
 static MongoDB.AgentFramework.MongoDBMemoryMetadataPage.operator ==(MongoDB.AgentFramework.MongoDBMemoryMetadataPage? left, MongoDB.AgentFramework.MongoDBMemoryMetadataPage? right) -> bool
 MongoDB.AgentFramework.MongoDBMemoryProvider
-MongoDB.AgentFramework.MongoDBMemoryProvider.ClearSessionAsync(string! sessionId, MongoDB.AgentFramework.MongoDBMemoryScope! scope, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<long>!
-MongoDB.AgentFramework.MongoDBMemoryProvider.ClearUserAsync(MongoDB.AgentFramework.MongoDBMemoryScope! scope, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<long>!
+MongoDB.AgentFramework.MongoDBMemoryProvider.ClearAsync(MongoDB.AgentFramework.MongoDBMemoryScope! scope, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<long>!
 MongoDB.AgentFramework.MongoDBMemoryProvider.DeleteByIdAsync(string! memoryId, MongoDB.AgentFramework.MongoDBMemoryScope! scope, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<long>!
 MongoDB.AgentFramework.MongoDBMemoryProvider.EnsureIndexesAsync(MongoDB.AgentFramework.MongoDBIndexSetupOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
-MongoDB.AgentFramework.MongoDBMemoryProvider.ListAsync(MongoDB.AgentFramework.MongoDBMemoryScope! scope, int pageSize = 50, string? cursor = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBMemoryMetadataPage!>!
+MongoDB.AgentFramework.MongoDBMemoryProvider.ListAsync(MongoDB.AgentFramework.MongoDBMemoryScope! scope, int limit = 50, string? continuationToken = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBMemoryMetadataPage!>!
 MongoDB.AgentFramework.MongoDBMemoryProvider.MongoDBMemoryProvider(MongoDB.Driver.IMongoDatabase! database, Microsoft.Extensions.AI.IEmbeddingGenerator<string!, Microsoft.Extensions.AI.Embedding<float>!>! embeddingGenerator, MongoDB.AgentFramework.MongoDBMemoryProviderOptions! options, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null) -> void
 MongoDB.AgentFramework.MongoDBMemoryProvider.SearchAsync(string! query, MongoDB.AgentFramework.MongoDBMemoryScope! scope, int? maxResults = null, bool? exact = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<MongoDB.AgentFramework.MongoDBMemorySearchResult!>!>!
 MongoDB.AgentFramework.MongoDBMemoryProvider.State

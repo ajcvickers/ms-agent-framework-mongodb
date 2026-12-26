@@ -149,13 +149,13 @@ public sealed class MongoDBMemoryRegularIndexTests : MemoryRealServerTestBase
         await AssertExaminesAtMostAsync(own, "find");
         recorder.Clear();
         // Explained afterwards, against a user whose memories are still there.
-        Assert.Equal(own, await provider.ClearSessionAsync("s", scope));
+        Assert.Equal(own, await provider.ClearAsync(scope.WithSession("s")));
         await provider.StoreAsync(
             Enumerable.Range(0, own).Select(i => new ChatMessage(ChatRole.User, $"m{i}") { MessageId = $"m{i}" }),
             scope.WithSession("s"));
         await AssertExaminesAtMostAsync(own, "delete");
         recorder.Clear();
-        Assert.Equal(own, await provider.ClearUserAsync(scope));
+        Assert.Equal(own, await provider.ClearAsync(scope));
         await provider.StoreAsync(
             Enumerable.Range(0, own).Select(i => new ChatMessage(ChatRole.User, $"m{i}") { MessageId = $"m{i}" }),
             scope.WithSession("s"));

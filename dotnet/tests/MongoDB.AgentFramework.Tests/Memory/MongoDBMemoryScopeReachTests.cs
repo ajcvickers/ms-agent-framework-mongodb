@@ -67,7 +67,7 @@ public sealed class MongoDBMemoryScopeReachTests : MemoryRealServerTestBase
     {
         MongoDBMemoryProvider provider = await StoreAllAsync();
 
-        Assert.Equal(expected.Length, await provider.ClearUserAsync(Scope(scope)));
+        Assert.Equal(expected.Length, await provider.ClearAsync(Scope(scope)));
 
         Assert.Equal(
             Memories.Select(memory => memory.Text).Except(expected).Order(StringComparer.Ordinal), await TextsAsync());
@@ -80,7 +80,7 @@ public sealed class MongoDBMemoryScopeReachTests : MemoryRealServerTestBase
         await provider.StoreAsync([new ChatMessage(ChatRole.User, "nobody")], new("app", sessionId: "s"));
         await provider.StoreAsync([new ChatMessage(ChatRole.User, "somebody")], new("app", userId: "user", sessionId: "s"));
 
-        Assert.Equal(1, await provider.ClearSessionAsync("s", new("app")));
+        Assert.Equal(1, await provider.ClearAsync(new("app", sessionId: "s")));
 
         Assert.Equal(["somebody"], await TextsAsync());
     }

@@ -313,7 +313,7 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
         // Delete by id under the other scope removes nothing; ClearUser removes only its own scope.
         Assert.Equal(0, await providerA.DeleteByIdAsync(idB, scopeA));
         Assert.Equal(2, (await AllDocumentsAsync()).Count);
-        Assert.Equal(1, await providerA.ClearUserAsync(scopeA));
+        Assert.Equal(1, await providerA.ClearAsync(scopeA));
         Assert.Equal(idB, Assert.Single(await AllDocumentsAsync())["_id"].AsString);
     }
 
@@ -378,7 +378,7 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
     // ---- Lifecycle, deletion and listing ----
 
     [Fact]
-    public async Task ClearSessionNeverCrossesScopesThatShareASessionId()
+    public async Task ClearingASessionScopeKeepsOtherSessionsAndOtherUsers()
     {
         var scopeA = new MongoDBMemoryScope("app", userId: "user-a", sessionId: "s");
         var scopeB = new MongoDBMemoryScope("app", userId: "user-b", sessionId: "s");
@@ -388,7 +388,7 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
         await provider.StoreAsync([new ChatMessage(ChatRole.User, "b in s")], scopeB);
         await provider.StoreAsync([new ChatMessage(ChatRole.User, "a in t")], scopeAOther);
 
-        long cleared = await provider.ClearSessionAsync("s", scopeA);
+        long cleared = await provider.ClearAsync(scopeA.WithSession("s"));
 
         Assert.Equal(1, cleared);
         // Same session id, other user: untouched. Same user, other session: untouched.
@@ -407,7 +407,7 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
         await provider.StoreAsync([new ChatMessage(ChatRole.User, "b") { MessageId = "same" }], tenantB);
 
         MongoDBMemoryMetadata listed = Assert.Single((await provider.ListAsync(tenantA)).Items);
-        long cleared = await provider.ClearUserAsync(tenantA);
+        long cleared = await provider.ClearAsync(tenantA);
 
         Assert.Equal("tenant-a", listed.TenantId);
         Assert.Equal(1, cleared);
@@ -488,16 +488,16 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
             }));
         MongoDBMemoryProvider provider = CreateProvider(recording.Collection, scope: scope);
 
-        MongoDBMemoryMetadataPage first = await provider.ListAsync(scope, pageSize: 2);
-        MongoDBMemoryMetadataPage second = await provider.ListAsync(scope, pageSize: 2, cursor: first.NextCursor);
-        MongoDBMemoryMetadataPage third = await provider.ListAsync(scope, pageSize: 2, cursor: second.NextCursor);
+        MongoDBMemoryMetadataPage first = await provider.ListAsync(scope, limit: 2);
+        MongoDBMemoryMetadataPage second = await provider.ListAsync(scope, limit: 2, continuationToken: first.ContinuationToken);
+        MongoDBMemoryMetadataPage third = await provider.ListAsync(scope, limit: 2, continuationToken: second.ContinuationToken);
 
         Assert.Equal(["m1", "m2"], first.Items.Select(item => item.MemoryId));
-        Assert.Equal("m2", first.NextCursor);
+        Assert.Equal("m2", first.ContinuationToken);
         Assert.Equal(["m3", "m4"], second.Items.Select(item => item.MemoryId));
-        Assert.Equal("m4", second.NextCursor);
+        Assert.Equal("m4", second.ContinuationToken);
         Assert.Equal(["m5"], third.Items.Select(item => item.MemoryId));
-        Assert.Null(third.NextCursor);
+        Assert.Null(third.ContinuationToken);
         Assert.All(first.Items, item => Assert.Equal("user", item.UserId));
         // Content-free: the metadata type has no content, and the find never projects content or the embedding.
         Assert.DoesNotContain(

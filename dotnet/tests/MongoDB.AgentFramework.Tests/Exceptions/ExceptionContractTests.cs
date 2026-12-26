@@ -89,7 +89,7 @@ public sealed class ExceptionContractTests
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
             "maxResults", () => memory.SearchAsync("q", scope, maxResults: 0, cancellationToken: token));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
-            "pageSize", () => memory.ListAsync(scope, pageSize: 0, cancellationToken: token));
+            "limit", () => memory.ListAsync(scope, limit: 0, cancellationToken: token));
     }
 
     [Fact]

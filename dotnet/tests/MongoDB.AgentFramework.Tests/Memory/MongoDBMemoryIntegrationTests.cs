@@ -50,9 +50,7 @@ public sealed class MongoDBMemoryIntegrationTests : MemoryRealServerTestBase
             results[0].Message.Text);
         Assert.Equal(
             1,
-            await provider.ClearSessionAsync(
-                "session-a",
-                new MongoDBMemoryScope("integration-memory", userId: "user-a")));
+            await provider.ClearAsync(new MongoDBMemoryScope("integration-memory", userId: "user-a", sessionId: "session-a")));
         Assert.Equal("user-b", Assert.Single(await AllDocumentsAsync())["user_id"]);
     }
 }
