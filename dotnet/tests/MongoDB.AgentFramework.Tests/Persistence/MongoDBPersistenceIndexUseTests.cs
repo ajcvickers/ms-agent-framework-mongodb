@@ -214,7 +214,11 @@ public sealed class MongoDBPersistenceIndexUseTests : IAsyncLifetime
             MongoDBAgentSessionPage page =
                 await own.ListAsync(null, "listed", limit: 2, continuationToken: token);
             Assert.True(page.Items.Count <= 2);
-            seen.AddRange(page.Items.Select(item => item.SessionId));
+            List<string> ids = page.Items.Select(item => item.SessionId).ToList();
+            // A page that brings nothing new would make this loop endless.
+            Assert.NotEmpty(ids);
+            Assert.Empty(ids.Intersect(seen));
+            seen.AddRange(ids);
             token = page.ContinuationToken;
         }
         while (token is not null);
