@@ -105,6 +105,9 @@ vector-only options, so none of the three modes can accidentally require the oth
 
 ## Hybrid capability validation
 
+> Since 2026-12-26 the validation methods named here are internal. Applications call `ValidateIndexesAsync`
+> ([ADR 0025](../../decisions/0025-set-up-indexes-through-the-components.md)).
+
 Per rag.md's capability matrix (server gate "MongoDB 8.0+", indexes "Vector Search + Search"), this slice adds a
 read-only, mode-gated `ValidateHybridSearchCapabilityAsync(bool requireReady = true, bool refresh = false,
 CancellationToken)` seam, mirroring `ValidateSearchIndexAsync`'s

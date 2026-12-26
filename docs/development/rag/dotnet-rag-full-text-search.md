@@ -59,6 +59,9 @@ both once implemented.
 
 ## Search-index capability validation (review fix)
 
+> Since 2026-12-26 the validation methods named here are internal. Applications call `ValidateIndexesAsync`
+> ([ADR 0025](../../decisions/0025-set-up-indexes-through-the-components.md)).
+
 rag.md's capability matrix (291-314) requires FullText retrieval to make Search-index capability gaps explicit and
 cacheable rather than surfacing as opaque `$search` pipeline failures. This slice adds a read-only, mode-gated
 `ValidateSearchIndexAsync(bool requireReady = true, bool refresh = false, CancellationToken)` seam that mirrors

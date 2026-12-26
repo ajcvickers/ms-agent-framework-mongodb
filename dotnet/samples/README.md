@@ -28,8 +28,8 @@ dotnet run --project samples\RAGReranking\RAGReranking.csproj
 
 The sample seeds a small knowledge base, ensures its own Vector Search and Search indexes, then runs the same
 query with and without `EnableReranking` and prints both orderings -- the reranked listing carries the rerank
-score plus the preserved retrieval score. `ValidateRerankCapabilityAsync` fails fast with a clear capability
-error on an unsupported deployment.
+score plus the preserved retrieval score. `ValidateIndexesAsync` fails fast on a server too old
+for `$rerank`; a deployment without Native Reranking is found by the first search.
 
 ## Memory quickstart
 
@@ -92,7 +92,7 @@ dotnet run --project samples\MemoryAndRAG\MemoryAndRAG.csproj
 dotnet run --project samples\MemoryAndRAG\MemoryAndRAG.csproj -- --keep
 ```
 
-Expected output reports separate Memory and RAG context in one agent response. The sample seeds one scoped Memory turn, persists the run through `MongoDBMemoryProvider`, and clears only `MONGODB_MEMORY_SESSION_ID` unless `--keep` is passed. It never drops a collection or index.
+Expected output reports separate Memory and RAG context in one agent response. The sample seeds one scoped Memory turn, persists the run through `MongoDBMemoryProvider`, and clears only `MONGODB_MEMORY_SESSION_ID` unless `--keep` is passed. It sets up the Memory collection's indexes itself, only validates the RAG ones, and never drops a collection or index.
 
 ## Structured metadata retrieval
 

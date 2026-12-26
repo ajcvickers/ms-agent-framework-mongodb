@@ -30,7 +30,7 @@ says otherwise.
 | [0013](0013-establish-project-and-publishing-governance.md) | Establish project and publishing governance | Proposed (superseded for .NET by the Evergreen pipeline, L-019; still proposed for Python) |
 | [0014](0014-publish-only-tested-compatibility-ranges.md) | Publish only tested compatibility ranges | Proposed (revised for .NET by D3, L-021; stands for Python) |
 | [0015](0015-default-memory-persistence-to-fail-open.md) | Default Memory persistence to fail open | Proposed |
-| [0016](0016-keep-index-facades-in-runtime-packages.md) | Keep explicit index facades in runtime packages | Proposed |
+| [0016](0016-keep-index-facades-in-runtime-packages.md) | Keep explicit index facades in runtime packages | Proposed (superseded for .NET by 0025; stands for Python) |
 | [0017](0017-use-standard-telemetry-without-unapproved-markers.md) | Use standard telemetry without unapproved markers | Proposed |
 | [0018](0018-version-gate-persistence-contracts.md) | Version-gate persistence contracts | Proposed (revised for .NET by 0022, 0023 and D4, L-022; stands for Python) |
 | [0019](0019-take-identity-from-the-session.md) | Take identity from the session | Proposed (.NET only) |
@@ -39,6 +39,7 @@ says otherwise.
 | [0022](0022-be-the-frameworks-session-store.md) | Be the framework's session store | Proposed (.NET only) |
 | [0023](0023-give-stored-ids-and-versions-one-rule.md) | Give stored ids and versions one rule | Proposed (.NET only) |
 | [0024](0024-create-everything-from-a-database-and-own-nothing.md) | Create everything from a database, and own nothing | Proposed (.NET only) |
+| [0025](0025-set-up-indexes-through-the-components.md) | Set up indexes through the components that use them | Proposed (.NET only) |
 
 External release prerequisites are tracked in the [resolved implementation decisions](../spec/project/scope.md#resolved-implementation-decisions) and Foundation gate.
 

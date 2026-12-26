@@ -5,95 +5,29 @@ This document describes implementation-map
 [index-management specification](../../spec/features/index-management.md)
 and ADR rationale
 [0006](../../decisions/0006-make-index-provisioning-explicit.md) and
-[0016](../../decisions/0016-keep-index-facades-in-runtime-packages.md). The
+[0025](../../decisions/0025-set-up-indexes-through-the-components.md). The
 ADRs remain proposed and do not override the specification.
 
 ## Public boundary
 
-Two explicit, feature-specific facades live in the runtime package:
-
-- `MongoDBMemoryIndexManager` in
-  `dotnet/src/MongoDB.AgentFramework/Memory/MongoDBMemoryIndexManager.cs`
-  manages Memory's single Vector Search index, built from a
-  `MongoDBVectorSearchIndexDefinition`.
-- `MongoDBRAGIndexManager` in
-  `dotnet/src/MongoDB.AgentFramework/RAG/MongoDBRAGIndexManager.cs` manages
-  RAG's Vector Search index (`MongoDBVectorSearchIndexDefinition`), Search
-  index (`MongoDBSearchIndexDefinition`), or both together for
-  `MongoDBSearchMode.HybridRrf`. At least one definition is required; hybrid
-  operations (`EnsureHybridAsync`/`ValidateHybridAsync`) require both.
-
-Both facades are created from an `IMongoDatabase`, a collection name, the
-definition or definitions, and an optional `ILoggerFactory`, so a facade never
-requires a full provider or an embedding generator. Nothing is disposable
-([ADR 0024](../../decisions/0024-create-everything-from-a-database-and-own-nothing.md)).
-
-This independent constructibility is what lets a facade instance play the
-"provisioner" role from ADR 0006/0016: a deployment-time principal, distinct
-from and more privileged than the "runtime" identity `MongoDBMemoryProvider`/
-`MongoDBRAGProvider` connect with, can construct a facade purely to
-create/update/drop indexes without ever constructing a provider or an
-embedding generator.
-
-## Operations
-
-Every facade exposes the same operation shape from
-docs/spec/features/index-management.md, once per managed index. Three of
-these are the specification's explicitly distinct **create** / **update** /
-**ensure expected definition** operations, never conflated:
+`IMongoDBIndexSetup` (`dotnet/src/MongoDB.AgentFramework/IndexManagement/`) is implemented by
+`MongoDBChatHistoryProvider`, `MongoDBMemoryProvider`, `MongoDBAgentSessionStore`, `MongoDBCheckpointStore` and
+`MongoDBRAGProvider`. `MongoDBIndexSetup` calls several at once. What the indexes have to be follows from the options.
 
 | Operation | Mutates? | Notes |
 | --- | --- | --- |
-| `ListIndexesAsync` | No | Every Search/Vector Search index on the collection. |
-| `GetIndexAsync` / `GetVectorSearchIndexAsync` / `GetSearchIndexAsync` | No | `null` if the named index does not exist. |
-| `ValidateIndexAsync` / `ValidateVectorSearchIndexAsync` / `ValidateSearchIndexAsync` / `ValidateHybridAsync` | No | Read-only comparison; see below. |
-| `CreateIndexAsync` / `CreateVectorSearchIndexAsync` / `CreateSearchIndexAsync` / `CreateHybridAsync` | Yes, explicit | **Create-only**: throws `MongoDBIndexAlreadyExistsException` if the index already exists (checked both before the driver call and again if a concurrent creator wins the create race). |
-| `EnsureIndexAsync` / `EnsureVectorSearchIndexAsync` / `EnsureSearchIndexAsync` / `EnsureHybridAsync` | Yes, explicit | Creates if missing (creating the collection too if the server reports it missing), then optionally waits. **Never changes an existing index**: one that does not match throws `MongoDBIndexMismatchException`, which says what differs. Idempotent under concurrent callers. |
-| `UpdateIndexAsync` / `UpdateVectorSearchIndexAsync` / `UpdateSearchIndexAsync` | Yes, explicit | Replaces an *existing* index's definition; a missing index is an error, never silently created. |
-| `WaitUntilReadyAsync` / `WaitUntilVectorSearchIndexReadyAsync` / `WaitUntilSearchIndexReadyAsync` | No | Polls only; never creates. |
-| `DropIndexAsync` / `DropVectorSearchIndexAsync` / `DropSearchIndexAsync` | Yes, explicit | Already-absent is a successful no-op. |
+| `EnsureIndexesAsync(options)` | Yes, explicit | Creates what is missing, ordinary and search, and the collection if needed. Waits for search indexes by default. **Never changes an existing index**: one that differs is an error that says how. Safe to call concurrently. |
+| `ValidateIndexesAsync()` | No | Every required index exists, matches and answers queries; for RAG also the server version that `$rankFusion` and `$rerank` need. |
 
-No constructor and no `Get*`/`List*`/`Validate*` method ever mutates MongoDB.
-Only `Create*`/`Ensure*`/`Update*`/`Drop*` mutate, and only when the caller
-explicitly invokes them -- never from a constructor, a framework lifecycle
-hook, or a provider's direct retrieval/storage path.
+History, Memory, Sessions and Checkpoints also look once, at first use, for their ordinary indexes by name, and throw
+`MongoDBIndexMissingException` naming `EnsureIndexesAsync`. A missing search index only warns (`DiagnoseEmptySearch`).
 
-### Create vs. Ensure, and the mandatory post-attempt re-validation
-
-`CreateIndexAsync` (and its Vector/Search/Hybrid siblings) is deliberately
-**not** idempotent: a caller that explicitly asked to create-only is told
-when something was already there (`MongoDBIndexAlreadyExistsException`)
-rather than silently proceeding, whether that was discovered by a pre-check
-or by the driver call itself racing a concurrent creator. `EnsureIndexAsync`
-is the idempotent operation a deployment retry loop should call: a missing
-index is created, and an existing one is checked and left alone.
-
-`Ensure*` never updates (R-096). An update replaces the whole definition, and
-an existing index can have settings that this package does not know: an
-analyzer, more fields, quantization. An index that lacks something needed is
-a `MongoDBIndexMismatchException` that lists the differences; change the index
-yourself, or call `Update*` to replace its definition with this package's.
-
-Both operations validate what is there before returning, whatever
-`waitUntilReady` says, and re-inspect after a create. So an index that another
-caller created first with an *incompatible* definition is caught.
-
-### Failed builds are never automatically retried or repaired
-
-A `status: "FAILED"` index is a terminal, non-transient outcome. Both
-`Validate*`'s final check and `BoundedExponentialPolling`'s `isTransient`
-predicate treat it as immediately actionable: `WaitUntilReadyAsync` throws
-`MongoDBIndexFailedException` after exactly one inspection, never entering
-the retry loop. Repairing a failed build is always an explicit, separate operation
-(`Drop*` then `Create*`, or `Update*`).
-
+`MongoDBMemoryIndexManager`, `MongoDBRAGIndexManager` and the definition and status types are internal since 2026-12-26.
+Only tests use them.
 
 ## Shared internal mechanics (no duplication)
 
-Both facades, and the pre-existing `MongoDBMemoryProvider.EnsureVectorSearchIndexAsync`/
-`ValidateVectorSearchIndexAsync` and `MongoDBRAGProvider.ValidateSearchIndexAsync`/
-`ValidateHybridSearchCapabilityAsync` (kept for API compatibility, now
-delegating rather than duplicating), share one implementation under
+The providers and the internal managers share one implementation under
 `dotnet/src/MongoDB.AgentFramework/Internal/IndexManagement/`:
 
 - `MongoDBSearchIndexes` -- the only code that calls
@@ -221,35 +155,22 @@ collection first if it needs its own options. `Create*` does not create it.
 
 ## Errors, privileges, and observability
 
-Every facade surfaces the same stable exception categories the rest of the
-package uses (`MongoDBConfigurationException`, `MongoDBIndexMissingException`,
-`MongoDBIndexMismatchException`, `MongoDBIndexNotReadyException`,
-`MongoDBIndexFailedException`, `MongoDBIndexAlreadyExistsException`,
-`MongoDBTimeoutException`, `MongoDBIndexPrivilegeException`, and the
-Memory/RAG-specific base categories), always preserving the underlying
-driver exception as `InnerException`. `OperationCanceledException` is never
-caught as an operational failure at any layer. No log statement or exception
-message includes secrets, connection strings, embeddings, raw index command
-responses, or user-bearing filter values -- only index names, field paths,
-and classification outcomes.
+Setup and validation raise the package's integration exceptions (`MongoDBIndexMissingException`,
+`MongoDBIndexMismatchException`, `MongoDBIndexNotReadyException`, `MongoDBIndexFailedException`,
+`MongoDBIndexPrivilegeException`, `MongoDBTimeoutException`), keeping the driver exception as `InnerException`.
+`OperationCanceledException` is never caught as an operational failure. No log statement or exception message includes
+secrets, connection strings, embeddings, raw index command responses or user-bearing filter values.
 
 ## Least-privilege guidance
 
-Per docs/spec/features/index-management.md's required-privileges table:
+| Role | Required operation categories |
+| --- | --- |
+| Application | Read/write/aggregate on its collections, Search query permissions, `listIndexes` (the first-use check), `listSearchIndexes` (`ValidateIndexesAsync`, hybrid searches and `DiagnoseEmptySearch`), and `buildInfo` for hybrid search and reranking |
+| Setup (deployment tooling) | List and create indexes and search indexes on approved collections, plus `createCollection` when the collection does not exist yet |
+| Integration tests | Create/drop test-prefixed collections and indexes in an isolated database |
 
-| Role/workload | Required operation categories | Facade usage |
-| --- | --- | --- |
-| Memory runtime (`MongoDBMemoryProvider`) | Read/aggregate/insert on the memory collection, plus Search query permissions (and `listSearchIndexes`, only for the optional `DiagnoseEmptySearch`) | Never constructs `MongoDBMemoryIndexManager` for mutation; `ValidateVectorSearchIndexAsync` only. |
-| RAG runtime (`MongoDBRAGProvider`) | Read/aggregate on the knowledge collection, plus Search query permissions, plus `listSearchIndexes` (HybridRrf searches and the `Validate*` methods always; other modes only for the optional `DiagnoseEmptySearch`) and `buildInfo` for HybridRrf and reranking | Never constructs `MongoDBRAGIndexManager` for mutation; `ValidateSearchIndexAsync`/`ValidateHybridSearchCapabilityAsync` only. |
-| Index provisioner (deployment tooling) | List/create/update/drop Search indexes on approved collections, plus `createCollection` if `Ensure*` runs before the collection exists | Constructs `MongoDBMemoryIndexManager`/`MongoDBRAGIndexManager` explicitly, typically under a distinct, more privileged connection string than the runtime provider uses. `Ensure*`/`Update*`/`Drop*`. |
-| Integration tests | Create/drop test-prefixed collections and indexes in an isolated database | Uses a uniquely named database per test and drops it afterwards; runs on Atlas Local (`mongodb/mongodb-atlas-local:latest`, or the image `ATLAS_LOCAL_IMAGE` names; `MONGODB_URI` points it at an existing deployment instead). |
-
-Runtime identities should **not** receive index-management privileges
-(`createSearchIndexes`/`dropSearchIndexes`/`updateSearchIndexes`); only a
-separately authorized provisioner identity should. Exact built-in/custom
-MongoDB roles must be verified against the target Atlas/MongoDB deployment
-and documented before package publication -- this has not yet been done and
-remains deferred.
+Only the setup identity should have the privileges that create indexes. Exact built-in or custom MongoDB roles must be
+verified against the target deployment before package publication; this has not been done.
 
 ## Verification
 
@@ -312,9 +233,8 @@ the per-process Atlas Local container, or the deployment `MONGODB_URI` names
 when it is set. They have not been validated against a real MongoDB Atlas
 deployment in this change; that remains deferred.
 
-The runnable sample is `dotnet/samples/IndexManagementQuickstart`,
-demonstrating separate provisioner (`Ensure*`/`Drop*`) and runtime
-(`Validate*` only) facade instances side by side.
+The runnable sample is `dotnet/samples/IndexManagementQuickstart`: setup, then validation, for a Memory provider and a
+hybrid RAG provider.
 
 Validated commands are recorded in the implementing change. Real MongoDB Atlas
 Search/Vector Search index behavior is not claimed: the tests run on Atlas
