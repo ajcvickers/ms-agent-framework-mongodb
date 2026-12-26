@@ -22,7 +22,7 @@ namespace MongoDB.AgentFramework;
 /// there is no separate scope/state concept as in <see cref="MongoDBMemoryProvider"/> because RAG retrieval is
 /// read-only and stateless per call.
 /// </summary>
-public sealed class MongoDBRAGProvider
+public sealed class MongoDBRAGProvider : IMongoDBIndexSetup
 {
     /// <summary>
     /// How long a successful <see cref="ValidateSearchIndexAsync"/> result is trusted before the next call
@@ -156,7 +156,7 @@ public sealed class MongoDBRAGProvider
             _options.VectorIndexName,
             _options.VectorFieldName,
             _vectorDimensions,
-            similarity: null,
+            _options.Similarity?.ToIndexValue(),
             filterFieldPaths: [.. RAGFilterFieldReferences.Enumerate(_options.MandatoryFilter)
                 .Select(static reference => reference.FieldPath)]);
 
@@ -165,7 +165,111 @@ public sealed class MongoDBRAGProvider
     /// <see cref="ValidateHybridSearchCapabilityAsync"/> validate against.
     /// </summary>
     private MongoDBSearchIndexDefinition SearchIndexDefinition =>
-        new(_options.SearchIndexName, _options.SearchTextFieldNames!, _options.MandatoryFilter);
+        new(_options.SearchIndexName, _options.SearchTextFieldNames!, _options.MandatoryFilter)
+        {
+            Analyzer = _options.SearchAnalyzer,
+        };
+
+    /// <summary>
+    /// Creates what is missing of the search indexes the configured <see cref="MongoDBRAGProviderOptions.SearchMode"/>
+    /// queries, and the collection if that is missing too: the Vector Search index, the Search index or both, with the
+    /// fields of <see cref="MongoDBRAGProviderOptions.MandatoryFilter"/> indexed for filtering. By default it waits
+    /// until they answer queries. An index that exists is never changed.
+    /// </summary>
+    /// <inheritdoc cref="IMongoDBIndexSetup.EnsureIndexesAsync" />
+    public Task EnsureIndexesAsync(
+        MongoDBIndexSetupOptions? options = null,
+        CancellationToken cancellationToken = default) =>
+        MongoDBTelemetry.TrackAsync(
+            _logger,
+            MongoDBTelemetryFeature.Rag,
+            MongoDBTelemetryOperation.EnsureIndex,
+            mode: null,
+            () => SearchIndexSetup.EnsureAsync(
+                _collection,
+                RequiredIndexes,
+                options ?? new MongoDBIndexSetupOptions(),
+                MapCreateException,
+                MapListException,
+                TimeProvider,
+                cancellationToken),
+            static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
+            cancellationToken);
+
+    /// <summary>
+    /// Checks, without changing anything, that the indexes the configured search mode queries exist, match the options
+    /// and answer queries, and that the server is new enough for <c>$rankFusion</c> and <c>$rerank</c> where the options
+    /// use them. Whether Native Reranking is switched on is only found by searching.
+    /// Call it when the application starts: a search against a missing index finds nothing and says nothing.
+    /// </summary>
+    /// <inheritdoc cref="IMongoDBIndexSetup.ValidateIndexesAsync" />
+    public async Task ValidateIndexesAsync(CancellationToken cancellationToken = default)
+    {
+        await MongoDBTelemetry.TrackAsync(
+            _logger,
+            MongoDBTelemetryFeature.Rag,
+            MongoDBTelemetryOperation.ValidateIndex,
+            mode: null,
+            () => SearchIndexSetup.ValidateAsync(_collection, RequiredIndexes, MapListException, cancellationToken),
+            static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
+            cancellationToken).ConfigureAwait(false);
+        if (_options.SearchMode == MongoDBSearchMode.HybridRrf)
+        {
+            await ValidateHybridSearchCapabilityAsync(refresh: true, cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        if (_options.EnableReranking)
+        {
+            await ValidateRerankCapabilityAsync(refresh: true, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private IReadOnlyList<RequiredSearchIndex> RequiredIndexes
+    {
+        get
+        {
+            var required = new List<RequiredSearchIndex>(2);
+            if (_options.SearchMode != MongoDBSearchMode.FullText)
+            {
+                MongoDBVectorSearchIndexDefinition vector = VectorIndexDefinition;
+                required.Add(new(
+                    vector.IndexName,
+                    "Vector Search",
+                    SearchIndexType.VectorSearch,
+                    VectorSearchIndexEquivalence.BuildDefinition(vector),
+                    VectorSearchIndexEquivalence.CheckIndexType,
+                    (index, requireReady) => VectorSearchIndexEquivalence.Validate(index, vector, requireReady)));
+            }
+
+            if (_options.SearchMode is MongoDBSearchMode.FullText or MongoDBSearchMode.HybridRrf)
+            {
+                MongoDBSearchIndexDefinition search = SearchIndexDefinition;
+                required.Add(new(
+                    search.IndexName,
+                    "Search",
+                    SearchIndexType.Search,
+                    SearchIndexEquivalence.BuildDefinition(search),
+                    SearchIndexEquivalence.CheckIndexType,
+                    (index, requireReady) => SearchIndexEquivalence.Validate(index, search, requireReady)));
+            }
+
+            return required;
+        }
+    }
+
+    private Exception MapCreateException(MongoException exception) =>
+        MongoDBSearchIndexes.IsUnauthorized(exception)
+            ? new MongoDBIndexPrivilegeException("Not authorized to create Search/Vector Search indexes.", exception)
+            : new MongoDBPersistenceException("MongoDB RAG index creation failed.", exception);
+
+    private Exception MapListException(MongoException exception) =>
+        MongoDBSearchIndexes.IsUnauthorized(exception)
+            ? new MongoDBIndexPrivilegeException("Not authorized to inspect Search/Vector Search indexes.", exception)
+            : new MongoDBCapabilityException(
+                "Unable to inspect Search/Vector Search indexes; the deployment type or driver/server version may " +
+                "not support $listSearchIndexes.",
+                exception);
 
     /// <summary>
     /// Validates the <see cref="MongoDBSearchMode.FullText"/> Search index (rag.md's capability matrix, 291-314)
@@ -195,7 +299,7 @@ public sealed class MongoDBRAGProvider
     /// <exception cref="MongoDBIndexNotReadyException">
     /// <paramref name="requireReady"/> is <c>true</c> and the index is not queryable.
     /// </exception>
-    public Task ValidateSearchIndexAsync(
+    internal Task ValidateSearchIndexAsync(
         bool requireReady = true,
         bool refresh = false,
         CancellationToken cancellationToken = default) =>
@@ -272,7 +376,7 @@ public sealed class MongoDBRAGProvider
     /// <exception cref="MongoDBIndexNotReadyException">
     /// <paramref name="requireReady"/> is <c>true</c> and either index is not queryable.
     /// </exception>
-    public Task ValidateHybridSearchCapabilityAsync(
+    internal Task ValidateHybridSearchCapabilityAsync(
         bool requireReady = true,
         bool refresh = false,
         CancellationToken cancellationToken = default) =>
@@ -372,7 +476,7 @@ public sealed class MongoDBRAGProvider
     /// <see cref="MongoDBRAGProviderOptions.EnableReranking"/> is not set, the connected server reports a major
     /// version below 9, or the deployment could not be inspected.
     /// </exception>
-    public Task ValidateRerankCapabilityAsync(
+    internal Task ValidateRerankCapabilityAsync(
         bool refresh = false,
         CancellationToken cancellationToken = default) =>
         MongoDBTelemetry.TrackAsync(
@@ -667,7 +771,7 @@ public sealed class MongoDBRAGProvider
             throw new MongoDBCapabilityException(
                 "The connected MongoDB deployment rejected the $rankFusion aggregation stage used by " +
                 "HybridRrf; it may not support Hybrid search (MongoDB 8.0+ with $rankFusion enabled is " +
-                "required). Call ValidateHybridSearchCapabilityAsync for a full capability diagnosis.",
+                "required). Call ValidateIndexesAsync for a full capability diagnosis.",
                 exception);
         }
         catch (MongoCommandException exception)
@@ -676,7 +780,7 @@ public sealed class MongoDBRAGProvider
             throw new MongoDBCapabilityException(
                 "The connected MongoDB deployment rejected the $rerank aggregation stage; native reranking " +
                 "requires MongoDB Atlas on MongoDB 9.0+ with Native Reranking enabled in Project Settings, and " +
-                "is unavailable on self-managed or Atlas Local deployments. Call ValidateRerankCapabilityAsync " +
+                "is unavailable on self-managed or Atlas Local deployments. Call ValidateIndexesAsync " +
                 "for a full capability diagnosis.",
                 exception);
         }
