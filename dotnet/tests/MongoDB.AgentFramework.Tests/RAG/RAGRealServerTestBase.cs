@@ -88,12 +88,12 @@ public abstract class RAGRealServerTestBase : IAsyncLifetime
         }
     }
 
-    protected static MongoDBVectorSearchIndexDefinition VectorDefinition(
+    private protected static MongoDBVectorSearchIndexDefinition VectorDefinition(
         string name = "agent_framework_rag_vector",
         params string[] filterFieldPaths) =>
         new(name, "embedding", vectorDimensions: Dimensions, similarity: "cosine", filterFieldPaths: filterFieldPaths.Length == 0 ? ["tenant_id"] : filterFieldPaths);
 
-    protected static MongoDBSearchIndexDefinition SearchDefinition(
+    private protected static MongoDBSearchIndexDefinition SearchDefinition(
         string name = "agent_framework_rag_search",
         MongoDBRAGFilter? mandatoryFilter = null) =>
         new(name, ["text"], mandatoryFilter ?? MongoDBRAGFilter.Equal("tenant_id", "tenant-a"));
@@ -118,7 +118,7 @@ public abstract class RAGRealServerTestBase : IAsyncLifetime
     /// Like <see cref="ProvisionAsync(bool, bool, IMongoCollection{BsonDocument})"/> with explicit definitions (other
     /// index names, text fields or filter fields); a null definition creates no index of that kind.
     /// </summary>
-    protected async Task ProvisionAsync(
+    private protected async Task ProvisionAsync(
         MongoDBVectorSearchIndexDefinition? vectorDefinition,
         MongoDBSearchIndexDefinition? searchDefinition,
         IMongoCollection<BsonDocument>? collection = null)

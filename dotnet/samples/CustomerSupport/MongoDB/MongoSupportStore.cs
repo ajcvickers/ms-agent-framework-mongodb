@@ -164,18 +164,9 @@ public sealed class MongoSupportStore : ISupportStore
     {
         await SeedAsync(cancellationToken).ConfigureAwait(false);
         await EmbedForThisModelAsync(cancellationToken).ConfigureAwait(false);
-        var helpIndexes = new MongoDBRAGIndexManager(
-            _database,
-            "help_articles",
-            new MongoDBVectorSearchIndexDefinition(VectorIndex, "embedding", _options.EmbeddingDimensions, "cosine"),
-            new MongoDBSearchIndexDefinition(TextIndex, SearchedFields));
         await Task.WhenAll(
-            helpIndexes.EnsureHybridAsync(waitUntilReady: true, cancellationToken: cancellationToken),
-            _checkpoints.EnsureIndexesAsync(cancellationToken),
-            _history.EnsureIndexesAsync(cancellationToken),
-            _memory.EnsureIndexesAsync(cancellationToken),
-            _memory.EnsureVectorSearchIndexAsync(waitUntilReady: true, cancellationToken: cancellationToken),
-            _sessions.EnsureIndexesAsync(cancellationToken),
+            MongoDBIndexSetup.EnsureIndexesAsync(
+                [_help, _checkpoints, _history, _memory, _sessions], cancellationToken: cancellationToken),
             _orders.Indexes.CreateOneAsync(
                 new CreateIndexModel<Order>(Builders<Order>.IndexKeys.Ascending(order => order.CustomerId).Descending(order => order.PlacedAt)),
                 cancellationToken: cancellationToken),

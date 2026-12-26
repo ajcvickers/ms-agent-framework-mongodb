@@ -11,7 +11,7 @@ namespace MongoDB.AgentFramework.Samples.Ingestion.Tests;
 /// <see cref="MongoDBRAGChildChunkSearcher"/> wrapping a real <see cref="MongoDBRAGProvider"/>, and hydrates the
 /// bounded, de-duplicated, tenant-scoped parent through <see cref="MongoParentLookup"/> and
 /// <see cref="ParentDocumentRetriever"/>. Index provisioning uses the existing public
-/// <see cref="MongoDBRAGIndexManager"/> via <see cref="GeneratedIndexProvisioner"/> (ownership recorded before the
+/// <see cref="MongoDBRAGProvider"/> via <see cref="GeneratedIndexProvisioner"/> (ownership recorded before the
 /// create attempt) and cleanup runs through <see cref="SampleCleanupOrchestration"/> (exception-safe from before
 /// provisioning, every cleanup step always attempted). The test runs in its own database, dropped afterwards.
 /// </summary>
@@ -51,13 +51,12 @@ public sealed class ParentDocumentSmokeIntegrationTests : IAsyncLifetime
         string tenantId = "tenant-integration-parent";
         string sourceId = $"af_ingestion_dotnet_test_{Guid.NewGuid():N}";
 
-        var vectorDefinition = new MongoDBVectorSearchIndexDefinition(
-            vectorIndexName,
-            "embedding",
-            vectorDimensions: 3,
-            similarity: "cosine",
-            filterFieldPaths: [ChunkRecord.TenantIdFieldName, ChunkRecord.RecordTypeFieldName]);
-        var indexManager = new MongoDBRAGIndexManager(collection.Database, collection.CollectionNamespace.CollectionName, vectorDefinition);
+        async Task<bool> IndexExistsAsync(CancellationToken cancellationToken)
+        {
+            using IAsyncCursor<BsonDocument> indexes =
+                await collection.SearchIndexes.ListAsync(vectorIndexName, cancellationToken: cancellationToken);
+            return await indexes.AnyAsync(cancellationToken);
+        }
 
         var store = new MongoChunkStore(collection);
         var pipeline = new ParentDocumentIngestionPipeline(
@@ -65,14 +64,32 @@ public sealed class ParentDocumentSmokeIntegrationTests : IAsyncLifetime
             new BatchEmbedder(new FixedVectorEmbeddingGenerator(), dimensions: 3),
             new ChunkingOptions { WindowSize = 60, OverlapSize = 10 });
 
+        var searchOptions = new MongoDBRAGProviderOptions
+        {
+            CollectionName = collectionName,
+            VectorDimensions = 3,
+            SearchMode = MongoDBSearchMode.VectorAnn,
+            VectorIndexName = vectorIndexName,
+            MaxResults = 5,
+            MetadataFieldNames = [ChunkRecord.ParentIdFieldName],
+            MandatoryFilter = MongoDBRAGFilter.And(
+                MongoDBRAGFilter.Equal(ChunkRecord.TenantIdFieldName, tenantId),
+                MongoDBRAGFilter.Equal(ChunkRecord.RecordTypeFieldName, ChunkRecord.ChildRecordType)),
+        };
+        var ragProvider = new MongoDBRAGProvider(
+            _client.GetDatabase(databaseName),
+            new FixedVectorEmbeddingGenerator(),
+            searchOptions);
+
         // GeneratedIndexProvisioner records ownership *before* attempting to create the index (not only after
         // success), so a failure partway through provisioning (e.g. the index is created but the bounded wait
         // for READY times out) still leaves ownership correctly recorded, and the
         // SampleCleanupOrchestration.RunAsync call below still attempts to drop it rather than leaking it.
         var provisioner = new GeneratedIndexProvisioner(
-            existsAsync: async ct => await indexManager.GetVectorSearchIndexAsync(ct) is not null,
-            ensureAsync: ct => indexManager.EnsureVectorSearchIndexAsync(waitUntilReady: true, timeout: TimeSpan.FromMinutes(3), cancellationToken: ct),
-            validateAsync: ct => indexManager.ValidateVectorSearchIndexAsync(cancellationToken: ct));
+            existsAsync: IndexExistsAsync,
+            ensureAsync: ct => ragProvider.EnsureIndexesAsync(
+                new MongoDBIndexSetupOptions { Timeout = TimeSpan.FromMinutes(3) }, ct),
+            validateAsync: ct => ragProvider.ValidateIndexesAsync(ct));
 
         // The outer try/finally boundary starts *before* provisioning (via SampleCleanupOrchestration.RunAsync
         // wrapping the body below), not only around ingestion/search: if provisioning itself throws after having
@@ -91,22 +108,6 @@ public sealed class ParentDocumentSmokeIntegrationTests : IAsyncLifetime
                 await pipeline.IngestAsync(document);
                 await provisioner.ProvisionAsync();
 
-                var searchOptions = new MongoDBRAGProviderOptions
-                {
-                    CollectionName = collectionName,
-                    VectorDimensions = 3,
-                    SearchMode = MongoDBSearchMode.VectorAnn,
-                    VectorIndexName = vectorIndexName,
-                    MaxResults = 5,
-                    MetadataFieldNames = [ChunkRecord.ParentIdFieldName],
-                    MandatoryFilter = MongoDBRAGFilter.And(
-                        MongoDBRAGFilter.Equal(ChunkRecord.TenantIdFieldName, tenantId),
-                        MongoDBRAGFilter.Equal(ChunkRecord.RecordTypeFieldName, ChunkRecord.ChildRecordType)),
-                };
-                var ragProvider = new MongoDBRAGProvider(
-                    _client.GetDatabase(databaseName),
-                    new FixedVectorEmbeddingGenerator(),
-                    searchOptions);
                 var childSearcher = new MongoDBRAGChildChunkSearcher(ragProvider);
                 var parentLookup = new MongoParentLookup(collection);
                 var retriever = new ParentDocumentRetriever(childSearcher, parentLookup, tenantId);
@@ -128,12 +129,10 @@ public sealed class ParentDocumentSmokeIntegrationTests : IAsyncLifetime
             },
             async () =>
             {
-                // The index is dropped only if this run created it. DropVectorSearchIndexAsync is itself a safe
-                // no-op if the index turns out to be absent (for example if creation never actually got far
-                // enough to succeed).
-                if (provisioner.CreatedByThisRun)
+                // The index is dropped only if this run created it, and only if creation got far enough to leave one.
+                if (provisioner.CreatedByThisRun && await IndexExistsAsync(default))
                 {
-                    await indexManager.DropVectorSearchIndexAsync();
+                    await collection.SearchIndexes.DropOneAsync(vectorIndexName);
                 }
             });
     }

@@ -36,29 +36,34 @@ var pipeline = new IncrementalIngestionPipeline(store, embedder, new ChunkingOpt
 // name for this run, so cleanup can only ever drop an index this run itself created -- never an arbitrary
 // pre-existing or user-configured index.
 string vectorIndexName = $"agent_framework_sample_incr_{Guid.NewGuid():N}";
-var vectorDefinition = new MongoDBVectorSearchIndexDefinition(
-    vectorIndexName,
-    "embedding",
-    vectorDimensions: 3,
-    similarity: "cosine",
-    filterFieldPaths: [ChunkRecord.TenantIdFieldName]);
-var indexManager = new MongoDBRAGIndexManager(client.GetDatabase(databaseName), collectionName, vectorDefinition);
+var ragProvider = new MongoDBRAGProvider(
+    client.GetDatabase(databaseName),
+    new SampleEmbeddingGenerator(),
+    new MongoDBRAGProviderOptions
+    {
+        CollectionName = collectionName,
+        VectorDimensions = 3,
+        SearchMode = MongoDBSearchMode.VectorAnn,
+        VectorIndexName = vectorIndexName,
+        // The filtered fields are indexed for filtering.
+        MandatoryFilter = MongoDBRAGFilter.Equal(ChunkRecord.TenantIdFieldName, TenantId),
+    });
 
 // GeneratedIndexProvisioner records ownership *before* attempting to create the index (not only after success),
 // so a failure partway through provisioning (e.g. the index is created but the bounded wait for READY times out)
 // still leaves ownership correctly recorded, and the SampleCleanupOrchestration.RunAsync call below still
 // attempts to drop it rather than leaking it.
 var provisioner = new GeneratedIndexProvisioner(
-    existsAsync: async ct => await indexManager.GetVectorSearchIndexAsync(ct) is not null,
+    existsAsync: IndexExistsAsync,
     ensureAsync: async ct =>
     {
-        Console.WriteLine("Provisioning this run's own Vector Search index (this can take a while on a fresh cluster)...");
-        await indexManager.EnsureVectorSearchIndexAsync(waitUntilReady: true, timeout: TimeSpan.FromMinutes(3), cancellationToken: ct);
+        Console.WriteLine("Creating this run's own Vector Search index (this can take a while on a fresh cluster)...");
+        await ragProvider.EnsureIndexesAsync(new MongoDBIndexSetupOptions { Timeout = TimeSpan.FromMinutes(3) }, ct);
     },
     validateAsync: async ct =>
     {
         Console.WriteLine("This run's generated index name already exists; validating rather than re-creating it.");
-        await indexManager.ValidateVectorSearchIndexAsync(cancellationToken: ct);
+        await ragProvider.ValidateIndexesAsync(ct);
     });
 
 // The outer try/finally boundary starts *before* provisioning (via SampleCleanupOrchestration.RunAsync wrapping
@@ -138,9 +143,20 @@ await SampleCleanupOrchestration.RunAsync(
         if (provisioner.CreatedByThisRun)
         {
             Console.WriteLine("Cleaning up this run's own Vector Search index.");
-            await indexManager.DropVectorSearchIndexAsync();
+            // Creation may never have got far enough for there to be an index to drop.
+            if (await IndexExistsAsync(default))
+            {
+                await collection.SearchIndexes.DropOneAsync(vectorIndexName);
+            }
         }
     });
+
+async Task<bool> IndexExistsAsync(CancellationToken cancellationToken)
+{
+    using IAsyncCursor<BsonDocument> indexes =
+        await collection.SearchIndexes.ListAsync(vectorIndexName, cancellationToken: cancellationToken);
+    return await indexes.AnyAsync(cancellationToken);
+}
 
 sealed class SampleEmbeddingGenerator : IEmbeddingGenerator<string, Embedding<float>>
 {

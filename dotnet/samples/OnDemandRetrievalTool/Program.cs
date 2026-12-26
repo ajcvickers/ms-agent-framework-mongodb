@@ -31,7 +31,7 @@ if (command.ValidateOnly)
     return;
 }
 
-await provider.ValidateSearchIndexAsync();
+await provider.ValidateIndexesAsync();
 string rendered = await InvokeQueryOnlyToolAsync(retrievalTool, settings.QueryText);
 if (string.IsNullOrWhiteSpace(rendered))
 {

@@ -54,7 +54,7 @@ public sealed class MongoDBIndexFailedException : MongoDBIndexException
 /// <c>ensure expected definition</c> as distinct operations, and a caller that explicitly asked to create must be
 /// told when there was already something there instead of silently proceeding.
 /// </summary>
-public sealed class MongoDBIndexAlreadyExistsException : MongoDBIndexException
+internal sealed class MongoDBIndexAlreadyExistsException : MongoDBIndexException
 {
     /// <summary>Initializes an index-already-exists exception.</summary>
     public MongoDBIndexAlreadyExistsException(string message)

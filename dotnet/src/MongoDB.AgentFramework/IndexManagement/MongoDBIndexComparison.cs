@@ -9,7 +9,7 @@ namespace MongoDB.AgentFramework;
 /// wrong vector dimension) from a merely informational compatible difference (for example an extra server-default
 /// key that does not change retrieval behavior), per docs/spec/features/index-management.md.
 /// </summary>
-public sealed record MongoDBIndexComparison
+internal sealed record MongoDBIndexComparison
 {
     /// <summary>A shared, reusable "fully compatible, no differences" result.</summary>
     public static readonly MongoDBIndexComparison Compatible = new([], []);

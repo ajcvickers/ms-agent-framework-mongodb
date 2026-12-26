@@ -10,7 +10,7 @@ namespace MongoDB.AgentFramework;
 /// field reference must appear in <see cref="FilterFieldPaths"/> (docs/spec/features/index-management.md and
 /// rag.md's field-path validation requirement).
 /// </summary>
-public sealed record MongoDBVectorSearchIndexDefinition
+internal sealed record MongoDBVectorSearchIndexDefinition
 {
     /// <summary>Initializes an immutable Vector Search index definition.</summary>
     /// <param name="indexName">The Vector Search index name.</param>

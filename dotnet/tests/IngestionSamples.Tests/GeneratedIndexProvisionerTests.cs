@@ -41,7 +41,7 @@ public sealed class GeneratedIndexProvisionerTests
     [Fact]
     public async Task ProvisionAsyncRecordsOwnershipBeforeEnsureEvenWhenEnsureCreatesThenTimesOut()
     {
-        // Simulates the real MongoDBRAGIndexManager.EnsureVectorSearchIndexAsync(waitUntilReady: true) failure
+        // Simulates the real MongoDBRAGProvider.EnsureIndexesAsync failure
         // mode: the index genuinely gets created, but the bounded wait for it to become READY times out and the
         // call throws. Ownership must already be recorded as true *before* this throw, not only after a
         // successful return, so a caller's cleanup step still knows to attempt dropping the index it started

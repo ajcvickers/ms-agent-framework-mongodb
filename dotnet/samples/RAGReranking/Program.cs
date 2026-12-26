@@ -38,22 +38,19 @@ Console.WriteLine();
 
 await SeedKnowledgeAsync(collection);
 
-var vectorDefinition = new MongoDBVectorSearchIndexDefinition(
-    "agent_framework_rerank_vector", "embedding", vectorDimensions: 3, similarity: "cosine");
-var searchDefinition = new MongoDBSearchIndexDefinition("agent_framework_rerank_search", ["text"]);
-var indexManager = new MongoDBRAGIndexManager(client.GetDatabase(databaseName), collectionName, vectorDefinition, searchDefinition);
-await indexManager.EnsureHybridAsync(waitUntilReady: true);
-
 var baseOptions = new MongoDBRAGProviderOptions
 {
     CollectionName = collectionName,
     VectorDimensions = 3,
     SearchMode = MongoDBSearchMode.HybridRrf,
-    VectorIndexName = vectorDefinition.IndexName,
-    SearchIndexName = searchDefinition.IndexName,
+    VectorIndexName = "agent_framework_rerank_vector",
+    SearchIndexName = "agent_framework_rerank_search",
     SearchTextFieldNames = ["text"],
     MaxResults = 3,
 };
+
+// Creates both search indexes and waits until they answer queries.
+await new MongoDBRAGProvider(client.GetDatabase(databaseName), embeddingGenerator, baseOptions).EnsureIndexesAsync();
 
 IReadOnlyList<MongoDBRAGResult> baseline = await SearchWithPollingAsync(baseOptions);
 Console.WriteLine("WITHOUT reranking (retrieval score order):");
@@ -65,8 +62,8 @@ var rerankOptions = new MongoDBRAGProviderOptions
     CollectionName = collectionName,
     VectorDimensions = 3,
     SearchMode = MongoDBSearchMode.HybridRrf,
-    VectorIndexName = vectorDefinition.IndexName,
-    SearchIndexName = searchDefinition.IndexName,
+    VectorIndexName = "agent_framework_rerank_vector",
+    SearchIndexName = "agent_framework_rerank_search",
     SearchTextFieldNames = ["text"],
     MaxResults = 3,
     EnableReranking = true,
@@ -75,13 +72,13 @@ var rerankOptions = new MongoDBRAGProviderOptions
     RerankCandidateCount = 6,
 };
 
-// Proactive capability check: a clear error (not a generic retrieval failure) when the deployment is older than
-// MongoDB 9.0, self-managed/Atlas Local, or has Native Reranking disabled in Atlas Project Settings.
+// Proactive check: a clear error (not a generic retrieval failure) when the server is older than MongoDB 9.0. Whether
+// Native Reranking is switched on for the deployment is only found by searching.
 var rerankProvider = new MongoDBRAGProvider(
     client.GetDatabase(databaseName),
     embeddingGenerator,
     rerankOptions);
-await rerankProvider.ValidateRerankCapabilityAsync(refresh: true);
+await rerankProvider.ValidateIndexesAsync();
 
 IReadOnlyList<MongoDBRAGResult> reranked = await SearchWithPollingAsync(rerankOptions);
 Console.WriteLine("WITH native reranking (rerank score order):");
