@@ -175,7 +175,7 @@ public sealed class PageTests(SupportDatabase database) : SupportStoreTest(datab
     public async Task APageWithoutADatabaseSaysSo()
     {
         using var gone = new MongoClient("mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=200");
-        var store = new MongoSupportStore(gone, new WordEmbeddings(), new MongoSupportStoreOptions
+        var store = AtlasLocal.OpenStore(gone, new WordEmbeddings(), new MongoSupportStoreOptions
         {
             EmbeddingModel = "words",
             EmbeddingDimensions = 256,

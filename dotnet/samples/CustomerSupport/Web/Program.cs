@@ -21,15 +21,13 @@ builder.Services.AddEmbeddingGenerator(
 
 builder.Services.AddSingleton<IMongoClient>(_ => new MongoClient(
     builder.Configuration.GetConnectionString("mongodb") ?? throw new InvalidOperationException("Set ConnectionStrings:mongodb.")));
-builder.Services.AddSingleton<ISupportStore>(services => new MongoSupportStore(
-    services.GetRequiredService<IMongoClient>(),
-    services.GetRequiredService<IEmbeddingGenerator<string, Embedding<float>>>(),
-    new MongoSupportStoreOptions
-    {
-        EmbeddingModel = models["Embedding"]!,
-        EmbeddingDimensions = models.GetValue<int>("EmbeddingDimensions"),
-        MinMemoryScore = models.GetValue<double?>("MinMemoryScore"),
-    }));
+builder.Services.AddMongoSupportStore(new MongoSupportStoreOptions
+{
+    EmbeddingModel = models["Embedding"]!,
+    EmbeddingDimensions = models.GetValue<int>("EmbeddingDimensions"),
+    MinMemoryScore = models.GetValue<double?>("MinMemoryScore"),
+});
+builder.Services.AddSingleton<ISupportStore>(static services => services.GetRequiredService<MongoSupportStore>());
 builder.Services.AddSingleton(services => new RefundService(
     services.GetRequiredService<ISupportStore>(), logger: services.GetRequiredService<ILogger<RefundService>>()));
 builder.Services.AddSingleton<StoreSetup>();

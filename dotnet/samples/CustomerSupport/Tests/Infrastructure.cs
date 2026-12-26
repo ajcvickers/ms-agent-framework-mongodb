@@ -4,6 +4,7 @@ using CustomerSupport.Tests;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
 
@@ -67,7 +68,17 @@ public sealed class AtlasLocal : IAsyncLifetime
         }
     }
 
-    public MongoSupportStore OpenStore(string databaseName, WordEmbeddings embeddings, string model) => new(Client, embeddings, new MongoSupportStoreOptions
+    /// <summary>The store as the app gets it: from the services that <c>AddMongoSupportStore</c> registers.</summary>
+    public static MongoSupportStore OpenStore(
+        IMongoClient client, IEmbeddingGenerator<string, Embedding<float>> embeddings, MongoSupportStoreOptions options) =>
+        new ServiceCollection()
+            .AddSingleton(client)
+            .AddSingleton(embeddings)
+            .AddMongoSupportStore(options)
+            .BuildServiceProvider()
+            .GetRequiredService<MongoSupportStore>();
+
+    public MongoSupportStore OpenStore(string databaseName, WordEmbeddings embeddings, string model) => OpenStore(Client, embeddings, new MongoSupportStoreOptions
     {
         DatabaseName = databaseName,
         EmbeddingModel = model,

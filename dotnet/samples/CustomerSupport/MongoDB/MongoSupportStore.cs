@@ -37,13 +37,13 @@ public sealed record MongoSupportStoreOptions
 /// </summary>
 public sealed class MongoSupportStore : ISupportStore
 {
-    private const string ApplicationId = "customer-support";
-    private const string AgentId = "support";
-    private const string VectorIndex = "help_vector";
-    private const string TextIndex = "help_text";
-    private const string MemoryVectorIndex = "agent_framework_memory";
-    private const string MemoryVectorField = "content_embedding";
-    private static readonly string[] SearchedFields = ["text", "source.name"];
+    internal const string ApplicationId = "customer-support";
+    internal const string AgentId = "support";
+    internal const string VectorIndex = "help_vector";
+    internal const string TextIndex = "help_text";
+    internal const string MemoryVectorIndex = "agent_framework_memory";
+    internal const string MemoryVectorField = "content_embedding";
+    internal static readonly string[] SearchedFields = ["text", "source.name"];
 
     private readonly IMongoDatabase _database;
     private readonly IEmbeddingGenerator<string, Embedding<float>> _embeddings;
@@ -59,6 +59,7 @@ public sealed class MongoSupportStore : ISupportStore
     private readonly MongoDBChatHistoryProvider _history;
     private readonly MongoDBMemoryProvider _memory;
     private readonly MongoDBAgentSessionStore _sessions;
+    private readonly IEnumerable<IMongoDBIndexSetup> _indexes;
 
     static MongoSupportStore()
     {
@@ -85,7 +86,15 @@ public sealed class MongoSupportStore : ISupportStore
     }
 
     public MongoSupportStore(
-        IMongoClient client, IEmbeddingGenerator<string, Embedding<float>> embeddings, MongoSupportStoreOptions options)
+        IMongoClient client,
+        IEmbeddingGenerator<string, Embedding<float>> embeddings,
+        MongoSupportStoreOptions options,
+        MongoDBRAGProvider help,
+        MongoDBCheckpointStore checkpoints,
+        MongoDBChatHistoryProvider history,
+        MongoDBMemoryProvider memory,
+        MongoDBAgentSessionStore sessions,
+        IEnumerable<IMongoDBIndexSetup> indexes)
     {
         _database = client.GetDatabase(options.DatabaseName);
         _embeddings = embeddings;
@@ -96,53 +105,18 @@ public sealed class MongoSupportStore : ISupportStore
         _articles = _database.GetCollection<BsonDocument>("help_articles");
         _memories = _database.GetCollection<BsonDocument>("memories");
         _settings = _database.GetCollection<BsonDocument>("settings");
-        _help = new MongoDBRAGProvider(_database, embeddings, new MongoDBRAGProviderOptions
-        {
-            CollectionName = "help_articles",
-            VectorDimensions = options.EmbeddingDimensions,
-            // Vector and full-text results are fused by the server, in one query.
-            SearchMode = MongoDBSearchMode.HybridRrf,
-            VectorIndexName = VectorIndex,
-            SearchIndexName = TextIndex,
-            SearchTextFieldNames = SearchedFields,
-            // A model that also sees a URL may cite that instead of the title.
-            SourceUrlFieldName = null,
-            MaxResults = 3,
-        });
-        Help = _help.CreateTextSearchProvider(static search =>
+        _help = help;
+        _checkpoints = checkpoints;
+        _history = history;
+        _memory = memory;
+        _sessions = sessions;
+        _indexes = indexes;
+        Help = help.CreateTextSearchProvider(static search =>
         {
             search.SearchTime = TextSearchProviderOptions.TextSearchBehavior.OnDemandFunctionCalling;
             search.FunctionToolName = "search_help";
             search.FunctionToolDescription = "Searches the help centre.";
             search.CitationsPrompt = "Cite each passage you use by its source, in square brackets.";
-        });
-        _checkpoints = new MongoDBCheckpointStore(_database, new MongoDBCheckpointStoreOptions { WorkflowId = "refund" });
-
-        // One of each serves every customer: whose conversation a run belongs to comes from the identity on its session.
-        _history = new MongoDBChatHistoryProvider(_database, new MongoDBChatHistoryProviderOptions
-        {
-            CollectionName = "chat_history",
-            ApplicationId = ApplicationId,
-            AgentId = AgentId,
-            Retention = options.ConversationRetention,
-        });
-        _memory = new MongoDBMemoryProvider(_database, embeddings, new MongoDBMemoryProviderOptions
-        {
-            CollectionName = "memories",
-            VectorDimensions = options.EmbeddingDimensions,
-            ApplicationId = ApplicationId,
-            Retention = TimeSpan.FromDays(365),
-            MinScore = options.MinMemoryScore,
-            VectorIndexName = MemoryVectorIndex,
-            VectorFieldName = MemoryVectorField,
-            // Only what the customer says: a model that recalls its own old answer repeats it instead of searching again.
-            StorageInputResponseMessageFilter = static _ => [],
-        });
-        _sessions = new MongoDBAgentSessionStore(_database, new MongoDBAgentSessionStoreOptions
-        {
-            ApplicationId = ApplicationId,
-            AgentId = AgentId,
-            Retention = options.ConversationRetention,
         });
     }
 
@@ -165,8 +139,7 @@ public sealed class MongoSupportStore : ISupportStore
         await SeedAsync(cancellationToken).ConfigureAwait(false);
         await EmbedForThisModelAsync(cancellationToken).ConfigureAwait(false);
         await Task.WhenAll(
-            MongoDBIndexSetup.EnsureIndexesAsync(
-                [_help, _checkpoints, _history, _memory, _sessions], cancellationToken: cancellationToken),
+            MongoDBIndexSetup.EnsureIndexesAsync(_indexes, cancellationToken: cancellationToken),
             _orders.Indexes.CreateOneAsync(
                 new CreateIndexModel<Order>(Builders<Order>.IndexKeys.Ascending(order => order.CustomerId).Descending(order => order.PlacedAt)),
                 cancellationToken: cancellationToken),
