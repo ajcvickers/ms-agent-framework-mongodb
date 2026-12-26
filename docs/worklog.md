@@ -1706,3 +1706,15 @@ with `FakeTimeProvider`. Choices, made with the user:
 
 - `SessionListUsesTheScopeIndexAndExaminesOnlyTheListedSessions` failed once in CI (#108). It saved its sessions on the real clock and allowed the second page to examine one session more than it lists: the one the first page ended with. A page's range starts at that session's `updated_at`, so another session of the same millisecond is examined too. The query is right.
 - The test now gives each session its own time. Two sessions with the same time gave exactly the failure from CI.
+
+### L-115 · 2026-12-26 · change · One setup and one validation call (History, Memory, Sessions, Checkpoints)
+
+- Part 2 of step 6. The user chose: an existing index is never changed (the error says to change it, or drop it and set up again); a store that was never set up says so at first use; RAG gets a search analyzer.
+- `IMongoDBIndexSetup`: `EnsureIndexesAsync(options)` creates what is missing and by default waits for search indexes (5 minutes, with progress); `ValidateIndexesAsync` changes nothing. `MongoDBIndexSetup` runs several at once. Memory's call includes its vector index; `EnsureVectorSearchIndexAsync` and `ValidateVectorSearchIndexAsync` are internal. Ensure returns no index names.
+- R-090 is resolved: a search service that is still starting is waited for, and otherwise reported as not reachable yet.
+
+### L-116 · 2026-12-26 · change · RAG sets up its own indexes, with a similarity and a search analyzer
+
+- `MongoDBRAGProvider` implements `IMongoDBIndexSetup` from its options, in every search mode. The vector modes had no validation at all.
+- New options `Similarity` and `SearchAnalyzer` (R-082). Unset, setup creates the server's defaults (cosine) and validation accepts any.
+- The separate Search, Hybrid and rerank validation methods are internal. Validation checks the server version for `$rerank`, not whether Native Reranking is switched on.
