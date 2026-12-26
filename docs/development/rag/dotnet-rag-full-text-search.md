@@ -139,8 +139,8 @@ translation to `MongoDBTimeoutException` through the same `WithDeadlineAsync` wr
 on this path. Result mapping (`MapId`, `MapScore`, `RawDocument` preservation, metadata/source resolution) is
 identical to the vector pipeline, since both pipelines route through the same `MapResult`.
 
-A FullText search against a missing or unbuilt search index returns nothing, with no error; the opt-in
-`MongoDBRAGProviderOptions.DiagnoseEmptySearch` inspects the search index after an empty search and logs a warning
+A FullText search against a missing or unbuilt search index returns nothing, with no error; `MongoDBRAGProviderOptions.DiagnoseEmptySearch`, on by
+default, inspects the search index after an empty search and logs a warning
 (see [the vector-search page](dotnet-rag-vector-search.md)).
 
 ## Agents

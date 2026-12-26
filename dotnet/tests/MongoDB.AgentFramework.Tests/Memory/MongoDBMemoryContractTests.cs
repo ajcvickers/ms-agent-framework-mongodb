@@ -52,8 +52,10 @@ public sealed class MongoDBMemoryContractTests : MemoryRealServerTestBase
 
             await provider.SearchAsync("contract query", scope);
 
+            // An empty result also lists the search indexes, which is an aggregate command too.
             BsonDocument aggregate = Assert.Single(
-                recorder.Documents, document => document.GetElement(0).Name == "aggregate");
+                recorder.Documents,
+                document => document.GetElement(0).Name == "aggregate" && document["pipeline"][0].AsBsonDocument.Contains("$vectorSearch"));
             BsonDocument actual = aggregate["pipeline"][0]["$vectorSearch"]["filter"].AsBsonDocument;
             BsonDocument expected = BsonDocument.Parse(
                 item.GetProperty("expected_filter").GetRawText());

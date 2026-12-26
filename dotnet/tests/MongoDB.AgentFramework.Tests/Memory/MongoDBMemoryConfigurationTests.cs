@@ -33,14 +33,14 @@ public sealed class MongoDBMemoryConfigurationTests
     }
 
     [Fact]
-    public void DiagnoseEmptySearchDefaultsToOffAndValidatesWhenOn()
+    public void DiagnoseEmptySearchDefaultsToOnAndCanBeTurnedOff()
     {
-        Assert.False(new MongoDBMemoryProviderOptions().DiagnoseEmptySearch);
+        Assert.True(new MongoDBMemoryProviderOptions().DiagnoseEmptySearch);
 
-        var options = new MongoDBMemoryProviderOptions { ApplicationId = "app", DiagnoseEmptySearch = true };
+        var options = new MongoDBMemoryProviderOptions { ApplicationId = "app", DiagnoseEmptySearch = false };
         options.Validate();
 
-        Assert.True(options.DiagnoseEmptySearch);
+        Assert.False(options.DiagnoseEmptySearch);
     }
 
     [Fact]

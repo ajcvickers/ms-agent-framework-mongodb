@@ -76,6 +76,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
     };
 
     private readonly IMongoCollection<BsonDocument> _collection;
+    private readonly FirstUseIndexCheck _indexCheck = FirstUseIndexCheck.None;
     private readonly MongoDBCheckpointStoreOptions _options;
     private readonly Func<DateTimeOffset> _clock;
     private readonly ILogger<MongoDBCheckpointStore> _logger;
@@ -92,6 +93,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
             clock: null,
             loggerFactory?.CreateLogger<MongoDBCheckpointStore>())
     {
+        _indexCheck = new FirstUseIndexCheck(_collection, () => IndexDefinitions, IndexFeature);
     }
 
     /// <summary>
@@ -188,6 +190,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
         return await WithDeadlineAsync(
             async token =>
             {
+                await _indexCheck.RequireAsync(write: false, token).ConfigureAwait(false);
                 try
                 {
                     long? upperBound = await FindMaxSequenceAsync(scope, sessionId, token).ConfigureAwait(false);
@@ -293,6 +296,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
         return await WithDeadlineAsync(
             async token =>
             {
+                await _indexCheck.RequireAsync(write: false, token).ConfigureAwait(false);
                 try
                 {
                     BsonDocument? document = await FindOneAsync(IdentityFilter(scope, sessionId, checkpointId), token)
@@ -347,6 +351,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
         return await WithDeadlineAsync(
             async token =>
             {
+                await _indexCheck.RequireAsync(write: false, token).ConfigureAwait(false);
                 try
                 {
                     var findOptions = new FindOptions<BsonDocument, BsonDocument>
@@ -424,6 +429,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
         return await WithDeadlineAsync(
             async token =>
             {
+                await _indexCheck.RequireAsync(write: false, token).ConfigureAwait(false);
                 try
                 {
                     (IReadOnlyList<BsonDocument> documents, bool hasMore) = await FindCheckpointPageAsync(
@@ -489,6 +495,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
         return await WithDeadlineAsync(
             async token =>
             {
+                await _indexCheck.RequireAsync(write: true, token).ConfigureAwait(false);
                 try
                 {
                     DeleteResult result = await _collection.DeleteOneAsync(
@@ -571,8 +578,13 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
             MongoDBTelemetryFeature.CheckpointStore,
             MongoDBTelemetryOperation.EnsureIndex,
             mode: null,
-            () => RegularIndexes.EnsureAsync(_collection, IndexDefinitions, IndexFeature, cancellationToken),
-            static _ => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
+            async () =>
+            {
+                await RegularIndexes.EnsureAsync(_collection, IndexDefinitions, IndexFeature, cancellationToken)
+                    .ConfigureAwait(false);
+                _indexCheck.MarkPresent();
+            },
+            static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
             cancellationToken);
 
     /// <summary>Validates the required regular and TTL indexes without mutating MongoDB.</summary>
@@ -627,6 +639,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
         BsonDocument scope = Scope(sessionId);
         OptionChecks.RequireText(checkpointId, nameof(checkpointId));
         JsonPayload prepared = SerializePayload(payload);
+        await _indexCheck.RequireAsync(write: true, cancellationToken).ConfigureAwait(false);
         DateTimeOffset now = _clock();
         DateTimeOffset? effectiveExpiresAt = expiresAt ?? DefaultExpiresAt(now);
 

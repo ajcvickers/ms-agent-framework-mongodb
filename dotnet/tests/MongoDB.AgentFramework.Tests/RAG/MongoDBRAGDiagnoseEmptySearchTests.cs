@@ -177,6 +177,25 @@ public sealed class MongoDBRAGDiagnoseEmptySearchTests : RAGRealServerTestBase
 
     [Fact(Timeout = 60_000)]
     [Trait("Category", "integration-rag")]
+    public async Task AMissingIndexWarnsWithoutBeingAskedFor()
+    {
+        var logger = new RecordingLogger<MongoDBRAGProvider>();
+        MongoDBRAGProvider provider = Make(
+            new MongoDBRAGProviderOptions
+            {
+                SearchMode = MongoDBSearchMode.VectorEnn,
+                VectorIndexName = VecName,
+                MandatoryFilter = MongoDBRAGFilter.Equal("tenant_id", "tenant-a"),
+            },
+            logger: logger);
+
+        Assert.Empty(await provider.SearchAsync("blue"));
+
+        Assert.Contains("not found", Assert.Single(Warnings(logger)).Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact(Timeout = 60_000)]
+    [Trait("Category", "integration-rag")]
     public async Task OptionOffMakesNoListingCallAndNoWarning()
     {
         var injector = FaultInjector.Over(Collection);

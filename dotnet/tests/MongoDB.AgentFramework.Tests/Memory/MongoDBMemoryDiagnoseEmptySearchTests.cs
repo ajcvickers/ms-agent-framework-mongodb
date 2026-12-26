@@ -97,6 +97,20 @@ public sealed class MongoDBMemoryDiagnoseEmptySearchTests : MemoryRealServerTest
     }
 
     [Fact]
+    public async Task AMissingIndexWarnsWithoutBeingAskedFor()
+    {
+        await PrepareAsync();
+        var logger = new RecordingLogger<MongoDBMemoryProvider>();
+        MongoDBMemoryProvider provider = CreateProvider(
+            options: new MongoDBMemoryProviderOptions { VectorIndexName = DiagnosedIndex, NumCandidates = 10 },
+            logger: logger);
+
+        Assert.Empty(await provider.SearchAsync("blue", Scope, maxResults: 5, exact: true));
+
+        Assert.Contains("not found", Assert.Single(Warnings(logger)).Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task OptionOffMakesNoListingCallAndNoWarning()
     {
         await PrepareAsync();

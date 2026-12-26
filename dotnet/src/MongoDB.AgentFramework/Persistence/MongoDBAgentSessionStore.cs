@@ -47,6 +47,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
     internal TimeProvider TimeProvider { get; set; } = TimeProvider.System;
 
     private readonly IMongoCollection<BsonDocument> _collection;
+    private readonly FirstUseIndexCheck _indexCheck = FirstUseIndexCheck.None;
     private readonly MongoDBAgentSessionStoreOptions _options;
     private readonly Func<DateTimeOffset> _clock;
     private readonly ILogger<MongoDBAgentSessionStore> _logger;
@@ -63,6 +64,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
             clock: null,
             loggerFactory?.CreateLogger<MongoDBAgentSessionStore>())
     {
+        _indexCheck = new FirstUseIndexCheck(_collection, () => IndexDefinitions, IndexFeature);
     }
 
     /// <summary>
@@ -133,6 +135,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
         return await WithDeadlineAsync(
             async token =>
             {
+                await _indexCheck.RequireAsync(write: false, token).ConfigureAwait(false);
                 BsonDocument? document;
                 try
                 {
@@ -242,6 +245,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
         return await WithDeadlineAsync(
             async token =>
             {
+                await _indexCheck.RequireAsync(write: true, token).ConfigureAwait(false);
                 JsonPayload payload = await SerializePayloadAsync(agent, session, serializerOptions, token)
                     .ConfigureAwait(false);
                 DateTimeOffset now = _clock();
@@ -419,6 +423,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
         return await WithDeadlineAsync(
             async token =>
             {
+                await _indexCheck.RequireAsync(write: true, token).ConfigureAwait(false);
                 JsonPayload payload = await SerializePayloadAsync(agent, session, serializerOptions, token)
                     .ConfigureAwait(false);
                 DateTimeOffset now = _clock();
@@ -603,6 +608,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
         return await WithDeadlineAsync(
             async token =>
             {
+                await _indexCheck.RequireAsync(write: true, token).ConfigureAwait(false);
                 FilterDefinition<BsonDocument> filter = IdentityFilter(scope);
                 if (parsedExpectedVersion is { } expected)
                 {
@@ -722,6 +728,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
         return await WithDeadlineAsync(
             async token =>
             {
+                await _indexCheck.RequireAsync(write: false, token).ConfigureAwait(false);
                 try
                 {
                     // The discriminator (a function of the four dimensions, stored by every create and set) is what
@@ -877,8 +884,13 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
             MongoDBTelemetryFeature.SessionStore,
             MongoDBTelemetryOperation.EnsureIndex,
             mode: null,
-            () => RegularIndexes.EnsureAsync(_collection, IndexDefinitions, IndexFeature, cancellationToken),
-            static _ => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
+            async () =>
+            {
+                await RegularIndexes.EnsureAsync(_collection, IndexDefinitions, IndexFeature, cancellationToken)
+                    .ConfigureAwait(false);
+                _indexCheck.MarkPresent();
+            },
+            static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
             cancellationToken);
 
     /// <summary>Validates the required regular and TTL indexes without mutating MongoDB.</summary>

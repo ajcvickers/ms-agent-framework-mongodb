@@ -36,6 +36,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
             static message => message.GetAgentRequestMessageSourceType() == AgentRequestMessageSourceType.External);
 
     private readonly IMongoCollection<BsonDocument> _collection;
+    private readonly FirstUseIndexCheck _indexCheck = FirstUseIndexCheck.None;
     private readonly MongoDBChatHistoryProviderOptions _options;
     private readonly ILogger<MongoDBChatHistoryProvider> _logger;
 
@@ -50,6 +51,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
             options,
             loggerFactory?.CreateLogger<MongoDBChatHistoryProvider>())
     {
+        _indexCheck = new FirstUseIndexCheck(_collection, () => IndexDefinitions(), IndexFeature);
     }
 
     /// <summary>For tests, which wrap the collection. It ignores <see cref="MongoDBChatHistoryProviderOptions.CollectionName"/>.</summary>
@@ -100,6 +102,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
         return await WithDeadlineAsync(
             async token =>
             {
+                await _indexCheck.RequireAsync(write: false, token).ConfigureAwait(false);
                 try
                 {
                     FilterDefinition<BsonDocument> filter = ScopeFilter(scope) &
@@ -224,6 +227,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
             await WithDeadlineAsync(
                 async token =>
                 {
+                    await _indexCheck.RequireAsync(write: true, token).ConfigureAwait(false);
                     List<Candidate> candidates = Candidates(scope, batch);
                     EnsureCandidatesFit(candidates);
                     await SaveBatchAsync(scope, candidates, token).ConfigureAwait(false);
@@ -309,6 +313,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
         return await WithDeadlineAsync(
             async token =>
             {
+                await _indexCheck.RequireAsync(write: true, token).ConfigureAwait(false);
                 IClientSessionHandle? session = null;
                 try
                 {
@@ -538,8 +543,13 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
             MongoDBTelemetryFeature.History,
             MongoDBTelemetryOperation.EnsureIndex,
             mode: null,
-            () => RegularIndexes.EnsureAsync(_collection, IndexDefinitions(), IndexFeature, cancellationToken),
-            static _ => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
+            async () =>
+            {
+                await RegularIndexes.EnsureAsync(_collection, IndexDefinitions(), IndexFeature, cancellationToken)
+                    .ConfigureAwait(false);
+                _indexCheck.MarkPresent();
+            },
+            static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
             cancellationToken);
 
     /// <summary>Validates required regular indexes without mutating MongoDB.</summary>

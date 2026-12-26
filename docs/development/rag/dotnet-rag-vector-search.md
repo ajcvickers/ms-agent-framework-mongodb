@@ -107,8 +107,7 @@ reranking. It was 10 for each result until 2026-12-24 (L-107).
 - No write operation of any kind is issued by `SearchAsync` or the pipeline it builds — retrieval is entirely
   read-only, verified by the collection-call allow-list in `MongoDBRAGProviderSearchFaultTests` (a search issues aggregates and nothing else).
 
-A vector, exact-nearest-neighbour or full-text search against a missing index returns nothing, with no error (on Atlas Local 8.3.2 a search against an index that is still PENDING fails instead; on 9.0.9 it returns nothing). Set
-`MongoDBRAGProviderOptions.DiagnoseEmptySearch` (default `false`, added 2026-12-15) to have a search that returns no
+A vector, exact-nearest-neighbour or full-text search against a missing index returns nothing, with no error (on Atlas Local 8.3.2 a search against an index that is still PENDING fails instead; on 9.0.9 it returns nothing). `MongoDBRAGProviderOptions.DiagnoseEmptySearch` (on by default since 2026-12-26) has a search that returns no
 results list the index or indexes its mode queries (the vector index for `VectorAnn`/`VectorEnn`, the search index for
 `FullText`, both for `HybridRrf`, vector first) and log a warning for one that is missing, not yet queryable, or failed.
 The empty result is still returned and the index name is not logged: the warning names the kind ("vector search index"

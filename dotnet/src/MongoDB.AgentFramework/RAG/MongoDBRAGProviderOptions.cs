@@ -185,9 +185,9 @@ public sealed class MongoDBRAGProviderOptions
     /// queryable index of the wrong type or definition is not reported (use the provider's validation methods for that).
     /// For <see cref="MongoDBSearchMode.HybridRrf"/> the capability pre-check already reports a missing or not-ready index
     /// as an exception, so the diagnosis covers an index that regresses within that check's cache window.
-    /// The default, <see langword="false"/>, makes no extra call.
+    /// It is on by default; <see langword="false"/> makes no extra call.
     /// </summary>
-    public bool DiagnoseEmptySearch { get; set; }
+    public bool DiagnoseEmptySearch { get; set; } = true;
 
     /// <summary>Validates all options without contacting MongoDB.</summary>
     internal void Validate()

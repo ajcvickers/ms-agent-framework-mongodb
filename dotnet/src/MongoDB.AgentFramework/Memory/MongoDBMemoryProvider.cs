@@ -64,6 +64,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IMongoDBIndexSetu
     internal TimeProvider TimeProvider { get; set; } = TimeProvider.System;
 
     private readonly IMongoCollection<BsonDocument> _collection;
+    private readonly FirstUseIndexCheck _indexCheck = FirstUseIndexCheck.None;
     private readonly IEmbeddingGenerator<string, Embedding<float>> _embeddingGenerator;
     private readonly MongoDBMemoryProviderOptions _options;
     private readonly int _vectorDimensions;
@@ -103,6 +104,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IMongoDBIndexSetu
             options,
             loggerFactory?.CreateLogger<MongoDBMemoryProvider>())
     {
+        _indexCheck = new FirstUseIndexCheck(_collection, () => IndexDefinitions, "Memory");
     }
 
     /// <summary>For tests, which wrap the collection. It ignores <see cref="MongoDBMemoryProviderOptions.CollectionName"/>.</summary>
@@ -185,6 +187,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IMongoDBIndexSetu
             return 0;
         }
 
+        await _indexCheck.RequireAsync(write: true, cancellationToken).ConfigureAwait(false);
         float[][] vectors = await EmbedAsync(
             memories.Select(static memory => memory.Message.Text!),
             cancellationToken).ConfigureAwait(false);
@@ -327,6 +330,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IMongoDBIndexSetu
         bool useExact,
         CancellationToken cancellationToken)
     {
+        await _indexCheck.RequireAsync(write: false, cancellationToken).ConfigureAwait(false);
         float[] vector = (await EmbedAsync([query], cancellationToken).ConfigureAwait(false))[0];
         BsonDocument filter = ScopeDocument(scope);
         if (excludedSessionId is not null)
@@ -590,6 +594,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IMongoDBIndexSetu
                 OptionChecks.RequireText(cursor, nameof(cursor)));
         }
 
+        await _indexCheck.RequireAsync(write: false, cancellationToken).ConfigureAwait(false);
         try
         {
             List<BsonDocument> documents = await _collection.Find(filter)
@@ -635,6 +640,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IMongoDBIndexSetu
             {
                 await RegularIndexes.EnsureAsync(_collection, IndexDefinitions, "Memory", cancellationToken)
                     .ConfigureAwait(false);
+                _indexCheck.MarkPresent();
                 await EnsureVectorIndexAsync(options ?? new MongoDBIndexSetupOptions(), pollInterval: null, cancellationToken)
                     .ConfigureAwait(false);
             },
@@ -933,6 +939,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IMongoDBIndexSetu
         FilterDefinition<BsonDocument> filter,
         CancellationToken cancellationToken)
     {
+        await _indexCheck.RequireAsync(write: true, cancellationToken).ConfigureAwait(false);
         try
         {
             DeleteResult result = await _collection.DeleteManyAsync(filter, cancellationToken)
