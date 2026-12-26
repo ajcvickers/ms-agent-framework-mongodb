@@ -507,3 +507,5 @@ MongoDB.AgentFramework.MongoDBVectorSimilarity
 MongoDB.AgentFramework.MongoDBVectorSimilarity.Cosine = 0 -> MongoDB.AgentFramework.MongoDBVectorSimilarity
 MongoDB.AgentFramework.MongoDBVectorSimilarity.DotProduct = 1 -> MongoDB.AgentFramework.MongoDBVectorSimilarity
 MongoDB.AgentFramework.MongoDBVectorSimilarity.Euclidean = 2 -> MongoDB.AgentFramework.MongoDBVectorSimilarity
+MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions.AllowSessionsWithoutUser.get -> bool
+MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions.AllowSessionsWithoutUser.set -> void

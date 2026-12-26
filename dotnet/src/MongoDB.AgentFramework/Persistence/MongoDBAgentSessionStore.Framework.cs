@@ -206,6 +206,14 @@ public sealed partial class MongoDBAgentSessionStore : AgentSessionStore
             }
         }
 
+        if (user is null && !_options.AllowSessionsWithoutUser)
+        {
+            throw new MongoDBConfigurationException(
+                "The session key has no 'isolation' partition, so it names no user, and everyone who gives the same " +
+                "session id would share the session. Give the host's session store an isolation key, set MapSessionKey, " +
+                "or, for an application with one user, set AllowSessionsWithoutUser.");
+        }
+
         return new MongoDBSessionIdentity(key.SessionId, user);
     }
 

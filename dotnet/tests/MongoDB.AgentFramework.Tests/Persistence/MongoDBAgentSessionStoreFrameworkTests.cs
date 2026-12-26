@@ -56,7 +56,7 @@ public sealed class MongoDBAgentSessionStoreFrameworkTests : IAsyncLifetime
     [Fact]
     public async Task TheIsolationKeyIsTheUser()
     {
-        MongoDBAgentSessionStore store = CreateStore();
+        MongoDBAgentSessionStore store = CreateStore(allowSessionsWithoutUser: true);
 
         await store.SaveSessionAsync(_agent, Key("thread-1", "user-a"), SessionWith("a"));
         await store.SaveSessionAsync(_agent, Key("thread-1", "user-b"), SessionWith("b"));
@@ -75,7 +75,7 @@ public sealed class MongoDBAgentSessionStoreFrameworkTests : IAsyncLifetime
     public async Task AKeyWithoutAnAgentIsForTheStoresAgent()
     {
         // The framework's hosts name the agent; code that makes its own key may leave it out.
-        AgentSessionStore store = CreateStore();
+        AgentSessionStore store = CreateStore(allowSessionsWithoutUser: true);
 
         await store.SaveSessionAsync(_agent, new AgentSessionStoreKey("thread-1"), SessionWith("hello"));
 
@@ -414,7 +414,8 @@ public sealed class MongoDBAgentSessionStoreFrameworkTests : IAsyncLifetime
         IMongoCollection<BsonDocument>? collection = null,
         Func<DateTimeOffset>? clock = null,
         TimeSpan? defaultExpiration = null,
-        Func<AgentSessionStoreKey, MongoDBSessionIdentity>? mapSessionKey = null) =>
+        Func<AgentSessionStoreKey, MongoDBSessionIdentity>? mapSessionKey = null,
+        bool allowSessionsWithoutUser = false) =>
         new(
             collection ?? _db.Collection(CollectionName),
             new MongoDBAgentSessionStoreOptions
@@ -423,6 +424,7 @@ public sealed class MongoDBAgentSessionStoreFrameworkTests : IAsyncLifetime
                 AgentId = "agent",
                 Retention = defaultExpiration,
                 MapSessionKey = mapSessionKey,
+                AllowSessionsWithoutUser = allowSessionsWithoutUser,
             },
             clock ?? (static () => DateTimeOffset.UtcNow));
 }
@@ -446,6 +448,18 @@ public sealed class MongoDBAgentSessionStoreKeyTests
             Assert.Contains(expected, exception.Message, StringComparison.Ordinal);
             Assert.Contains("MapSessionKey", exception.Message, StringComparison.Ordinal);
             Assert.DoesNotContain("secret", exception.Message, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task AKeyWithoutAUserIsRejected()
+    {
+        AgentSessionStoreKey key = new AgentSessionStoreKey("thread-1").WithPartition("agentId", "agent");
+
+        foreach (MongoDBConfigurationException exception in await RejectionsAsync(CreateStore(), key))
+        {
+            Assert.Contains("AllowSessionsWithoutUser", exception.Message, StringComparison.Ordinal);
+            Assert.Contains("MapSessionKey", exception.Message, StringComparison.Ordinal);
         }
     }
 

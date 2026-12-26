@@ -44,7 +44,8 @@ public sealed class MongoDBAgentSessionStoreOptions
     /// <para>
     /// Only the methods of <see cref="AgentSessionStore"/> use it. By default the key's <c>isolation</c> partition, the
     /// caller's isolation key, is the user, and there is no tenant. An <c>agentId</c> partition must be equal to
-    /// <see cref="AgentId"/>, and any other partition is an error.
+    /// <see cref="AgentId"/>, and any other partition is an error. A key with no <c>isolation</c> partition is an error
+    /// too, unless <see cref="AllowSessionsWithoutUser"/> is set.
     /// </para>
     /// <para>
     /// Set it when an isolation key says more than the user, a tenant for example, or when the host adds partitions of its
@@ -52,6 +53,16 @@ public sealed class MongoDBAgentSessionStoreOptions
     /// </para>
     /// </remarks>
     public Func<AgentSessionStoreKey, MongoDBSessionIdentity>? MapSessionKey { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether a host's key without an <c>isolation</c> partition is accepted as a session with no user.
+    /// </summary>
+    /// <remarks>
+    /// Set it only when the application has one user, or when session ids can't be guessed or chosen by callers: everyone
+    /// who gives the same session id gets the same session. It is off by default because a host that does not apply its
+    /// session isolation settings sends such keys. <see cref="MapSessionKey"/> replaces this check.
+    /// </remarks>
+    public bool AllowSessionsWithoutUser { get; set; }
 
     /// <summary>Validates configuration without contacting MongoDB.</summary>
     internal void Validate()
@@ -76,6 +87,7 @@ public sealed class MongoDBAgentSessionStoreOptions
             RetrievalTimeout = RetrievalTimeout,
             PersistenceTimeout = PersistenceTimeout,
             MapSessionKey = MapSessionKey,
+            AllowSessionsWithoutUser = AllowSessionsWithoutUser,
         };
     }
 }

@@ -172,6 +172,7 @@ public sealed class ConstructorTests
             CollectionName = "c", ApplicationId = "app", AgentId = "agent",
             Retention = first, RetrievalTimeout = second, PersistenceTimeout = third,
             MapSessionKey = static _ => new MongoDBSessionIdentity("session"),
+            AllowSessionsWithoutUser = true,
         });
         AllCopied(static o => o.Copy(), new MongoDBCheckpointStoreOptions
         {
