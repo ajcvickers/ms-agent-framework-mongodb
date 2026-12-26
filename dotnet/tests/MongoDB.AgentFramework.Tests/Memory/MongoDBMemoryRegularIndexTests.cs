@@ -27,12 +27,14 @@ public sealed class MongoDBMemoryRegularIndexTests : MemoryRealServerTestBase
     {
         MongoDBMemoryProvider provider = CreateProvider();
 
-        IReadOnlyList<string> created = await provider.EnsureIndexesAsync();
+        await provider.EnsureIndexesAsync();
         await provider.EnsureIndexesAsync();
         await provider.ValidateIndexesAsync();
 
-        Assert.Equal([ScopeIndex, TtlIndex], created);
         List<BsonDocument> indexes = await (await Collection.Indexes.ListAsync()).ToListAsync();
+        Assert.Equal(
+            ["_id_", TtlIndex, ScopeIndex],
+            indexes.Select(index => index["name"].AsString).Order(StringComparer.Ordinal));
         Assert.Equal(
             new BsonDocument { { "application_id", 1 }, { "user_id", 1 }, { "_id", 1 } },
             indexes.Single(index => index["name"] == ScopeIndex)["key"]);

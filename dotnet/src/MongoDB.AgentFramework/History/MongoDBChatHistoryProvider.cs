@@ -18,7 +18,7 @@ namespace MongoDB.AgentFramework;
 /// <see cref="MongoDBSessionIdentity"/> on its session. A run without one fails with a
 /// <see cref="MongoDBConfigurationException"/>.
 /// </remarks>
-public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider
+public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIndexSetup
 {
     /// <summary>The stored MongoDB envelope schema version.</summary>
     internal const int SchemaVersion = 6;
@@ -530,7 +530,8 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider
     }
 
     /// <summary>Explicitly provisions required regular and optional TTL indexes.</summary>
-    public Task<IReadOnlyList<string>> EnsureIndexesAsync(
+    public Task EnsureIndexesAsync(
+        MongoDBIndexSetupOptions? options = null,
         CancellationToken cancellationToken = default) =>
         MongoDBTelemetry.TrackAsync(
             _logger,

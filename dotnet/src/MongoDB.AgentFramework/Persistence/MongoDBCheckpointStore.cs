@@ -35,7 +35,7 @@ namespace MongoDB.AgentFramework;
 /// Every stored checkpoint has a <c>schema_version</c>. One of another version is not read, but it can be deleted.
 /// </para>
 /// </remarks>
-public sealed class MongoDBCheckpointStore : JsonCheckpointStore
+public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexSetup
 {
     /// <summary>The stored MongoDB envelope schema version.</summary>
     internal const int SchemaVersion = 2;
@@ -563,7 +563,9 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore
     /// Explicitly provisions the required regular lookup indexes and the optional TTL index. Never called
     /// implicitly during construction, saves, or retrieval.
     /// </summary>
-    public Task<IReadOnlyList<string>> EnsureIndexesAsync(CancellationToken cancellationToken = default) =>
+    public Task EnsureIndexesAsync(
+        MongoDBIndexSetupOptions? options = null,
+        CancellationToken cancellationToken = default) =>
         MongoDBTelemetry.TrackAsync(
             _logger,
             MongoDBTelemetryFeature.CheckpointStore,
