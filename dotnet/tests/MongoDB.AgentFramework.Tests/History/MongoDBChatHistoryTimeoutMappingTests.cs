@@ -96,7 +96,7 @@ public sealed class MongoDBChatHistoryIndexCallFailureTests
 
         using (var cancellation = new CancellationTokenSource())
         {
-            Task ensure = provider.EnsureIndexesAsync(cancellation.Token);
+            Task ensure = provider.EnsureIndexesAsync(cancellationToken: cancellation.Token);
             Assert.False(ensure.IsCompleted);
             cancellation.Cancel();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ensure);

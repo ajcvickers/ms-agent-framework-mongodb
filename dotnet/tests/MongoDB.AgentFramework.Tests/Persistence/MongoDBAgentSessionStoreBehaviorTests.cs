@@ -560,11 +560,13 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     {
         var store = CreateStore();
 
-        IReadOnlyList<string> created = await store.EnsureIndexesAsync();
+        await store.EnsureIndexesAsync();
         await store.ValidateIndexesAsync();
 
-        Assert.Equal(["session_scope_lookup", "session_recent", "session_expiration_ttl"], created);
         List<BsonDocument> indexes = await (await _db.Collection(CollectionName).Indexes.ListAsync()).ToListAsync();
+        Assert.Equal(
+            ["_id_", "session_expiration_ttl", "session_recent", "session_scope_lookup"],
+            indexes.Select(index => index["name"].AsString).Order(StringComparer.Ordinal));
         BsonDocument lookup = indexes.Single(index => index["name"] == "session_scope_lookup");
         Assert.Equal(new BsonDocument { { "scope_discriminator", 1 }, { "session_id", 1 } }, lookup["key"]);
         Assert.True(lookup["unique"].AsBoolean);

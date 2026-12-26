@@ -1,4 +1,7 @@
 #nullable enable
+MongoDB.AgentFramework.IMongoDBIndexSetup
+MongoDB.AgentFramework.IMongoDBIndexSetup.EnsureIndexesAsync(MongoDB.AgentFramework.MongoDBIndexSetupOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+MongoDB.AgentFramework.IMongoDBIndexSetup.ValidateIndexesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 MongoDB.AgentFramework.MongoDBAgentSessionExtensions
 static MongoDB.AgentFramework.MongoDBAgentSessionExtensions.GetMongoDBIdentity(this Microsoft.Agents.AI.AgentSession! session) -> MongoDB.AgentFramework.MongoDBSessionIdentity?
 static MongoDB.AgentFramework.MongoDBAgentSessionExtensions.SetMongoDBIdentity(this Microsoft.Agents.AI.AgentSession! session, MongoDB.AgentFramework.MongoDBSessionIdentity! identity) -> void
@@ -40,7 +43,7 @@ MongoDB.AgentFramework.MongoDBAgentSessionStore
 MongoDB.AgentFramework.MongoDBAgentSessionStore.CreateAsync(MongoDB.AgentFramework.MongoDBSessionIdentity! identity, Microsoft.Agents.AI.AgentSession! session, Microsoft.Agents.AI.AIAgent! agent, System.DateTimeOffset? expiresAt = null, System.Text.Json.JsonSerializerOptions? serializerOptions = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBAgentSessionRecord!>!
 MongoDB.AgentFramework.MongoDBAgentSessionStore.DeleteAsync(MongoDB.AgentFramework.MongoDBSessionIdentity! identity, string? expectedVersion = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 override MongoDB.AgentFramework.MongoDBAgentSessionStore.DeleteSessionAsync(Microsoft.Agents.AI.AIAgent! agent, Microsoft.Agents.AI.AgentSessionStoreKey! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
-MongoDB.AgentFramework.MongoDBAgentSessionStore.EnsureIndexesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<string!>!>!
+MongoDB.AgentFramework.MongoDBAgentSessionStore.EnsureIndexesAsync(MongoDB.AgentFramework.MongoDBIndexSetupOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 MongoDB.AgentFramework.MongoDBAgentSessionStore.GetAsync(MongoDB.AgentFramework.MongoDBSessionIdentity! identity, Microsoft.Agents.AI.AIAgent! agent, System.Text.Json.JsonSerializerOptions? serializerOptions = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBAgentSessionRecord?>!
 override MongoDB.AgentFramework.MongoDBAgentSessionStore.GetOrCreateSessionAsync(Microsoft.Agents.AI.AIAgent! agent, Microsoft.Agents.AI.AgentSessionStoreKey! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Microsoft.Agents.AI.AgentSession!>
 override MongoDB.AgentFramework.MongoDBAgentSessionStore.GetSessionAsync(Microsoft.Agents.AI.AIAgent! agent, Microsoft.Agents.AI.AgentSessionStoreKey! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Microsoft.Agents.AI.AgentSession?>
@@ -89,7 +92,7 @@ MongoDB.AgentFramework.MongoDBCapabilityException.MongoDBCapabilityException(str
 MongoDB.AgentFramework.MongoDBCapabilityException.MongoDBCapabilityException(string! message, System.Exception! innerException) -> void
 MongoDB.AgentFramework.MongoDBChatHistoryProvider
 MongoDB.AgentFramework.MongoDBChatHistoryProvider.ClearMessagesAsync(MongoDB.AgentFramework.MongoDBSessionIdentity! identity, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<long>!
-MongoDB.AgentFramework.MongoDBChatHistoryProvider.EnsureIndexesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<string!>!>!
+MongoDB.AgentFramework.MongoDBChatHistoryProvider.EnsureIndexesAsync(MongoDB.AgentFramework.MongoDBIndexSetupOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 MongoDB.AgentFramework.MongoDBChatHistoryProvider.GetMessagesAsync(MongoDB.AgentFramework.MongoDBSessionIdentity! identity, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Microsoft.Extensions.AI.ChatMessage!>!>!
 MongoDB.AgentFramework.MongoDBChatHistoryProvider.MongoDBChatHistoryProvider(MongoDB.Driver.IMongoDatabase! database, MongoDB.AgentFramework.MongoDBChatHistoryProviderOptions! options, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null) -> void
 MongoDB.AgentFramework.MongoDBChatHistoryProvider.SaveMessagesAsync(MongoDB.AgentFramework.MongoDBSessionIdentity! identity, System.Collections.Generic.IEnumerable<Microsoft.Extensions.AI.ChatMessage!>! messages, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
@@ -158,7 +161,7 @@ static MongoDB.AgentFramework.MongoDBCheckpointRecord.operator ==(MongoDB.AgentF
 MongoDB.AgentFramework.MongoDBCheckpointStore
 override MongoDB.AgentFramework.MongoDBCheckpointStore.CreateCheckpointAsync(string! sessionId, System.Text.Json.JsonElement value, Microsoft.Agents.AI.Workflows.CheckpointInfo? parent = null) -> System.Threading.Tasks.ValueTask<Microsoft.Agents.AI.Workflows.CheckpointInfo!>
 MongoDB.AgentFramework.MongoDBCheckpointStore.DeleteCheckpointAsync(string! sessionId, string! checkpointId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
-MongoDB.AgentFramework.MongoDBCheckpointStore.EnsureIndexesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<string!>!>!
+MongoDB.AgentFramework.MongoDBCheckpointStore.EnsureIndexesAsync(MongoDB.AgentFramework.MongoDBIndexSetupOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 MongoDB.AgentFramework.MongoDBCheckpointStore.GetLatestCheckpointAsync(string! sessionId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBCheckpointRecord?>!
 MongoDB.AgentFramework.MongoDBCheckpointStore.ListCheckpointsAsync(string! sessionId, int limit, string? continuationToken = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBCheckpointPage!>!
 MongoDB.AgentFramework.MongoDBCheckpointStore.LoadCheckpointAsync(string! sessionId, string! checkpointId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBCheckpointRecord?>!
@@ -258,6 +261,23 @@ MongoDB.AgentFramework.MongoDBIndexNotReadyException.MongoDBIndexNotReadyExcepti
 MongoDB.AgentFramework.MongoDBIndexPrivilegeException
 MongoDB.AgentFramework.MongoDBIndexPrivilegeException.MongoDBIndexPrivilegeException(string! message) -> void
 MongoDB.AgentFramework.MongoDBIndexPrivilegeException.MongoDBIndexPrivilegeException(string! message, System.Exception! innerException) -> void
+MongoDB.AgentFramework.MongoDBIndexSetup
+static MongoDB.AgentFramework.MongoDBIndexSetup.EnsureIndexesAsync(System.Collections.Generic.IEnumerable<MongoDB.AgentFramework.IMongoDBIndexSetup!>! components, MongoDB.AgentFramework.MongoDBIndexSetupOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+static MongoDB.AgentFramework.MongoDBIndexSetup.ValidateIndexesAsync(System.Collections.Generic.IEnumerable<MongoDB.AgentFramework.IMongoDBIndexSetup!>! components, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+MongoDB.AgentFramework.MongoDBIndexSetupOptions
+MongoDB.AgentFramework.MongoDBIndexSetupOptions.MongoDBIndexSetupOptions() -> void
+MongoDB.AgentFramework.MongoDBIndexSetupOptions.Progress.get -> System.IProgress<MongoDB.AgentFramework.MongoDBIndexSetupProgress!>?
+MongoDB.AgentFramework.MongoDBIndexSetupOptions.Progress.set -> void
+MongoDB.AgentFramework.MongoDBIndexSetupOptions.Timeout.get -> System.TimeSpan
+MongoDB.AgentFramework.MongoDBIndexSetupOptions.Timeout.set -> void
+MongoDB.AgentFramework.MongoDBIndexSetupOptions.WaitUntilReady.get -> bool
+MongoDB.AgentFramework.MongoDBIndexSetupOptions.WaitUntilReady.set -> void
+MongoDB.AgentFramework.MongoDBIndexSetupProgress
+MongoDB.AgentFramework.MongoDBIndexSetupProgress.CollectionName.get -> string!
+MongoDB.AgentFramework.MongoDBIndexSetupProgress.IndexName.get -> string!
+MongoDB.AgentFramework.MongoDBIndexSetupProgress.MongoDBIndexSetupProgress(string! collectionName, string! indexName, string! state) -> void
+MongoDB.AgentFramework.MongoDBIndexSetupProgress.State.get -> string!
+override MongoDB.AgentFramework.MongoDBIndexSetupProgress.ToString() -> string!
 MongoDB.AgentFramework.MongoDBIndexStatus
 MongoDB.AgentFramework.MongoDBIndexStatus.Building = 1 -> MongoDB.AgentFramework.MongoDBIndexStatus
 MongoDB.AgentFramework.MongoDBIndexStatus.Failed = 4 -> MongoDB.AgentFramework.MongoDBIndexStatus
@@ -327,8 +347,7 @@ MongoDB.AgentFramework.MongoDBMemoryProvider
 MongoDB.AgentFramework.MongoDBMemoryProvider.ClearSessionAsync(string! sessionId, MongoDB.AgentFramework.MongoDBMemoryScope! scope, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<long>!
 MongoDB.AgentFramework.MongoDBMemoryProvider.ClearUserAsync(MongoDB.AgentFramework.MongoDBMemoryScope! scope, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<long>!
 MongoDB.AgentFramework.MongoDBMemoryProvider.DeleteByIdAsync(string! memoryId, MongoDB.AgentFramework.MongoDBMemoryScope! scope, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<long>!
-MongoDB.AgentFramework.MongoDBMemoryProvider.EnsureIndexesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<string!>!>!
-MongoDB.AgentFramework.MongoDBMemoryProvider.EnsureVectorSearchIndexAsync(bool waitUntilReady = false, System.TimeSpan? timeout = null, System.TimeSpan? pollInterval = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<string!>!
+MongoDB.AgentFramework.MongoDBMemoryProvider.EnsureIndexesAsync(MongoDB.AgentFramework.MongoDBIndexSetupOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 MongoDB.AgentFramework.MongoDBMemoryProvider.ListAsync(MongoDB.AgentFramework.MongoDBMemoryScope! scope, int pageSize = 50, string? cursor = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBMemoryMetadataPage!>!
 MongoDB.AgentFramework.MongoDBMemoryProvider.MongoDBMemoryProvider(MongoDB.Driver.IMongoDatabase! database, Microsoft.Extensions.AI.IEmbeddingGenerator<string!, Microsoft.Extensions.AI.Embedding<float>!>! embeddingGenerator, MongoDB.AgentFramework.MongoDBMemoryProviderOptions! options, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null) -> void
 MongoDB.AgentFramework.MongoDBMemoryProvider.SearchAsync(string! query, MongoDB.AgentFramework.MongoDBMemoryScope! scope, int? maxResults = null, bool? exact = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<MongoDB.AgentFramework.MongoDBMemorySearchResult!>!>!
@@ -339,7 +358,6 @@ MongoDB.AgentFramework.MongoDBMemoryProvider.State.StorageScope.get -> MongoDB.A
 override MongoDB.AgentFramework.MongoDBMemoryProvider.StateKeys.get -> System.Collections.Generic.IReadOnlyList<string!>!
 MongoDB.AgentFramework.MongoDBMemoryProvider.StoreAsync(System.Collections.Generic.IEnumerable<Microsoft.Extensions.AI.ChatMessage!>! messages, MongoDB.AgentFramework.MongoDBMemoryScope! scope, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
 MongoDB.AgentFramework.MongoDBMemoryProvider.ValidateIndexesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
-MongoDB.AgentFramework.MongoDBMemoryProvider.ValidateVectorSearchIndexAsync(bool requireReady = true, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.AgentId.get -> string?
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.AgentId.set -> void

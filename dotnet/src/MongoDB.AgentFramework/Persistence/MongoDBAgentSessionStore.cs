@@ -35,7 +35,7 @@ namespace MongoDB.AgentFramework;
 /// <see cref="SetAsync"/> without an expected version replaces it.
 /// </para>
 /// </remarks>
-public sealed partial class MongoDBAgentSessionStore
+public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
 {
     /// <summary>The stored MongoDB envelope schema version.</summary>
     internal const int SchemaVersion = 2;
@@ -869,7 +869,8 @@ public sealed partial class MongoDBAgentSessionStore
     ];
 
     /// <summary>Explicitly provisions the lookup index, the listing index and the TTL index.</summary>
-    public Task<IReadOnlyList<string>> EnsureIndexesAsync(
+    public Task EnsureIndexesAsync(
+        MongoDBIndexSetupOptions? options = null,
         CancellationToken cancellationToken = default) =>
         MongoDBTelemetry.TrackAsync(
             _logger,

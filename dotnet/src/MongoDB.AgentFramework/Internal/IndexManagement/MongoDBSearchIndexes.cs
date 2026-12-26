@@ -358,11 +358,25 @@ internal static class MongoDBSearchIndexes
     /// the deployment, so no caller's own mapping sees it.
     /// </summary>
     public static bool IsConnectionFailure(Exception exception) =>
-        exception is TimeoutException or MongoConnectionException or MongoConnectionPoolPausedException;
+        exception is TimeoutException or MongoConnectionException or MongoConnectionPoolPausedException ||
+        IsSearchServiceStarting(exception);
+
+    /// <summary>
+    /// The server's answer while its search service is not up yet, as on a new Atlas Local container. It says nothing
+    /// about what the deployment supports.
+    /// </summary>
+    public static bool IsSearchServiceStarting(Exception exception) =>
+        exception is MongoCommandException command &&
+        command.ErrorMessage?.Contains(
+            "Error connecting to Search Index Management service", StringComparison.OrdinalIgnoreCase) == true;
 
     /// <summary>The exception for a failure <see cref="IsConnectionFailure"/> recognises.</summary>
     public static MongoDBConnectionException ConnectionFailure(Exception exception) =>
-        new("Could not connect to MongoDB, or the connection was lost; see the inner exception.", exception);
+        new(
+            IsSearchServiceStarting(exception)
+                ? "The deployment's search service is not reachable yet; see the inner exception."
+                : "Could not connect to MongoDB, or the connection was lost; see the inner exception.",
+            exception);
 
     /// <summary>
     /// Classifies an inspected index document's lifecycle status. A <see langword="null"/> <paramref name="index"/>

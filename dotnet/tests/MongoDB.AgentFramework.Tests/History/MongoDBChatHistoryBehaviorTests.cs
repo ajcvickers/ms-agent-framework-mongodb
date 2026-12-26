@@ -443,16 +443,12 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
             options: Options().With(o => o.Retention = TimeSpan.FromDays(30)));
         Assert.Empty(await IndexesAsync());
 
-        IReadOnlyList<string> names = await provider.EnsureIndexesAsync();
+        await provider.EnsureIndexesAsync();
 
-        Assert.Equal(
-            [
-                "history_scoped_message_unique",
-                "history_scoped_sequence",
-                "history_expiration_ttl",
-            ],
-            names);
         Dictionary<string, BsonDocument> indexes = (await IndexesAsync()).ToDictionary(index => index["name"].AsString);
+        Assert.Equal(
+            ["history_expiration_ttl", "history_scoped_message_unique", "history_scoped_sequence"],
+            indexes.Keys.Order(StringComparer.Ordinal));
         Assert.True(indexes["history_scoped_message_unique"]["unique"].ToBoolean());
         Assert.Equal(0, indexes["history_expiration_ttl"]["expireAfterSeconds"].ToDouble());
         await provider.ValidateIndexesAsync();

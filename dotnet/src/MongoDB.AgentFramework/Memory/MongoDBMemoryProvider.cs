@@ -21,7 +21,7 @@ namespace MongoDB.AgentFramework;
 /// Every stored memory has a <c>schema_version</c>. A search leaves out one of another version, but it can be listed and
 /// deleted.
 /// </remarks>
-public sealed class MongoDBMemoryProvider : AIContextProvider
+public sealed class MongoDBMemoryProvider : AIContextProvider, IMongoDBIndexSetup
 {
     /// <summary>The version of the stored memories. One without a version is from before there was one, and is the same.</summary>
     internal const int SchemaVersion = 1;
@@ -617,37 +617,73 @@ public sealed class MongoDBMemoryProvider : AIContextProvider
     }
 
     /// <summary>
-    /// Explicitly provisions the ordinary indexes, and the collection if that is missing: one that lists and clears find
-    /// a user's memories through, and the TTL index that deletes memories once
-    /// <see cref="MongoDBMemoryProviderOptions.Retention"/> has passed. Without it nothing expires. The Vector Search
-    /// index is separate: <see cref="EnsureVectorSearchIndexAsync"/>.
+    /// Creates what is missing of the three indexes Memory needs, and the collection if that is missing too: one that
+    /// lists and clears find a user's memories through, the TTL index that deletes memories once
+    /// <see cref="MongoDBMemoryProviderOptions.Retention"/> has passed, and the Vector Search index that recall uses. By
+    /// default it waits until the Vector Search index answers queries. An index that exists is never changed.
     /// </summary>
-    public Task<IReadOnlyList<string>> EnsureIndexesAsync(CancellationToken cancellationToken = default) =>
+    /// <inheritdoc cref="IMongoDBIndexSetup.EnsureIndexesAsync" />
+    public Task EnsureIndexesAsync(
+        MongoDBIndexSetupOptions? options = null,
+        CancellationToken cancellationToken = default) =>
         MongoDBTelemetry.TrackAsync(
             _logger,
             MongoDBTelemetryFeature.Memory,
             MongoDBTelemetryOperation.EnsureIndex,
             mode: null,
-            () => RegularIndexes.EnsureAsync(_collection, IndexDefinitions, "Memory", cancellationToken),
-            static _ => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
+            async () =>
+            {
+                await RegularIndexes.EnsureAsync(_collection, IndexDefinitions, "Memory", cancellationToken)
+                    .ConfigureAwait(false);
+                await EnsureVectorIndexAsync(options ?? new MongoDBIndexSetupOptions(), pollInterval: null, cancellationToken)
+                    .ConfigureAwait(false);
+            },
+            static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
             cancellationToken);
 
-    /// <summary>Validates the ordinary indexes without mutating MongoDB.</summary>
+    /// <inheritdoc />
     public Task ValidateIndexesAsync(CancellationToken cancellationToken = default) =>
         MongoDBTelemetry.TrackAsync(
             _logger,
             MongoDBTelemetryFeature.Memory,
             MongoDBTelemetryOperation.ValidateIndex,
             mode: null,
-            () => RegularIndexes.ValidateAsync(_collection, IndexDefinitions, "Memory", cancellationToken),
+            async () =>
+            {
+                await RegularIndexes.ValidateAsync(_collection, IndexDefinitions, "Memory", cancellationToken)
+                    .ConfigureAwait(false);
+                await SearchIndexSetup
+                    .ValidateAsync(_collection, [VectorIndex], MapInspectionException, cancellationToken)
+                    .ConfigureAwait(false);
+            },
             static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
             cancellationToken);
 
-    /// <summary>
-    /// Creates the missing Vector Search index, and the collection if that is missing too, validates the index, and
-    /// optionally waits.
-    /// </summary>
-    public Task<string> EnsureVectorSearchIndexAsync(
+    private RequiredSearchIndex VectorIndex =>
+        new(
+            _options.VectorIndexName,
+            "Vector Search",
+            SearchIndexType.VectorSearch,
+            VectorSearchIndexEquivalence.BuildDefinition(_indexDefinition),
+            VectorSearchIndexEquivalence.CheckIndexType,
+            ValidateIndex);
+
+    private Task EnsureVectorIndexAsync(
+        MongoDBIndexSetupOptions options,
+        TimeSpan? pollInterval,
+        CancellationToken cancellationToken) =>
+        SearchIndexSetup.EnsureAsync(
+            _collection,
+            [VectorIndex],
+            options,
+            MapCreateException,
+            MapInspectionException,
+            TimeProvider,
+            cancellationToken,
+            pollInterval);
+
+    /// <summary>Creates the missing Vector Search index alone, for tests of its wait.</summary>
+    internal Task<string> EnsureVectorSearchIndexAsync(
         bool waitUntilReady = false,
         TimeSpan? timeout = null,
         TimeSpan? pollInterval = null,
@@ -657,70 +693,22 @@ public sealed class MongoDBMemoryProvider : AIContextProvider
             MongoDBTelemetryFeature.Memory,
             MongoDBTelemetryOperation.EnsureIndex,
             mode: null,
-            () => EnsureVectorSearchIndexInnerAsync(waitUntilReady, timeout, pollInterval, cancellationToken),
+            async () =>
+            {
+                var options = new MongoDBIndexSetupOptions
+                {
+                    WaitUntilReady = waitUntilReady,
+                    Timeout = timeout ?? TimeSpan.FromSeconds(60),
+                };
+                await EnsureVectorIndexAsync(options, pollInterval ?? TimeSpan.FromSeconds(1), cancellationToken)
+                    .ConfigureAwait(false);
+                return _options.VectorIndexName;
+            },
             static _ => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
             cancellationToken);
 
-    private async Task<string> EnsureVectorSearchIndexInnerAsync(
-        bool waitUntilReady,
-        TimeSpan? timeout,
-        TimeSpan? pollInterval,
-        CancellationToken cancellationToken)
-    {
-        BsonDocument? index = await FindIndexAsync(cancellationToken).ConfigureAwait(false);
-        bool created = index is null;
-        if (index is null)
-        {
-            await MongoDBSearchIndexes.CreateAsync(
-                _collection,
-                new CreateSearchIndexModel(
-                    _options.VectorIndexName,
-                    SearchIndexType.VectorSearch,
-                    VectorSearchIndexEquivalence.BuildDefinition(_indexDefinition)),
-                MapCreateException,
-                cancellationToken).ConfigureAwait(false);
-        }
-
-        if (!waitUntilReady)
-        {
-            index = await FindIndexAsync(cancellationToken).ConfigureAwait(false);
-            if (index is not null)
-            {
-                ValidateIndex(index, requireReady: false);
-            }
-
-            return _options.VectorIndexName;
-        }
-
-        TimeSpan deadline = timeout ?? TimeSpan.FromSeconds(60);
-        TimeSpan delay = pollInterval ?? TimeSpan.FromSeconds(1);
-
-        // Delegates to the shared BoundedExponentialPolling primitive (rather than this method's own previous
-        // hand-rolled loop) so this legacy path gets the same per-attempt cancellation-linked deadline as every
-        // other index-readiness wait in this package: a hung MongoDB call inside ValidateVectorSearchIndexAsync
-        // can no longer keep this loop alive past the deadline, even if that call never itself observes
-        // cancellation promptly. initialInterval and maxInterval are both set to the caller's single
-        // pollInterval, preserving this method's original fixed (non-doubling) polling cadence exactly.
-        return await BoundedExponentialPolling.RunAsync(
-            async token =>
-            {
-                await ValidateVectorSearchIndexAsync(true, token).ConfigureAwait(false);
-                return _options.VectorIndexName;
-            },
-            exception => exception is MongoDBIndexNotReadyException ||
-                (created && exception is MongoDBIndexMissingException),
-            exception => new MongoDBTimeoutException(
-                $"Vector Search index '{_options.VectorIndexName}' was not ready before timeout.",
-                exception),
-            deadline,
-            delay,
-            delay,
-            TimeProvider,
-            cancellationToken).ConfigureAwait(false);
-    }
-
-    /// <summary>Validates the Vector Search index without mutating MongoDB.</summary>
-    public Task ValidateVectorSearchIndexAsync(
+    /// <summary>Validates the Vector Search index alone, without mutating MongoDB.</summary>
+    internal Task ValidateVectorSearchIndexAsync(
         bool requireReady = true,
         CancellationToken cancellationToken = default) =>
         MongoDBTelemetry.TrackAsync(

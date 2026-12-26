@@ -386,8 +386,10 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     {
         var store = CreateStore(defaultExpiration: TimeSpan.FromDays(1));
 
-        IReadOnlyList<string> created = await store.EnsureIndexesAsync();
+        await store.EnsureIndexesAsync();
 
+        List<string> created = [.. (await (await _db.Collection(CollectionName).Indexes.ListAsync()).ToListAsync())
+            .Select(index => index["name"].AsString)];
         Assert.Contains("checkpoint_identity_lookup", created);
         Assert.Contains("checkpoint_sequence_lookup", created);
         Assert.Contains("checkpoint_expiration_ttl", created);
