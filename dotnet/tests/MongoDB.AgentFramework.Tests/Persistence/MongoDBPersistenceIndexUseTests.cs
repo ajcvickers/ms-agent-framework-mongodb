@@ -51,13 +51,16 @@ public sealed class MongoDBPersistenceIndexUseTests : IAsyncLifetime
         using MongoClient recording = RecordingClients.Create(MongoTestEnvironment.Uri, recorder);
         IMongoCollection<BsonDocument> collection =
             recording.GetDatabase(_db.Name).GetCollection<BsonDocument>(SessionsCollection);
-        MongoDBAgentSessionStore own = new(collection, Options());
+        // Each session gets its own time: a tie with the session that ended the first page is one more to examine.
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        MongoDBAgentSessionStore own = new(collection, Options(), () => now);
         await own.EnsureIndexesAsync();
         await SeedOtherSessionsAsync(collection);
         var agent = new FakeSessionAgent();
         for (int i = 0; i < OwnSessions; i++)
         {
             await own.CreateAsync(new($"s{i}", tenantId: "own"), new TestSession(), agent);
+            now += TimeSpan.FromSeconds(1);
         }
 
         // The second page reads the sessions left after the first, and the one the first ended with: its range starts at
