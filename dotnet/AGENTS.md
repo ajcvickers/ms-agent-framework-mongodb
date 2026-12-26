@@ -220,7 +220,9 @@ temporarily edits the test project and `Directory.Packages.props` and restores t
 ## Dependencies
 
 The library's runtime dependencies (`Microsoft.Agents.AI`, `Microsoft.Agents.AI.Abstractions`, `Microsoft.Agents.AI.Workflows`,
-`Microsoft.Extensions.AI.Abstractions`, `Microsoft.Extensions.Logging.Abstractions`, `MongoDB.Driver`,
+`Microsoft.Extensions.AI.Abstractions`, `Microsoft.Extensions.Logging.Abstractions`,
+`Microsoft.Extensions.DependencyInjection.Abstractions`, `Microsoft.Extensions.Hosting.Abstractions`,
+`Microsoft.Extensions.Options`, `MongoDB.Driver`,
 and for `net472` only `System.Text.Json`, `Microsoft.Bcl.AsyncInterfaces`, `System.Threading.Tasks.Extensions`,
 `System.Diagnostics.DiagnosticSource` and `Microsoft.Bcl.TimeProvider`) are bare versions in `Directory.Packages.props`. A bare version is a minimum with no upper bound: the floor is the oldest version
 we compile and test against, and what apps get by default, since NuGet picks the lowest version that satisfies every

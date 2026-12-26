@@ -20,6 +20,7 @@ jobs:
       matrix: ${{ steps.resolve.outputs.matrix }}
       extensions-ai-version: ${{ steps.latest-dependencies.outputs.extensions-ai-version }}
       extensions-logging-version: ${{ steps.latest-dependencies.outputs.extensions-logging-version }}
+      extensions-hosting-version: ${{ steps.latest-dependencies.outputs.extensions-hosting-version }}
       mongodb-driver-version: ${{ steps.latest-dependencies.outputs.mongodb-driver-version }}
       bcl-async-interfaces-version: ${{ steps.latest-dependencies.outputs.bcl-async-interfaces-version }}
       system-text-json-version: ${{ steps.latest-dependencies.outputs.system-text-json-version }}
@@ -60,6 +61,7 @@ jobs:
           for entry in \
             "extensions-ai-version Microsoft.Extensions.AI.Abstractions" \
             "extensions-logging-version Microsoft.Extensions.Logging.Abstractions" \
+            "extensions-hosting-version Microsoft.Extensions.Hosting.Abstractions" \
             "mongodb-driver-version MongoDB.Driver" \
             "bcl-async-interfaces-version Microsoft.Bcl.AsyncInterfaces" \
             "system-text-json-version System.Text.Json" \
@@ -111,6 +113,7 @@ jobs:
           AF_TEST_PREWARM_ATLAS: "1"
           EXTENSIONS_AI_VERSION: ${{ needs.resolve.outputs.extensions-ai-version }}
           EXTENSIONS_LOGGING_VERSION: ${{ needs.resolve.outputs.extensions-logging-version }}
+          EXTENSIONS_HOSTING_VERSION: ${{ needs.resolve.outputs.extensions-hosting-version }}
           MONGODB_DRIVER_VERSION: ${{ needs.resolve.outputs.mongodb-driver-version }}
           BCL_ASYNC_INTERFACES_VERSION: ${{ needs.resolve.outputs.bcl-async-interfaces-version }}
           SYSTEM_TEXT_JSON_VERSION: ${{ needs.resolve.outputs.system-text-json-version }}
@@ -122,6 +125,7 @@ jobs:
           ./scripts/verify-agent-framework-compatibility.ps1 -Configuration Release -Versions "$env:AGENT_FRAMEWORK_VERSION"
           -MSBuildProperties "ExtensionsAIVersion=$env:EXTENSIONS_AI_VERSION",
           "ExtensionsLoggingVersion=$env:EXTENSIONS_LOGGING_VERSION",
+          "ExtensionsHostingVersion=$env:EXTENSIONS_HOSTING_VERSION",
           "MongoDBDriverVersion=$env:MONGODB_DRIVER_VERSION",
           "BclAsyncInterfacesVersion=$env:BCL_ASYNC_INTERFACES_VERSION",
           "SystemTextJsonVersion=$env:SYSTEM_TEXT_JSON_VERSION",

@@ -1743,3 +1743,14 @@ with `FakeTimeProvider`. Choices, made with the user:
 ### L-121 · 2026-12-26 · change · Documentation for index setup (ADR 0025)
 
 - ADR 0025 supersedes ADR 0016 for .NET. README, changelog, least-privilege, threat model and development guides describe `IMongoDBIndexSetup`; the dated RAG slices keep their history, with a note that the methods they name are internal.
+
+### L-122 · 2026-12-26 · change · The session store refuses a host's key that names no user
+
+- A key without an `isolation` partition, read without `MapSessionKey`, is a `MongoDBConfigurationException` unless `AllowSessionsWithoutUser` is set. Everyone who gave the same session id shared the session. Agent Framework 1.29 can send such keys although isolation is configured (microsoft/agent-framework#10681, open). Calls with a `MongoDBSessionIdentity` are unchanged.
+
+### L-123 · 2026-12-26 · change · Registration in a service collection (R-039, ADR 0026)
+
+- `AddMongoDBAgentFramework` in the main package, with `Add*` for each component, by type or keyed. The name is the default `AgentId` for History and Sessions, not for Memory, where an `AgentId` narrows recall.
+- Startup setup or validation is opt-in. Validating by default, as the review proposed, would make every application need MongoDB and ready indexes in order to start.
+- New dependencies: DI and Hosting abstractions and Options, floor 11.0.0. Only the DI abstractions already came with Agent Framework.
+- The support app registers through it. Its tests build the store from the services.

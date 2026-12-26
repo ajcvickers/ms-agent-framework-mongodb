@@ -18,6 +18,7 @@
 #pragma warning disable MAAI001 // AIContextProvider is an evaluation-purposes-only API in this package version.
 
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.DependencyInjection;
 using MongoDB.AgentFramework;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -212,6 +213,16 @@ Check("MongoDBCheckpointStore + MongoDBCheckpointStoreOptions", () =>
 Check("Microsoft.Agents.AI.Workflows.CheckpointManager.CreateJson(MongoDBCheckpointStore)", () =>
 {
     _ = Microsoft.Agents.AI.Workflows.CheckpointManager.CreateJson(checkpointStore!);
+});
+
+// ---- Dependency injection ----
+Check("AddMongoDBAgentFramework + MongoDBAgentFrameworkBuilder", () =>
+{
+    var services = new ServiceCollection();
+    services.AddSingleton<IMongoClient>(client);
+    services.AddMongoDBAgentFramework(DatabaseName)
+        .AddCheckpointStore(options => options.WorkflowId = "smoke-workflow")
+        .ValidateIndexesOnStartup();
 });
 
 Console.WriteLine();

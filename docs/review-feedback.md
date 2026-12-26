@@ -224,6 +224,8 @@ R-015), so no type can be a shared singleton.
 
 No `AddMongoDB...` extensions and no `IOptions` binding.
 
+**Resolved 2026-12-26 (L-123, ADR 0026).**
+
 ### R-040: Too many constructors
 
 **Severity:** major

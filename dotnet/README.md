@@ -39,6 +39,34 @@ IMongoDatabase database = new MongoClient(connectionString).GetDatabase("my_app"
 - **Read and write concern** are those of the database, unless a section below says otherwise. Use
   `database.WithReadConcern(...)` and `database.WithWriteConcern(...)`.
 
+## Dependency injection
+
+`AddMongoDBAgentFramework` registers the same types in a service collection:
+
+```csharp
+builder.Services.AddSingleton<IMongoClient>(new MongoClient(connectionString));
+// An IEmbeddingGenerator<string, Embedding<float>> must be registered too, for Memory and RAG.
+
+builder.Services.AddMongoDBAgentFramework("my_app")
+    .AddChatHistory(o => { o.ApplicationId = "my-app"; o.AgentId = "assistant"; })
+    .AddMemory(o => o.ApplicationId = "my-app")
+    .AddSessionStore(o => { o.ApplicationId = "my-app"; o.AgentId = "assistant"; })
+    .AddRAG("help", o => o.CollectionName = "help_articles")
+    .AddCheckpointStore("refund", o => o.WorkflowId = "refund")
+    .EnsureIndexesOnStartup();   // or ValidateIndexesOnStartup()
+```
+
+- Each component is a singleton of its own type: ask for `MongoDBMemoryProvider`, not `AIContextProvider`, which is not
+  registered. Each is also listed as an `IMongoDBIndexSetup`.
+- A name makes it a keyed singleton (`[FromKeyedServices("help")] MongoDBRAGProvider`), so there can be several of one
+  type. For Chat History and the Session Store the name is also the `AgentId`, unless one is set.
+- The options are standard .NET options under that name, so `builder.Services.Configure<MongoDBMemoryProviderOptions>(section)`
+  binds them from configuration. The `Add*` call still needs a delegate, which can be `_ => { }`.
+- For another database, or one per component, give `AddMongoDBAgentFramework` a function that returns it.
+- Without a startup call nothing runs at start. `EnsureIndexesOnStartup` creates what is missing and holds the start until
+  the search indexes are ready, logging each state. `ValidateIndexesOnStartup` changes nothing and stops the start if an
+  index is missing, differs or is not ready. The last of the two calls wins.
+
 ## Whose conversation is it?
 
 One agent with one set of providers serves every user. Say whose conversation a run belongs to by setting an identity on
@@ -297,8 +325,11 @@ builder.AddAIAgent("assistant", (services, name) => CreateAgent(name))
 
 - **Agent:** the name the agent is hosted by must be the store's `AgentId`, and every agent needs its own store. The store
   refuses a session of another agent.
-- **User:** the isolation key becomes the session's user, so Chat History and Memory know it without more code. Without
-  isolation there is no user, and everyone who knows a session's id shares it.
+- **User:** the isolation key becomes the session's user, so Chat History and Memory know it without more code. A key
+  without one is refused, because everyone who knows a session's id would share it. An application with one user sets
+  `AllowSessionsWithoutUser`. Agent Framework 1.29 can ignore the isolation settings of a store resolved from dependency
+  injection ([agent-framework#10681](https://github.com/microsoft/agent-framework/issues/10681)); this refusal is what you
+  see then.
 - **Tenant:** set `MapSessionKey` on the options to read a key differently, for example a tenant and a user from one
   isolation key. By default a partition that the store does not know is an error.
 - **Two requests at once:** when two requests continue the same session, the first save wins and the second fails with

@@ -18,6 +18,10 @@ establish a public API compatibility baseline in the SemVer sense -- see
 
 ### Added
 
+- `services.AddMongoDBAgentFramework(...)` registers the providers and stores, by type or keyed by a name, with standard
+  .NET options. `EnsureIndexesOnStartup` and `ValidateIndexesOnStartup` set up or check their indexes when the host
+  starts; without them nothing runs at start. New dependencies: `Microsoft.Extensions.DependencyInjection.Abstractions`,
+  `Microsoft.Extensions.Hosting.Abstractions` and `Microsoft.Extensions.Options`.
 - `MongoDBSessionIdentity`: the session, user and tenant of a conversation, set once with `session.SetMongoDBIdentity(...)`
   and read by Chat History and Memory, so one agent with one set of providers serves every user. The Session Store sets it
   on the sessions it returns. A run without one fails. It replaces `SessionId` and `TenantId` on
@@ -105,6 +109,9 @@ establish a public API compatibility baseline in the SemVer sense -- see
 
 ### Changed
 
+- The Session Store refuses a host's `AgentSessionStoreKey` that has no `isolation` partition, which would be a session
+  with no user that everyone with its id shares. Set `AllowSessionsWithoutUser` for an application with one user, or
+  `MapSessionKey` to read keys yourself.
 - Index setup is one interface, `IMongoDBIndexSetup` (`EnsureIndexesAsync`, `ValidateIndexesAsync`), on every provider and
   store, RAG included, with `MongoDBIndexSetup` to run several at once. The index managers, index definitions and
   `Ensure*`/`Validate*` methods for single indexes are gone from the public API. An existing index is never changed: one
