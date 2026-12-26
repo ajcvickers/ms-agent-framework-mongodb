@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.AgentFramework.Tests.Memory;
+using MongoDB.Bson;
 using MongoDB.Driver;
 
 namespace MongoDB.AgentFramework.Tests;
@@ -15,6 +16,7 @@ namespace MongoDB.AgentFramework.Tests;
 public sealed class ConstructorTests
 {
     private static readonly IMongoDatabase Database = LazyCollection.Create().Database;
+    private static readonly IMongoCollection<BsonDocument> MemoryCollection = Database.GetCollection<BsonDocument>("memories");
 
     private static IMongoDatabase NoDatabase => null!;
 
@@ -121,7 +123,8 @@ public sealed class ConstructorTests
 
         static async Task<string> ExpectedAsync(RecordingEmbeddingGenerator model, int? configured)
         {
-            var memory = new MongoDBMemoryProvider(Database, model, Memory.With(o => o.VectorDimensions = configured));
+            // The internal constructor: the public one first looks for the indexes, and there is no server here.
+            var memory = new MongoDBMemoryProvider(MemoryCollection, model, Memory.With(o => o.VectorDimensions = configured));
             var rag = new MongoDBRAGProvider(Database, model, Rag.With(o => o.VectorDimensions = configured));
             string fromMemory = (await Assert.ThrowsAsync<MongoDBEmbeddingException>(
                 () => memory.SearchAsync("bike", new MongoDBMemoryScope("app", userId: "user")))).Message;
@@ -137,7 +140,7 @@ public sealed class ConstructorTests
     public async Task ChangingTheOptionsLaterChangesNothing()
     {
         MongoDBMemoryProviderOptions options = Memory.With(static o => o.VectorDimensions = 4);
-        var provider = new MongoDBMemoryProvider(Database, new RecordingEmbeddingGenerator(), options);
+        var provider = new MongoDBMemoryProvider(MemoryCollection, new RecordingEmbeddingGenerator(), options);
 
         MongoDBRAGProviderOptions ragOptions = Rag.With(static o => o.VectorDimensions = 4);
         var rag = new MongoDBRAGProvider(Database, new RecordingEmbeddingGenerator(), ragOptions);
@@ -185,7 +188,7 @@ public sealed class ConstructorTests
                 Similarity = MongoDBVectorSimilarity.Euclidean, ContextPrompt = "p", IncludeCurrentSession = true,
                 SearchInputMessageFilter = a, StorageInputRequestMessageFilter = b, StorageInputResponseMessageFilter = c,
                 PersistenceFailFast = true, Retention = first, RetrievalTimeout = second, PersistenceTimeout = third,
-                DiagnoseEmptySearch = true,
+                DiagnoseEmptySearch = false,
             },
             new MongoDBMemoryProviderOptions { StateFactory = static _ => new(new MongoDBMemoryScope("app")) });
         AllCopied(static o => o.Copy(), new MongoDBRAGProviderOptions
@@ -196,7 +199,7 @@ public sealed class ConstructorTests
             MaxResults = 7, NumCandidates = 80, VectorWeight = 2, TextWeight = 3, VectorCandidateLimit = 60,
             TextCandidateLimit = 61, EnableReranking = true, RerankModel = "rerank-3", RerankCandidateCount = 50,
             IncludeScoreDetails = true, MandatoryFilter = MongoDBRAGFilter.Equal("tenant", "t"), RetrievalTimeout = second,
-            DiagnoseEmptySearch = true,
+            DiagnoseEmptySearch = false, Similarity = MongoDBVectorSimilarity.Euclidean, SearchAnalyzer = "lucene.english",
         });
 
         static void AllCopied<T>(Func<T, T> copy, params T[] examples)
@@ -284,12 +287,16 @@ public sealed class ConstructorCollectionTests
             (history.CollectionName, memories.CollectionName, sessions.CollectionName, checkpoints.CollectionName) = ("a", "b", "c", "d");
         }
 
-        await new MongoDBChatHistoryProvider(db.Database, history).SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "hello")]);
-        await new MongoDBMemoryProvider(db.Database, new RecordingEmbeddingGenerator(), memories)
-            .StoreAsync([new ChatMessage(ChatRole.User, "hello")], new MongoDBMemoryScope("app", userId: "user"));
-        await new MongoDBAgentSessionStore(db.Database, sessions).CreateAsync(new("session"), new Persistence.TestSession(), new Persistence.FakeSessionAgent());
-        await new MongoDBCheckpointStore(db.Database, checkpoints)
-            .SaveCheckpointAsync("session", "checkpoint", System.Text.Json.JsonSerializer.SerializeToElement("value"));
+        var historyProvider = new MongoDBChatHistoryProvider(db.Database, history);
+        var memoryProvider = new MongoDBMemoryProvider(db.Database, new RecordingEmbeddingGenerator(), memories);
+        var sessionStore = new MongoDBAgentSessionStore(db.Database, sessions);
+        var checkpointStore = new MongoDBCheckpointStore(db.Database, checkpoints);
+        await SetUpAsync(historyProvider, memoryProvider, sessionStore, checkpointStore);
+
+        await historyProvider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "hello")]);
+        await memoryProvider.StoreAsync([new ChatMessage(ChatRole.User, "hello")], new MongoDBMemoryScope("app", userId: "user"));
+        await sessionStore.CreateAsync(new("session"), new Persistence.TestSession(), new Persistence.FakeSessionAgent());
+        await checkpointStore.SaveCheckpointAsync("session", "checkpoint", System.Text.Json.JsonSerializer.SerializeToElement("value"));
 
         List<string> names = await (await db.Database.ListCollectionNamesAsync()).ToListAsync();
         Assert.Equal(expected, names.Order(StringComparer.Ordinal));
@@ -307,6 +314,7 @@ public sealed class ConstructorCollectionTests
         var history = new MongoDBChatHistoryProvider(db.Database, historyOptions);
         var sessions = new MongoDBAgentSessionStore(db.Database, sessionOptions);
         var checkpoints = new MongoDBCheckpointStore(db.Database, checkpointOptions);
+        await SetUpAsync(history, sessions, checkpoints);
 
         (historyOptions.ApplicationId, sessionOptions.ApplicationId, checkpointOptions.WorkflowId) = ("other", "other", "other");
         await history.SaveMessagesAsync(identity, [new ChatMessage(ChatRole.User, "hello")]);
@@ -320,5 +328,13 @@ public sealed class ConstructorCollectionTests
         Assert.Single(await new MongoDBChatHistoryProvider(db.Database, historyOptions).GetMessagesAsync(identity));
         Assert.NotNull(await new MongoDBAgentSessionStore(db.Database, sessionOptions).GetAsync(identity, agent));
         Assert.NotNull(await new MongoDBCheckpointStore(db.Database, checkpointOptions).LoadCheckpointAsync("session", "checkpoint"));
+    }
+
+    private static async Task SetUpAsync(params IMongoDBIndexSetup[] stores)
+    {
+        foreach (IMongoDBIndexSetup store in stores)
+        {
+            await store.EnsureIndexesAsync(new MongoDBIndexSetupOptions { WaitUntilReady = false });
+        }
     }
 }

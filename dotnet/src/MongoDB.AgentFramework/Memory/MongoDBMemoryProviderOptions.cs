@@ -149,9 +149,9 @@ public sealed class MongoDBMemoryProviderOptions
     /// <c>listSearchIndexes</c> call to every search that returns nothing (a failed inspection is logged at debug
     /// level and never changes the search outcome). It does not check an index's type or definition: a READY, queryable index
     /// of the wrong type or definition is not reported (use <see cref="MongoDBMemoryProvider.ValidateVectorSearchIndexAsync"/>
-    /// for that). The default, <see langword="false"/>, makes no extra call.
+    /// for that). It is on by default; <see langword="false"/> makes no extra call.
     /// </summary>
-    public bool DiagnoseEmptySearch { get; set; }
+    public bool DiagnoseEmptySearch { get; set; } = true;
 
     /// <summary>Validates all options without contacting MongoDB.</summary>
     internal void Validate()

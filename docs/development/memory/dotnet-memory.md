@@ -46,8 +46,7 @@ Optional positive `RetrievalTimeout` and `PersistenceTimeout` values bound the
 complete embedding/database operation. Deadline expiry raises
 `MongoDBTimeoutException`; caller cancellation remains `OperationCanceledException`.
 
-A search against a missing Vector Search index returns nothing, with no error (on Atlas Local 8.3.2 a search against an index that is still PENDING fails instead; on 9.0.9 it returns nothing). Set
-`DiagnoseEmptySearch` (default `false`, added 2026-12-15) to have a search that returns no results list the configured
+A search against a missing Vector Search index returns nothing, with no error (on Atlas Local 8.3.2 a search against an index that is still PENDING fails instead; on 9.0.9 it returns nothing). `DiagnoseEmptySearch` (on by default since 2026-12-26) has a search that returns no results list the configured
 index once and log a warning if it is missing, not yet queryable, or failed. The empty result is still returned, the
 index name is not logged, and a warning repeats only when the problem changes or returns after the index was seen
 healthy or a search finds results. An index that reports `queryable: true` is healthy whatever its status, except one whose status is FAILED, which still warns "failed" (the status is checked first). It needs the privilege to list

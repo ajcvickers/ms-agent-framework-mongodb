@@ -29,7 +29,7 @@ establish a public API compatibility baseline in the SemVer sense -- see
   (`EnsureIndexesAsync` creates it).
 - `MongoDBMemoryProvider` (`AIContextProvider`) and `MongoDBMemoryIndexManager`
   for scoped semantic conversation recall over MongoDB Vector Search.
-  `MongoDBMemoryProviderOptions.DiagnoseEmptySearch` (default off) logs a warning when a search that returns nothing
+  `MongoDBMemoryProviderOptions.DiagnoseEmptySearch` (default on) logs a warning when a search that returns nothing
   finds the Vector Search index missing, not yet queryable or failed; it adds one `listSearchIndexes` call to such searches.
   Recalled memories reach the model as one user message that starts with `ContextPrompt` and lists each memory with its
   date and original role, instead of as separate messages with their original roles. Memories of the current
@@ -48,7 +48,7 @@ establish a public API compatibility baseline in the SemVer sense -- see
 - `MongoDBMemoryProviderOptions.MinScore` leaves memories that are not close enough out of an agent's context, and each
   recalled entry carries its score as `_memory_score`.
 - `MongoDBMemoryScope.AnyUser`, `AnyAgent` and `AnyTenant` (see Changed).
-- `MongoDBRAGProviderOptions.DiagnoseEmptySearch` (default off) does the same for RAG: a search that returns nothing
+- `MongoDBRAGProviderOptions.DiagnoseEmptySearch` (default on) does the same for RAG: a search that returns nothing
   inspects the index or indexes its mode queries (vector, search, or both for hybrid) and logs a warning for one that is
   missing, not yet queryable or failed; it adds one `listSearchIndexes` call per inspected index to such searches.
 - `MongoDBChatHistoryProvider` (`ChatHistoryProvider`) for lossless, ordered

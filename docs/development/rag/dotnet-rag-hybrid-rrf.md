@@ -256,7 +256,7 @@ translation, and the read-only guarantee. Result mapping (`MapId`, `MapScore`, `
 metadata/source resolution) is identical across all four modes, since every pipeline routes through the same
 `MapResult`.
 
-The opt-in `MongoDBRAGProviderOptions.DiagnoseEmptySearch` also covers `HybridRrf` (it inspects the vector index, then
+`MongoDBRAGProviderOptions.DiagnoseEmptySearch` also covers `HybridRrf` (it inspects the vector index, then
 the search index; see [the vector-search page](dotnet-rag-vector-search.md)). The capability pre-check already throws for
 a missing or not-ready index, so the diagnosis only adds a warning for a regression inside the pre-check's cache window.
 

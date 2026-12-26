@@ -340,11 +340,15 @@ public sealed class MongoDBRAGRerankingTests
 
     private static MongoDBRAGProvider CreateProvider(
         RerankServerState state,
-        MongoDBRAGProviderOptions options) =>
-        options.SearchMode == MongoDBSearchMode.FullText
+        MongoDBRAGProviderOptions options)
+    {
+        // The double has no search indexes to list, which an empty result would otherwise do.
+        options.DiagnoseEmptySearch = false;
+        return options.SearchMode == MongoDBSearchMode.FullText
             ? new MongoDBRAGProvider(RerankCollectionProxy.Create(state), embeddingGenerator: null, options)
             : new MongoDBRAGProvider(
                 RerankCollectionProxy.Create(state),
                 new RecordingEmbeddingGenerator(),
                 options);
+    }
 }

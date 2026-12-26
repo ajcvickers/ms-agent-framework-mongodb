@@ -1718,3 +1718,15 @@ with `FakeTimeProvider`. Choices, made with the user:
 - `MongoDBRAGProvider` implements `IMongoDBIndexSetup` from its options, in every search mode. The vector modes had no validation at all.
 - New options `Similarity` and `SearchAnalyzer` (R-082). Unset, setup creates the server's defaults (cosine) and validation accepts any.
 - The separate Search, Hybrid and rerank validation methods are internal. Validation checks the server version for `$rerank`, not whether Native Reranking is switched on.
+
+### L-117 · 2026-12-26 · change · A store that was never set up says so at its first use
+
+- History, Sessions, Checkpoints and Memory look once per instance for their ordinary indexes, by name, and throw `MongoDBIndexMissingException` naming `EnsureIndexesAsync`. Without them nothing is unique and nothing expires. An identity that may not list indexes is let through.
+- Arguments are validated first. An agent run fails too, although Memory fails open.
+- Only the public constructors check. The internal ones, which only tests use, take collections that stand in for MongoDB; setting up in every fixture was the alternative, for about 455 tests.
+- An application now needs `listIndexes` at run time for the check to work.
+
+### L-118 · 2026-12-26 · change · `DiagnoseEmptySearch` is on by default (Memory and RAG)
+
+- A missing search index gives empty results, not an error, so it only warns. Chosen by the user; supersedes the default of L-068 and L-074.
+- Cost: one `$listSearchIndexes` for each empty search (two for hybrid), also when the index is healthy, for example for a user with no memories yet.
