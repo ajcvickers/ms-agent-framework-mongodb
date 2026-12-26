@@ -50,7 +50,7 @@ if (command.ValidateOnly)
     return;
 }
 
-await provider.ValidateSearchIndexAsync();
+await provider.ValidateIndexesAsync();
 await using Run run = await InProcessExecution.RunAsync(
     workflow,
     settings.QueryText,

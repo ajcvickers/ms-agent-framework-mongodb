@@ -19,7 +19,7 @@ namespace MongoDB.AgentFramework;
 /// <see cref="ValidateIndexAsync"/>) never mutates MongoDB; only <see cref="EnsureIndexAsync"/>,
 /// <see cref="UpdateIndexAsync"/>, and <see cref="DropIndexAsync"/> do, and only when explicitly called.
 /// </summary>
-public sealed class MongoDBMemoryIndexManager
+internal sealed class MongoDBMemoryIndexManager
 {
     /// <summary>
     /// Test-only seam for the clock that bounds readiness waits; defaults to <see cref="TimeProvider.System"/> and

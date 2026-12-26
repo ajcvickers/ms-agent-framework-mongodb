@@ -217,41 +217,11 @@ MongoDB.AgentFramework.MongoDBConnectionException.MongoDBConnectionException(str
 MongoDB.AgentFramework.MongoDBEmbeddingException
 MongoDB.AgentFramework.MongoDBEmbeddingException.MongoDBEmbeddingException(string! message) -> void
 MongoDB.AgentFramework.MongoDBEmbeddingException.MongoDBEmbeddingException(string! message, System.Exception! innerException) -> void
-MongoDB.AgentFramework.MongoDBIndexAlreadyExistsException
-MongoDB.AgentFramework.MongoDBIndexAlreadyExistsException.MongoDBIndexAlreadyExistsException(string! message) -> void
-MongoDB.AgentFramework.MongoDBIndexAlreadyExistsException.MongoDBIndexAlreadyExistsException(string! message, System.Exception! innerException) -> void
-MongoDB.AgentFramework.MongoDBIndexComparison
-MongoDB.AgentFramework.MongoDBIndexComparison.<Clone>$() -> MongoDB.AgentFramework.MongoDBIndexComparison!
-MongoDB.AgentFramework.MongoDBIndexComparison.CompatibleDifferences.get -> System.Collections.Generic.IReadOnlyList<string!>!
-MongoDB.AgentFramework.MongoDBIndexComparison.Equals(MongoDB.AgentFramework.MongoDBIndexComparison? other) -> bool
-override MongoDB.AgentFramework.MongoDBIndexComparison.Equals(object? obj) -> bool
-override MongoDB.AgentFramework.MongoDBIndexComparison.GetHashCode() -> int
-MongoDB.AgentFramework.MongoDBIndexComparison.IsCompatible.get -> bool
-MongoDB.AgentFramework.MongoDBIndexComparison.Mismatches.get -> System.Collections.Generic.IReadOnlyList<string!>!
-MongoDB.AgentFramework.MongoDBIndexComparison.MongoDBIndexComparison(System.Collections.Generic.IReadOnlyList<string!>! mismatches, System.Collections.Generic.IReadOnlyList<string!>? compatibleDifferences = null) -> void
-override MongoDB.AgentFramework.MongoDBIndexComparison.ToString() -> string!
-static MongoDB.AgentFramework.MongoDBIndexComparison.operator !=(MongoDB.AgentFramework.MongoDBIndexComparison? left, MongoDB.AgentFramework.MongoDBIndexComparison? right) -> bool
-static MongoDB.AgentFramework.MongoDBIndexComparison.operator ==(MongoDB.AgentFramework.MongoDBIndexComparison? left, MongoDB.AgentFramework.MongoDBIndexComparison? right) -> bool
 MongoDB.AgentFramework.MongoDBIndexException
 MongoDB.AgentFramework.MongoDBIndexException.MongoDBIndexException(string! message) -> void
 MongoDB.AgentFramework.MongoDBIndexException.MongoDBIndexException(string! message, System.Exception! innerException) -> void
 MongoDB.AgentFramework.MongoDBIndexFailedException
 MongoDB.AgentFramework.MongoDBIndexFailedException.MongoDBIndexFailedException(string! message) -> void
-MongoDB.AgentFramework.MongoDBIndexInfo
-MongoDB.AgentFramework.MongoDBIndexInfo.<Clone>$() -> MongoDB.AgentFramework.MongoDBIndexInfo!
-MongoDB.AgentFramework.MongoDBIndexInfo.Equals(MongoDB.AgentFramework.MongoDBIndexInfo? other) -> bool
-override MongoDB.AgentFramework.MongoDBIndexInfo.Equals(object? obj) -> bool
-override MongoDB.AgentFramework.MongoDBIndexInfo.GetHashCode() -> int
-MongoDB.AgentFramework.MongoDBIndexInfo.MongoDBIndexInfo(string! name, string! type, MongoDB.AgentFramework.MongoDBIndexStatus status, bool queryable, string! rawStatus, MongoDB.Bson.BsonDocument? rawDefinition = null) -> void
-MongoDB.AgentFramework.MongoDBIndexInfo.Name.get -> string!
-MongoDB.AgentFramework.MongoDBIndexInfo.Queryable.get -> bool
-MongoDB.AgentFramework.MongoDBIndexInfo.RawDefinition.get -> MongoDB.Bson.BsonDocument!
-MongoDB.AgentFramework.MongoDBIndexInfo.RawStatus.get -> string!
-MongoDB.AgentFramework.MongoDBIndexInfo.Status.get -> MongoDB.AgentFramework.MongoDBIndexStatus
-override MongoDB.AgentFramework.MongoDBIndexInfo.ToString() -> string!
-MongoDB.AgentFramework.MongoDBIndexInfo.Type.get -> string!
-static MongoDB.AgentFramework.MongoDBIndexInfo.operator !=(MongoDB.AgentFramework.MongoDBIndexInfo? left, MongoDB.AgentFramework.MongoDBIndexInfo? right) -> bool
-static MongoDB.AgentFramework.MongoDBIndexInfo.operator ==(MongoDB.AgentFramework.MongoDBIndexInfo? left, MongoDB.AgentFramework.MongoDBIndexInfo? right) -> bool
 MongoDB.AgentFramework.MongoDBIndexMismatchException
 MongoDB.AgentFramework.MongoDBIndexMismatchException.MongoDBIndexMismatchException(string! message) -> void
 MongoDB.AgentFramework.MongoDBIndexMissingException
@@ -278,29 +248,12 @@ MongoDB.AgentFramework.MongoDBIndexSetupProgress.IndexName.get -> string!
 MongoDB.AgentFramework.MongoDBIndexSetupProgress.MongoDBIndexSetupProgress(string! collectionName, string! indexName, string! state) -> void
 MongoDB.AgentFramework.MongoDBIndexSetupProgress.State.get -> string!
 override MongoDB.AgentFramework.MongoDBIndexSetupProgress.ToString() -> string!
-MongoDB.AgentFramework.MongoDBIndexStatus
-MongoDB.AgentFramework.MongoDBIndexStatus.Building = 1 -> MongoDB.AgentFramework.MongoDBIndexStatus
-MongoDB.AgentFramework.MongoDBIndexStatus.Failed = 4 -> MongoDB.AgentFramework.MongoDBIndexStatus
-MongoDB.AgentFramework.MongoDBIndexStatus.Missing = 0 -> MongoDB.AgentFramework.MongoDBIndexStatus
-MongoDB.AgentFramework.MongoDBIndexStatus.Ready = 3 -> MongoDB.AgentFramework.MongoDBIndexStatus
-MongoDB.AgentFramework.MongoDBIndexStatus.ReadyNotQueryable = 2 -> MongoDB.AgentFramework.MongoDBIndexStatus
 MongoDB.AgentFramework.MongoDBIntegrationException
 MongoDB.AgentFramework.MongoDBIntegrationException.MongoDBIntegrationException(string! message) -> void
 MongoDB.AgentFramework.MongoDBIntegrationException.MongoDBIntegrationException(string! message, System.Exception! innerException) -> void
 MongoDB.AgentFramework.MongoDBMappingException
 MongoDB.AgentFramework.MongoDBMappingException.MongoDBMappingException(string! message) -> void
 MongoDB.AgentFramework.MongoDBMappingException.MongoDBMappingException(string! message, System.Exception! innerException) -> void
-MongoDB.AgentFramework.MongoDBMemoryIndexManager
-MongoDB.AgentFramework.MongoDBMemoryIndexManager.CreateIndexAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBIndexInfo!>!
-MongoDB.AgentFramework.MongoDBMemoryIndexManager.Definition.get -> MongoDB.AgentFramework.MongoDBVectorSearchIndexDefinition!
-MongoDB.AgentFramework.MongoDBMemoryIndexManager.DropIndexAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
-MongoDB.AgentFramework.MongoDBMemoryIndexManager.EnsureIndexAsync(bool waitUntilReady = false, System.TimeSpan? timeout = null, System.TimeSpan? pollInterval = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBIndexInfo!>!
-MongoDB.AgentFramework.MongoDBMemoryIndexManager.GetIndexAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBIndexInfo?>!
-MongoDB.AgentFramework.MongoDBMemoryIndexManager.ListIndexesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<MongoDB.AgentFramework.MongoDBIndexInfo!>!>!
-MongoDB.AgentFramework.MongoDBMemoryIndexManager.MongoDBMemoryIndexManager(MongoDB.Driver.IMongoDatabase! database, string! collectionName, MongoDB.AgentFramework.MongoDBVectorSearchIndexDefinition! definition, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null) -> void
-MongoDB.AgentFramework.MongoDBMemoryIndexManager.UpdateIndexAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
-MongoDB.AgentFramework.MongoDBMemoryIndexManager.ValidateIndexAsync(bool requireReady = true, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBIndexComparison!>!
-MongoDB.AgentFramework.MongoDBMemoryIndexManager.WaitUntilReadyAsync(System.TimeSpan? timeout = null, System.TimeSpan? pollInterval = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBIndexInfo!>!
 MongoDB.AgentFramework.MongoDBMemoryMetadata
 MongoDB.AgentFramework.MongoDBMemoryMetadata.<Clone>$() -> MongoDB.AgentFramework.MongoDBMemoryMetadata!
 MongoDB.AgentFramework.MongoDBMemoryMetadata.AgentId.get -> string?
@@ -448,28 +401,6 @@ static MongoDB.AgentFramework.MongoDBRAGFilter.NotIn(string! fieldPath, System.C
 static MongoDB.AgentFramework.MongoDBRAGFilter.Or(params MongoDB.AgentFramework.MongoDBRAGFilter![]! operands) -> MongoDB.AgentFramework.MongoDBRAGFilter!
 static MongoDB.AgentFramework.MongoDBRAGFilter.Range(string! fieldPath, System.DateTimeOffset? minimum, System.DateTimeOffset? maximum, bool minimumInclusive = true, bool maximumInclusive = true) -> MongoDB.AgentFramework.MongoDBRAGFilter!
 static MongoDB.AgentFramework.MongoDBRAGFilter.Range(string! fieldPath, double? minimum, double? maximum, bool minimumInclusive = true, bool maximumInclusive = true) -> MongoDB.AgentFramework.MongoDBRAGFilter!
-MongoDB.AgentFramework.MongoDBRAGIndexManager
-MongoDB.AgentFramework.MongoDBRAGIndexManager.CreateHybridAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
-MongoDB.AgentFramework.MongoDBRAGIndexManager.CreateSearchIndexAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBIndexInfo!>!
-MongoDB.AgentFramework.MongoDBRAGIndexManager.CreateVectorSearchIndexAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBIndexInfo!>!
-MongoDB.AgentFramework.MongoDBRAGIndexManager.DropSearchIndexAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
-MongoDB.AgentFramework.MongoDBRAGIndexManager.DropVectorSearchIndexAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
-MongoDB.AgentFramework.MongoDBRAGIndexManager.EnsureHybridAsync(bool waitUntilReady = false, System.TimeSpan? timeout = null, System.TimeSpan? pollInterval = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
-MongoDB.AgentFramework.MongoDBRAGIndexManager.EnsureSearchIndexAsync(bool waitUntilReady = false, System.TimeSpan? timeout = null, System.TimeSpan? pollInterval = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBIndexInfo!>!
-MongoDB.AgentFramework.MongoDBRAGIndexManager.EnsureVectorSearchIndexAsync(bool waitUntilReady = false, System.TimeSpan? timeout = null, System.TimeSpan? pollInterval = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBIndexInfo!>!
-MongoDB.AgentFramework.MongoDBRAGIndexManager.GetSearchIndexAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBIndexInfo?>!
-MongoDB.AgentFramework.MongoDBRAGIndexManager.GetVectorSearchIndexAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBIndexInfo?>!
-MongoDB.AgentFramework.MongoDBRAGIndexManager.ListIndexesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<MongoDB.AgentFramework.MongoDBIndexInfo!>!>!
-MongoDB.AgentFramework.MongoDBRAGIndexManager.MongoDBRAGIndexManager(MongoDB.Driver.IMongoDatabase! database, string! collectionName, MongoDB.AgentFramework.MongoDBVectorSearchIndexDefinition? vectorDefinition = null, MongoDB.AgentFramework.MongoDBSearchIndexDefinition? searchDefinition = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null) -> void
-MongoDB.AgentFramework.MongoDBRAGIndexManager.SearchDefinition.get -> MongoDB.AgentFramework.MongoDBSearchIndexDefinition?
-MongoDB.AgentFramework.MongoDBRAGIndexManager.UpdateSearchIndexAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
-MongoDB.AgentFramework.MongoDBRAGIndexManager.UpdateVectorSearchIndexAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
-MongoDB.AgentFramework.MongoDBRAGIndexManager.ValidateHybridAsync(bool requireReady = true, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
-MongoDB.AgentFramework.MongoDBRAGIndexManager.ValidateSearchIndexAsync(bool requireReady = true, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBIndexComparison!>!
-MongoDB.AgentFramework.MongoDBRAGIndexManager.ValidateVectorSearchIndexAsync(bool requireReady = true, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBIndexComparison!>!
-MongoDB.AgentFramework.MongoDBRAGIndexManager.VectorDefinition.get -> MongoDB.AgentFramework.MongoDBVectorSearchIndexDefinition?
-MongoDB.AgentFramework.MongoDBRAGIndexManager.WaitUntilSearchIndexReadyAsync(System.TimeSpan? timeout = null, System.TimeSpan? pollInterval = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBIndexInfo!>!
-MongoDB.AgentFramework.MongoDBRAGIndexManager.WaitUntilVectorSearchIndexReadyAsync(System.TimeSpan? timeout = null, System.TimeSpan? pollInterval = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBIndexInfo!>!
 MongoDB.AgentFramework.MongoDBRAGProvider
 MongoDB.AgentFramework.MongoDBRAGProvider.CreateTextSearchProvider(System.Action<Microsoft.Agents.AI.TextSearchProviderOptions!>? configure = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null) -> Microsoft.Agents.AI.TextSearchProvider!
 MongoDB.AgentFramework.MongoDBRAGProvider.EnsureIndexesAsync(MongoDB.AgentFramework.MongoDBIndexSetupOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
@@ -553,18 +484,6 @@ static MongoDB.AgentFramework.MongoDBRAGResult.operator ==(MongoDB.AgentFramewor
 MongoDB.AgentFramework.MongoDBRetrievalException
 MongoDB.AgentFramework.MongoDBRetrievalException.MongoDBRetrievalException(string! message) -> void
 MongoDB.AgentFramework.MongoDBRetrievalException.MongoDBRetrievalException(string! message, System.Exception! innerException) -> void
-MongoDB.AgentFramework.MongoDBSearchIndexDefinition
-MongoDB.AgentFramework.MongoDBSearchIndexDefinition.<Clone>$() -> MongoDB.AgentFramework.MongoDBSearchIndexDefinition!
-MongoDB.AgentFramework.MongoDBSearchIndexDefinition.Equals(MongoDB.AgentFramework.MongoDBSearchIndexDefinition? other) -> bool
-override MongoDB.AgentFramework.MongoDBSearchIndexDefinition.Equals(object? obj) -> bool
-override MongoDB.AgentFramework.MongoDBSearchIndexDefinition.GetHashCode() -> int
-MongoDB.AgentFramework.MongoDBSearchIndexDefinition.IndexName.get -> string!
-MongoDB.AgentFramework.MongoDBSearchIndexDefinition.MandatoryFilter.get -> MongoDB.AgentFramework.MongoDBRAGFilter?
-MongoDB.AgentFramework.MongoDBSearchIndexDefinition.MongoDBSearchIndexDefinition(string! indexName, System.Collections.Generic.IReadOnlyList<string!>! textFieldNames, MongoDB.AgentFramework.MongoDBRAGFilter? mandatoryFilter = null) -> void
-MongoDB.AgentFramework.MongoDBSearchIndexDefinition.TextFieldNames.get -> System.Collections.Generic.IReadOnlyList<string!>!
-override MongoDB.AgentFramework.MongoDBSearchIndexDefinition.ToString() -> string!
-static MongoDB.AgentFramework.MongoDBSearchIndexDefinition.operator !=(MongoDB.AgentFramework.MongoDBSearchIndexDefinition? left, MongoDB.AgentFramework.MongoDBSearchIndexDefinition? right) -> bool
-static MongoDB.AgentFramework.MongoDBSearchIndexDefinition.operator ==(MongoDB.AgentFramework.MongoDBSearchIndexDefinition? left, MongoDB.AgentFramework.MongoDBSearchIndexDefinition? right) -> bool
 MongoDB.AgentFramework.MongoDBSearchMode
 MongoDB.AgentFramework.MongoDBSearchMode.FullText = 2 -> MongoDB.AgentFramework.MongoDBSearchMode
 MongoDB.AgentFramework.MongoDBSearchMode.HybridRrf = 3 -> MongoDB.AgentFramework.MongoDBSearchMode
@@ -584,22 +503,7 @@ static MongoDB.AgentFramework.MongoDBSessionIdentity.operator !=(MongoDB.AgentFr
 static MongoDB.AgentFramework.MongoDBSessionIdentity.operator ==(MongoDB.AgentFramework.MongoDBSessionIdentity? left, MongoDB.AgentFramework.MongoDBSessionIdentity? right) -> bool
 MongoDB.AgentFramework.MongoDBTimeoutException
 MongoDB.AgentFramework.MongoDBTimeoutException.MongoDBTimeoutException(string! message, System.Exception! innerException) -> void
-MongoDB.AgentFramework.MongoDBVectorSearchIndexDefinition
-MongoDB.AgentFramework.MongoDBVectorSearchIndexDefinition.<Clone>$() -> MongoDB.AgentFramework.MongoDBVectorSearchIndexDefinition!
-MongoDB.AgentFramework.MongoDBVectorSearchIndexDefinition.Equals(MongoDB.AgentFramework.MongoDBVectorSearchIndexDefinition? other) -> bool
-override MongoDB.AgentFramework.MongoDBVectorSearchIndexDefinition.Equals(object? obj) -> bool
-MongoDB.AgentFramework.MongoDBVectorSearchIndexDefinition.FilterFieldPaths.get -> System.Collections.Generic.IReadOnlyList<string!>!
-override MongoDB.AgentFramework.MongoDBVectorSearchIndexDefinition.GetHashCode() -> int
-MongoDB.AgentFramework.MongoDBVectorSearchIndexDefinition.IndexName.get -> string!
-MongoDB.AgentFramework.MongoDBVectorSearchIndexDefinition.MongoDBVectorSearchIndexDefinition(string! indexName, string! vectorFieldName, int vectorDimensions, string? similarity = null, System.Collections.Generic.IReadOnlyList<string!>? filterFieldPaths = null) -> void
-MongoDB.AgentFramework.MongoDBVectorSearchIndexDefinition.Similarity.get -> string?
-override MongoDB.AgentFramework.MongoDBVectorSearchIndexDefinition.ToString() -> string!
-MongoDB.AgentFramework.MongoDBVectorSearchIndexDefinition.VectorDimensions.get -> int
-MongoDB.AgentFramework.MongoDBVectorSearchIndexDefinition.VectorFieldName.get -> string!
-static MongoDB.AgentFramework.MongoDBVectorSearchIndexDefinition.operator !=(MongoDB.AgentFramework.MongoDBVectorSearchIndexDefinition? left, MongoDB.AgentFramework.MongoDBVectorSearchIndexDefinition? right) -> bool
-static MongoDB.AgentFramework.MongoDBVectorSearchIndexDefinition.operator ==(MongoDB.AgentFramework.MongoDBVectorSearchIndexDefinition? left, MongoDB.AgentFramework.MongoDBVectorSearchIndexDefinition? right) -> bool
 MongoDB.AgentFramework.MongoDBVectorSimilarity
 MongoDB.AgentFramework.MongoDBVectorSimilarity.Cosine = 0 -> MongoDB.AgentFramework.MongoDBVectorSimilarity
 MongoDB.AgentFramework.MongoDBVectorSimilarity.DotProduct = 1 -> MongoDB.AgentFramework.MongoDBVectorSimilarity
 MongoDB.AgentFramework.MongoDBVectorSimilarity.Euclidean = 2 -> MongoDB.AgentFramework.MongoDBVectorSimilarity
-static readonly MongoDB.AgentFramework.MongoDBIndexComparison.Compatible -> MongoDB.AgentFramework.MongoDBIndexComparison!

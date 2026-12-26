@@ -118,7 +118,7 @@ public sealed class MongoDBSearchIndexesTests
     [InlineData("READY", true, MongoDBIndexStatus.Ready)]
     [InlineData("ready", true, MongoDBIndexStatus.Ready)]
     [InlineData("READY", false, MongoDBIndexStatus.ReadyNotQueryable)]
-    public void ClassifyMapsTheStatusAndQueryableFlag(string status, bool queryable, MongoDBIndexStatus expected) =>
+    public void ClassifyMapsTheStatusAndQueryableFlag(string status, bool queryable, object expected) =>
         Assert.Equal(
             expected,
             MongoDBSearchIndexes.Classify(new BsonDocument { { "status", status }, { "queryable", queryable } }));

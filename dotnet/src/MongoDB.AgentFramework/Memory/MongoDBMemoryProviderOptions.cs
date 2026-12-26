@@ -148,7 +148,7 @@ public sealed class MongoDBMemoryProviderOptions
     /// inspection is a read-only index listing: it needs the privilege to list search indexes and adds one
     /// <c>listSearchIndexes</c> call to every search that returns nothing (a failed inspection is logged at debug
     /// level and never changes the search outcome). It does not check an index's type or definition: a READY, queryable index
-    /// of the wrong type or definition is not reported (use <see cref="MongoDBMemoryProvider.ValidateVectorSearchIndexAsync"/>
+    /// of the wrong type or definition is not reported (use <see cref="MongoDBMemoryProvider.ValidateIndexesAsync"/>
     /// for that). It is on by default; <see langword="false"/> makes no extra call.
     /// </summary>
     public bool DiagnoseEmptySearch { get; set; } = true;

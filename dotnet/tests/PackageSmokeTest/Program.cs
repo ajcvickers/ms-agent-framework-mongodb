@@ -60,14 +60,10 @@ Check("MongoDBMemoryProvider + MongoDBMemoryProviderOptions", () =>
         new MongoDBMemoryProviderOptions { CollectionName = "memories", VectorDimensions = 3, ApplicationId = "smoke-test", MaxResults = 3, NumCandidates = 30 });
 });
 
-Check("MongoDBMemoryIndexManager + MongoDBVectorSearchIndexDefinition", () =>
+Check("IMongoDBIndexSetup + MongoDBIndexSetupOptions", () =>
 {
-    var definition = new MongoDBVectorSearchIndexDefinition(
-        indexName: "agent_framework_memory_smoke",
-        vectorFieldName: "content_embedding",
-        vectorDimensions: 3,
-        filterFieldPaths: ["tenant_id", "application_id", "agent_id", "user_id", "session_id"]);
-    _ = new MongoDBMemoryIndexManager(database, "memories", definition);
+    IMongoDBIndexSetup setup = memoryProvider!;
+    _ = new MongoDBIndexSetupOptions { WaitUntilReady = false, Timeout = TimeSpan.FromMinutes(1) };
 });
 
 // ---- Session identity ----
@@ -172,18 +168,6 @@ Check("MongoDBRAGProvider (HybridRrf)", () =>
             MaxResults = 5,
             MandatoryFilter = filter,
         });
-});
-
-Check("MongoDBRAGIndexManager + MongoDBSearchIndexDefinition", () =>
-{
-    var vectorDefinition = new MongoDBVectorSearchIndexDefinition(
-        indexName: "agent_framework_rag_vector_smoke",
-        vectorFieldName: "embedding",
-        vectorDimensions: 3);
-    var searchDefinition = new MongoDBSearchIndexDefinition(
-        indexName: "agent_framework_rag_search_smoke",
-        textFieldNames: ["text"]);
-    _ = new MongoDBRAGIndexManager(database, "rag_chunks", vectorDefinition, searchDefinition);
 });
 
 // ---- Session Store ----

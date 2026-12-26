@@ -8,7 +8,7 @@ namespace MongoDB.AgentFramework;
 /// (<c>GetIndexAsync</c>/<c>ListIndexesAsync</c>) and by <c>EnsureIndexAsync</c>/<c>WaitUntilReadyAsync</c> on
 /// success. Retrieval methods that return this type never mutate MongoDB.
 /// </summary>
-public sealed record MongoDBIndexInfo
+internal sealed record MongoDBIndexInfo
 {
     private readonly BsonDocument _rawDefinition;
 

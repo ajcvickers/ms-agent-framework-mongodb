@@ -20,7 +20,7 @@ namespace MongoDB.AgentFramework;
 /// (<c>Get*</c>/<c>List*</c>/<c>Validate*</c>) never mutates MongoDB; only <c>Ensure*</c>/<c>Update*</c>/<c>Drop*</c>
 /// do, and only when explicitly called.
 /// </summary>
-public sealed class MongoDBRAGIndexManager
+internal sealed class MongoDBRAGIndexManager
 {
     /// <summary>
     /// Test-only seam for the clock that bounds readiness waits; defaults to <see cref="TimeProvider.System"/> and

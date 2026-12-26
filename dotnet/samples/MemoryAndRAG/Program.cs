@@ -5,7 +5,6 @@ using System.Text.Json;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using MongoDB.AgentFramework;
-using MongoDB.Bson;
 using MongoDB.Driver;
 
 MemoryAndRagOptions command = MemoryAndRagOptions.Parse(args);
@@ -47,15 +46,6 @@ var ragProvider = new MongoDBRAGProvider(
     embeddingGenerator,
     ragOptions);
 
-IMongoCollection<BsonDocument> ragCollection = database.GetCollection<BsonDocument>(settings.RagCollectionName);
-var ragVectorDefinition = new MongoDBVectorSearchIndexDefinition(
-    settings.RagVectorIndexName,
-    vectorFieldName: "embedding",
-    vectorDimensions: 3,
-    similarity: "cosine",
-    filterFieldPaths: ["tenant_id"]);
-var ragIndexManager = new MongoDBRAGIndexManager(database, settings.RagCollectionName, ragVectorDefinition);
-
 TextSearchProvider ragContextProvider = ragProvider.CreateTextSearchProvider();
 var agent = new FixtureAgent(memoryProvider, ragContextProvider);
 
@@ -68,8 +58,9 @@ if (command.ValidateOnly)
 long cleaned = 0;
 try
 {
-    await memoryProvider.ValidateVectorSearchIndexAsync();
-    await ragIndexManager.ValidateVectorSearchIndexAsync();
+    // The sample owns the Memory collection, so it sets that up. Someone else loads the knowledge: only check it.
+    await memoryProvider.EnsureIndexesAsync();
+    await ragProvider.ValidateIndexesAsync();
 
     int seeded = await memoryProvider.StoreAsync(
         [

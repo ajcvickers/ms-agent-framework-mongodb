@@ -25,11 +25,11 @@ var storageScope = new MongoDBMemoryScope(
     userId: "user-123",
     sessionId: "session-1");
 var retrievalScope = new MongoDBMemoryScope(applicationId: "quickstart", userId: "user-123");
+// Once, at deployment: creates the indexes and waits until the search index answers queries.
+await memory.EnsureIndexesAsync();
 await memory.StoreAsync(
     [new ChatMessage(ChatRole.User, "I prefer blue.")],
     storageScope);
-await memory.EnsureIndexesAsync();
-await memory.EnsureVectorSearchIndexAsync(waitUntilReady: true);
 IReadOnlyList<MongoDBMemorySearchResult> results = await PollUntilSearchableAsync(
     memory,
     "blue preference",

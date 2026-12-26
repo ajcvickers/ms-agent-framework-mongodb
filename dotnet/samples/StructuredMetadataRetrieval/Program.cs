@@ -29,7 +29,7 @@ if (command.ValidateOnly)
     return;
 }
 
-await provider.ValidateSearchIndexAsync();
+await provider.ValidateIndexesAsync();
 IReadOnlyList<MongoDBRAGResult> results = await provider.SearchAsync(plan.Query);
 if (results.Count == 0)
 {

@@ -8,7 +8,7 @@ namespace MongoDB.AgentFramework;
 /// is the transient window between a build completing (server status <c>READY</c>) and the index actually
 /// becoming queryable, which the specification requires callers be able to distinguish from <see cref="Building"/>.
 /// </summary>
-public enum MongoDBIndexStatus
+internal enum MongoDBIndexStatus
 {
     /// <summary>No index with the requested name exists.</summary>
     Missing,

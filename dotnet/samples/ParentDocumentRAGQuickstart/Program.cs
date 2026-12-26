@@ -8,7 +8,7 @@ using MongoDB.Driver;
 // retrieval" section and docs/spec/samples.md): only small embedded child chunks are ever searched by Vector
 // Search, and after retrieval a second, bounded, de-duplicated, tenant-scoped lookup hydrates each matched chunk's
 // full parent document with source attribution. There is no unrestricted pipeline callback anywhere in this flow.
-// Provisioning/querying reuse the existing public MongoDBRAGIndexManager/MongoDBRAGProvider; none of this sample's
+// Provisioning/querying reuse the existing public MongoDBRAGProvider; none of this sample's
 // ingestion or retrieval code is part of MongoDB.AgentFramework's public runtime API.
 string uri = Environment.GetEnvironmentVariable("MONGODB_URI")
     ?? throw new InvalidOperationException("Set MONGODB_URI.");
@@ -35,31 +35,42 @@ using var client = new MongoClient(uri);
 IMongoCollection<BsonDocument> collection = client.GetDatabase(databaseName).GetCollection<BsonDocument>(collectionName);
 IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator = new SampleEmbeddingGenerator();
 
-// Provisioning is an explicit, opt-in step through the existing public MongoDBRAGIndexManager -- this sample never
-// creates an index implicitly as a side effect of ingestion or search.
-var vectorDefinition = new MongoDBVectorSearchIndexDefinition(
-    vectorIndexName,
-    "embedding",
-    vectorDimensions: 3,
-    similarity: "cosine",
-    filterFieldPaths: [ChunkRecord.TenantIdFieldName, ChunkRecord.RecordTypeFieldName]);
-var indexManager = new MongoDBRAGIndexManager(client.GetDatabase(databaseName), collectionName, vectorDefinition);
+// The provider's options say what the index has to be. Creating it is an explicit step: neither ingestion nor search
+// ever creates an index as a side effect.
+var searchOptions = new MongoDBRAGProviderOptions
+{
+    CollectionName = collectionName,
+    VectorDimensions = 3,
+    SearchMode = MongoDBSearchMode.VectorAnn,
+    VectorIndexName = vectorIndexName,
+    MaxResults = 5,
+    MetadataFieldNames = [ChunkRecord.ParentIdFieldName],
+    // The mandatory filter is the sole authorization boundary here: it constrains Vector Search to this
+    // tenant's child records only, applied inside $vectorSearch itself, not as an application-side post-filter.
+    MandatoryFilter = MongoDBRAGFilter.And(
+        MongoDBRAGFilter.Equal(ChunkRecord.TenantIdFieldName, TenantId),
+        MongoDBRAGFilter.Equal(ChunkRecord.RecordTypeFieldName, ChunkRecord.ChildRecordType)),
+};
+var ragProvider = new MongoDBRAGProvider(
+    client.GetDatabase(databaseName),
+    embeddingGenerator,
+    searchOptions);
 
 // GeneratedIndexProvisioner records ownership *before* attempting to create the index (not only after success),
 // so a failure partway through provisioning (e.g. the index is created but the bounded wait for READY times out)
 // still leaves ownership correctly recorded, and the SampleCleanupOrchestration.RunAsync call below still
 // attempts to drop it rather than leaking it.
 var provisioner = new GeneratedIndexProvisioner(
-    existsAsync: async ct => await indexManager.GetVectorSearchIndexAsync(ct) is not null,
+    existsAsync: IndexExistsAsync,
     ensureAsync: async ct =>
     {
         Console.WriteLine("Creating this run's own Vector Search index (this can take a while on a fresh cluster)...");
-        await indexManager.EnsureVectorSearchIndexAsync(waitUntilReady: true, timeout: TimeSpan.FromMinutes(3), cancellationToken: ct);
+        await ragProvider.EnsureIndexesAsync(new MongoDBIndexSetupOptions { Timeout = TimeSpan.FromMinutes(3) }, ct);
     },
     validateAsync: async ct =>
     {
         Console.WriteLine("This run's generated index name already exists; validating rather than re-creating it.");
-        await indexManager.ValidateVectorSearchIndexAsync(cancellationToken: ct);
+        await ragProvider.ValidateIndexesAsync(ct);
     });
 
 var store = new MongoChunkStore(collection);
@@ -89,24 +100,6 @@ await SampleCleanupOrchestration.RunAsync(
 
         await provisioner.ProvisionAsync();
 
-        var searchOptions = new MongoDBRAGProviderOptions
-        {
-            CollectionName = collectionName,
-            VectorDimensions = 3,
-            SearchMode = MongoDBSearchMode.VectorAnn,
-            VectorIndexName = vectorIndexName,
-            MaxResults = 5,
-            MetadataFieldNames = [ChunkRecord.ParentIdFieldName],
-            // The mandatory filter is the sole authorization boundary here: it constrains Vector Search to this
-            // tenant's child records only, applied inside $vectorSearch itself, not as an application-side post-filter.
-            MandatoryFilter = MongoDBRAGFilter.And(
-                MongoDBRAGFilter.Equal(ChunkRecord.TenantIdFieldName, TenantId),
-                MongoDBRAGFilter.Equal(ChunkRecord.RecordTypeFieldName, ChunkRecord.ChildRecordType)),
-        };
-        var ragProvider = new MongoDBRAGProvider(
-            client.GetDatabase(databaseName),
-            embeddingGenerator,
-            searchOptions);
         var childSearcher = new MongoDBRAGChildChunkSearcher(ragProvider);
         var parentLookup = new MongoParentLookup(collection);
         var retriever = new ParentDocumentRetriever(childSearcher, parentLookup, TenantId, maxParents: 5);
@@ -143,9 +136,20 @@ await SampleCleanupOrchestration.RunAsync(
         if (provisioner.CreatedByThisRun)
         {
             Console.WriteLine("Cleaning up this run's own Vector Search index.");
-            await indexManager.DropVectorSearchIndexAsync();
+            // Creation may never have got far enough for there to be an index to drop.
+            if (await IndexExistsAsync(default))
+            {
+                await collection.SearchIndexes.DropOneAsync(vectorIndexName);
+            }
         }
     });
+
+async Task<bool> IndexExistsAsync(CancellationToken cancellationToken)
+{
+    using IAsyncCursor<BsonDocument> indexes =
+        await collection.SearchIndexes.ListAsync(vectorIndexName, cancellationToken: cancellationToken);
+    return await indexes.AnyAsync(cancellationToken);
+}
 
 /// <summary>
 /// Bounded polling that repeatedly invokes <see cref="ParentDocumentRetriever.SearchAsync"/> until it returns a

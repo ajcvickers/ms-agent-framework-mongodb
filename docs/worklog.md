@@ -1730,3 +1730,8 @@ with `FakeTimeProvider`. Choices, made with the user:
 
 - A missing search index gives empty results, not an error, so it only warns. Chosen by the user; supersedes the default of L-068 and L-074.
 - Cost: one `$listSearchIndexes` for each empty search (two for hybrid), also when the index is healthy, for example for a user with no memories yet.
+
+### L-119 · 2026-12-26 · change · The index managers and their types are internal
+
+- `MongoDBMemoryIndexManager`, `MongoDBRAGIndexManager`, the two index definitions, `MongoDBIndexInfo`, `MongoDBIndexComparison`, `MongoDBIndexStatus` and `MongoDBIndexAlreadyExistsException` (only the create-only methods threw it). `IMongoDBIndexSetup` is the public way to set up and validate. The managers are now used only by tests.
+- Samples, the support app and the package smoke test use `IMongoDBIndexSetup`. Samples that drop the index they made use the driver. `MemoryAndRAG` now sets up its own Memory collection, and `MemoryQuickstart` sets up before it stores: both would have failed at their first call (L-117).
