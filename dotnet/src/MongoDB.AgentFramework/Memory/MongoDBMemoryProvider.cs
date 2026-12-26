@@ -598,7 +598,7 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
                 .ToListAsync(cancellationToken).ConfigureAwait(false);
             bool hasMore = documents.Count > limit;
             List<MongoDBMemoryMetadata> items = documents.Take(limit).Select(MapMetadata).ToList();
-            return new(items, hasMore ? items[^1].MemoryId : null);
+            return new() { Items = items, ContinuationToken = hasMore ? items[^1].MemoryId : null };
         }
         catch (OperationCanceledException)
         {
@@ -1057,26 +1057,30 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
                 ["_memory_session_id"] = sessionId,
             },
         };
-        return new(
-            id,
-            message,
-            document.GetValue("score", 0.0).ToDouble(),
-            sessionId);
+        return new()
+        {
+            MemoryId = id,
+            Message = message,
+            Score = document.GetValue("score", 0.0).ToDouble(),
+            SessionId = sessionId,
+        };
     }
 
     private static MongoDBMemoryMetadata MapMetadata(BsonDocument document) =>
-        new(
-            document["_id"].ToString() ?? string.Empty,
-            document["role"].AsString,
-            new DateTimeOffset(document["created_at"].ToUniversalTime()),
-            OptionalString(document, "application_id"),
-            OptionalString(document, "agent_id"),
-            OptionalString(document, "user_id"),
-            OptionalString(document, "session_id"),
-            OptionalString(document, "tenant_id"),
-            document.TryGetValue("expires_at", out BsonValue? expires) && expires.IsValidDateTime
+        new()
+        {
+            MemoryId = document["_id"].ToString() ?? string.Empty,
+            Role = document["role"].AsString,
+            CreatedAt = new DateTimeOffset(document["created_at"].ToUniversalTime()),
+            ApplicationId = OptionalString(document, "application_id"),
+            AgentId = OptionalString(document, "agent_id"),
+            UserId = OptionalString(document, "user_id"),
+            SessionId = OptionalString(document, "session_id"),
+            TenantId = OptionalString(document, "tenant_id"),
+            ExpiresAt = document.TryGetValue("expires_at", out BsonValue? expires) && expires.IsValidDateTime
                 ? new DateTimeOffset(expires.ToUniversalTime())
-                : null);
+                : null,
+        };
 
     private static string? OptionalString(BsonDocument document, string name) =>
         document.TryGetValue(name, out BsonValue? value) && value.IsString

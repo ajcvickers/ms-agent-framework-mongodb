@@ -179,7 +179,6 @@ MongoDB.AgentFramework.MongoDBMemoryMetadata.ApplicationId.get -> string?
 MongoDB.AgentFramework.MongoDBMemoryMetadata.ApplicationId.init -> void
 MongoDB.AgentFramework.MongoDBMemoryMetadata.CreatedAt.get -> System.DateTimeOffset
 MongoDB.AgentFramework.MongoDBMemoryMetadata.CreatedAt.init -> void
-MongoDB.AgentFramework.MongoDBMemoryMetadata.Deconstruct(out string! MemoryId, out string! Role, out System.DateTimeOffset CreatedAt, out string? ApplicationId, out string? AgentId, out string? UserId, out string? SessionId, out string? TenantId, out System.DateTimeOffset? ExpiresAt) -> void
 MongoDB.AgentFramework.MongoDBMemoryMetadata.Equals(MongoDB.AgentFramework.MongoDBMemoryMetadata? other) -> bool
 override MongoDB.AgentFramework.MongoDBMemoryMetadata.Equals(object? obj) -> bool
 MongoDB.AgentFramework.MongoDBMemoryMetadata.ExpiresAt.get -> System.DateTimeOffset?
@@ -187,7 +186,7 @@ MongoDB.AgentFramework.MongoDBMemoryMetadata.ExpiresAt.init -> void
 override MongoDB.AgentFramework.MongoDBMemoryMetadata.GetHashCode() -> int
 MongoDB.AgentFramework.MongoDBMemoryMetadata.MemoryId.get -> string!
 MongoDB.AgentFramework.MongoDBMemoryMetadata.MemoryId.init -> void
-MongoDB.AgentFramework.MongoDBMemoryMetadata.MongoDBMemoryMetadata(string! MemoryId, string! Role, System.DateTimeOffset CreatedAt, string? ApplicationId, string? AgentId, string? UserId, string? SessionId, string? TenantId, System.DateTimeOffset? ExpiresAt) -> void
+MongoDB.AgentFramework.MongoDBMemoryMetadata.MongoDBMemoryMetadata() -> void
 MongoDB.AgentFramework.MongoDBMemoryMetadata.Role.get -> string!
 MongoDB.AgentFramework.MongoDBMemoryMetadata.Role.init -> void
 MongoDB.AgentFramework.MongoDBMemoryMetadata.SessionId.get -> string?
@@ -201,13 +200,12 @@ static MongoDB.AgentFramework.MongoDBMemoryMetadata.operator !=(MongoDB.AgentFra
 static MongoDB.AgentFramework.MongoDBMemoryMetadata.operator ==(MongoDB.AgentFramework.MongoDBMemoryMetadata? left, MongoDB.AgentFramework.MongoDBMemoryMetadata? right) -> bool
 MongoDB.AgentFramework.MongoDBMemoryMetadataPage
 MongoDB.AgentFramework.MongoDBMemoryMetadataPage.<Clone>$() -> MongoDB.AgentFramework.MongoDBMemoryMetadataPage!
-MongoDB.AgentFramework.MongoDBMemoryMetadataPage.Deconstruct(out System.Collections.Generic.IReadOnlyList<MongoDB.AgentFramework.MongoDBMemoryMetadata!>! Items, out string? ContinuationToken) -> void
 MongoDB.AgentFramework.MongoDBMemoryMetadataPage.Equals(MongoDB.AgentFramework.MongoDBMemoryMetadataPage? other) -> bool
 override MongoDB.AgentFramework.MongoDBMemoryMetadataPage.Equals(object? obj) -> bool
 override MongoDB.AgentFramework.MongoDBMemoryMetadataPage.GetHashCode() -> int
 MongoDB.AgentFramework.MongoDBMemoryMetadataPage.Items.get -> System.Collections.Generic.IReadOnlyList<MongoDB.AgentFramework.MongoDBMemoryMetadata!>!
 MongoDB.AgentFramework.MongoDBMemoryMetadataPage.Items.init -> void
-MongoDB.AgentFramework.MongoDBMemoryMetadataPage.MongoDBMemoryMetadataPage(System.Collections.Generic.IReadOnlyList<MongoDB.AgentFramework.MongoDBMemoryMetadata!>! Items, string? ContinuationToken) -> void
+MongoDB.AgentFramework.MongoDBMemoryMetadataPage.MongoDBMemoryMetadataPage() -> void
 MongoDB.AgentFramework.MongoDBMemoryMetadataPage.ContinuationToken.get -> string?
 MongoDB.AgentFramework.MongoDBMemoryMetadataPage.ContinuationToken.init -> void
 override MongoDB.AgentFramework.MongoDBMemoryMetadataPage.ToString() -> string!
@@ -289,7 +287,6 @@ MongoDB.AgentFramework.MongoDBMemoryScope.UserId.get -> string?
 MongoDB.AgentFramework.MongoDBMemoryScope.WithSession(string? sessionId) -> MongoDB.AgentFramework.MongoDBMemoryScope!
 MongoDB.AgentFramework.MongoDBMemorySearchResult
 MongoDB.AgentFramework.MongoDBMemorySearchResult.<Clone>$() -> MongoDB.AgentFramework.MongoDBMemorySearchResult!
-MongoDB.AgentFramework.MongoDBMemorySearchResult.Deconstruct(out string! MemoryId, out Microsoft.Extensions.AI.ChatMessage! Message, out double Score, out string? SessionId) -> void
 MongoDB.AgentFramework.MongoDBMemorySearchResult.Equals(MongoDB.AgentFramework.MongoDBMemorySearchResult? other) -> bool
 override MongoDB.AgentFramework.MongoDBMemorySearchResult.Equals(object? obj) -> bool
 override MongoDB.AgentFramework.MongoDBMemorySearchResult.GetHashCode() -> int
@@ -297,7 +294,7 @@ MongoDB.AgentFramework.MongoDBMemorySearchResult.MemoryId.get -> string!
 MongoDB.AgentFramework.MongoDBMemorySearchResult.MemoryId.init -> void
 MongoDB.AgentFramework.MongoDBMemorySearchResult.Message.get -> Microsoft.Extensions.AI.ChatMessage!
 MongoDB.AgentFramework.MongoDBMemorySearchResult.Message.init -> void
-MongoDB.AgentFramework.MongoDBMemorySearchResult.MongoDBMemorySearchResult(string! MemoryId, Microsoft.Extensions.AI.ChatMessage! Message, double Score, string? SessionId) -> void
+MongoDB.AgentFramework.MongoDBMemorySearchResult.MongoDBMemorySearchResult() -> void
 MongoDB.AgentFramework.MongoDBMemorySearchResult.Score.get -> double
 MongoDB.AgentFramework.MongoDBMemorySearchResult.Score.init -> void
 MongoDB.AgentFramework.MongoDBMemorySearchResult.SessionId.get -> string?
