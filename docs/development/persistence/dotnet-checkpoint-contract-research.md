@@ -81,6 +81,8 @@ confirmed against the reference `FileSystemJsonCheckpointStore` and
 `CosmosCheckpointStore` implementations (neither accepts or threads a
 `CancellationToken` through these hooks either):
 
+> Since 2026-12-26 the facade described below is gone ([ADR 0028](../../decisions/0028-the-checkpoint-store-is-the-frameworks-contract.md)).
+
 - **No `CancellationToken` parameter on any of the three hooks.** A
   MongoDB-backed store cannot honor caller cancellation on this surface at
   all; `MongoDBCheckpointStore` runs these three overrides with

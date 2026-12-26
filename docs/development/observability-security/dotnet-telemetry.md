@@ -23,12 +23,16 @@ arbitrary tag dictionary.
 
 - **`System.Diagnostics.ActivitySource`** named `MongoDB.AgentFramework` (`MongoDBTelemetry.ActivitySourceName`).
   Every operation starts one `Activity` named `mongodb.{feature}.{operation}` (for example
-  `mongodb.rag.retrieve`), tagged with `feature`/`operation`/`mode` (when applicable).
+  `mongodb.rag.retrieve`), tagged `mongodb.agentframework.feature`,
+  `.operation` and `.mode` (when applicable).
 - **`System.Diagnostics.Metrics.Meter`** sharing the same name, exposing one histogram instrument,
-  `mongodb.agentframework.operation.duration` (milliseconds), tagged with `feature`/`operation`/`mode`/`outcome`/
-  `error_category`.
-- **`Microsoft.Extensions.Logging.ILogger`**, one structured `Information` (or `Warning` on `Failed`) completion
-  log per operation with the same field set plus `duration_ms`.
+  `mongodb.agentframework.operation.duration` (milliseconds), tagged `mongodb.agentframework.feature`, `.operation`,
+  `.mode`, `.outcome` and `error.type`.
+- **`Microsoft.Extensions.Logging.ILogger`**, one structured `Debug` (or `Warning` on `Failed`) completion
+  log per operation, with the short field names of the table below plus `duration_ms`.
+
+The source and meter names are public: `MongoDBAgentFrameworkTelemetry`. In spans and metrics the fields below are
+`mongodb.agentframework.<field>`, except `error_category`, which is `error.type`.
 
 No exporter, OTLP pipeline, or telemetry backend is referenced anywhere in this project: a consuming application
 wires `ActivitySource`/`Meter` names above into whatever OpenTelemetry (or other) pipeline it already runs.
@@ -85,17 +89,8 @@ computed result, never re-executes any MongoDB call.
 
 ### Avoiding duplicate spans where an adapter calls the direct provider
 
-Several operations are reachable through two public entry points that share the same underlying MongoDB call --
-for example `MongoDBCheckpointStore.CreateCheckpointAsync` (the framework-required `JsonCheckpointStore` override
-hook) and `SaveCheckpointAsync` (the direct public facade) both delegate to a single private
-`SaveCheckpointCoreAsync`. Instrumenting each entry point independently would double-count a single MongoDB round
-trip as two activities/log lines. Instead, instrumentation is placed at the shared core method exactly once, so
-either caller produces exactly one activity, one metric point, and one log line. This was verified for every
-feature that has such a shared boundary (Memory, History, RAG, Session Store, and Checkpoint Store); see the
-per-feature developer docs' own telemetry sections for the exact call graph. Where two entry points do **not**
-share code (for example `MongoDBCheckpointStore.RetrieveIndexAsync`, the framework override, versus
-`ListCheckpointsAsync`, the direct facade -- two independently implemented code paths with no MongoDB call in
-common), each is instrumented separately, since there is no duplication risk.
+Where two entry points share one MongoDB call, the shared method is instrumented once, so either caller produces one
+activity, one metric point and one log line.
 
 ## Cancellation is always distinct from failure
 

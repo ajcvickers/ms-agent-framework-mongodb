@@ -86,8 +86,12 @@ Canonical envelope:
 }
 ```
 
-Required operations are save, load by ID, list in deterministic order, get latest, delete by ID, and list IDs. The
-implementation MUST:
+Required operations are save, load by ID, list in deterministic order, get latest, delete by ID, and list IDs.
+
+In .NET they are what the framework's `JsonCheckpointStore` contract offers (save, load by ID, and the ordered list whose
+last element is the latest), plus deleting all of a session's checkpoints
+([ADR 0028](../../decisions/0028-the-checkpoint-store-is-the-frameworks-contract.md)). The store allocates the IDs, so the
+rule below on saving an ID again does not arise. The implementation MUST:
 
 - preserve checkpoint IDs and parent lineage exactly
 - make save idempotent for the same checkpoint ID and reject conflicting payloads

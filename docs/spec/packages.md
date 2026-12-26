@@ -54,6 +54,7 @@ API MUST not expose VectorData limitations as MongoDB limitations.
 Public types:
 
 ```csharp
+MongoDBAgentFrameworkTelemetry
 MongoDBAgentSessionPage
 MongoDBAgentSessionRecord
 MongoDBAgentSessionStore
@@ -61,11 +62,8 @@ MongoDBAgentSessionStoreOptions
 MongoDBAgentSessionSummary
 MongoDBChatHistoryProvider
 MongoDBChatHistoryProviderOptions
-MongoDBCheckpointPage
-MongoDBCheckpointRecord
 MongoDBCheckpointStore
 MongoDBCheckpointStoreOptions
-MongoDBCheckpointSummary
 MongoDBIndexComparison
 MongoDBIndexInfo
 MongoDBIndexStatus

@@ -1765,3 +1765,25 @@ with `FakeTimeProvider`. Choices, made with the user:
 
 - `ClearAsync(scope)` replaces `ClearSessionAsync` and `ClearUserAsync`: a scope with a session clears that session alone, otherwise it needs a user and an application or agent. Unlike `ClearUserAsync`, a session in the scope is no longer ignored.
 - `ListAsync(limit, continuationToken)`; the page has `ContinuationToken`.
+
+### L-126 · 2026-12-26 · change · The checkpoint store is the framework's contract (ADR 0028)
+
+- `SaveCheckpointAsync`, `LoadCheckpointAsync`, `GetLatestCheckpointAsync`, `ListCheckpointsAsync`, `DeleteCheckpointAsync` and their three result types are gone; `DeleteCheckpointsAsync(sessionId)` is new. With them go caller-chosen IDs, converge-or-conflict retries and listing tokens.
+- A save no longer reads before its transaction, so on a standalone server the capability error now comes from the server's reply.
+- The session's sequence counter is kept by a delete: a save racing it could otherwise restart numbering and make an older checkpoint the latest.
+
+### L-127 · 2026-12-26 · change · Memory is a `MessageAIContextProvider`
+
+- `AIAgentBuilder.UseAIContextProviders` takes it, so it works on any agent.
+
+### L-128 · 2026-12-26 · change · Memory's result types are not positional records
+
+### L-129 · 2026-12-26 · change · Telemetry conventions
+
+- Completed and cancelled operations log at Debug. `MongoDBAgentFrameworkTelemetry` publishes the source and meter names. Tags are `mongodb.agentframework.*` (the prefix the histogram already had) and `error.type`.
+- Not changed, though the review also named them: the histogram is in milliseconds, and cancellation sets an error span status. Log field names and event IDs are as before.
+
+### L-130 · 2026-12-26 · change · Searches stop after five seconds by default
+
+- `RetrievalTimeout` of Memory and the retriever defaults to 5 s; `null` removes it. History and the stores are unchanged.
+

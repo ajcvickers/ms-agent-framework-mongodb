@@ -18,6 +18,11 @@ establish a public API compatibility baseline in the SemVer sense -- see
 
 ### Added
 
+- `MongoDBAgentFrameworkTelemetry` names the `ActivitySource` and `Meter`. Span tags and metric dimensions are
+  `mongodb.agentframework.*` and `error.type`; a completed operation is logged at `Debug`, a failed one at `Warning`.
+- `MongoDBCheckpointStore.DeleteCheckpointsAsync(sessionId)` removes a session's checkpoints. The store's public API is
+  otherwise the framework's `JsonCheckpointStore` contract and index setup.
+- Memory and retriever searches stop after five seconds unless `RetrievalTimeout` says otherwise.
 - Public exceptions: `MongoDBAgentFrameworkException` (the base, with `IsTransient`), `MongoDBConfigurationException`,
   `MongoDBConcurrencyException`, `MongoDBCapabilityException`, `MongoDBIndexException` (with `Reason`) and
   `MongoDBUnavailableException`. Bad arguments are `ArgumentException`; a run without an identity is
@@ -35,7 +40,7 @@ establish a public API compatibility baseline in the SemVer sense -- see
   `MongoDBMemoryProviderOptions.StateFactory`, for scopes other than the default ones). An existing database needs its
   indexes updated: Memory's has a new filter field, `tenant_id` (drop the index and run `EnsureIndexesAsync` again, which
   reports the old one as a mismatch), and the Session Store has a new index (`EnsureIndexesAsync` creates it).
-- `MongoDBMemoryProvider` (`AIContextProvider`)
+- `MongoDBMemoryProvider` (`MessageAIContextProvider`, so it also works with `AIAgentBuilder`)
   for scoped semantic conversation recall over MongoDB Vector Search.
   `MongoDBMemoryProviderOptions.DiagnoseEmptySearch` (default on) logs a warning when a search that returns nothing
   finds the Vector Search index missing, not yet queryable or failed; it adds one `listSearchIndexes` call to such searches.

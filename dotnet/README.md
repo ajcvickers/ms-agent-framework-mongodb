@@ -107,11 +107,29 @@ call may succeed later. A driver failure is the inner exception.
 A bad argument is an `ArgumentException`. A run that does not say whose conversation it is raises
 `InvalidOperationException`. Cancellation stays `OperationCanceledException`.
 
+## Telemetry
+
+Every operation is traced, measured and logged. Nothing is exported unless your application subscribes:
+
+```csharp
+builder.Services.AddOpenTelemetry()
+    .WithTracing(tracing => tracing.AddSource(MongoDBAgentFrameworkTelemetry.ActivitySourceName))
+    .WithMetrics(metrics => metrics.AddMeter(MongoDBAgentFrameworkTelemetry.MeterName));
+```
+
+Tags are `mongodb.agentframework.*`, and `error.type` for a failure's category. They never carry content, identifiers or
+index names. A completed operation is logged at `Debug`, a failed one at `Warning`.
+
 ## Semantic Memory
 
-`MongoDBMemoryProvider : AIContextProvider` recalls scoped conversation
+`MongoDBMemoryProvider : MessageAIContextProvider` recalls scoped conversation
 messages before an invocation and stores selected user and assistant
 text afterward. It is semantic recall, not exact chat-history replay or RAG.
+Give it to a `ChatClientAgent` in `ChatClientAgentOptions.AIContextProviders`, or to any other agent with
+`agent.AsBuilder().UseAIContextProviders(memory).Build()`.
+
+A search, of memories or by the retriever, stops after `RetrievalTimeout`: five seconds unless you set another value, or
+`null` for none.
 
 ```csharp
 var memory = new MongoDBMemoryProvider(
@@ -446,13 +464,8 @@ CheckpointManager manager = CheckpointManager.CreateJson(store);
 CheckpointInfo root = await store.CreateCheckpointAsync("run-7", payload);
 CheckpointInfo next = await store.CreateCheckpointAsync("run-7", nextPayload, root);
 
-// Explicit, cancellable facade with a caller-supplied checkpoint id:
-MongoDBCheckpointRecord saved = await store.SaveCheckpointAsync(
-    "run-7", "checkpoint-42", payload, parentCheckpointId: root.CheckpointId);
-
-MongoDBCheckpointRecord? latest = await store.GetLatestCheckpointAsync("run-7");
-MongoDBCheckpointPage page = await store.ListCheckpointsAsync("run-7", limit: 100);
-await store.DeleteCheckpointAsync("run-7", "checkpoint-42");
+// The one thing the framework's contract can't do: remove a session's checkpoints.
+long deleted = await store.DeleteCheckpointsAsync("run-7");
 ```
 
 Checkpoints are **immutable historical records** stored in a collection and
@@ -460,57 +473,25 @@ document `doc_type` kept entirely separate from Session Store's session
 documents. A canonical tenant (optional)/workflow (required) authorization
 scope is applied to every query before any sort, limit, or delete. Each
 checkpoint carries a monotonically, atomically allocated `sequence` number
-that establishes commit order independent of wall-clock timestamps --
-`GetLatestCheckpointAsync` and pagination always order by `sequence`, never
-`created_at`. Sequence allocation and the checkpoint write commit together
-inside one MongoDB transaction (`collection.Database.Client.StartSessionAsync`
-+ `IClientSessionHandle.WithTransactionAsync`), so concurrent writers for the
-same session genuinely serialize on the shared sequence counter and no two
-checkpoints ever observe the same sequence, and a duplicate idempotent retry
-never burns a sequence value. This requires a deployment that supports
-multi-document transactions (a replica set, sharded cluster, or `mongos`); a
-standalone `mongod` rejects transaction usage, and `SaveCheckpointAsync`/
-`CreateCheckpointAsync` fail with `MongoDBCapabilityException` rather than
-silently giving up the ordering guarantee. The exact framework-produced
-checkpoint JSON payload is stored as a readable document, or as JSON text
-when a document could not give the same JSON back (see Chat History above),
-so unusual numeric literals round-trip exactly.
+that establishes commit order independent of wall-clock timestamps, so the last
+element of `RetrieveIndexAsync` is the latest checkpoint. Sequence allocation
+and the checkpoint write commit together inside one MongoDB transaction, so
+concurrent writers for the same session never observe the same sequence. This
+requires a deployment that supports multi-document transactions (a replica set,
+sharded cluster, or `mongos`); against a standalone `mongod`,
+`CreateCheckpointAsync` fails with `MongoDBCapabilityException`. The
+framework's checkpoint JSON is stored as a readable document, or as JSON text
+when a document could not give the same JSON back (see Chat History above).
+Checkpoints are never changed once written, and branched lineage (several
+children of one parent) is supported.
 
-Saving under an already-used checkpoint identifier with identical payload
-content and identical parent lineage converges (idempotent retry, no new
-sequence allocated, `expires_at` never extended); saving with a *different*
-payload or a *different* parent throws `MongoDBConcurrencyException` -- a
-real conflict against an immutable record is never silently overwritten.
-Branched lineage (multiple children of the same parent) is fully supported
-and independently retrievable. Every document identifier is built from length-prefixed binary framing of its
-components (never delimiter-joined text), so an opaque caller-controlled
-identifier containing any character -- including one this store could
-otherwise have chosen as a delimiter -- can never collide with a different
-logical identity.
-
-`ListCheckpointsAsync` is bounded per call and returns a continuation token for
-the next page. A token only says where the page ended. One of another tenant,
-workflow or session, or one that is not a token, is an
-`ArgumentException`. Tokens are not signed: every query is limited
-to the store's tenant and workflow and to the session that you pass, so a
-changed token can only start that same list elsewhere.
-
-The raw framework hooks (`CreateCheckpointAsync`, `RetrieveCheckpointAsync`,
-`RetrieveIndexAsync`) accept no `CancellationToken` -- a real, verified
-`JsonCheckpointStore` contract constraint, not a design choice -- so
-`MongoDBCheckpointStore` additionally exposes a richer, explicitly
-cancellable facade (`SaveCheckpointAsync`, `LoadCheckpointAsync`,
-`GetLatestCheckpointAsync`, `ListCheckpointsAsync`, `DeleteCheckpointAsync`)
-sharing the same internal storage core. `RetrieveCheckpointAsync` throws
-`KeyNotFoundException` when a checkpoint is absent (matching
-`ICheckpointManager`'s documented convention); `LoadCheckpointAsync` instead
-returns `null`. `CreateCheckpointAsync` still applies the configured
-`PersistenceTimeout` even though the base contract gives it no
-`CancellationToken` to observe an external one -- a hung write fails with a
-`MongoDBUnavailableException` rather than blocking the caller indefinitely.
+The framework's methods take no `CancellationToken`, so `PersistenceTimeout` and
+`RetrievalTimeout` are what bounds them; a hung write fails with a
+`MongoDBUnavailableException`. `RetrieveCheckpointAsync` throws
+`KeyNotFoundException` when there is no such checkpoint.
 
 A checkpoint that another version of this package stored in a different format (its
-`schema_version`) is not read: the exception names both versions. `DeleteCheckpointAsync`
+`schema_version`) is not read: the exception names both versions. `DeleteCheckpointsAsync`
 deletes it. There is no migration; see
 [what to do](https://github.com/mongodb/mongo-maf-provider/blob/main/docs/development/persistence/dotnet-checkpoint-store-migration.md).
 
