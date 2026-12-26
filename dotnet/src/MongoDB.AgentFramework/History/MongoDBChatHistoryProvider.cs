@@ -138,7 +138,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
                 {
                     throw;
                 }
-                catch (MongoDBIntegrationException)
+                catch (MongoDBAgentFrameworkException)
                 {
                     throw;
                 }
@@ -375,7 +375,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
                         "mongos.",
                         exception);
                 }
-                catch (MongoDBIntegrationException)
+                catch (MongoDBAgentFrameworkException)
                 {
                     throw;
                 }

@@ -1,7 +1,7 @@
 namespace MongoDB.AgentFramework;
 
 /// <summary>Raised when a MongoDB retrieval operation fails.</summary>
-public sealed class MongoDBRetrievalException : MongoDBIntegrationException
+public sealed class MongoDBRetrievalException : MongoDBAgentFrameworkException
 {
     /// <summary>Initializes an exception with an actionable message.</summary>
     /// <param name="message">The error message.</param>

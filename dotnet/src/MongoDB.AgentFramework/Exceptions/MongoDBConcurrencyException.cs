@@ -6,7 +6,7 @@ namespace MongoDB.AgentFramework;
 /// when a match was required. Callers must reload the current version and retry explicitly; the store never
 /// silently overwrites a conflicting write.
 /// </summary>
-public sealed class MongoDBConcurrencyException : MongoDBIntegrationException
+public sealed class MongoDBConcurrencyException : MongoDBAgentFrameworkException
 {
     /// <summary>Initializes an exception with an actionable message.</summary>
     /// <param name="message">The error message.</param>

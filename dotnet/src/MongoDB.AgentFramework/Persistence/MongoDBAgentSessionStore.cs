@@ -145,7 +145,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
                 {
                     throw;
                 }
-                catch (MongoDBIntegrationException)
+                catch (MongoDBAgentFrameworkException)
                 {
                     throw;
                 }
@@ -344,7 +344,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
                 {
                     throw;
                 }
-                catch (MongoDBIntegrationException)
+                catch (MongoDBAgentFrameworkException)
                 {
                     throw;
                 }
@@ -520,7 +520,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
                 {
                     throw;
                 }
-                catch (MongoDBIntegrationException)
+                catch (MongoDBAgentFrameworkException)
                 {
                     throw;
                 }
@@ -625,7 +625,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
                 {
                     throw;
                 }
-                catch (MongoDBIntegrationException)
+                catch (MongoDBAgentFrameworkException)
                 {
                     throw;
                 }
@@ -778,7 +778,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
                 {
                     throw;
                 }
-                catch (MongoDBIntegrationException)
+                catch (MongoDBAgentFrameworkException)
                 {
                     throw;
                 }
@@ -1022,7 +1022,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
         {
             throw;
         }
-        catch (MongoDBIntegrationException)
+        catch (MongoDBAgentFrameworkException)
         {
             throw;
         }
@@ -1066,7 +1066,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
         {
             throw;
         }
-        catch (MongoDBIntegrationException)
+        catch (MongoDBAgentFrameworkException)
         {
             throw;
         }

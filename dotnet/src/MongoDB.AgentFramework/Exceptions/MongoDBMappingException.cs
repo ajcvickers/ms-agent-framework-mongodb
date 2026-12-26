@@ -1,7 +1,7 @@
 namespace MongoDB.AgentFramework;
 
 /// <summary>Raised when a MongoDB document cannot be mapped safely.</summary>
-public sealed class MongoDBMappingException : MongoDBIntegrationException
+public sealed class MongoDBMappingException : MongoDBAgentFrameworkException
 {
     /// <summary>Initializes an exception with an actionable message.</summary>
     /// <param name="message">The error message.</param>

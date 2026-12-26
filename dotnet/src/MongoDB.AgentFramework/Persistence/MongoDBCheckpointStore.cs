@@ -228,7 +228,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
                 {
                     throw;
                 }
-                catch (MongoDBIntegrationException)
+                catch (MongoDBAgentFrameworkException)
                 {
                     throw;
                 }
@@ -307,7 +307,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
                 {
                     throw;
                 }
-                catch (MongoDBIntegrationException)
+                catch (MongoDBAgentFrameworkException)
                 {
                     throw;
                 }
@@ -372,7 +372,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
                 {
                     throw;
                 }
-                catch (MongoDBIntegrationException)
+                catch (MongoDBAgentFrameworkException)
                 {
                     throw;
                 }
@@ -447,7 +447,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
                 {
                     throw;
                 }
-                catch (MongoDBIntegrationException)
+                catch (MongoDBAgentFrameworkException)
                 {
                     throw;
                 }
@@ -512,7 +512,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
                 {
                     throw;
                 }
-                catch (MongoDBIntegrationException)
+                catch (MongoDBAgentFrameworkException)
                 {
                     throw;
                 }
@@ -757,7 +757,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
         {
             throw;
         }
-        catch (MongoDBIntegrationException)
+        catch (MongoDBAgentFrameworkException)
         {
             throw;
         }

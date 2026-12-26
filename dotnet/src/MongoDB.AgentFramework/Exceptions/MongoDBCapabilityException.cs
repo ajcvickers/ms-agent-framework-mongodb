@@ -1,7 +1,7 @@
 namespace MongoDB.AgentFramework;
 
 /// <summary>Raised when a required MongoDB capability is unavailable.</summary>
-public sealed class MongoDBCapabilityException : MongoDBIntegrationException
+public sealed class MongoDBCapabilityException : MongoDBAgentFrameworkException
 {
     /// <summary>Initializes an exception with an actionable message.</summary>
     /// <param name="message">The error message.</param>

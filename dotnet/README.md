@@ -137,7 +137,7 @@ The scope's tenant, application, agent, user and session are placed inside
   matches only memories stored without one; set `AnyUser`, `AnyAgent` or `AnyTenant` to reach everyone's.
 - Only `EnsureIndexesAsync` creates indexes; `ValidateIndexesAsync` is read-only.
 
-Direct APIs surface stable `MongoDBIntegrationException` categories.
+Direct APIs surface stable `MongoDBAgentFrameworkException` categories.
 Framework retrieval fails open only for operational retrieval/embedding
 failures. Framework persistence fails open by default and can be made
 fail-fast with `PersistenceFailFast`. Cancellation always propagates.

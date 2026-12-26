@@ -475,7 +475,7 @@ public sealed class MongoDBMemoryProvider : AIContextProvider, IMongoDBIndexSetu
             throw;
         }
         catch (Exception exception) when (
-            exception is MongoException or MongoDBIntegrationException or TimeoutException)
+            exception is MongoException or MongoDBAgentFrameworkException or TimeoutException)
         {
             // Cancellation and the retrieval deadline win over a failure the driver reported because of them.
             cancellationToken.ThrowIfCancellationRequested();

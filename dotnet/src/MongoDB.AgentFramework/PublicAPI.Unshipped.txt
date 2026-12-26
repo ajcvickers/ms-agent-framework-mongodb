@@ -248,9 +248,9 @@ MongoDB.AgentFramework.MongoDBIndexSetupProgress.IndexName.get -> string!
 MongoDB.AgentFramework.MongoDBIndexSetupProgress.MongoDBIndexSetupProgress(string! collectionName, string! indexName, string! state) -> void
 MongoDB.AgentFramework.MongoDBIndexSetupProgress.State.get -> string!
 override MongoDB.AgentFramework.MongoDBIndexSetupProgress.ToString() -> string!
-MongoDB.AgentFramework.MongoDBIntegrationException
-MongoDB.AgentFramework.MongoDBIntegrationException.MongoDBIntegrationException(string! message) -> void
-MongoDB.AgentFramework.MongoDBIntegrationException.MongoDBIntegrationException(string! message, System.Exception! innerException) -> void
+MongoDB.AgentFramework.MongoDBAgentFrameworkException
+MongoDB.AgentFramework.MongoDBAgentFrameworkException.MongoDBAgentFrameworkException(string! message) -> void
+MongoDB.AgentFramework.MongoDBAgentFrameworkException.MongoDBAgentFrameworkException(string! message, System.Exception! innerException) -> void
 MongoDB.AgentFramework.MongoDBMappingException
 MongoDB.AgentFramework.MongoDBMappingException.MongoDBMappingException(string! message) -> void
 MongoDB.AgentFramework.MongoDBMappingException.MongoDBMappingException(string! message, System.Exception! innerException) -> void

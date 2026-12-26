@@ -1,7 +1,7 @@
 namespace MongoDB.AgentFramework;
 
 /// <summary>Raised when integration configuration is invalid.</summary>
-public sealed class MongoDBConfigurationException : MongoDBIntegrationException
+public sealed class MongoDBConfigurationException : MongoDBAgentFrameworkException
 {
     /// <summary>Initializes an exception with an actionable message.</summary>
     /// <param name="message">The error message.</param>

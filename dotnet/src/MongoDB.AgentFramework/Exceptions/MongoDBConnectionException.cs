@@ -4,7 +4,7 @@ namespace MongoDB.AgentFramework;
 /// Raised when an index management or validation call can't connect to MongoDB, or loses its connection. It says nothing
 /// about the index or about what the deployment supports. The driver's own exception is the inner exception.
 /// </summary>
-public sealed class MongoDBConnectionException : MongoDBIntegrationException
+public sealed class MongoDBConnectionException : MongoDBAgentFrameworkException
 {
     /// <summary>Initializes an exception with an actionable message.</summary>
     /// <param name="message">The error message.</param>
