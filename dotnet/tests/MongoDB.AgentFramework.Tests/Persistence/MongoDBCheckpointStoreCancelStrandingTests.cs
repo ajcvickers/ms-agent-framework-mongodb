@@ -1,3 +1,5 @@
+using Microsoft.Agents.AI.Workflows;
+using Microsoft.Extensions.Time.Testing;
 using System.Text.Json;
 using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.Bson;
@@ -34,11 +36,10 @@ public sealed class MongoDBCheckpointStoreCancelStrandingTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("save-cancelled")]                         // cancelled after the counter write, before the insert
-    [InlineData("save-deadline")]                          // PersistenceTimeout fires at the same point
-    [InlineData("save-cancelled-strict-api")]              // as save-cancelled, on a strict Stable API client
-    [InlineData("save-cancelled-after-insert")]            // cancelled after the insert, before the commit
-    [InlineData("save-cancelled-after-insert-strict-api")] // as above, on a strict client (only the abort can end it)
+    [InlineData("save-deadline")]                          // after the counter write, before the insert
+    [InlineData("save-deadline-strict-api")]               // as save-deadline, on a strict Stable API client
+    [InlineData("save-deadline-after-insert")]             // after the insert, before the commit
+    [InlineData("save-deadline-after-insert-strict-api")]  // as above, on a strict client (only the abort can end it)
     public async Task AnInterruptedSaveDoesNotBlockAnotherApplicationInstance(string interruption)
     {
         string database = _db.Name;
@@ -48,47 +49,33 @@ public sealed class MongoDBCheckpointStoreCancelStrandingTests : IAsyncLifetime
             interruptedApplication.GetDatabase(database).GetCollection<BsonDocument>(CollectionName);
         MongoDBCheckpointStore seed = Store(real, persistenceTimeout: null);
         await seed.EnsureIndexesAsync();
-        await seed.SaveCheckpointAsync("s", "seed", JsonSerializer.SerializeToElement("seed"));
+        await seed.CreateCheckpointAsync("s", JsonSerializer.SerializeToElement("seed"));
 
-        using var cancellation = new CancellationTokenSource();
+        // The store's PersistenceTimeout is the only thing that can interrupt a save; the fake clock passes it at the
+        // chosen point.
+        var clock = new FakeTimeProvider();
+        Task PassDeadline()
+        {
+            clock.Advance(TimeSpan.FromMinutes(1));
+            return Task.CompletedTask;
+        }
+
         FaultInjector injector = FaultInjector.Over(real);
-        if (interruption == "save-deadline")
+        if (interruption.StartsWith("save-deadline-after-insert", StringComparison.Ordinal))
         {
-            injector.Hang("InsertOneAsync", 1); // held until the 2 s PersistenceTimeout cancels the insert's token
-        }
-        else if (interruption.StartsWith("save-cancelled-after-insert", StringComparison.Ordinal))
-        {
-            injector.OnCallCompleted("InsertOneAsync", 1, () =>
-            {
-                cancellation.Cancel();
-                return Task.CompletedTask;
-            });
+            injector.OnCallCompleted("InsertOneAsync", 1, PassDeadline);
         }
         else
         {
-            injector.OnCall("InsertOneAsync", 1, () =>
-            {
-                cancellation.Cancel();
-                return Task.CompletedTask;
-            });
+            injector.OnCall("InsertOneAsync", 1, PassDeadline);
         }
 
-        MongoDBCheckpointStore interrupted = Store(
-            injector.Collection,
-            persistenceTimeout: interruption == "save-deadline" ? TimeSpan.FromSeconds(2) : null);
-        JsonElement payload = JsonSerializer.SerializeToElement("x");
-        if (interruption == "save-deadline")
-        {
-            await Assert.ThrowsAsync<MongoDBTimeoutException>(() =>
-                interrupted.SaveCheckpointAsync("s", "x", payload));
-        }
-        else
-        {
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-                interrupted.SaveCheckpointAsync("s", "x", payload, cancellationToken: cancellation.Token));
-        }
+        MongoDBCheckpointStore interrupted = Store(injector.Collection, persistenceTimeout: TimeSpan.FromSeconds(30));
+        interrupted.TimeProvider = clock;
+        await Assert.ThrowsAsync<MongoDBTimeoutException>(() =>
+            interrupted.CreateCheckpointAsync("s", JsonSerializer.SerializeToElement("x")).AsTask());
 
-        Assert.Equal(["FindAsync", "FindOneAndUpdateAsync", "InsertOneAsync"], injector.Calls);
+        Assert.Equal(["FindOneAndUpdateAsync", "InsertOneAsync"], injector.Calls);
 
         using MongoClient otherApplication = RecordingClients.Unshared();
         Assert.NotSame(interruptedApplication.Cluster, otherApplication.Cluster);
@@ -99,10 +86,12 @@ public sealed class MongoDBCheckpointStoreCancelStrandingTests : IAsyncLifetime
             otherApplication.GetDatabase(database).GetCollection<BsonDocument>(CollectionName),
             persistenceTimeout: TimeSpan.FromSeconds(20));
 
-        MongoDBCheckpointRecord saved = await next.SaveCheckpointAsync("s", "y", JsonSerializer.SerializeToElement("y"));
+        CheckpointInfo saved = await next.CreateCheckpointAsync("s", JsonSerializer.SerializeToElement("y"));
 
         // The interrupted save was rolled back, so its sequence value was never used.
-        Assert.Equal(2L, saved.Sequence);
+        BsonDocument stored = await otherApplication.GetDatabase(database).GetCollection<BsonDocument>(CollectionName)
+            .Find(new BsonDocument("checkpoint_id", saved.CheckpointId)).SingleAsync();
+        Assert.Equal(2L, stored["sequence"].ToInt64());
     }
 
     private static MongoDBCheckpointStore Store(IMongoCollection<BsonDocument> collection, TimeSpan? persistenceTimeout) =>

@@ -1,3 +1,4 @@
+using Microsoft.Agents.AI.Workflows;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using MongoDB.AgentFramework.Internal;
@@ -114,12 +115,13 @@ public sealed class StoredFormatTests : IAsyncLifetime
     [Fact]
     public async Task TheCheckpointStoreWritesTheStoredFormat()
     {
-        await Checkpoints().SaveCheckpointAsync("session", "checkpoint-1", CheckpointPayload());
+        await Checkpoints().CreateCheckpointAsync("session", CheckpointPayload());
 
         List<BsonDocument> stored = await _db.DocumentsAsync(CollectionName);
         Assert.Equal(2, stored.Count);
         StoredFixture.AssertStoredAs(
-            "checkpoint", stored.Single(static d => d["doc_type"] == "checkpoint"), "created_at", "expires_at");
+            "checkpoint", stored.Single(static d => d["doc_type"] == "checkpoint"),
+            "_id", "checkpoint_id", "created_at", "expires_at");
         StoredFixture.AssertStoredAs("checkpoint-counter", stored.Single(static d => d["doc_type"] != "checkpoint"));
     }
 
@@ -129,16 +131,14 @@ public sealed class StoredFormatTests : IAsyncLifetime
         await InsertAsync("checkpoint", "checkpoint-counter");
         MongoDBCheckpointStore store = Checkpoints();
 
-        MongoDBCheckpointRecord? loaded = await store.LoadCheckpointAsync("session", "checkpoint-1");
+        var first = new CheckpointInfo("session", "checkpoint-1");
+        JsonElement loaded = await store.RetrieveCheckpointAsync("session", first);
 
-        Assert.Equal(CheckpointPayload().GetRawText(), loaded?.Payload.GetRawText());
+        Assert.Equal(CheckpointPayload().GetRawText(), loaded.GetRawText());
 
-        MongoDBCheckpointRecord again = await store.SaveCheckpointAsync("session", "checkpoint-1", CheckpointPayload());
-        MongoDBCheckpointRecord next = await store.SaveCheckpointAsync(
-            "session", "checkpoint-2", CheckpointPayload(), parentCheckpointId: "checkpoint-1");
+        CheckpointInfo next = await store.CreateCheckpointAsync("session", CheckpointPayload(), first);
 
-        Assert.Equal(1L, again.Sequence);
-        Assert.Equal(2L, next.Sequence);
+        Assert.Equal([first, next], await store.RetrieveIndexAsync("session"));
         Assert.Equal(3, (await _db.DocumentsAsync(CollectionName)).Count);
     }
 

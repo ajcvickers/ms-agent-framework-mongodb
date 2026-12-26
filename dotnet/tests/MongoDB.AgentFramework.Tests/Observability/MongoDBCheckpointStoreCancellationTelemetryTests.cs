@@ -14,7 +14,7 @@ namespace MongoDB.AgentFramework.Tests.Observability;
 public sealed class MongoDBCheckpointStoreCancellationTelemetryTests
 {
     [Fact]
-    public async Task LoadCheckpointAsync_WhenCanceled_RecordsCancelledOutcomeDistinctFromFailed()
+    public async Task DeleteCheckpointsAsync_WhenCanceled_RecordsCancelledOutcomeDistinctFromFailed()
     {
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
@@ -28,7 +28,7 @@ public sealed class MongoDBCheckpointStoreCancellationTelemetryTests
         cts.Cancel();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => store.LoadCheckpointAsync("session-10", "checkpoint-1", cts.Token));
+            () => store.DeleteCheckpointsAsync("session-10", cts.Token));
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
         Assert.Equal(MongoDBTelemetryOutcome.Cancelled, activity.GetTagItem("outcome"));

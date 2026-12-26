@@ -25,7 +25,7 @@ var store = new MongoDBCheckpointStore(
     });
 
 // EnsureIndexesAsync requires a deployment that supports multi-document transactions (a replica set,
-// sharded cluster, or mongos) -- SaveCheckpointAsync/CreateCheckpointAsync use a transaction to allocate
+// sharded cluster, or mongos) -- CreateCheckpointAsync uses a transaction to allocate
 // each checkpoint's monotonic sequence number atomically with its write. Against a standalone mongod this
 // throws MongoDBCapabilityException rather than silently giving up the ordering guarantee.
 await store.EnsureIndexesAsync();
@@ -67,27 +67,11 @@ JsonElement resumedPayload = await store.RetrieveCheckpointAsync(sessionId, late
 Console.WriteLine(
     $"Resumed at checkpoint '{latest.CheckpointId}', step='{resumedPayload.GetProperty("step").GetString()}'.");
 
-// The richer facade exposes sequence/lineage/expiry metadata the raw framework contract does not.
-MongoDBCheckpointRecord? latestRecord = await store.GetLatestCheckpointAsync(sessionId);
-Console.WriteLine(
-    $"Latest record: sequence={latestRecord?.Sequence}, parent='{latestRecord?.ParentCheckpointId}', " +
-    $"expiresAt={latestRecord?.ExpiresAt}.");
-
-MongoDBCheckpointPage page = await store.ListCheckpointsAsync(sessionId, limit: 10);
-foreach (MongoDBCheckpointSummary summary in page.Items)
-{
-    Console.WriteLine($"  checkpoint '{summary.CheckpointId}' (sequence {summary.Sequence}).");
-}
-
 if (string.Equals(
     Environment.GetEnvironmentVariable("MONGODB_CHECKPOINT_CLEAR"),
     "true",
     StringComparison.OrdinalIgnoreCase))
 {
-    foreach (MongoDBCheckpointSummary summary in page.Items)
-    {
-        await store.DeleteCheckpointAsync(sessionId, summary.CheckpointId);
-    }
-
-    Console.WriteLine($"Deleted {page.Items.Count} checkpoint(s) for session '{sessionId}'.");
+    long deleted = await store.DeleteCheckpointsAsync(sessionId);
+    Console.WriteLine($"Deleted {deleted} checkpoint(s) for session '{sessionId}'.");
 }

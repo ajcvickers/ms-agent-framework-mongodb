@@ -77,27 +77,16 @@ public sealed class MongoDBCheckpointStoreConfigurationTests
             }.Validate());
     }
 
-    // The two tests below fail before the store's first server call. Over LazyCollection a regression that reached the
+    // The test below fails before the store's first server call. Over LazyCollection a regression that reached the
     // server first would fail with a server-selection timeout instead of the expected exception.
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-1)]
-    [InlineData(10_001)]
-    public async Task ListCheckpointsAsyncRejectsAnOutOfRangeLimit(int limit)
-    {
-        MongoDBCheckpointStore store = LazyStore();
-
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => store.ListCheckpointsAsync("session", limit));
-    }
-
     [Fact]
-    public async Task SaveCheckpointAsyncRejectsAnUndefinedPayload()
+    public async Task CreateCheckpointAsyncRejectsAnUndefinedPayload()
     {
         MongoDBCheckpointStore store = LazyStore();
 
         MongoDBMappingException exception = await Assert.ThrowsAsync<MongoDBMappingException>(() =>
-            store.SaveCheckpointAsync("session", "cp-1", default(System.Text.Json.JsonElement)));
+            store.CreateCheckpointAsync("session", default(System.Text.Json.JsonElement)).AsTask());
 
         Assert.IsType<InvalidOperationException>(exception.InnerException);
     }

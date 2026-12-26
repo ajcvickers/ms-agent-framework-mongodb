@@ -1,3 +1,4 @@
+using Microsoft.Agents.AI.Workflows;
 using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.Driver;
 using System.Text.Json;
@@ -42,17 +43,17 @@ public sealed class MongoDBCheckpointStoreIntegrationTests : IAsyncLifetime
                 WorkflowId = "workflow",
             });
 
-        MongoDBCheckpointRecord saved = await store.SaveCheckpointAsync(
-            "run", "root", JsonDocument.Parse("""{"step":1}""").RootElement);
+        CheckpointInfo saved = await store.CreateCheckpointAsync(
+            "run", JsonDocument.Parse("""{"step":1}""").RootElement);
 
-        Assert.Equal(1L, saved.Sequence);
+        Assert.Equal([saved], await store.RetrieveIndexAsync("run"));
     }
 
     [Fact]
     [Trait("Category", "integration-persistence")]
     [Trait("Category", "Integration")]
     [FreshDatabase("It creates the store's indexes, which the shared database's structure check would report.")]
-    public async Task ExactRoundTripLineagePaginationTtlAndAuthorizedCleanup()
+    public async Task ExactRoundTripLineageTtlAndAuthorizedCleanup()
     {
         IMongoCollection<MongoDB.Bson.BsonDocument> collection = _db.Collection(CollectionName);
 
@@ -70,46 +71,28 @@ public sealed class MongoDBCheckpointStoreIntegrationTests : IAsyncLifetime
         await store.ValidateIndexesAsync();
 
         JsonElement payload = JsonDocument.Parse("""{"resume_state":"running","step":1}""").RootElement;
-        MongoDBCheckpointRecord root = await store.SaveCheckpointAsync("run-a", "root", payload);
-        MongoDBCheckpointRecord child = await store.SaveCheckpointAsync(
-            "run-a", "child", payload, parentCheckpointId: "root");
+        CheckpointInfo root = await store.CreateCheckpointAsync("run-a", payload);
+        CheckpointInfo child = await store.CreateCheckpointAsync("run-a", payload, root);
 
-        MongoDBCheckpointRecord? crossTenant = await otherTenant.LoadCheckpointAsync("run-a", "root");
-        Assert.Null(crossTenant);
+        await Assert.ThrowsAsync<KeyNotFoundException>(() =>
+            otherTenant.RetrieveCheckpointAsync("run-a", root).AsTask());
+        Assert.Equal([root, child], await store.RetrieveIndexAsync("run-a"));
+        Assert.Equal([child], await store.RetrieveIndexAsync("run-a", withParent: root));
+        JsonElement reloaded = await store.RetrieveCheckpointAsync("run-a", root);
+        Assert.Equal("running", reloaded.GetProperty("resume_state").GetString());
+        Assert.All(
+            (await _db.DocumentsAsync(CollectionName)).Where(document => document["doc_type"] == "checkpoint"),
+            document => Assert.True(document["expires_at"].IsValidDateTime));
 
-        // Retrying an identical save after real elapsed time should converge (not conflict) on the
-        // originally persisted default expiry, without extending it.
-        await Task.Delay(TimeSpan.FromMilliseconds(50));
-        MongoDBCheckpointRecord rootRetried = await store.SaveCheckpointAsync("run-a", "root", payload);
-        Assert.Equal(root.Sequence, rootRetried.Sequence);
-        Assert.Equal(root.ExpiresAt, rootRetried.ExpiresAt);
-
-        MongoDBCheckpointRecord? latest = await store.GetLatestCheckpointAsync("run-a");
-        Assert.NotNull(latest);
-        Assert.Equal(child.CheckpointId, latest!.CheckpointId);
-
-        MongoDBCheckpointPage page = await store.ListCheckpointsAsync("run-a", limit: 1);
-        Assert.Single(page.Items);
-        Assert.NotNull(page.ContinuationToken);
-        MongoDBCheckpointPage secondPage =
-            await store.ListCheckpointsAsync("run-a", limit: 1, page.ContinuationToken);
-        Assert.Single(secondPage.Items);
-        Assert.Null(secondPage.ContinuationToken);
-
-        MongoDBCheckpointRecord? reloaded = await store.LoadCheckpointAsync("run-a", "root");
-        Assert.NotNull(reloaded);
-        Assert.Equal("running", reloaded!.Payload.GetProperty("resume_state").GetString());
-        Assert.NotNull(reloaded.ExpiresAt);
-
-        Assert.True(await store.DeleteCheckpointAsync("run-a", "child"));
-        Assert.Null(await store.LoadCheckpointAsync("run-a", "child"));
+        Assert.Equal(2, await store.DeleteCheckpointsAsync("run-a"));
+        Assert.Empty(await store.RetrieveIndexAsync("run-a"));
     }
 
     [Fact]
     [Trait("Category", "integration-persistence")]
     [Trait("Category", "Integration")]
     [FreshDatabase("The first write creates the collection inside a transaction, so it needs a missing collection.")]
-    public async Task ConcurrentSaveCheckpointAsyncCallsAgainstARealDeploymentAllocateGaplessDistinctSequences()
+    public async Task ConcurrentSavesAgainstARealDeploymentAllocateGaplessDistinctSequences()
     {
         IMongoCollection<MongoDB.Bson.BsonDocument> collection = _db.Collection(CollectionName);
 
@@ -127,16 +110,16 @@ public sealed class MongoDBCheckpointStoreIntegrationTests : IAsyncLifetime
         // increment; genuinely concurrent writers must still converge on a gapless, duplicate-free
         // sequence assignment, proving the transactional allocation is actually atomic under real
         // cross-process-shaped concurrency, not merely in the deterministic in-memory fake.
-        MongoDBCheckpointRecord[] records = await Task.WhenAll(
+        CheckpointInfo[] saved = await Task.WhenAll(
             Enumerable.Range(0, writerCount)
-                .Select(i => store.SaveCheckpointAsync("run-concurrent", $"writer-{i}", payload)));
+                .Select(_ => store.CreateCheckpointAsync("run-concurrent", payload).AsTask()));
 
-        long[] sequences = records.Select(record => record.Sequence).Order().ToArray();
-        Assert.Equal(Enumerable.Range(1, writerCount).Select(i => (long)i), sequences);
-
-        MongoDBCheckpointPage page = await store.ListCheckpointsAsync("run-concurrent", limit: writerCount + 1);
-        Assert.Equal(writerCount, page.Items.Count);
-        Assert.Null(page.ContinuationToken);
-        Assert.Equal(sequences, page.Items.Select(item => item.Sequence).ToArray());
+        Dictionary<string, long> sequences = (await _db.DocumentsAsync(CollectionName))
+            .Where(document => document["doc_type"] == "checkpoint")
+            .ToDictionary(document => document["checkpoint_id"].AsString, document => document["sequence"].ToInt64());
+        Assert.Equal(Enumerable.Range(1, writerCount).Select(i => (long)i), sequences.Values.Order());
+        Assert.Equal(
+            saved.OrderBy(info => sequences[info.CheckpointId]),
+            await store.RetrieveIndexAsync("run-concurrent"));
     }
 }

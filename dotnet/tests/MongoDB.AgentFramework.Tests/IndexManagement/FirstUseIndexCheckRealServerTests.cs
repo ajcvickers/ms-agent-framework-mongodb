@@ -78,8 +78,6 @@ public sealed class FirstUseIndexCheckRealServerTests : IAsyncLifetime
     [Theory]
     [InlineData("save")]
     [InlineData("load")]
-    [InlineData("latest")]
-    [InlineData("list")]
     [InlineData("delete")]
     [InlineData("framework index")]
     public Task TheCheckpointStoreRefusesToRunWithoutItsIndexes(string operation)
@@ -89,11 +87,10 @@ public sealed class FirstUseIndexCheckRealServerTests : IAsyncLifetime
         JsonElement element = payload.RootElement.Clone();
         return RefusesAsync(operation switch
         {
-            "save" => () => store.SaveCheckpointAsync("run", "one", element, cancellationToken: Token),
-            "load" => () => store.LoadCheckpointAsync("run", "one", Token),
-            "latest" => () => store.GetLatestCheckpointAsync("run", Token),
-            "list" => () => store.ListCheckpointsAsync("run", 10, cancellationToken: Token),
-            "delete" => () => store.DeleteCheckpointAsync("run", "one", Token),
+            "save" => async () => await store.CreateCheckpointAsync("run", element),
+            "load" => async () => await store.RetrieveCheckpointAsync(
+                "run", new Microsoft.Agents.AI.Workflows.CheckpointInfo("run", "one")),
+            "delete" => () => store.DeleteCheckpointsAsync("run", Token),
             _ => async () => await store.RetrieveIndexAsync("run"),
         });
     }
@@ -132,7 +129,7 @@ public sealed class FirstUseIndexCheckRealServerTests : IAsyncLifetime
         await Assert.ThrowsAsync<ArgumentException>(
             () => memory.ListAsync(Scope, continuationToken: " ", cancellationToken: Token));
         await Assert.ThrowsAsync<ArgumentException>(
-            () => checkpoints.SaveCheckpointAsync("run", " ", element, cancellationToken: Token));
+            () => checkpoints.DeleteCheckpointsAsync(" ", Token));
     }
 
     [Fact]

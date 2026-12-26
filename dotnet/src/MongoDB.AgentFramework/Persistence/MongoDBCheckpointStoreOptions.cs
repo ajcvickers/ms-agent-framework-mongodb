@@ -20,16 +20,13 @@ public sealed class MongoDBCheckpointStoreOptions
     public string? WorkflowId { get; set; }
 
     /// <summary>
-    /// Gets or sets the default TTL applied when a caller does not pass an explicit <c>expiresAt</c> to
-    /// <see cref="MongoDBCheckpointStore.SaveCheckpointAsync"/> or when the framework's own
-    /// <see cref="MongoDBCheckpointStore.CreateCheckpointAsync"/> hook is invoked (which accepts no expiry
-    /// parameter at all). Checkpoints written without any expiration (neither this default nor an explicit
-    /// value) never expire. Expiring a checkpoint that is a lineage parent of a still-live checkpoint leaves a
-    /// lineage gap; see docs/spec/features/persistence.md.
+    /// Gets or sets how long a saved checkpoint is kept, through the TTL index. Without it checkpoints never expire.
+    /// Expiring a checkpoint that is a lineage parent of a still-live checkpoint leaves a lineage gap; see
+    /// docs/spec/features/persistence.md.
     /// </summary>
     public TimeSpan? Retention { get; set; }
 
-    /// <summary>Gets or sets the optional complete retrieval/list deadline.</summary>
+    /// <summary>Gets or sets the optional complete retrieval deadline.</summary>
     public TimeSpan? RetrievalTimeout { get; set; }
 
     /// <summary>Gets or sets the optional complete save/delete deadline.</summary>

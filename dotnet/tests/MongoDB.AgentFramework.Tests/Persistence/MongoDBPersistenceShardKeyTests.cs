@@ -1,3 +1,4 @@
+using Microsoft.Agents.AI.Workflows;
 using System.Text.Json;
 using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.Bson;
@@ -62,16 +63,18 @@ public sealed class MongoDBPersistenceShardKeyTests : IAsyncLifetime
             });
         JsonElement payload = JsonDocument.Parse("""{"step":1}""").RootElement;
 
-        await store.SaveCheckpointAsync("s", "one", payload);
-        await store.SaveCheckpointAsync("s", "two", payload);
-        Assert.NotNull(await store.LoadCheckpointAsync("s", "one"));
-        Assert.NotNull(await store.GetLatestCheckpointAsync("s"));
-        Assert.Equal(2, (await store.ListCheckpointsAsync("s", 10)).Items.Count);
-        Assert.True(await store.DeleteCheckpointAsync("s", "one"));
+        CheckpointInfo one = await store.CreateCheckpointAsync("s", payload);
+        await store.CreateCheckpointAsync("s", payload, one);
+        await store.RetrieveCheckpointAsync("s", one);
+        Assert.Equal(2, (await store.RetrieveIndexAsync("s")).Count());
+        Assert.Equal(2, await store.DeleteCheckpointsAsync("s"));
 
         AssertEveryFilterHas(recorder, minimum: 6, "tenant_id", "workflow_id", "session_id");
         // The store works: the counter written through the longer filter still counts.
-        Assert.Equal(3, (await store.SaveCheckpointAsync("s", "three", payload)).Sequence);
+        await store.CreateCheckpointAsync("s", payload);
+        BsonDocument third = await client.GetDatabase(_db.Name).GetCollection<BsonDocument>("checkpoints")
+            .Find(new BsonDocument("doc_type", "checkpoint")).SingleAsync();
+        Assert.Equal(3L, third["sequence"].ToInt64());
     }
 
     private static void AssertEveryFilterHas(CommandRecorder recorder, int minimum, params string[] fields)

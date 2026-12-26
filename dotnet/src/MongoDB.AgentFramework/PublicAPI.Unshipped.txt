@@ -122,53 +122,13 @@ MongoDB.AgentFramework.MongoDBChatHistoryProviderOptions.StorageInputRequestMess
 MongoDB.AgentFramework.MongoDBChatHistoryProviderOptions.StorageInputRequestMessageFilter.set -> void
 MongoDB.AgentFramework.MongoDBChatHistoryProviderOptions.StorageInputResponseMessageFilter.get -> System.Func<System.Collections.Generic.IEnumerable<Microsoft.Extensions.AI.ChatMessage!>!, System.Collections.Generic.IEnumerable<Microsoft.Extensions.AI.ChatMessage!>!>?
 MongoDB.AgentFramework.MongoDBChatHistoryProviderOptions.StorageInputResponseMessageFilter.set -> void
-MongoDB.AgentFramework.MongoDBCheckpointPage
-MongoDB.AgentFramework.MongoDBCheckpointPage.<Clone>$() -> MongoDB.AgentFramework.MongoDBCheckpointPage!
-MongoDB.AgentFramework.MongoDBCheckpointPage.ContinuationToken.get -> string?
-MongoDB.AgentFramework.MongoDBCheckpointPage.ContinuationToken.init -> void
-MongoDB.AgentFramework.MongoDBCheckpointPage.Equals(MongoDB.AgentFramework.MongoDBCheckpointPage? other) -> bool
-override MongoDB.AgentFramework.MongoDBCheckpointPage.Equals(object? obj) -> bool
-override MongoDB.AgentFramework.MongoDBCheckpointPage.GetHashCode() -> int
-MongoDB.AgentFramework.MongoDBCheckpointPage.Items.get -> System.Collections.Generic.IReadOnlyList<MongoDB.AgentFramework.MongoDBCheckpointSummary!>!
-MongoDB.AgentFramework.MongoDBCheckpointPage.Items.init -> void
-MongoDB.AgentFramework.MongoDBCheckpointPage.MongoDBCheckpointPage() -> void
-override MongoDB.AgentFramework.MongoDBCheckpointPage.ToString() -> string!
-static MongoDB.AgentFramework.MongoDBCheckpointPage.operator !=(MongoDB.AgentFramework.MongoDBCheckpointPage? left, MongoDB.AgentFramework.MongoDBCheckpointPage? right) -> bool
-static MongoDB.AgentFramework.MongoDBCheckpointPage.operator ==(MongoDB.AgentFramework.MongoDBCheckpointPage? left, MongoDB.AgentFramework.MongoDBCheckpointPage? right) -> bool
-MongoDB.AgentFramework.MongoDBCheckpointRecord
-MongoDB.AgentFramework.MongoDBCheckpointRecord.<Clone>$() -> MongoDB.AgentFramework.MongoDBCheckpointRecord!
-MongoDB.AgentFramework.MongoDBCheckpointRecord.CheckpointId.get -> string!
-MongoDB.AgentFramework.MongoDBCheckpointRecord.CheckpointId.init -> void
-MongoDB.AgentFramework.MongoDBCheckpointRecord.CreatedAt.get -> System.DateTimeOffset
-MongoDB.AgentFramework.MongoDBCheckpointRecord.CreatedAt.init -> void
-MongoDB.AgentFramework.MongoDBCheckpointRecord.Equals(MongoDB.AgentFramework.MongoDBCheckpointRecord? other) -> bool
-override MongoDB.AgentFramework.MongoDBCheckpointRecord.Equals(object? obj) -> bool
-MongoDB.AgentFramework.MongoDBCheckpointRecord.ExpiresAt.get -> System.DateTimeOffset?
-MongoDB.AgentFramework.MongoDBCheckpointRecord.ExpiresAt.init -> void
-override MongoDB.AgentFramework.MongoDBCheckpointRecord.GetHashCode() -> int
-MongoDB.AgentFramework.MongoDBCheckpointRecord.MongoDBCheckpointRecord() -> void
-MongoDB.AgentFramework.MongoDBCheckpointRecord.ParentCheckpointId.get -> string?
-MongoDB.AgentFramework.MongoDBCheckpointRecord.ParentCheckpointId.init -> void
-MongoDB.AgentFramework.MongoDBCheckpointRecord.Payload.get -> System.Text.Json.JsonElement
-MongoDB.AgentFramework.MongoDBCheckpointRecord.Payload.init -> void
-MongoDB.AgentFramework.MongoDBCheckpointRecord.Sequence.get -> long
-MongoDB.AgentFramework.MongoDBCheckpointRecord.Sequence.init -> void
-MongoDB.AgentFramework.MongoDBCheckpointRecord.SessionId.get -> string!
-MongoDB.AgentFramework.MongoDBCheckpointRecord.SessionId.init -> void
-override MongoDB.AgentFramework.MongoDBCheckpointRecord.ToString() -> string!
-static MongoDB.AgentFramework.MongoDBCheckpointRecord.operator !=(MongoDB.AgentFramework.MongoDBCheckpointRecord? left, MongoDB.AgentFramework.MongoDBCheckpointRecord? right) -> bool
-static MongoDB.AgentFramework.MongoDBCheckpointRecord.operator ==(MongoDB.AgentFramework.MongoDBCheckpointRecord? left, MongoDB.AgentFramework.MongoDBCheckpointRecord? right) -> bool
 MongoDB.AgentFramework.MongoDBCheckpointStore
 override MongoDB.AgentFramework.MongoDBCheckpointStore.CreateCheckpointAsync(string! sessionId, System.Text.Json.JsonElement value, Microsoft.Agents.AI.Workflows.CheckpointInfo? parent = null) -> System.Threading.Tasks.ValueTask<Microsoft.Agents.AI.Workflows.CheckpointInfo!>
-MongoDB.AgentFramework.MongoDBCheckpointStore.DeleteCheckpointAsync(string! sessionId, string! checkpointId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+MongoDB.AgentFramework.MongoDBCheckpointStore.DeleteCheckpointsAsync(string! sessionId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<long>!
 MongoDB.AgentFramework.MongoDBCheckpointStore.EnsureIndexesAsync(MongoDB.AgentFramework.MongoDBIndexSetupOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
-MongoDB.AgentFramework.MongoDBCheckpointStore.GetLatestCheckpointAsync(string! sessionId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBCheckpointRecord?>!
-MongoDB.AgentFramework.MongoDBCheckpointStore.ListCheckpointsAsync(string! sessionId, int limit, string? continuationToken = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBCheckpointPage!>!
-MongoDB.AgentFramework.MongoDBCheckpointStore.LoadCheckpointAsync(string! sessionId, string! checkpointId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBCheckpointRecord?>!
 MongoDB.AgentFramework.MongoDBCheckpointStore.MongoDBCheckpointStore(MongoDB.Driver.IMongoDatabase! database, MongoDB.AgentFramework.MongoDBCheckpointStoreOptions! options, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null) -> void
 override MongoDB.AgentFramework.MongoDBCheckpointStore.RetrieveCheckpointAsync(string! sessionId, Microsoft.Agents.AI.Workflows.CheckpointInfo! key) -> System.Threading.Tasks.ValueTask<System.Text.Json.JsonElement>
 override MongoDB.AgentFramework.MongoDBCheckpointStore.RetrieveIndexAsync(string! sessionId, Microsoft.Agents.AI.Workflows.CheckpointInfo? withParent = null) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IEnumerable<Microsoft.Agents.AI.Workflows.CheckpointInfo!>!>
-MongoDB.AgentFramework.MongoDBCheckpointStore.SaveCheckpointAsync(string! sessionId, string! checkpointId, System.Text.Json.JsonElement payload, string? parentCheckpointId = null, System.DateTimeOffset? expiresAt = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBCheckpointRecord!>!
 MongoDB.AgentFramework.MongoDBCheckpointStore.ValidateIndexesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 MongoDB.AgentFramework.MongoDBCheckpointStoreOptions
 MongoDB.AgentFramework.MongoDBCheckpointStoreOptions.CollectionName.get -> string!
@@ -184,27 +144,6 @@ MongoDB.AgentFramework.MongoDBCheckpointStoreOptions.TenantId.get -> string?
 MongoDB.AgentFramework.MongoDBCheckpointStoreOptions.TenantId.set -> void
 MongoDB.AgentFramework.MongoDBCheckpointStoreOptions.WorkflowId.get -> string?
 MongoDB.AgentFramework.MongoDBCheckpointStoreOptions.WorkflowId.set -> void
-MongoDB.AgentFramework.MongoDBCheckpointSummary
-MongoDB.AgentFramework.MongoDBCheckpointSummary.<Clone>$() -> MongoDB.AgentFramework.MongoDBCheckpointSummary!
-MongoDB.AgentFramework.MongoDBCheckpointSummary.CheckpointId.get -> string!
-MongoDB.AgentFramework.MongoDBCheckpointSummary.CheckpointId.init -> void
-MongoDB.AgentFramework.MongoDBCheckpointSummary.CreatedAt.get -> System.DateTimeOffset
-MongoDB.AgentFramework.MongoDBCheckpointSummary.CreatedAt.init -> void
-MongoDB.AgentFramework.MongoDBCheckpointSummary.Equals(MongoDB.AgentFramework.MongoDBCheckpointSummary? other) -> bool
-override MongoDB.AgentFramework.MongoDBCheckpointSummary.Equals(object? obj) -> bool
-MongoDB.AgentFramework.MongoDBCheckpointSummary.ExpiresAt.get -> System.DateTimeOffset?
-MongoDB.AgentFramework.MongoDBCheckpointSummary.ExpiresAt.init -> void
-override MongoDB.AgentFramework.MongoDBCheckpointSummary.GetHashCode() -> int
-MongoDB.AgentFramework.MongoDBCheckpointSummary.MongoDBCheckpointSummary() -> void
-MongoDB.AgentFramework.MongoDBCheckpointSummary.ParentCheckpointId.get -> string?
-MongoDB.AgentFramework.MongoDBCheckpointSummary.ParentCheckpointId.init -> void
-MongoDB.AgentFramework.MongoDBCheckpointSummary.Sequence.get -> long
-MongoDB.AgentFramework.MongoDBCheckpointSummary.Sequence.init -> void
-MongoDB.AgentFramework.MongoDBCheckpointSummary.SessionId.get -> string!
-MongoDB.AgentFramework.MongoDBCheckpointSummary.SessionId.init -> void
-override MongoDB.AgentFramework.MongoDBCheckpointSummary.ToString() -> string!
-static MongoDB.AgentFramework.MongoDBCheckpointSummary.operator !=(MongoDB.AgentFramework.MongoDBCheckpointSummary? left, MongoDB.AgentFramework.MongoDBCheckpointSummary? right) -> bool
-static MongoDB.AgentFramework.MongoDBCheckpointSummary.operator ==(MongoDB.AgentFramework.MongoDBCheckpointSummary? left, MongoDB.AgentFramework.MongoDBCheckpointSummary? right) -> bool
 MongoDB.AgentFramework.MongoDBConcurrencyException
 MongoDB.AgentFramework.MongoDBConcurrencyException.MongoDBConcurrencyException(string! message) -> void
 MongoDB.AgentFramework.MongoDBConcurrencyException.MongoDBConcurrencyException(string! message, System.Exception! innerException) -> void

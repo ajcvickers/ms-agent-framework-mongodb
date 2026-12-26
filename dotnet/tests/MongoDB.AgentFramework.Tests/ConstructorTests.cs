@@ -297,7 +297,7 @@ public sealed class ConstructorCollectionTests
         await historyProvider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "hello")]);
         await memoryProvider.StoreAsync([new ChatMessage(ChatRole.User, "hello")], new MongoDBMemoryScope("app", userId: "user"));
         await sessionStore.CreateAsync(new("session"), new Persistence.TestSession(), new Persistence.FakeSessionAgent());
-        await checkpointStore.SaveCheckpointAsync("session", "checkpoint", System.Text.Json.JsonSerializer.SerializeToElement("value"));
+        await checkpointStore.CreateCheckpointAsync("session", System.Text.Json.JsonSerializer.SerializeToElement("value"));
 
         List<string> names = await (await db.Database.ListCollectionNamesAsync()).ToListAsync();
         Assert.Equal(expected, names.Order(StringComparer.Ordinal));
@@ -320,7 +320,8 @@ public sealed class ConstructorCollectionTests
         (historyOptions.ApplicationId, sessionOptions.ApplicationId, checkpointOptions.WorkflowId) = ("other", "other", "other");
         await history.SaveMessagesAsync(identity, [new ChatMessage(ChatRole.User, "hello")]);
         await sessions.CreateAsync(identity, new Persistence.TestSession(), agent);
-        await checkpoints.SaveCheckpointAsync("session", "checkpoint", System.Text.Json.JsonSerializer.SerializeToElement("value"));
+        Microsoft.Agents.AI.Workflows.CheckpointInfo checkpoint =
+            await checkpoints.CreateCheckpointAsync("session", System.Text.Json.JsonSerializer.SerializeToElement("value"));
 
         Assert.Empty(await new MongoDBChatHistoryProvider(db.Database, historyOptions).GetMessagesAsync(identity));
         Assert.Single(await history.GetMessagesAsync(identity));
@@ -328,7 +329,7 @@ public sealed class ConstructorCollectionTests
         checkpointOptions.WorkflowId = "workflow";
         Assert.Single(await new MongoDBChatHistoryProvider(db.Database, historyOptions).GetMessagesAsync(identity));
         Assert.NotNull(await new MongoDBAgentSessionStore(db.Database, sessionOptions).GetAsync(identity, agent));
-        Assert.NotNull(await new MongoDBCheckpointStore(db.Database, checkpointOptions).LoadCheckpointAsync("session", "checkpoint"));
+        await new MongoDBCheckpointStore(db.Database, checkpointOptions).RetrieveCheckpointAsync("session", checkpoint);
     }
 
     private static async Task SetUpAsync(params IMongoDBIndexSetup[] stores)

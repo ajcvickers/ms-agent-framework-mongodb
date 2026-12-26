@@ -1,3 +1,4 @@
+using Microsoft.Agents.AI.Workflows;
 using Microsoft.Agents.AI;
 using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.Bson;
@@ -141,7 +142,7 @@ public sealed class MongoDBPersistenceIndexUseTests : IAsyncLifetime
             {
                 for (int i = 0; i < 10; i++)
                 {
-                    await other.SaveCheckpointAsync(session, $"c{i}", Payload());
+                    await other.CreateCheckpointAsync(session, Payload());
                 }
             }
         }
@@ -149,21 +150,20 @@ public sealed class MongoDBPersistenceIndexUseTests : IAsyncLifetime
         // Another session of the same scope, so session_id has to bound the scan too.
         for (int i = 0; i < 20; i++)
         {
-            await own.SaveCheckpointAsync("neighbour", $"c{i}", Payload());
+            await own.CreateCheckpointAsync("neighbour", Payload());
         }
 
+        var saved = new List<CheckpointInfo>();
         for (int i = 0; i < OwnCheckpoints; i++)
         {
-            await own.SaveCheckpointAsync("target", $"c{i}", Payload());
+            saved.Add(await own.CreateCheckpointAsync("target", Payload()));
         }
 
         var operations = new (string Name, Func<Task> Run, string? Index, int ExaminedAtMost)[]
         {
-            ("latest", () => own.GetLatestCheckpointAsync("target"), "checkpoint_sequence_lookup", 1),
-            ("list", () => own.ListCheckpointsAsync("target", OwnCheckpoints), "checkpoint_sequence_lookup", OwnCheckpoints),
             ("retrieve index", () => own.RetrieveIndexAsync("target").AsTask(), "checkpoint_sequence_lookup", OwnCheckpoints),
-            ("load", () => own.LoadCheckpointAsync("target", "c1"), null, 1),
-            ("delete", () => own.DeleteCheckpointAsync("target", "c1"), null, 1),
+            ("load", () => own.RetrieveCheckpointAsync("target", saved[1]).AsTask(), null, 1),
+            ("delete", () => own.DeleteCheckpointsAsync("target"), null, OwnCheckpoints),
         };
         foreach ((string name, Func<Task> run, string? index, int examinedAtMost) in operations)
         {

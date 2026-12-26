@@ -4,7 +4,6 @@ using Microsoft.Extensions.Time.Testing;
 using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.Bson;
 using MongoDB.Driver;
-using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace MongoDB.AgentFramework.Tests.Persistence;
@@ -38,10 +37,10 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
             {"kind":"pending_approval","bigInt":9007199254740993,"trailingZero":1.50000,"nested":{"a":[1,2,null]}}
             """).RootElement;
 
-        MongoDBCheckpointRecord created = await store.SaveCheckpointAsync("session-1", "checkpoint-1", payload);
+        CheckpointInfo created = await SaveAsync(store, "session-1", payload);
 
-        Assert.Equal(1L, created.Sequence);
-        BsonDocument stored = (await _db.DocumentsAsync(CollectionName)).Single(document => document["doc_type"] == "checkpoint");
+        BsonDocument stored = Assert.Single(await CheckpointDocumentsAsync());
+        Assert.Equal(1L, stored["sequence"].ToInt64());
         Assert.Equal(MongoDBCheckpointStore.SchemaVersion, stored["schema_version"].AsInt32);
 
         // Stored as a document people can read.
@@ -50,11 +49,10 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
 
         // The framework's JSON must round-trip exactly, including a bigint beyond double precision and a decimal's
         // trailing zeros: it is opaque, framework-internal state such as pending-approval/resumption data.
-        MongoDBCheckpointRecord? loaded = await store.LoadCheckpointAsync("session-1", "checkpoint-1");
-        Assert.NotNull(loaded);
-        Assert.Equal("9007199254740993", loaded!.Payload.GetProperty("bigInt").GetRawText());
-        Assert.Equal("1.50000", loaded.Payload.GetProperty("trailingZero").GetRawText());
-        Assert.Equal("pending_approval", loaded.Payload.GetProperty("kind").GetString());
+        JsonElement loaded = await store.RetrieveCheckpointAsync("session-1", created);
+        Assert.Equal("9007199254740993", loaded.GetProperty("bigInt").GetRawText());
+        Assert.Equal("1.50000", loaded.GetProperty("trailingZero").GetRawText());
+        Assert.Equal("pending_approval", loaded.GetProperty("kind").GetString());
     }
 
     [Theory]
@@ -67,13 +65,10 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
         var store = CreateStore();
         JsonElement payload = JsonDocument.Parse(json).RootElement;
 
-        await store.SaveCheckpointAsync("session-text", "checkpoint-1", payload);
-        MongoDBCheckpointRecord retried = await store.SaveCheckpointAsync("session-text", "checkpoint-1", payload);
+        CheckpointInfo created = await SaveAsync(store, "session-text", payload);
 
-        Assert.Equal(1L, retried.Sequence);
-        Assert.Equal(json, retried.Payload.GetRawText());
         Assert.Equal(json, Assert.Single(await CheckpointDocumentsAsync())["checkpoint"].AsString);
-        Assert.Equal(json, (await store.LoadCheckpointAsync("session-text", "checkpoint-1"))!.Payload.GetRawText());
+        Assert.Equal(json, (await store.RetrieveCheckpointAsync("session-text", created)).GetRawText());
     }
 
     [Fact]
@@ -82,47 +77,10 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
         // About 4 MB of JSON and over 16 MiB as a BSON array.
         JsonElement payload = JsonSerializer.SerializeToElement(new { v = Enumerable.Repeat(1, 2_000_000).ToArray() });
 
-        await CreateStore().SaveCheckpointAsync("session-numbers", "checkpoint-1", payload);
+        await SaveAsync(CreateStore(), "session-numbers", payload);
 
         BsonDocument stored = Assert.Single(await CheckpointDocumentsAsync());
         Assert.True(payload.GetRawText() == stored["checkpoint"].AsString);
-    }
-
-    [Fact]
-    public async Task SaveWithIdenticalRetryConvergesWithoutConflictOrNewSequence()
-    {
-        var store = CreateStore();
-        JsonElement payload = JsonSerializer.SerializeToElement("same-payload");
-
-        MongoDBCheckpointRecord first = await store.SaveCheckpointAsync("session-2", "checkpoint-1", payload);
-        MongoDBCheckpointRecord retry = await store.SaveCheckpointAsync("session-2", "checkpoint-1", payload);
-
-        Assert.Equal(first.Sequence, retry.Sequence);
-        Assert.Single(await CheckpointDocumentsAsync());
-    }
-
-    [Fact]
-    public async Task SaveWithConflictingPayloadThrowsConcurrencyException()
-    {
-        var store = CreateStore();
-
-        await store.SaveCheckpointAsync("session-3", "checkpoint-1", JsonSerializer.SerializeToElement("first"));
-
-        await Assert.ThrowsAsync<MongoDBConcurrencyException>(() =>
-            store.SaveCheckpointAsync("session-3", "checkpoint-1", JsonSerializer.SerializeToElement("second")));
-    }
-
-    [Fact]
-    public async Task SaveWithConflictingParentThrowsConcurrencyException()
-    {
-        var store = CreateStore();
-        JsonElement payload = JsonSerializer.SerializeToElement("value");
-
-        await store.SaveCheckpointAsync("session-4", "root", payload);
-        await store.SaveCheckpointAsync("session-4", "child", payload, parentCheckpointId: "root");
-
-        await Assert.ThrowsAsync<MongoDBConcurrencyException>(() =>
-            store.SaveCheckpointAsync("session-4", "child", payload, parentCheckpointId: "different-root"));
     }
 
     [Fact]
@@ -130,33 +88,26 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     {
         var tenantAStore = CreateStore(tenantId: "tenant-a");
         var tenantBStore = CreateStore(tenantId: "tenant-b");
-        JsonElement payload = JsonSerializer.SerializeToElement("value");
 
-        await tenantAStore.SaveCheckpointAsync("shared-session", "shared-checkpoint", payload);
+        CheckpointInfo saved = await SaveAsync(tenantAStore, "shared-session");
 
-        MongoDBCheckpointRecord? crossTenant =
-            await tenantBStore.LoadCheckpointAsync("shared-session", "shared-checkpoint");
-        MongoDBCheckpointRecord? sameTenant =
-            await tenantAStore.LoadCheckpointAsync("shared-session", "shared-checkpoint");
-
-        Assert.Null(crossTenant);
-        Assert.NotNull(sameTenant);
+        await Assert.ThrowsAsync<KeyNotFoundException>(() =>
+            tenantBStore.RetrieveCheckpointAsync("shared-session", saved).AsTask());
+        await tenantAStore.RetrieveCheckpointAsync("shared-session", saved);
     }
 
     [Fact]
     public async Task LoadNeverReturnsADocumentWhoseStoredTenantDiffersFromTheStoresTenant()
     {
         var store = CreateStore(tenantId: "tenant-a");
-        await store.SaveCheckpointAsync("session-scope-fields", "cp-1", JsonSerializer.SerializeToElement("value"));
+        CheckpointInfo saved = await SaveAsync(store, "session-scope-fields");
 
         // The document id is a hash of the scope, but the stored scope fields are checked too: a document whose
         // tenant_id no longer matches (edited by hand, or migrated wrongly) is never served to this tenant.
-        UpdateResult rewritten = await _db.Collection(CollectionName).UpdateOneAsync(
-            Builders<BsonDocument>.Filter.Eq("doc_type", "checkpoint"),
-            Builders<BsonDocument>.Update.Set("tenant_id", "tenant-b"));
-        Assert.Equal(1, rewritten.ModifiedCount);
+        await SetCheckpointFieldAsync("tenant_id", "tenant-b");
 
-        Assert.Null(await store.LoadCheckpointAsync("session-scope-fields", "cp-1"));
+        await Assert.ThrowsAsync<KeyNotFoundException>(() =>
+            store.RetrieveCheckpointAsync("session-scope-fields", saved).AsTask());
     }
 
     [Fact]
@@ -164,85 +115,49 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     {
         var clock = new MutableClock(DateTimeOffset.UtcNow);
         var store = CreateStore(clock: clock.Read);
-        JsonElement payload = JsonSerializer.SerializeToElement("value");
 
-        MongoDBCheckpointRecord first = await store.SaveCheckpointAsync("session-5", "cp-1", payload);
+        CheckpointInfo first = await SaveAsync(store, "session-5");
 
         // The clock moves backward for the second save; sequence allocation must still be strictly increasing
         // because it is driven by an atomic counter, never by the (now out-of-order) timestamp.
         clock.Now -= TimeSpan.FromDays(1);
-        MongoDBCheckpointRecord second = await store.SaveCheckpointAsync("session-5", "cp-2", payload);
+        CheckpointInfo second = await SaveAsync(store, "session-5");
 
-        Assert.True(second.Sequence > first.Sequence);
-        Assert.True(second.CreatedAt < first.CreatedAt);
+        Assert.True((await StoredAsync(second))["sequence"].ToInt64() > (await StoredAsync(first))["sequence"].ToInt64());
+        Assert.True((await StoredAsync(second))["created_at"] < (await StoredAsync(first))["created_at"]);
     }
 
     [Fact]
-    public async Task GetLatestCheckpointAsyncReturnsHighestSequenceNotNewestTimestamp()
+    public async Task RetrieveIndexAsyncOrdersBySequenceNotByTimestamp()
     {
         var clock = new MutableClock(DateTimeOffset.UtcNow);
         var store = CreateStore(clock: clock.Read);
-        JsonElement payload = JsonSerializer.SerializeToElement("value");
 
-        await store.SaveCheckpointAsync("session-6", "cp-1", payload);
+        CheckpointInfo first = await SaveAsync(store, "session-6");
         clock.Now -= TimeSpan.FromDays(1);
-        MongoDBCheckpointRecord second = await store.SaveCheckpointAsync("session-6", "cp-2", payload);
+        CheckpointInfo second = await SaveAsync(store, "session-6");
 
-        MongoDBCheckpointRecord? latest = await store.GetLatestCheckpointAsync("session-6");
-
-        Assert.NotNull(latest);
-        Assert.Equal(second.CheckpointId, latest!.CheckpointId);
+        Assert.Equal([first, second], await store.RetrieveIndexAsync("session-6"));
     }
 
     [Fact]
-    public async Task ListCheckpointsAsyncReturnsAscendingSequenceOrderAcrossStablePages()
-    {
-        var store = CreateStore();
-        JsonElement payload = JsonSerializer.SerializeToElement("value");
-        for (int i = 0; i < 5; i++)
-        {
-            await store.SaveCheckpointAsync("session-7", $"cp-{i}", payload);
-        }
-
-        Assert.Equal(["cp-0", "cp-1", "cp-2", "cp-3", "cp-4"], await ListAllAsync(store, "session-7", limit: 2));
-    }
-
-    [Fact]
-    public async Task ListingQueriesProjectThePayloadOutAndStillReturnTheSameResults()
+    public async Task IndexQueriesProjectThePayloadOut()
     {
         var writer = CreateStore();
         // Payloads big enough that downloading them would be the dominant cost of a listing.
         JsonElement big = JsonSerializer.SerializeToElement(new string('x', 200_000));
-        var rootExpiry = new DateTimeOffset(2090, 1, 2, 3, 4, 5, TimeSpan.Zero);
-        await writer.SaveCheckpointAsync("session-proj", "root", big, expiresAt: rootExpiry);
-        await writer.SaveCheckpointAsync("session-proj", "child-a", big, parentCheckpointId: "root");
-        await writer.SaveCheckpointAsync("session-proj", "child-b", big, parentCheckpointId: "root");
+        CheckpointInfo root = await SaveAsync(writer, "session-proj", big);
+        CheckpointInfo childA = await SaveAsync(writer, "session-proj", big, root);
+        CheckpointInfo childB = await SaveAsync(writer, "session-proj", big, root);
 
         var recorder = new CommandRecorder { DatabaseName = _db.Name };
         using MongoClient client = RecordingClients.Create(MongoTestEnvironment.Uri, recorder);
         var store = CreateStore(collection: client.GetDatabase(_db.Name).GetCollection<BsonDocument>(CollectionName));
 
-        IEnumerable<CheckpointInfo> all = await store.RetrieveIndexAsync("session-proj");
-        IEnumerable<CheckpointInfo> children = await store.RetrieveIndexAsync(
-            "session-proj", withParent: new CheckpointInfo("session-proj", "root"));
-        MongoDBCheckpointPage firstPage = await store.ListCheckpointsAsync("session-proj", limit: 2);
-        MongoDBCheckpointPage secondPage = await store.ListCheckpointsAsync(
-            "session-proj", limit: 2, firstPage.ContinuationToken);
+        Assert.Equal([root, childA, childB], await store.RetrieveIndexAsync("session-proj"));
+        Assert.Equal([childA, childB], await store.RetrieveIndexAsync("session-proj", withParent: root));
 
-        Assert.Equal(["root", "child-a", "child-b"], all.Select(info => info.CheckpointId));
-        Assert.Equal(["child-a", "child-b"], children.Select(info => info.CheckpointId));
-        Assert.Equal(["root", "child-a"], firstPage.Items.Select(item => item.CheckpointId));
-        Assert.Equal(["child-b"], secondPage.Items.Select(item => item.CheckpointId));
-        // The summary fields the projection keeps still arrive: the expiry set on the root, and a creation time.
-        Assert.Equal(rootExpiry, firstPage.Items[0].ExpiresAt);
-        Assert.Null(firstPage.Items[1].ExpiresAt);
-        Assert.All(firstPage.Items, item => Assert.NotEqual(default, item.CreatedAt));
-        Assert.Equal(
-            ["root", "root"],
-            secondPage.Items.Concat(firstPage.Items).Where(item => item.ParentCheckpointId is not null)
-                .Select(item => item.ParentCheckpointId!));
-
-        // Every find the listings sent carries an inclusion projection without the payload field.
+        // Every find the index reads sent carries an inclusion projection without the payload field.
         List<BsonDocument> finds = FindCommands(recorder).ToList();
         Assert.NotEmpty(finds);
         Assert.All(finds, find =>
@@ -252,10 +167,6 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
             Assert.False(projection.Contains("checkpoint"), find.ToString());
             Assert.True(projection.Contains("sequence"), find.ToString());
         });
-        // The paging finds need the whole summary (and the schema marker); the max-sequence find needs only the sequence.
-        string[] summaryFields =
-            ["session_id", "checkpoint_id", "parent_checkpoint_id", "sequence", "created_at", "expires_at", "schema_version"];
-        Assert.Contains(finds, find => summaryFields.All(field => find["projection"].AsBsonDocument.Contains(field)));
         // The max-sequence find (the only one with limit 1) projects exactly the sequence and nothing else.
         List<BsonDocument> maxSequenceFinds = finds.Where(find => find["limit"] == 1).ToList();
         Assert.NotEmpty(maxSequenceFinds);
@@ -264,120 +175,45 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ContinuationTokenFromADifferentScopeIsRejected()
+    public async Task TheSameSessionInTwoTenantsNeverReturnsTheOtherTenantsCheckpoints()
     {
         var storeA = CreateStore(tenantId: "tenant-a");
         var storeB = CreateStore(tenantId: "tenant-b");
-        JsonElement payload = JsonSerializer.SerializeToElement("value");
-        for (int i = 0; i < 3; i++)
-        {
-            await storeA.SaveCheckpointAsync("session-8", $"cp-{i}", payload);
-        }
-
-        MongoDBCheckpointPage firstPage = await storeA.ListCheckpointsAsync("session-8", limit: 1);
-        Assert.NotNull(firstPage.ContinuationToken);
-
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            storeB.ListCheckpointsAsync("session-8", limit: 1, firstPage.ContinuationToken));
-    }
-
-    [Fact]
-    public async Task PagingTheSameSessionFromTwoTenantsNeverReturnsTheOtherTenantsCheckpoints()
-    {
-        var storeA = CreateStore(tenantId: "tenant-a");
-        var storeB = CreateStore(tenantId: "tenant-b");
-        JsonElement payload = JsonSerializer.SerializeToElement("value");
+        var savedA = new List<CheckpointInfo>();
+        var savedB = new List<CheckpointInfo>();
         for (int i = 0; i < 5; i++)
         {
             // Interleaved, so each tenant's checkpoints sit between the other's in insertion order.
-            await storeA.SaveCheckpointAsync("shared-session", $"a-{i}", payload);
-            await storeB.SaveCheckpointAsync("shared-session", $"b-{i}", payload);
+            savedA.Add(await SaveAsync(storeA, "shared-session"));
+            savedB.Add(await SaveAsync(storeB, "shared-session"));
         }
 
-        Assert.Equal(10, (await CheckpointDocumentsAsync()).Count);
-        Assert.Equal(["a-0", "a-1", "a-2", "a-3", "a-4"], await ListAllAsync(storeA, "shared-session", limit: 2));
-        Assert.Equal(["b-0", "b-1", "b-2", "b-3", "b-4"], await ListAllAsync(storeB, "shared-session", limit: 2));
-        Assert.Equal("a-4", (await storeA.GetLatestCheckpointAsync("shared-session"))!.CheckpointId);
-        Assert.Equal(
-            ["a-0", "a-1", "a-2", "a-3", "a-4"],
-            (await storeA.RetrieveIndexAsync("shared-session")).Select(info => info.CheckpointId));
+        Assert.Equal(savedA, await storeA.RetrieveIndexAsync("shared-session"));
+        Assert.Equal(savedB, await storeB.RetrieveIndexAsync("shared-session"));
     }
 
     [Fact]
-    public async Task AChangedContinuationTokenOnlyStartsTheCallersOwnListElsewhere()
+    public async Task RetrieveCheckpointAsyncOfAnIncompatibleSchemaVersionThrowsMappingException()
     {
         var store = CreateStore();
-        JsonElement payload = JsonSerializer.SerializeToElement("value");
-        for (int i = 0; i < 3; i++)
-        {
-            await store.SaveCheckpointAsync("session-9", $"cp-{i}", payload);
-        }
-
-        MongoDBCheckpointPage firstPage = await store.ListCheckpointsAsync("session-9", limit: 1);
-        await CreateStore(tenantId: "other").SaveCheckpointAsync("session-9", "other-tenant", payload);
-
-        // The token ends with the position, in eight bytes. Position 0 is before the first checkpoint.
-        byte[] bytes = TokenBytes(firstPage.ContinuationToken!);
-        bytes.AsSpan(bytes.Length - 8).Clear();
-
-        MongoDBCheckpointPage page = await store.ListCheckpointsAsync("session-9", limit: 10, TokenFrom(bytes));
-
-        Assert.Equal(["cp-0", "cp-1", "cp-2"], page.Items.Select(static item => item.CheckpointId));
-    }
-
-    [Fact]
-    public async Task DeleteCheckpointAsyncRemovesTheDocumentAndIsIdempotent()
-    {
-        var store = CreateStore();
-        await store.SaveCheckpointAsync("session-10", "cp-1", JsonSerializer.SerializeToElement("value"));
-
-        Assert.True(await store.DeleteCheckpointAsync("session-10", "cp-1"));
-        Assert.Null(await store.LoadCheckpointAsync("session-10", "cp-1"));
-        Assert.Empty(await CheckpointDocumentsAsync());
-        Assert.False(await store.DeleteCheckpointAsync("session-10", "cp-1"));
-    }
-
-    [Fact]
-    public async Task LoadCheckpointAsyncReturnsNullWhenAbsent()
-    {
-        var store = CreateStore();
-
-        Assert.Null(await store.LoadCheckpointAsync("session-11", "missing"));
-    }
-
-    [Fact]
-    public async Task SaveCheckpointAsyncWithIncompatibleSchemaVersionThrowsMappingException()
-    {
-        var store = CreateStore();
-        JsonElement payload = JsonSerializer.SerializeToElement("value");
-        await store.SaveCheckpointAsync("session-12", "cp-1", payload);
+        CheckpointInfo saved = await SaveAsync(store, "session-12");
 
         // Rewrite the stored document directly in the real collection, as a future schema version would leave it.
-        UpdateResult rewritten = await _db.Collection(CollectionName).UpdateOneAsync(
-            Builders<BsonDocument>.Filter.Eq("doc_type", "checkpoint"),
-            Builders<BsonDocument>.Update.Set("schema_version", 999));
-        Assert.Equal(1, rewritten.ModifiedCount);
+        await SetCheckpointFieldAsync("schema_version", 999);
 
-        await Assert.ThrowsAsync<MongoDBMappingException>(() => store.LoadCheckpointAsync("session-12", "cp-1"));
         await Assert.ThrowsAsync<MongoDBMappingException>(() =>
-            store.SaveCheckpointAsync("session-12", "cp-1", payload));
-        await Assert.ThrowsAsync<MongoDBMappingException>(() =>
-            store.SaveCheckpointAsync("session-12", "cp-1", JsonSerializer.SerializeToElement("other")));
+            store.RetrieveCheckpointAsync("session-12", saved).AsTask());
     }
 
     [Fact]
     public async Task BranchedLineageTracksMultipleChildrenOfTheSameParent()
     {
         var store = CreateStore();
-        JsonElement payload = JsonSerializer.SerializeToElement("value");
-        await store.SaveCheckpointAsync("session-13", "root", payload);
-        await store.SaveCheckpointAsync("session-13", "branch-a", payload, parentCheckpointId: "root");
-        await store.SaveCheckpointAsync("session-13", "branch-b", payload, parentCheckpointId: "root");
+        CheckpointInfo root = await SaveAsync(store, "session-13");
+        CheckpointInfo branchA = await SaveAsync(store, "session-13", parent: root);
+        CheckpointInfo branchB = await SaveAsync(store, "session-13", parent: root);
 
-        IEnumerable<CheckpointInfo> children =
-            await store.RetrieveIndexAsync("session-13", withParent: new CheckpointInfo("session-13", "root"));
-
-        Assert.Equal(["branch-a", "branch-b"], children.Select(child => child.CheckpointId).Order(StringComparer.Ordinal));
+        Assert.Equal([branchA, branchB], await store.RetrieveIndexAsync("session-13", withParent: root));
     }
 
     [Fact]
@@ -397,32 +233,25 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task SaveCheckpointAsyncAppliesRetentionWhenNoneIsExplicitlyProvided()
+    public async Task ASavedCheckpointExpiresAfterTheRetention()
     {
         // A whole-second timestamp avoids a spurious mismatch against the BSON DateTime round-trip, which
         // truncates to millisecond precision (DateTimeOffset.UtcNow carries sub-millisecond ticks).
         var now = DateTimeOffset.Parse("2026-01-01T00:00:00Z", System.Globalization.CultureInfo.InvariantCulture);
         var store = CreateStore(defaultExpiration: TimeSpan.FromHours(2), clock: () => now);
 
-        MongoDBCheckpointRecord created =
-            await store.SaveCheckpointAsync("session-14", "cp-1", JsonSerializer.SerializeToElement("value"));
+        await SaveAsync(store, "session-14");
 
-        Assert.Equal(now + TimeSpan.FromHours(2), created.ExpiresAt);
         BsonDocument stored = Assert.Single(await CheckpointDocumentsAsync());
         Assert.Equal((now + TimeSpan.FromHours(2)).UtcDateTime, stored["expires_at"].ToUniversalTime());
     }
 
     [Fact]
-    public async Task SaveCheckpointAsyncLeavesExpiresAtNullWhenNoDefaultOrExplicitExpiryIsConfigured()
+    public async Task WithoutARetentionACheckpointDoesNotExpire()
     {
-        var store = CreateStore();
+        await SaveAsync(CreateStore(), "session-15");
 
-        MongoDBCheckpointRecord created =
-            await store.SaveCheckpointAsync("session-15", "cp-1", JsonSerializer.SerializeToElement("value"));
-
-        Assert.Null(created.ExpiresAt);
-        BsonDocument stored = Assert.Single(await CheckpointDocumentsAsync());
-        Assert.True(stored["expires_at"].IsBsonNull);
+        Assert.True(Assert.Single(await CheckpointDocumentsAsync())["expires_at"].IsBsonNull);
     }
 
     [Fact]
@@ -486,12 +315,11 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     // ---------------------------------------------------------------------------------------------------
 
     [Fact]
-    public async Task ConcurrentSaveCheckpointAsyncCallsAllocateSequenceAndAreListedInCommitOrder()
+    public async Task ConcurrentSavesAllocateSequenceAndAreIndexedInCommitOrder()
     {
         await CreateCollectionForAGatedRaceAsync();
-        JsonElement payload = JsonSerializer.SerializeToElement("value");
         var writerBRetrying = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        Task<MongoDBCheckpointRecord>? writerB = null;
+        Task<CheckpointInfo>? writerB = null;
         FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName));
         var store = CreateStore(collection: injector.Collection);
         injector
@@ -500,7 +328,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
             // rejected by the real server and B is retrying, so the ordering below reflects real contention.
             .OnCall("InsertOneAsync", 1, async () =>
             {
-                writerB = Task.Run(() => store.SaveCheckpointAsync("session-interleave", "writer-b", payload));
+                writerB = Task.Run(() => SaveAsync(store, "session-interleave"));
                 await HangGuard.WaitAsync(writerBRetrying.Task, "writer B's retry (call 3 to FindOneAndUpdateAsync)");
             })
             // Counter increments: #1 is writer A's, #2 is writer B's first attempt (it conflicts with A's
@@ -511,71 +339,30 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
                 return Task.CompletedTask;
             });
 
-        MongoDBCheckpointRecord recordA = await store.SaveCheckpointAsync("session-interleave", "writer-a", payload);
-        MongoDBCheckpointRecord recordB = await writerB!;
+        CheckpointInfo first = await SaveAsync(store, "session-interleave");
+        CheckpointInfo second = await writerB!;
 
-        Assert.Equal(1L, recordA.Sequence);
-        Assert.Equal(2L, recordB.Sequence);
-        AssertUniqueAndGapFree([recordA.Sequence, recordB.Sequence]);
+        Assert.Equal(1L, (await StoredAsync(first))["sequence"].ToInt64());
+        Assert.Equal(2L, (await StoredAsync(second))["sequence"].ToInt64());
         Assert.True(injector.CallCount("FindOneAndUpdateAsync") >= 3);
-
-        MongoDBCheckpointPage page = await store.ListCheckpointsAsync("session-interleave", limit: 10);
-        Assert.Equal(["writer-a", "writer-b"], page.Items.Select(item => item.CheckpointId));
+        Assert.Equal([first, second], await store.RetrieveIndexAsync("session-interleave"));
     }
 
     [Fact]
-    public async Task ManyConcurrentSavesGetUniqueGapFreeSequencesListedInSequenceOrder()
+    public async Task ManyConcurrentSavesGetUniqueGapFreeSequencesIndexedInSequenceOrder()
     {
         var store = CreateStore();
-        JsonElement payload = JsonSerializer.SerializeToElement("value");
         const int Writers = 8;
 
-        MongoDBCheckpointRecord[] records = await Task.WhenAll(Enumerable.Range(0, Writers).Select(i =>
-            Task.Run(() => store.SaveCheckpointAsync("session-many-writers", $"writer-{i}", payload))));
+        CheckpointInfo[] saved = await Task.WhenAll(Enumerable.Range(0, Writers).Select(_ =>
+            Task.Run(() => SaveAsync(store, "session-many-writers"))));
 
-        AssertUniqueAndGapFree(records.Select(record => record.Sequence).ToArray());
-        IEnumerable<string> bySequence =
-            records.OrderBy(record => record.Sequence).Select(record => record.CheckpointId);
-        Assert.Equal(bySequence, await ListAllAsync(store, "session-many-writers", limit: 3));
-    }
-
-    [Fact]
-    public async Task ConcurrentFirstSavesOfTheSameIdConvergeOnOneDocumentWithoutBurningASequence()
-    {
-        JsonElement payload = JsonSerializer.SerializeToElement("value");
-        (MongoDBCheckpointRecord winner, Task<MongoDBCheckpointRecord> loser) =
-            await RaceTwoFirstSavesAsync("session-race", "same-id", payload, payload);
-
-        // The loser's pre-check ran while the winner was uncommitted, so it could only converge through the real
-        // duplicate-key error its own insert got after the winner committed.
-        MongoDBCheckpointRecord converged = await loser;
-
-        Assert.Equal(1L, winner.Sequence);
-        Assert.Equal(1L, converged.Sequence);
-        Assert.Equal("same-id", converged.CheckpointId);
-        Assert.Single(await CheckpointDocumentsAsync());
-
-        MongoDBCheckpointRecord next =
-            await CreateStore().SaveCheckpointAsync("session-race", "next", payload);
-        Assert.Equal(2L, next.Sequence);
-    }
-
-    [Fact]
-    public async Task ConcurrentFirstSavesOfTheSameIdWithDifferentPayloadsLeaveOneDocumentAndOneConflict()
-    {
-        (MongoDBCheckpointRecord winner, Task<MongoDBCheckpointRecord> loser) = await RaceTwoFirstSavesAsync(
-            "session-race-conflict",
-            "same-id",
-            JsonSerializer.SerializeToElement("winner"),
-            JsonSerializer.SerializeToElement("loser"));
-
-        MongoDBConcurrencyException conflict = await Assert.ThrowsAsync<MongoDBConcurrencyException>(() => loser);
-
-        Assert.Equal(1L, winner.Sequence);
-        MongoException duplicate = Assert.IsAssignableFrom<MongoException>(conflict.InnerException);
-        Assert.Contains("E11000", duplicate.Message, StringComparison.Ordinal);
-        BsonDocument stored = Assert.Single(await CheckpointDocumentsAsync());
-        Assert.Equal("\"winner\"", stored["checkpoint"].AsString);   // not an object, so stored as its JSON text
+        Dictionary<string, long> sequences = (await CheckpointDocumentsAsync())
+            .ToDictionary(document => document["checkpoint_id"].AsString, document => document["sequence"].ToInt64());
+        AssertUniqueAndGapFree(sequences.Values);
+        Assert.Equal(
+            saved.OrderBy(info => sequences[info.CheckpointId]),
+            await store.RetrieveIndexAsync("session-many-writers"));
     }
 
     [Fact]
@@ -585,19 +372,17 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
         FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
             .FailAfter("InsertOneAsync", 1, lostReply);
         var store = CreateStore(collection: injector.Collection);
-        JsonElement payload = JsonSerializer.SerializeToElement("value");
 
         MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(() =>
-            store.SaveCheckpointAsync("session-rollback", "cp-1", payload));
+            SaveAsync(store, "session-rollback"));
 
         Assert.Same(lostReply, exception.InnerException);
         // The insert reached the server inside the transaction; the failure aborted it, so neither the checkpoint
         // nor the counter increment committed.
         Assert.Empty(await _db.DocumentsAsync(CollectionName));
 
-        MongoDBCheckpointRecord retried = await store.SaveCheckpointAsync("session-rollback", "cp-1", payload);
-        Assert.Equal(1L, retried.Sequence);
-        Assert.Single(await CheckpointDocumentsAsync());
+        await SaveAsync(store, "session-rollback");
+        Assert.Equal(1L, Assert.Single(await CheckpointDocumentsAsync())["sequence"].ToInt64());
     }
 
     [Fact]
@@ -615,11 +400,10 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
             var store = CreateStore(collection: collection);
 
             MongoDBCapabilityException exception = await Assert.ThrowsAsync<MongoDBCapabilityException>(() =>
-                store.SaveCheckpointAsync("session-standalone", "cp-1", JsonSerializer.SerializeToElement("value")));
+                SaveAsync(store, "session-standalone", JsonSerializer.SerializeToElement("value")));
 
-            // The store's own pre-check has already connected, so the driver knows the server is standalone and
-            // refuses the transaction itself; the server's code-20 error is never reached.
-            Assert.IsType<NotSupportedException>(exception.InnerException);
+            // The save's first command is inside its transaction, so the refusal is the server's own reply.
+            Assert.Equal(20, Assert.IsType<MongoCommandException>(exception.InnerException).Code);
             Assert.Empty(await collection.Find(FilterDefinition<BsonDocument>.Empty).ToListAsync());
         }
         finally
@@ -629,9 +413,8 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     }
 
     // Only the two shapes an unsupported deployment produces are capability errors (the History counterparts are in
-    // TransactionUnsupportedGuardTests). On the standalone above the driver refuses before the server can reply, so
-    // the server's own "no transactions" reply (code 20) and its look-alikes are injected inside the save's real
-    // transaction.
+    // TransactionUnsupportedGuardTests). The server's "no transactions" reply (code 20) and its look-alikes are
+    // injected inside the save's real transaction.
 
     [Fact]
     public async Task CheckpointTheServersNoTransactionsReplyInsideATransactionIsACapabilityError()
@@ -643,7 +426,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
         var store = CreateStore(collection: injector.Collection);
 
         MongoDBCapabilityException exception = await Assert.ThrowsAsync<MongoDBCapabilityException>(
-            () => store.SaveCheckpointAsync("s", "c", JsonSerializer.SerializeToElement("v")));
+            () => SaveAsync(store, "s", JsonSerializer.SerializeToElement("v")));
 
         Assert.Same(injected, exception.InnerException);
         Assert.Empty(await _db.DocumentsAsync(CollectionName));
@@ -658,7 +441,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
         var store = CreateStore(collection: injector.Collection);
 
         MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(
-            () => store.SaveCheckpointAsync("s", "c", JsonSerializer.SerializeToElement("v")));
+            () => SaveAsync(store, "s", JsonSerializer.SerializeToElement("v")));
 
         Assert.Same(injected, exception.InnerException);
         Assert.Empty(await _db.DocumentsAsync(CollectionName));
@@ -673,7 +456,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
         var store = CreateStore(collection: injector.Collection);
 
         NotSupportedException exception = await Assert.ThrowsAsync<NotSupportedException>(
-            () => store.SaveCheckpointAsync("s", "c", JsonSerializer.SerializeToElement("v")));
+            () => SaveAsync(store, "s", JsonSerializer.SerializeToElement("v")));
 
         Assert.Same(injected, exception);
         Assert.Empty(await _db.DocumentsAsync(CollectionName));
@@ -687,39 +470,16 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     public async Task IdentitiesThatWouldCollideUnderDelimiterJoinedHashingRemainDistinct()
     {
         var store = CreateStore();
-        JsonElement payload = JsonSerializer.SerializeToElement("value");
 
-        // Under a naive '|'-joined-then-hashed document ID, "sess|A" + "|B" and "sess|A|" + "B" would both
-        // flatten to the literal string "sess|A|B" and collide onto the same document ID.
-        await store.SaveCheckpointAsync("sess|A", "|B", payload);
-        await store.SaveCheckpointAsync("sess|A|", "B", payload);
+        // Under a naive '|'-joined-then-hashed counter ID, the tenant/session boundary could move without changing it.
+        CheckpointInfo first = await SaveAsync(CreateStore(tenantId: "sess|A"), "B");
+        CheckpointInfo second = await SaveAsync(CreateStore(tenantId: "sess"), "A|B");
 
-        List<BsonDocument> checkpoints = await CheckpointDocumentsAsync();
-        Assert.Equal(2, checkpoints.Count);
-        Assert.NotNull(await store.LoadCheckpointAsync("sess|A", "|B"));
-        Assert.NotNull(await store.LoadCheckpointAsync("sess|A|", "B"));
-
-        string[] ids = checkpoints
-            .Select(document => document["_id"].AsString)
-            .Distinct()
-            .ToArray();
-        Assert.Equal(2, ids.Length);
-    }
-
-    [Fact]
-    public async Task ParentLineageMatchingIsExactEvenWhenIdentifiersContainDelimiterCharacters()
-    {
-        var store = CreateStore();
-        JsonElement payload = JsonSerializer.SerializeToElement("value");
-
-        await store.SaveCheckpointAsync("session-lineage", "root|1", payload);
-        await store.SaveCheckpointAsync("session-lineage", "root", payload);
-        await store.SaveCheckpointAsync("session-lineage", "child", payload, parentCheckpointId: "root|1");
-
-        IEnumerable<CheckpointInfo> children = await store.RetrieveIndexAsync(
-            "session-lineage", withParent: new CheckpointInfo("session-lineage", "root|1"));
-
-        Assert.Equal(["child"], children.Select(child => child.CheckpointId));
+        List<BsonDocument> documents = await _db.DocumentsAsync(CollectionName);
+        Assert.Equal(4, documents.Select(document => document["_id"].AsString).Distinct().Count());
+        Assert.All(documents.Where(document => document["doc_type"] == "checkpoint"),
+            document => Assert.Equal(1L, document["sequence"].ToInt64()));
+        Assert.NotEqual(first.CheckpointId, second.CheckpointId);
     }
 
     // ---------------------------------------------------------------------------------------------------
@@ -785,37 +545,14 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     }
 
     // ---------------------------------------------------------------------------------------------------
-    // Blocker 5: continuation tokens.
-    // ---------------------------------------------------------------------------------------------------
-
-    [Fact]
-    public async Task ContinuationTokensWorkInEveryStoreWithTheSameScope()
-    {
-        var storeA = CreateStore();
-        JsonElement payload = JsonSerializer.SerializeToElement("value");
-        for (int i = 0; i < 3; i++)
-        {
-            await storeA.SaveCheckpointAsync("session-token", $"cp-{i}", payload);
-        }
-
-        MongoDBCheckpointPage firstPage = await storeA.ListCheckpointsAsync("session-token", limit: 2);
-        Assert.NotNull(firstPage.ContinuationToken);
-
-        // Another replica of the application, say.
-        var storeB = CreateStore();
-        MongoDBCheckpointPage secondPage = await storeB.ListCheckpointsAsync(
-            "session-token", limit: 2, continuationToken: firstPage.ContinuationToken);
-
-        Assert.Single(secondPage.Items);
-        Assert.Equal("cp-2", secondPage.Items[0].CheckpointId);
-    }
+        // ---------------------------------------------------------------------------------------------------
 
     // ---------------------------------------------------------------------------------------------------
     // Blocker 6: stable exception wrapping for every public write/delete/read path.
     // ---------------------------------------------------------------------------------------------------
 
     [Fact]
-    public async Task SaveCheckpointAsyncWrapsAGenericDriverFailureAsPersistenceException()
+    public async Task CreateCheckpointAsyncWrapsAGenericDriverFailureAsPersistenceException()
     {
         var injected = new MongoClientException("injected");
         // The insert runs inside the save's transaction, after the sequence allocation.
@@ -824,7 +561,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
         var store = CreateStore(collection: injector.Collection);
 
         MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(() =>
-            store.SaveCheckpointAsync("session-x", "cp-1", JsonSerializer.SerializeToElement("value")));
+            SaveAsync(store, "session-x", JsonSerializer.SerializeToElement("value")));
 
         Assert.Same(injected, exception.InnerException);
         // The transaction was aborted, so the counter increment did not commit either.
@@ -832,11 +569,10 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task SaveCheckpointAsyncWrapsARealServerCommandErrorAsAPersistenceNotACapabilityException()
+    public async Task CreateCheckpointAsyncWrapsARealServerCommandErrorAsAPersistenceNotACapabilityException()
     {
         var store = CreateStore();
-        JsonElement payload = JsonSerializer.SerializeToElement("value");
-        await store.SaveCheckpointAsync("session-corrupt-counter", "cp-1", payload);
+        await SaveAsync(store, "session-corrupt-counter");
 
         // A non-numeric sequence counter makes the next allocation's $inc fail on the server with a command error
         // (TypeMismatch) that has nothing to do with transaction support.
@@ -846,7 +582,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
         Assert.Equal(1, corrupted.ModifiedCount);
 
         MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(() =>
-            store.SaveCheckpointAsync("session-corrupt-counter", "cp-2", payload));
+            SaveAsync(store, "session-corrupt-counter"));
 
         MongoCommandException command = Assert.IsType<MongoCommandException>(exception.InnerException);
         Assert.Equal(14, command.Code);
@@ -854,7 +590,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task LoadCheckpointAsyncWrapsAGenericDriverFailureAsRetrievalException()
+    public async Task RetrieveCheckpointAsyncWrapsAGenericDriverFailureAsRetrievalException()
     {
         var injected = new MongoClientException("injected");
         FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
@@ -862,29 +598,13 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
         var store = CreateStore(collection: injector.Collection);
 
         MongoDBRetrievalException exception = await Assert.ThrowsAsync<MongoDBRetrievalException>(
-            () => store.LoadCheckpointAsync("session-x", "cp-1"));
+            () => store.RetrieveCheckpointAsync("session-x", new CheckpointInfo("session-x", "cp-1")).AsTask());
 
         Assert.Same(injected, exception.InnerException);
     }
 
     // A driver TimeoutException (server selection, connection pool) is not a MongoException. Each catch that maps one
     // is pinned below, with the exact wrapper type.
-
-    [Fact]
-    public async Task ADriverTimeoutInTheSavesPreCheckReadIsReportedAsUnavailableAndWritesNothing()
-    {
-        var timeout = new TimeoutException("server selection");
-        FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
-            .FailBefore("FindAsync", 1, timeout);
-
-        MongoDBUnavailableException exception = await Assert.ThrowsAsync<MongoDBUnavailableException>(() =>
-            CreateStore(collection: injector.Collection)
-                .SaveCheckpointAsync("session-x", "cp-1", JsonSerializer.SerializeToElement("value")));
-
-        Assert.Same(timeout, exception.InnerException);
-        Assert.Equal(["FindAsync"], injector.Calls);
-        Assert.Empty(await _db.DocumentsAsync(CollectionName));
-    }
 
     [Fact]
     public async Task ADriverTimeoutInTheSavesTransactionIsReportedAsUnavailableAndWritesNothing()
@@ -894,11 +614,10 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
             .FailBefore("InsertOneAsync", 1, timeout);
 
         MongoDBUnavailableException exception = await Assert.ThrowsAsync<MongoDBUnavailableException>(() =>
-            CreateStore(collection: injector.Collection)
-                .SaveCheckpointAsync("session-x", "cp-1", JsonSerializer.SerializeToElement("value")));
+            SaveAsync(CreateStore(collection: injector.Collection), "session-x", JsonSerializer.SerializeToElement("value")));
 
         Assert.Same(timeout, exception.InnerException);
-        Assert.Equal(["FindAsync", "FindOneAndUpdateAsync", "InsertOneAsync"], injector.Calls);
+        Assert.Equal(["FindOneAndUpdateAsync", "InsertOneAsync"], injector.Calls);
         // The transaction was aborted, so the counter increment did not commit either.
         Assert.Empty(await _db.DocumentsAsync(CollectionName));
     }
@@ -906,28 +625,26 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     [Fact]
     public async Task ADriverTimeoutOnDeleteIsReportedAsUnavailableAndLeavesTheCheckpoint()
     {
-        await CreateStore().SaveCheckpointAsync("session-x", "cp-1", JsonSerializer.SerializeToElement("value"));
+        await SaveAsync(CreateStore(), "session-x");
         var timeout = new TimeoutException("server selection");
         FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
-            .FailBefore("DeleteOneAsync", 1, timeout);
+            .FailBefore("DeleteManyAsync", 1, timeout);
 
         MongoDBUnavailableException exception = await Assert.ThrowsAsync<MongoDBUnavailableException>(() =>
-            CreateStore(collection: injector.Collection).DeleteCheckpointAsync("session-x", "cp-1"));
+            CreateStore(collection: injector.Collection).DeleteCheckpointsAsync("session-x"));
 
         Assert.Same(timeout, exception.InnerException);
-        Assert.Equal(["DeleteOneAsync"], injector.Calls);
+        Assert.Equal(["DeleteManyAsync"], injector.Calls);
         Assert.Single(await CheckpointDocumentsAsync());
     }
 
     [Theory]
     [InlineData("load", 1)]
-    [InlineData("latest", 1)]
-    [InlineData("list", 1)]
     [InlineData("index", 1)] // RetrieveIndexAsync's upper-bound lookup
     [InlineData("index", 2)] // its first page
     public async Task ADriverTimeoutOnAReadIsReportedAsUnavailable(string read, int failingFind)
     {
-        await CreateStore().SaveCheckpointAsync("session-x", "cp-1", JsonSerializer.SerializeToElement("value"));
+        CheckpointInfo saved = await SaveAsync(CreateStore(), "session-x");
         var timeout = new TimeoutException("server selection");
         FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
             .FailBefore("FindAsync", failingFind, timeout);
@@ -935,9 +652,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
 
         MongoDBUnavailableException exception = await Assert.ThrowsAsync<MongoDBUnavailableException>(() => read switch
         {
-            "load" => (Task)store.LoadCheckpointAsync("session-x", "cp-1"),
-            "latest" => store.GetLatestCheckpointAsync("session-x"),
-            "list" => store.ListCheckpointsAsync("session-x", limit: 10),
+            "load" => (Task)store.RetrieveCheckpointAsync("session-x", saved).AsTask(),
             _ => store.RetrieveIndexAsync("session-x").AsTask(),
         });
 
@@ -962,44 +677,16 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ListCheckpointsAsyncWrapsAGenericDriverFailureAsRetrievalException()
+    public async Task DeleteCheckpointsAsyncWrapsAGenericDriverFailureAsPersistenceException()
     {
+        await SaveAsync(CreateStore(), "session-x");
         var injected = new MongoClientException("injected");
         FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
-            .FailBefore("FindAsync", 1, injected);
-        var store = CreateStore(collection: injector.Collection);
-
-        MongoDBRetrievalException exception = await Assert.ThrowsAsync<MongoDBRetrievalException>(
-            () => store.ListCheckpointsAsync("session-x", limit: 10));
-
-        Assert.Same(injected, exception.InnerException);
-    }
-
-    [Fact]
-    public async Task GetLatestCheckpointAsyncWrapsAGenericDriverFailureAsRetrievalException()
-    {
-        var injected = new MongoClientException("injected");
-        FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
-            .FailBefore("FindAsync", 1, injected);
-        var store = CreateStore(collection: injector.Collection);
-
-        MongoDBRetrievalException exception = await Assert.ThrowsAsync<MongoDBRetrievalException>(
-            () => store.GetLatestCheckpointAsync("session-x"));
-
-        Assert.Same(injected, exception.InnerException);
-    }
-
-    [Fact]
-    public async Task DeleteCheckpointAsyncWrapsAGenericDriverFailureAsPersistenceException()
-    {
-        await CreateStore().SaveCheckpointAsync("session-x", "cp-1", JsonSerializer.SerializeToElement("value"));
-        var injected = new MongoClientException("injected");
-        FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
-            .FailBefore("DeleteOneAsync", 1, injected);
+            .FailBefore("DeleteManyAsync", 1, injected);
         var store = CreateStore(collection: injector.Collection);
 
         MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(
-            () => store.DeleteCheckpointAsync("session-x", "cp-1"));
+            () => store.DeleteCheckpointsAsync("session-x"));
 
         Assert.Same(injected, exception.InnerException);
         Assert.Single(await CheckpointDocumentsAsync());
@@ -1013,10 +700,8 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     public async Task CreateCheckpointAsyncAppliesPersistenceTimeoutEvenWithNoCallerCancellationToken()
     {
         TimeSpan timeout = TimeSpan.FromSeconds(30);
-        // The save's first call is its pre-check for an existing checkpoint, before any session or transaction.
-        // (A hang inside the transaction strands it on the server: R-053 part 1. The cancellation test below
-        // covers that path.)
-        FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName)).Hang("FindAsync", 1);
+        // The save's first call is the sequence allocation, which is held before anything reaches the server.
+        FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName)).Hang("FindOneAndUpdateAsync", 1);
         var store = CreateStore(persistenceTimeout: timeout, collection: injector.Collection);
         var clock = new FakeTimeProvider();
         store.TimeProvider = clock;
@@ -1024,19 +709,19 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
 
         // JsonCheckpointStore.CreateCheckpointAsync -- the actual framework hook -- accepts no
         // CancellationToken parameter at all; this proves PersistenceTimeout is still enforced purely from
-        // configuration, not merely when a caller happens to pass a token through the richer facade.
+        // configuration.
         Task<CheckpointInfo> create =
             store.CreateCheckpointAsync("session-timeout", JsonSerializer.SerializeToElement("value")).AsTask();
-        await injector.WaitUntilReachedAsync("FindAsync", 1, create);
+        await injector.WaitUntilReachedAsync("FindOneAndUpdateAsync", 1, create);
 
         await Assert.ThrowsAsync<MongoDBTimeoutException>(() => clock.RunAsync(() => create));
         Assert.True(clock.GetUtcNow() - start >= timeout);
-        Assert.Equal(["FindAsync"], injector.Calls);
+        Assert.Equal(["FindOneAndUpdateAsync"], injector.Calls);
         Assert.Empty(await _db.DocumentsAsync(CollectionName));
     }
 
     [Fact]
-    public async Task LoadCheckpointAsyncAppliesRetrievalTimeoutEvenWithNoCallerCancellationToken()
+    public async Task RetrieveCheckpointAsyncAppliesRetrievalTimeoutEvenWithNoCallerCancellationToken()
     {
         TimeSpan timeout = TimeSpan.FromSeconds(30);
         FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName)).Hang("FindAsync", 1);
@@ -1045,7 +730,8 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
         store.TimeProvider = clock;
         DateTimeOffset start = clock.GetUtcNow();
 
-        Task<MongoDBCheckpointRecord?> load = store.LoadCheckpointAsync("session-x", "cp-1");
+        Task<JsonElement> load =
+            store.RetrieveCheckpointAsync("session-x", new CheckpointInfo("session-x", "cp-1")).AsTask();
         await injector.WaitUntilReachedAsync("FindAsync", 1, load);
 
         await Assert.ThrowsAsync<MongoDBTimeoutException>(() => clock.RunAsync(() => load));
@@ -1068,48 +754,36 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task CancellingASaveWhileItHoldsItsSessionEndsTheCallAndAFreshStoreThenSaves()
+    public async Task InterruptingASaveWhileItHoldsItsSessionEndsTheCallAndAFreshStoreThenSaves()
     {
         // A client with its own server-session pool (a distinct application name), so no other test can take the
-        // server session the cancelled save leaves behind.
+        // server session the interrupted save leaves behind.
         MongoClientSettings settings = MongoClientSettings.FromConnectionString(MongoTestEnvironment.Uri);
         settings.ApplicationName = $"checkpoint-cancel-{Guid.NewGuid():N}";
         using var client = new MongoClient(settings);
         IMongoCollection<BsonDocument> collection =
             client.GetDatabase(_db.Name).GetCollection<BsonDocument>(CollectionName);
         FaultInjector injector = FaultInjector.Over(collection).Hang("InsertOneAsync", 1);
-        var store = CreateStore(collection: injector.Collection);
-        JsonElement payload = JsonSerializer.SerializeToElement("value");
-        using var caller = new CancellationTokenSource();
+        var store = CreateStore(persistenceTimeout: TimeSpan.FromSeconds(30), collection: injector.Collection);
+        var clock = new FakeTimeProvider();
+        store.TimeProvider = clock;
 
         // The save has started its session and transaction and allocated a sequence; the insert hangs until the
-        // caller cancels.
-        Task<MongoDBCheckpointRecord> save =
-            store.SaveCheckpointAsync("session-cancelled", "cp-1", payload, cancellationToken: caller.Token);
+        // deadline passes.
+        Task<CheckpointInfo> save = SaveAsync(store, "session-cancelled");
         await injector.WaitUntilReachedAsync("InsertOneAsync", 1, save);
-        caller.Cancel();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => save);
+        await Assert.ThrowsAsync<MongoDBTimeoutException>(() => clock.RunAsync(() => save));
         Assert.Empty(await _db.DocumentsAsync(CollectionName));
 
         // The fresh store shares the client, so its transaction reuses the pooled server session, which ends the
-        // transaction the cancelled save left open. MongoDBCheckpointStoreCancelStrandingTests covers a client with
+        // transaction the interrupted save left open. MongoDBCheckpointStoreCancelStrandingTests covers a client with
         // another pool. The guard is a hang guard, not a sleep.
-        using var guard = new CancellationTokenSource(HangGuard.DefaultTimeout);
-        try
-        {
-            MongoDBCheckpointRecord saved = await CreateStore(collection: collection)
-                .SaveCheckpointAsync("session-cancelled", "cp-1", payload, cancellationToken: guard.Token);
-            Assert.Equal(1L, saved.Sequence);
-        }
-        catch (OperationCanceledException) when (guard.IsCancellationRequested)
-        {
-            Assert.Fail(
-                $"The fresh store's save did not finish within {HangGuard.DefaultTimeout.TotalSeconds} s; the cancelled " +
-                "save's transaction may still be open on the server.");
-        }
+        await HangGuard.WaitAsync(
+            SaveAsync(CreateStore(collection: collection), "session-cancelled"),
+            "the fresh store's save (the interrupted save's transaction may still be open on the server)");
 
-        Assert.Single(await CheckpointDocumentsAsync());
+        Assert.Equal(1L, Assert.Single(await CheckpointDocumentsAsync())["sequence"].ToInt64());
     }
 
     // ---------------------------------------------------------------------------------------------------
@@ -1123,8 +797,8 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     {
         var writer = CreateStore();
         JsonElement payload = JsonSerializer.SerializeToElement("value");
-        await writer.SaveCheckpointAsync("session-index-timeout", "cp-1", payload);
-        await writer.SaveCheckpointAsync("session-index-timeout", "cp-2", payload);
+        await SaveAsync(writer, "session-index-timeout", payload);
+        await SaveAsync(writer, "session-index-timeout", payload);
 
         // RetrieveIndexAsync's first call is the upper-bound snapshot lookup and its second the first page. The
         // lookup takes 6 s of the 10 s budget; the page then hangs and the clock moves 5 s more. Neither call alone
@@ -1157,9 +831,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     {
         const string SessionId = "session-snapshot-bound";
         var writer = CreateStore();
-        JsonElement payload = JsonSerializer.SerializeToElement("value");
-        await writer.SaveCheckpointAsync(SessionId, "cp-before-1", payload);
-        await writer.SaveCheckpointAsync(SessionId, "cp-before-2", payload);
+        CheckpointInfo[] before = [await SaveAsync(writer, SessionId), await SaveAsync(writer, SessionId)];
 
         // As soon as RetrieveIndexAsync's page fetch begins (its second FindAsync call, right after the
         // upper-bound snapshot lookup is the first), commit additional checkpoints through a second store --
@@ -1168,15 +840,14 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
         // appear in the result, even though they are committed before the page query reaches the server.
         FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName)).OnCall("FindAsync", 2, async () =>
         {
-            await writer.SaveCheckpointAsync(SessionId, "cp-after-1", payload);
-            await writer.SaveCheckpointAsync(SessionId, "cp-after-2", payload);
+            await SaveAsync(writer, SessionId);
+            await SaveAsync(writer, SessionId);
         });
         var reader = CreateStore(collection: injector.Collection);
 
         CheckpointInfo[] index = (await reader.RetrieveIndexAsync(SessionId)).ToArray();
 
-        Assert.Equal(["cp-before-1", "cp-before-2"], index.Select(info => info.CheckpointId));
-        Assert.DoesNotContain(index, info => info.CheckpointId.StartsWith("cp-after-", StringComparison.Ordinal));
+        Assert.Equal(before, index);
 
         // The excluded checkpoints genuinely committed (they are not lost, merely outside this snapshot), and a
         // fresh call -- capturing a new snapshot -- observes them.
@@ -1189,14 +860,14 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     {
         const string SessionId = "session-snapshot-bound-multipage";
         var writer = CreateStore();
-        JsonElement payload = JsonSerializer.SerializeToElement("value");
 
         // RetrieveIndexAsync pages internally in batches of 1,000; seeding one more than that forces a genuine
         // second internal page fetch (not merely a second call for a single small page).
         const int InitialCount = 1_001;
+        var seeded = new List<CheckpointInfo>();
         for (int i = 0; i < InitialCount; i++)
         {
-            await writer.SaveCheckpointAsync(SessionId, $"cp-{i:D5}", payload);
+            seeded.Add(await SaveAsync(writer, SessionId));
         }
 
         // Call 1 is the upper-bound snapshot lookup, call 2 is the first (1,000-item) page, call 3 is the
@@ -1205,16 +876,15 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
         // page's query actually executes.
         FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName)).OnCall("FindAsync", 3, async () =>
         {
-            await writer.SaveCheckpointAsync(SessionId, "cp-late-1", payload);
-            await writer.SaveCheckpointAsync(SessionId, "cp-late-2", payload);
+            await SaveAsync(writer, SessionId);
+            await SaveAsync(writer, SessionId);
         });
         var reader = CreateStore(collection: injector.Collection);
 
         CheckpointInfo[] index = (await reader.RetrieveIndexAsync(SessionId)).ToArray();
 
         Assert.Equal(3, injector.CallCount("FindAsync"));
-        Assert.Equal(InitialCount, index.Length);
-        Assert.DoesNotContain(index, info => info.CheckpointId.StartsWith("cp-late-", StringComparison.Ordinal));
+        Assert.Equal(seeded, index);
         Assert.Equal(InitialCount + 2, (await CheckpointDocumentsAsync()).Count);
     }
 
@@ -1240,169 +910,10 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
         Assert.DoesNotContain(SentinelTenantId, exception.Message, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task SaveWithConflictingPayloadExceptionMessageExcludesScopedIdentifiers()
-    {
-        const string SentinelTenantId = "sentinel-tenant-6a1b3c9d";
-        const string SentinelSessionId = "sentinel-session-3f9a2b6c";
-        const string SentinelCheckpointId = "sentinel-checkpoint-71d0e5aa";
-        const string SentinelParentId = "sentinel-parent-9c4d8e12";
-        var store = CreateStore(tenantId: SentinelTenantId);
-        JsonElement payload = JsonSerializer.SerializeToElement("value");
-
-        await store.SaveCheckpointAsync(
-            SentinelSessionId, SentinelCheckpointId, payload, parentCheckpointId: SentinelParentId);
-
-        MongoDBConcurrencyException exception = await Assert.ThrowsAsync<MongoDBConcurrencyException>(() =>
-            store.SaveCheckpointAsync(
-                SentinelSessionId,
-                SentinelCheckpointId,
-                JsonSerializer.SerializeToElement("different-value"),
-                parentCheckpointId: SentinelParentId));
-
-        Assert.DoesNotContain(SentinelSessionId, exception.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain(SentinelCheckpointId, exception.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain(SentinelParentId, exception.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain(SentinelTenantId, exception.Message, StringComparison.Ordinal);
-    }
-
     // ---------------------------------------------------------------------------------------------------
     // Branches the doubles never reached (R-050): continuation-token edges, index validation, duplicate keys,
     // schema gates and error mapping, all against the real server.
     // ---------------------------------------------------------------------------------------------------
-
-    [Fact]
-    public async Task ContinuationTokenFromAnotherSessionInTheSameScopeIsRejected()
-    {
-        var store = CreateStore();
-        JsonElement payload = JsonSerializer.SerializeToElement("value");
-        for (int i = 0; i < 3; i++)
-        {
-            await store.SaveCheckpointAsync("session-token-a", $"a-{i}", payload);
-            await store.SaveCheckpointAsync("session-token-b", $"b-{i}", payload);
-        }
-
-        MongoDBCheckpointPage firstPage = await store.ListCheckpointsAsync("session-token-a", limit: 1);
-        Assert.NotNull(firstPage.ContinuationToken);
-
-        // Accepted, it would page session B from session A's position.
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            store.ListCheckpointsAsync("session-token-b", limit: 1, firstPage.ContinuationToken));
-    }
-
-    [Theory]
-    [InlineData("")]
-    [InlineData("no-separator")]
-    [InlineData("a.b.c")]
-    public async Task MalformedContinuationTokensAreRejected(string token)
-    {
-        var store = CreateStore();
-        await store.SaveCheckpointAsync("session-malformed", "cp-1", JsonSerializer.SerializeToElement("value"));
-
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            store.ListCheckpointsAsync("session-malformed", limit: 10, token));
-    }
-
-    [Fact]
-    public async Task AContinuationTokenWithSomethingAddedIsRejected()
-    {
-        var store = CreateStore();
-        JsonElement payload = JsonSerializer.SerializeToElement("value");
-        for (int i = 0; i < 3; i++)
-        {
-            await store.SaveCheckpointAsync("session-extra-part", $"cp-{i}", payload);
-        }
-
-        string token = (await store.ListCheckpointsAsync("session-extra-part", limit: 1)).ContinuationToken!;
-
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            store.ListCheckpointsAsync("session-extra-part", limit: 1, token + ".extra"));
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task AContinuationTokenInAnotherFormatIsRejected(bool otherVersion)
-    {
-        var store = CreateStore();
-        JsonElement payload = JsonSerializer.SerializeToElement("value");
-        await store.SaveCheckpointAsync("session-format", "cp-0", payload);
-        await store.SaveCheckpointAsync("session-format", "cp-1", payload);
-        string token = (await store.ListCheckpointsAsync("session-format", limit: 1)).ContinuationToken!;
-        byte[] bytes = TokenBytes(token);
-        Assert.Equal(token, TokenFrom(bytes));
-
-        // The first byte is the version of the format, and the position is the last thing in the token.
-        if (otherVersion)
-        {
-            bytes[0]++;
-        }
-        else
-        {
-            bytes = [.. bytes, 0];
-        }
-
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            store.ListCheckpointsAsync("session-format", limit: 1, TokenFrom(bytes)));
-    }
-
-    [Fact]
-    public async Task AContinuationTokenThatIsNotBase64UrlIsRejectedAsInvalid()
-    {
-        var store = CreateStore();
-        await store.SaveCheckpointAsync("session-malformed", "cp-1", JsonSerializer.SerializeToElement("value"));
-
-        ArgumentException exception = await Assert.ThrowsAsync<ArgumentException>(() =>
-            store.ListCheckpointsAsync("session-malformed", limit: 10, "!!!!.!!!!"));
-
-        Assert.IsType<FormatException>(exception.InnerException);
-    }
-
-    [Fact]
-    public async Task ATruncatedContinuationTokenIsRejected()
-    {
-        var store = CreateStore();
-        JsonElement payload = JsonSerializer.SerializeToElement("value");
-        for (int i = 0; i < 3; i++)
-        {
-            await store.SaveCheckpointAsync("session-truncated", $"cp-{i}", payload);
-        }
-
-        string token = (await store.ListCheckpointsAsync("session-truncated", limit: 1)).ContinuationToken!;
-
-        // Still valid base64url.
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            store.ListCheckpointsAsync("session-truncated", limit: 1, token[..^4]));
-    }
-
-    [Fact]
-    public async Task ListCheckpointsAsyncAcceptsTheSmallestAndLargestLimits()
-    {
-        var store = CreateStore();
-        JsonElement payload = JsonSerializer.SerializeToElement("value");
-        await store.SaveCheckpointAsync("session-limits", "cp-1", payload);
-        await store.SaveCheckpointAsync("session-limits", "cp-2", payload);
-
-        MongoDBCheckpointPage smallest = await store.ListCheckpointsAsync("session-limits", limit: 1);
-        MongoDBCheckpointPage largest = await store.ListCheckpointsAsync("session-limits", limit: 10_000);
-
-        Assert.Equal(["cp-1"], smallest.Items.Select(item => item.CheckpointId));
-        Assert.NotNull(smallest.ContinuationToken);
-        Assert.Equal(["cp-1", "cp-2"], largest.Items.Select(item => item.CheckpointId));
-        Assert.Null(largest.ContinuationToken);
-    }
-
-    [Fact]
-    public async Task GetLatestCheckpointAsyncReturnsNullForASessionWithNoCheckpointsInScope()
-    {
-        var store = CreateStore(tenantId: "tenant-a");
-        JsonElement payload = JsonSerializer.SerializeToElement("value");
-        await store.SaveCheckpointAsync("session-with-checkpoints", "cp-1", payload);
-        await CreateStore(tenantId: "tenant-b").SaveCheckpointAsync("session-other-tenant", "cp-1", payload);
-
-        Assert.Null(await store.GetLatestCheckpointAsync("session-empty"));
-        Assert.Null(await store.GetLatestCheckpointAsync("session-other-tenant"));
-    }
 
     [Fact]
     [FreshDatabase("It needs the indexes to be absent, then creates and drops them.")]
@@ -1545,29 +1056,13 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ACheckpointOfAnotherSchemaVersionCanBeDeleted()
+    public async Task IndexReadsReportAnIncompatibleSchemaAsAMappingException()
     {
         var store = CreateStore();
-        await store.SaveCheckpointAsync("session-delete-schema", "cp-1", JsonSerializer.SerializeToElement("value"));
-        await SetCheckpointFieldAsync("schema_version", 999);
-
-        Assert.True(await store.DeleteCheckpointAsync("session-delete-schema", "cp-1"));
-
-        Assert.DoesNotContain(await _db.DocumentsAsync(CollectionName), document => document["doc_type"] == "checkpoint");
-    }
-
-    [Fact]
-    public async Task ListLatestAndIndexReadsReportAnIncompatibleSchemaAsAMappingException()
-    {
-        var store = CreateStore();
-        await store.SaveCheckpointAsync("session-read-schema", "cp-1", JsonSerializer.SerializeToElement("value"));
+        await SaveAsync(store, "session-read-schema");
         await SetCheckpointFieldAsync("schema_version", 999);
 
         // The exact type: the mapping exception is never re-wrapped as a retrieval failure.
-        await Assert.ThrowsAsync<MongoDBMappingException>(() =>
-            store.ListCheckpointsAsync("session-read-schema", limit: 10));
-        await Assert.ThrowsAsync<MongoDBMappingException>(() =>
-            store.GetLatestCheckpointAsync("session-read-schema"));
         await Assert.ThrowsAsync<MongoDBMappingException>(() =>
             store.RetrieveIndexAsync("session-read-schema").AsTask());
     }
@@ -1576,22 +1071,22 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     public async Task AStoredPayloadThatIsNotJsonIsReportedAsAMappingException()
     {
         var store = CreateStore();
-        await store.SaveCheckpointAsync("session-corrupt-payload", "cp-1", JsonSerializer.SerializeToElement("value"));
+        CheckpointInfo saved = await SaveAsync(store, "session-corrupt-payload");
 
         await SetCheckpointFieldAsync("checkpoint", 42);
         await Assert.ThrowsAsync<MongoDBMappingException>(() =>
-            store.LoadCheckpointAsync("session-corrupt-payload", "cp-1"));
+            store.RetrieveCheckpointAsync("session-corrupt-payload", saved).AsTask());
 
         await SetCheckpointFieldAsync("checkpoint", "{not json");
         MongoDBMappingException exception = await Assert.ThrowsAsync<MongoDBMappingException>(() =>
-            store.LoadCheckpointAsync("session-corrupt-payload", "cp-1"));
+            store.RetrieveCheckpointAsync("session-corrupt-payload", saved).AsTask());
         Assert.IsAssignableFrom<JsonException>(exception.InnerException);
     }
 
     [Fact]
     public async Task RetrieveIndexAsyncWrapsAGenericDriverFailureAsRetrievalException()
     {
-        await CreateStore().SaveCheckpointAsync("session-x", "cp-1", JsonSerializer.SerializeToElement("value"));
+        await SaveAsync(CreateStore(), "session-x", JsonSerializer.SerializeToElement("value"));
         var injected = new MongoClientException("injected");
         // Call 1 is the upper-bound lookup; call 2 is the first page.
         FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
@@ -1605,96 +1100,16 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ASaveWhosePreCheckReadFailsIsAPersistenceFailureAndWritesNothing()
+    public async Task DeleteCheckpointsAsyncWithAnUnacknowledgedWriteConcernFailsRatherThanGuessTheResult()
     {
-        var injected = new MongoClientException("injected");
-        FaultInjector injector = FaultInjector.Over(_db.Collection(CollectionName))
-            .FailBefore("FindAsync", 1, injected);
-        var store = CreateStore(collection: injector.Collection);
-
-        MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(() =>
-            store.SaveCheckpointAsync("session-x", "cp-1", JsonSerializer.SerializeToElement("value")));
-
-        Assert.Same(injected, exception.InnerException);
-        Assert.Equal(["FindAsync"], injector.Calls);
-        Assert.Empty(await _db.DocumentsAsync(CollectionName));
-    }
-
-    [Fact]
-    public async Task DeleteCheckpointAsyncWithAnUnacknowledgedWriteConcernFailsRatherThanGuessTheResult()
-    {
-        await CreateStore().SaveCheckpointAsync("session-w0", "cp-1", JsonSerializer.SerializeToElement("value"));
+        await SaveAsync(CreateStore(), "session-w0");
         var store = CreateStore(
             collection: _db.Collection(CollectionName).WithWriteConcern(WriteConcern.Unacknowledged));
 
         MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(() =>
-            store.DeleteCheckpointAsync("session-w0", "cp-1"));
+            store.DeleteCheckpointsAsync("session-w0"));
 
         Assert.Null(exception.InnerException);
-    }
-
-    [Fact]
-    public async Task ASaveWhoseIdIsTakenByADocumentOutsideTheScopeConflictsOnTheRealDuplicateKeyAndBurnsNoSequence()
-    {
-        var store = CreateStore(tenantId: "tenant-a");
-        JsonElement payload = JsonSerializer.SerializeToElement("value");
-        await store.SaveCheckpointAsync("session-moved", "cp-1", payload);
-
-        // Hand-edit the stored tenant. The _id (a hash of the original scope) stays, so the store's pre-check no longer
-        // sees the document but its insert still collides with it.
-        await SetCheckpointFieldAsync("tenant_id", "tenant-b");
-        byte[] before = await StoredCheckpointBytesAsync();
-
-        MongoDBConcurrencyException conflict = await Assert.ThrowsAsync<MongoDBConcurrencyException>(() =>
-            store.SaveCheckpointAsync("session-moved", "cp-1", payload));
-
-        MongoException duplicate = Assert.IsAssignableFrom<MongoException>(conflict.InnerException);
-        Assert.Contains("E11000", duplicate.Message, StringComparison.Ordinal);
-        Assert.Equal(before, await StoredCheckpointBytesAsync());
-        BsonDocument counter = (await _db.DocumentsAsync(CollectionName))
-            .Single(document => document["doc_type"] == "sequence_counter");
-        Assert.Equal(1L, counter["sequence_value"].ToInt64());
-    }
-
-    [Fact]
-    public async Task ARetryConvergesOnlyWhenItsParentIsExactlyTheStoredParent()
-    {
-        var store = CreateStore();
-        JsonElement payload = JsonSerializer.SerializeToElement("value");
-        await store.SaveCheckpointAsync("session-parent-retry", "root", payload);
-        MongoDBCheckpointRecord orphan = await store.SaveCheckpointAsync("session-parent-retry", "orphan", payload);
-        MongoDBCheckpointRecord child =
-            await store.SaveCheckpointAsync("session-parent-retry", "child", payload, parentCheckpointId: "root");
-
-        // Stored without a parent, retried with one; stored with a parent, retried without.
-        await Assert.ThrowsAsync<MongoDBConcurrencyException>(() =>
-            store.SaveCheckpointAsync("session-parent-retry", "orphan", payload, parentCheckpointId: "root"));
-        await Assert.ThrowsAsync<MongoDBConcurrencyException>(() =>
-            store.SaveCheckpointAsync("session-parent-retry", "child", payload));
-
-        Assert.Equal(
-            orphan.Sequence,
-            (await store.SaveCheckpointAsync("session-parent-retry", "orphan", payload)).Sequence);
-        Assert.Equal(
-            child.Sequence,
-            (await store.SaveCheckpointAsync("session-parent-retry", "child", payload, parentCheckpointId: "root")).Sequence);
-        Assert.Equal(3, (await CheckpointDocumentsAsync()).Count);
-    }
-
-    [Fact]
-    public async Task AnExplicitExpiryOverridesTheRetention()
-    {
-        var now = DateTimeOffset.Parse("2026-01-01T00:00:00Z", System.Globalization.CultureInfo.InvariantCulture);
-        var store = CreateStore(defaultExpiration: TimeSpan.FromHours(2), clock: () => now);
-        DateTimeOffset explicitExpiry = now + TimeSpan.FromMinutes(5);
-
-        MongoDBCheckpointRecord created = await store.SaveCheckpointAsync(
-            "session-explicit-expiry", "cp-1", JsonSerializer.SerializeToElement("value"), expiresAt: explicitExpiry);
-
-        Assert.Equal(explicitExpiry, created.ExpiresAt);
-        Assert.Equal(
-            explicitExpiry.UtcDateTime,
-            Assert.Single(await CheckpointDocumentsAsync())["expires_at"].ToUniversalTime());
     }
 
     [Fact]
@@ -1702,16 +1117,16 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     public async Task TtlIndexExpiresCheckpointsOnARealServer()
     {
         var store = CreateStore();
-        JsonElement payload = JsonSerializer.SerializeToElement("value");
         DateTimeOffset past = DateTimeOffset.UtcNow.AddMinutes(-1);
-        await store.SaveCheckpointAsync("session-ttl", "expired", payload, expiresAt: past);
-        await store.SaveCheckpointAsync("session-ttl", "unexpired", payload, expiresAt: DateTimeOffset.UtcNow.AddDays(1));
-        await store.SaveCheckpointAsync("session-ttl", "no-expiry", payload);
+        CheckpointInfo gone = await SaveAsync(
+            CreateStore(defaultExpiration: TimeSpan.FromMinutes(1), clock: () => past.AddMinutes(-1)), "session-ttl");
+        CheckpointInfo unexpired = await SaveAsync(CreateStore(defaultExpiration: TimeSpan.FromDays(1)), "session-ttl");
+        CheckpointInfo noExpiry = await SaveAsync(store, "session-ttl");
         // Another kind of document in the same collection with an expired date: outside the index's checkpoint-only
         // partial filter, so never reaped.
         await _db.Collection(CollectionName).InsertOneAsync(
             new BsonDocument { { "doc_type", "other" }, { "expires_at", past.UtcDateTime } });
-        FilterDefinition<BsonDocument> expired = Builders<BsonDocument>.Filter.Eq("checkpoint_id", "expired");
+        FilterDefinition<BsonDocument> expired = Builders<BsonDocument>.Filter.Eq("checkpoint_id", gone.CheckpointId);
 
         // Counted before the TTL index exists, so no monitor pass (the other TTL test may be running it fast) can have
         // removed it yet; from here on only the index can.
@@ -1721,7 +1136,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
 
         List<BsonDocument> remaining = await _db.DocumentsAsync(CollectionName);
         Assert.Equal(
-            ["no-expiry", "unexpired"],
+            new[] { noExpiry.CheckpointId, unexpired.CheckpointId }.Order(StringComparer.Ordinal),
             remaining.Where(d => d["doc_type"] == "checkpoint").Select(d => d["checkpoint_id"].AsString)
                 .Order(StringComparer.Ordinal));
         Assert.Single(remaining, d => d["doc_type"] == "sequence_counter");
@@ -1760,9 +1175,6 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     private async Task<List<BsonDocument>> CheckpointDocumentsAsync() =>
         (await _db.DocumentsAsync(CollectionName)).Where(document => document["doc_type"] == "checkpoint").ToList();
 
-    /// <summary>The single stored checkpoint's BSON bytes, to prove a rejected call left it untouched.</summary>
-    private async Task<byte[]> StoredCheckpointBytesAsync() => Assert.Single(await CheckpointDocumentsAsync()).ToBson();
-
     /// <summary>Rewrites one field of the single stored checkpoint in the real collection.</summary>
     private async Task SetCheckpointFieldAsync(string field, BsonValue value)
     {
@@ -1772,67 +1184,18 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
         Assert.Equal(1, result.ModifiedCount);
     }
 
-    private static async Task<List<string>> ListAllAsync(MongoDBCheckpointStore store, string sessionId, int limit)
-    {
-        var seen = new List<string>();
-        string? token = null;
-        do
-        {
-            MongoDBCheckpointPage page = await store.ListCheckpointsAsync(sessionId, limit, token);
-            List<string> ids = page.Items.Select(item => item.CheckpointId).ToList();
-            // A page that brings nothing new would make this loop endless.
-            Assert.NotEmpty(ids);
-            Assert.Empty(ids.Intersect(seen));
-            seen.AddRange(ids);
-            token = page.ContinuationToken;
-        } while (token is not null);
+    private static Task<CheckpointInfo> SaveAsync(
+        MongoDBCheckpointStore store,
+        string sessionId,
+        JsonElement? payload = null,
+        CheckpointInfo? parent = null) =>
+        store.CreateCheckpointAsync(sessionId, payload ?? JsonSerializer.SerializeToElement("value"), parent).AsTask();
 
-        return seen;
-    }
-
-    private static byte[] TokenBytes(string token) => Convert.FromBase64String(
-        token.Replace('-', '+').Replace('_', '/').PadRight((token.Length + 3) / 4 * 4, '='));
-
-    private static string TokenFrom(byte[] bytes) =>
-        Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+    private async Task<BsonDocument> StoredAsync(CheckpointInfo checkpoint) =>
+        (await CheckpointDocumentsAsync()).Single(document => document["checkpoint_id"] == checkpoint.CheckpointId);
 
     private static void AssertUniqueAndGapFree(IReadOnlyCollection<long> sequences) =>
         Assert.Equal(Enumerable.Range(1, sequences.Count).Select(value => (long)value), sequences.Order());
-
-    /// <summary>
-    /// Two stores save the same checkpoint id of a fresh session. The first (the winner) is held inside its
-    /// transaction, after its counter increment and before its insert, until the second (the loser) has passed its
-    /// pre-check (nothing committed yet), been rejected once by the real server on the counter document and is
-    /// retrying. The winner then commits; the loser's retry hits the real duplicate key. Returns the winner's record
-    /// and the loser's still-running save.
-    /// </summary>
-    private async Task<(MongoDBCheckpointRecord Winner, Task<MongoDBCheckpointRecord> Loser)> RaceTwoFirstSavesAsync(
-        string sessionId,
-        string checkpointId,
-        JsonElement winnerPayload,
-        JsonElement loserPayload)
-    {
-        await CreateCollectionForAGatedRaceAsync();
-        var loserRetrying = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        FaultInjector loserInjector = FaultInjector.Over(_db.Collection(CollectionName))
-            .OnCall("FindOneAndUpdateAsync", 2, () =>
-            {
-                loserRetrying.SetResult();
-                return Task.CompletedTask;
-            });
-        var loserStore = CreateStore(collection: loserInjector.Collection);
-        Task<MongoDBCheckpointRecord>? loser = null;
-        FaultInjector winnerInjector = FaultInjector.Over(_db.Collection(CollectionName))
-            .OnCall("InsertOneAsync", 1, async () =>
-            {
-                loser = Task.Run(() => loserStore.SaveCheckpointAsync(sessionId, checkpointId, loserPayload));
-                await HangGuard.WaitAsync(loserRetrying.Task, "the loser's retry (call 2 to FindOneAndUpdateAsync)");
-            });
-
-        MongoDBCheckpointRecord winner = await CreateStore(collection: winnerInjector.Collection)
-            .SaveCheckpointAsync(sessionId, checkpointId, winnerPayload);
-        return (winner, loser!);
-    }
 
     /// <summary>
     /// Creates the collection before a race gated on the loser's retry. Created implicitly by the first save instead,

@@ -1,3 +1,4 @@
+using Microsoft.Agents.AI.Workflows;
 using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -40,7 +41,7 @@ public sealed class MongoDBCheckpointStoreDocumentSizeTests : IAsyncLifetime
     public async Task ACheckpointOfExactly16MiBIsStoredAndOneByteMoreIsRejectedBeforeAnyServerCall()
     {
         // With an expiry and a parent, so every optional field holds a value.
-        await CreateStore().SaveCheckpointAsync(ProbeSession, "checkpoint-1", Payload(1), parentCheckpointId: "checkpoint-0");
+        await CreateStore().CreateCheckpointAsync(ProbeSession, Payload(1), Parent(ProbeSession));
 
         // The size of a small checkpoint's document as the server stores it. The payload is a JSON string, so its
         // length is the text's plus the two quotes, and only the payload differs between it and the documents below.
@@ -53,25 +54,27 @@ public sealed class MongoDBCheckpointStoreDocumentSizeTests : IAsyncLifetime
         var rejecting = FaultInjector.Over(recording.GetDatabase(_db.Name).GetCollection<BsonDocument>(CollectionName));
 
         MongoDBPersistenceException rejected = await Assert.ThrowsAsync<MongoDBPersistenceException>(
-            () => CreateStore(rejecting.Collection).SaveCheckpointAsync(
-                LimitSession, "checkpoint-1", Payload(atLimitText + 1), parentCheckpointId: "checkpoint-0"));
+            () => CreateStore(rejecting.Collection)
+                .CreateCheckpointAsync(LimitSession, Payload(atLimitText + 1), Parent(LimitSession)).AsTask());
 
         // The message names the exact size and the limit, never the content, and the checkpoint was rejected by the check
-        // before the converge read and the transaction (exact to the byte), not by the driver.
+        // before the transaction (exact to the byte), not by the driver.
         Assert.Contains((Limit + 1).ToString("N0", CultureInfo.InvariantCulture), rejected.Message, StringComparison.Ordinal);
         Assert.Contains(Limit.ToString("N0", CultureInfo.InvariantCulture), rejected.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("aaaa", rejected.Message, StringComparison.Ordinal);
         Assert.Null(rejected.InnerException);
         Assert.Empty(rejecting.Calls);
-        Assert.Empty(recorder.Commands);   // no find, no counter update, no transaction
+        Assert.Empty(recorder.Commands);   // no counter update, no transaction
         Assert.Empty(await SessionDocumentsAsync(LimitSession));   // no checkpoint and no sequence counter
 
         var injector = FaultInjector.Over(_db.Collection(CollectionName));
-        MongoDBCheckpointRecord stored = await CreateStore(injector.Collection).SaveCheckpointAsync(
-            LimitSession, "checkpoint-1", Payload(atLimitText), parentCheckpointId: "checkpoint-0");
+        await CreateStore(injector.Collection)
+            .CreateCheckpointAsync(LimitSession, Payload(atLimitText), Parent(LimitSession));
 
-        Assert.Equal(["FindAsync", "FindOneAndUpdateAsync", "InsertOneAsync"], injector.Calls);
-        Assert.Equal(1L, stored.Sequence);   // the rejected save moved no counter
+        Assert.Equal(["FindOneAndUpdateAsync", "InsertOneAsync"], injector.Calls);
+        BsonDocument counter = Assert.Single(
+            await SessionDocumentsAsync(LimitSession), document => document["doc_type"] == "sequence_counter");
+        Assert.Equal(1L, counter["sequence_value"].ToInt64());   // the rejected save moved no counter
         Assert.Equal(Limit, await StoredSizeAsync(LimitSession));
     }
 
@@ -92,11 +95,11 @@ public sealed class MongoDBCheckpointStoreDocumentSizeTests : IAsyncLifetime
             });
 
         MongoDBPersistenceException rejected = await Assert.ThrowsAsync<MongoDBPersistenceException>(
-            () => CreateStore(injector.Collection).SaveCheckpointAsync(LimitSession, "checkpoint-1", Payload(5)));
+            () => CreateStore(injector.Collection).CreateCheckpointAsync(LimitSession, Payload(5)).AsTask());
 
         Assert.IsType<FormatException>(rejected.InnerException);
         Assert.Contains(Limit.ToString("N0", CultureInfo.InvariantCulture), rejected.Message, StringComparison.Ordinal);
-        Assert.Equal(["FindAsync", "FindOneAndUpdateAsync", "InsertOneAsync"], injector.Calls);
+        Assert.Equal(["FindOneAndUpdateAsync", "InsertOneAsync"], injector.Calls);
         Assert.Empty(await _db.DocumentsAsync(CollectionName));   // the aborted transaction took the counter with it
     }
 
@@ -107,11 +110,13 @@ public sealed class MongoDBCheckpointStoreDocumentSizeTests : IAsyncLifetime
         var injector = FaultInjector.Over(_db.Collection(CollectionName)).FailBefore("InsertOneAsync", 1, failure);
 
         FormatException thrown = await Assert.ThrowsAsync<FormatException>(
-            () => CreateStore(injector.Collection).SaveCheckpointAsync(LimitSession, "checkpoint-1", Payload(5)));
+            () => CreateStore(injector.Collection).CreateCheckpointAsync(LimitSession, Payload(5)).AsTask());
 
         Assert.Same(failure, thrown);
         Assert.Empty(await _db.DocumentsAsync(CollectionName));
     }
+
+    private static CheckpointInfo Parent(string sessionId) => new(sessionId, "checkpoint-0");
 
     private static JsonElement Payload(int textLength) => JsonSerializer.SerializeToElement(new string('a', textLength));
 
