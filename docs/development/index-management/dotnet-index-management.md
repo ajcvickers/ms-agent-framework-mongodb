@@ -43,7 +43,7 @@ The providers and the internal managers share one implementation under
   `MongoDBCapabilityException`, since an unsupported `$listSearchIndexes` is
   itself a deployment-capability gap for RAG). A privilege failure is always
   raised as `MongoDBIndexPrivilegeException`, tightly, regardless of caller. So
-  is a connection failure as `MongoDBConnectionException` (L-097).
+  is a connection failure as `MongoDBUnavailableException` (L-097, ADR 0027).
 - `VectorSearchIndexEquivalence` / `SearchIndexEquivalence` -- pure,
   non-throwing semantic `Compare` functions plus a throwing `Validate`
   wrapper and a `BuildDefinition` function that derives the create/update

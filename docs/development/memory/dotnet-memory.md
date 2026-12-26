@@ -26,7 +26,7 @@ application, agent, or user identity and is immutable.
 A run's scopes come from `MongoDBMemoryProviderOptions.ApplicationId`, the optional `AgentId` and the
 `MongoDBSessionIdentity` on the run's session ([ADR 0019](../../decisions/0019-take-identity-from-the-session.md)): it
 searches tenant and user, and stores with the session as well. A run whose session has no identity, or one without a
-user, fails with `MongoDBConfigurationException` before any embedding or server call. An application that needs other
+user, fails with `InvalidOperationException` before any embedding or server call. An application that needs other
 scopes sets `StateFactory` instead, which returns a `MongoDBMemoryProvider.State(storageScope, searchScope)`; the search
 scope defaults to the storage scope.
 
@@ -195,10 +195,10 @@ its server selection timeout (30 seconds by default) first, so set `RetrievalTim
 `PersistenceTimeout` for a shorter wait. A message whose document would be over 16 MiB is a persistence
 failure too: the whole batch is refused before anything is written.
 
-`DeleteByIdAsync` combines `_id` with scope. An application can delete across users with `AnyUser`. `ClearSessionAsync` combines a
-non-empty session with scope. `ClearUserAsync` requires user plus application
-or agent. `ListAsync` returns content-free metadata with a maximum page size of
-100 and `_id` keyset cursors. MongoDB deletion does not remove independent
+`DeleteByIdAsync` combines `_id` with scope. An application can delete across users with `AnyUser`. `ClearAsync` with a
+session in the scope clears that session alone; without one the scope must name a user
+and an application or agent. `ListAsync` returns content-free metadata with a maximum
+`limit` of 100 and `_id` keyset continuation tokens. MongoDB deletion does not remove independent
 backup, replica, application audit, or legal-retention copies.
 
 No constructor, direct runtime API, or framework hook provisions an index. `EnsureIndexesAsync` creates all of Memory's:

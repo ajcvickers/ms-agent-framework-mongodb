@@ -80,7 +80,7 @@ await agent.RunAsync("Hello", session);
 ```
 
 Chat History and Memory read it from there. The user and the tenant are optional for Chat History; Memory needs a user.
-A run without an identity fails with `MongoDBConfigurationException`: nothing is guessed.
+A run without an identity fails with `InvalidOperationException`: nothing is guessed.
 
 Take the values from the authenticated caller, never from the model or the message. The identity is stored with the
 session, so after restoring a session yourself, set it again. The [Session Store](#session-store) does that for you: a
@@ -89,6 +89,23 @@ session it returns has the identity you asked for, whatever was stored.
 Agent Framework creates the sessions of agents that run inside a workflow. There is no place to set an identity on
 those, so Chat History can't be used there yet, and Memory only with a `StateFactory` that doesn't need one. The same
 goes for an agent used as a tool (`AsAIFunction`), unless you pass it a session that has an identity.
+
+## Errors
+
+Every exception of the package derives from `MongoDBAgentFrameworkException`, which has `IsTransient`: whether the same
+call may succeed later. A driver failure is the inner exception.
+
+| Exception | Raised when |
+| --- | --- |
+| `MongoDBUnavailableException` | MongoDB can't be reached, the connection is lost, or a deadline passes |
+| `MongoDBConfigurationException` | An option is missing or invalid, or does not fit what is stored |
+| `MongoDBConcurrencyException` | Someone else changed the session or checkpoint first |
+| `MongoDBCapabilityException` | The deployment can't do what was asked, such as a transaction on a standalone server |
+| `MongoDBIndexException` | An index is missing, different, not ready, failed or not permitted; see `Reason` |
+| `MongoDBAgentFrameworkException` | Anything else, such as a stored document that can't be read |
+
+A bad argument is an `ArgumentException`. A run that does not say whose conversation it is raises
+`InvalidOperationException`. Cancellation stays `OperationCanceledException`.
 
 ## Semantic Memory
 
@@ -132,12 +149,12 @@ The scope's tenant, application, agent, user and session are placed inside
 - `StoreAsync` batches one embedding call and writes one document per eligible
   message.
 - `SearchAsync` supports ANN by default and ENN with `exact: true`.
-- `DeleteByIdAsync`, `ClearSessionAsync`, `ClearUserAsync`, and `ListAsync`
-  always require a durable authorization scope. A user, agent, tenant or application left out of a `MongoDBMemoryScope`
+- `DeleteByIdAsync`, `ClearAsync` and `ListAsync` always require a durable authorization scope. `ClearAsync` clears
+  one session if the scope has one; otherwise the scope must name a user and an application or agent. A user, agent, tenant or application left out of a `MongoDBMemoryScope`
   matches only memories stored without one; set `AnyUser`, `AnyAgent` or `AnyTenant` to reach everyone's.
 - Only `EnsureIndexesAsync` creates indexes; `ValidateIndexesAsync` is read-only.
 
-Direct APIs surface stable `MongoDBAgentFrameworkException` categories.
+Direct APIs raise the package's [exceptions](#errors).
 Framework retrieval fails open only for operational retrieval/embedding
 failures. Framework persistence fails open by default and can be made
 fail-fast with `PersistenceFailFast`. Cancellation always propagates.
@@ -473,8 +490,8 @@ logical identity.
 
 `ListCheckpointsAsync` is bounded per call and returns a continuation token for
 the next page. A token only says where the page ended. One of another tenant,
-workflow or session, or one that is not a token, is a
-`MongoDBConfigurationException`. Tokens are not signed: every query is limited
+workflow or session, or one that is not a token, is an
+`ArgumentException`. Tokens are not signed: every query is limited
 to the store's tenant and workflow and to the session that you pass, so a
 changed token can only start that same list elsewhere.
 
@@ -490,7 +507,7 @@ sharing the same internal storage core. `RetrieveCheckpointAsync` throws
 returns `null`. `CreateCheckpointAsync` still applies the configured
 `PersistenceTimeout` even though the base contract gives it no
 `CancellationToken` to observe an external one -- a hung write fails with a
-stable `MongoDBTimeoutException` rather than blocking the caller indefinitely.
+`MongoDBUnavailableException` rather than blocking the caller indefinitely.
 
 A checkpoint that another version of this package stored in a different format (its
 `schema_version`) is not read: the exception names both versions. `DeleteCheckpointAsync`
@@ -684,10 +701,10 @@ await MongoDBIndexSetup.EnsureIndexesAsync([history, memory, sessions, checkpoin
 await MongoDBIndexSetup.ValidateIndexesAsync([history, memory, sessions, checkpoints, rag]);
 ```
 
-- An existing index is never changed. One that differs is a `MongoDBIndexMismatchException` that says how: change it
+- An existing index is never changed. One that differs is a `MongoDBIndexException` (reason `Mismatch`) that says how: change it
   yourself, or drop it and run setup again.
 - History, Memory, Sessions and Checkpoints that were never set up fail at their first use with
-  `MongoDBIndexMissingException`.
+  `MongoDBIndexException` (reason `Missing`).
 - A search against a missing search index finds nothing and raises no error. Memory and RAG then warn in the log
   (`DiagnoseEmptySearch`, on by default).
 - `MongoDBIndexSetupOptions` sets how long to wait, whether to wait, and who is told about progress.

@@ -50,8 +50,9 @@ the base contract gives it no external token to observe. Optional operation
 deadlines raise `MongoDBTimeoutException`; caller cancellation on the facade
 remains cancellation. Every non-cancellation driver failure from a public
 save/load/list/delete/index call is wrapped in a stable
-`MongoDBPersistenceException`, `MongoDBRetrievalException`,
-`MongoDBCapabilityException`, or `MongoDBConcurrencyException` (never a raw
+`MongoDBUnavailableException` (server unreachable or deadline passed),
+`MongoDBCapabilityException`, `MongoDBConcurrencyException` or otherwise the base
+`MongoDBAgentFrameworkException` (ADR 0027; never a raw
 `MongoException`), always preserving the driver exception as
 `InnerException`.
 
@@ -267,7 +268,7 @@ Continuation tokens are Base64Url of length-prefixed binary (`[1-byte format
 version][length-prefixed scope discriminator][length-prefixed session id]
 [8-byte big-endian last sequence]`). A token of another version, scope
 (tenant/workflow) or session, or one that does not have exactly this form,
-throws `MongoDBConfigurationException`.
+throws `ArgumentException`.
 
 Tokens are not signed (since 2026-12-25, L-113). A token only says where a page
 ended. The query is limited to the store's scope and to the session that the
@@ -344,7 +345,7 @@ Additional fake-driver tests specifically prove each hardened behavior:
 - **Exception wrapping**: a generic (non-duplicate-key, non-transaction,
   non-cancellation) simulated driver failure injected into save, load, list,
   get-latest, and delete is proven to surface as the stable
-  `MongoDBPersistenceException`/`MongoDBRetrievalException` wrapper with the
+  package's own exception with the
   original `MongoException` preserved as `InnerException`, never an
   unwrapped driver exception.
 - **`CreateCheckpointAsync` timeout without a caller token**: a simulated

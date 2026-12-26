@@ -1754,3 +1754,14 @@ with `FakeTimeProvider`. Choices, made with the user:
 - Startup setup or validation is opt-in. Validating by default, as the review proposed, would make every application need MongoDB and ready indexes in order to start.
 - New dependencies: DI and Hosting abstractions and Options, floor 11.0.0. Only the DI abstractions already came with Agent Framework.
 - The support app registers through it. Its tests build the store from the services.
+
+### L-124 · 2026-12-26 · change · RAG is "retriever", and six public exception types (ADR 0027)
+
+- `MongoDBRAGProvider` is `MongoDBRetriever`, with `MongoDBRetrieverOptions`, `MongoDBSearchResult`, `MongoDBSearchFilter` and `AddRetriever`. The exception base is `MongoDBAgentFrameworkException`.
+- An unreachable server or passed deadline is `MongoDBUnavailableException` for every operation; telemetry category `unavailable` or `timeout`. Bad arguments are `ArgumentException`; a run without an identity is `InvalidOperationException`. Other former types are internal.
+- Chosen by the user, who did not want anything marked experimental.
+
+### L-125 · 2026-12-26 · change · Memory has one `ClearAsync`, and pages like the other stores
+
+- `ClearAsync(scope)` replaces `ClearSessionAsync` and `ClearUserAsync`: a scope with a session clears that session alone, otherwise it needs a user and an application or agent. Unlike `ClearUserAsync`, a session in the scope is no longer ignored.
+- `ListAsync(limit, continuationToken)`; the page has `ContinuationToken`.

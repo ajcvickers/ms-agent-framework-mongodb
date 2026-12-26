@@ -18,6 +18,11 @@ establish a public API compatibility baseline in the SemVer sense -- see
 
 ### Added
 
+- Public exceptions: `MongoDBAgentFrameworkException` (the base, with `IsTransient`), `MongoDBConfigurationException`,
+  `MongoDBConcurrencyException`, `MongoDBCapabilityException`, `MongoDBIndexException` (with `Reason`) and
+  `MongoDBUnavailableException`. Bad arguments are `ArgumentException`; a run without an identity is
+  `InvalidOperationException`.
+
 - `services.AddMongoDBAgentFramework(...)` registers the providers and stores, by type or keyed by a name, with standard
   .NET options. `EnsureIndexesOnStartup` and `ValidateIndexesOnStartup` set up or check their indexes when the host
   starts; without them nothing runs at start. New dependencies: `Microsoft.Extensions.DependencyInjection.Abstractions`,
@@ -39,11 +44,9 @@ establish a public API compatibility baseline in the SemVer sense -- see
   conversation (the session of the storage scope) are left out unless `MongoDBMemoryProviderOptions.IncludeCurrentSession`
   is set. `SearchInputMessageFilter`, `StorageInputRequestMessageFilter` and `StorageInputResponseMessageFilter` choose which
   messages are searched for and stored, for example only what the user said.
-  When MongoDB can't be reached, Memory and RAG (every search mode) now report it as `MongoDBRetrievalException` or
-  `MongoDBPersistenceException` instead of the driver's `TimeoutException`, so an agent run goes on without recalled or
-  retrieved context instead of failing. A message too big for one document is a `MongoDBPersistenceException`.
-  Index setup and validation report it as the new `MongoDBConnectionException`, no longer as the
-  driver's `TimeoutException` or as a missing capability.
+  When MongoDB can't be reached, every operation reports `MongoDBUnavailableException` instead of the driver's
+  `TimeoutException`, so an agent run goes on without recalled or retrieved context instead of failing. A message too
+  big for one document is a `MongoDBAgentFrameworkException`.
   `EnsureIndexesAsync` creates the collection when it does not exist yet, so it works on a new database.
 - `MongoDBMemoryProviderOptions.MinScore` leaves memories that are not close enough out of an agent's context, and each
   recalled entry carries its score as `_memory_score`.
@@ -57,7 +60,7 @@ establish a public API compatibility baseline in the SemVer sense -- see
   clear with `MongoDBCapabilityException`** (loading still works). A very large session
   is cleared in batches, so a clear that fails part way is finished by running it again.
   A driver `TimeoutException` (no server could be selected) from History surfaces as
-  `MongoDBPersistenceException` or `MongoDBRetrievalException`.
+  `MongoDBUnavailableException`.
 - `MongoDBRetriever` (VectorAnn/ENN, FullText, HybridRrf), typed
   `MongoDBSearchFilter`, for read-only authoritative knowledge retrieval.
 - `MongoDBAgentSessionStore` lists a user's most recently saved sessions first.
@@ -67,7 +70,7 @@ establish a public API compatibility baseline in the SemVer sense -- see
   session, the second save fails with `MongoDBConcurrencyException`. See
   [Session Store](../dotnet/README.md#session-store). On the store's main read
   and write paths a driver `TimeoutException` surfaces as
-  `MongoDBPersistenceException` or `MongoDBRetrievalException`. An exception thrown by the
+  `MongoDBUnavailableException`. An exception thrown by the
   agent's own `DeserializeSessionAsync` is not wrapped: `GetAsync` lets it reach the caller as thrown.
   The reads that check for an existing session after a conflicting write go to the primary.
 - `MongoDBCheckpointStore` -- a real `JsonCheckpointStore` implementation for
@@ -75,7 +78,7 @@ establish a public API compatibility baseline in the SemVer sense -- see
   transaction (replica set or sharded cluster; the driver's client-side standalone
   error is reported as `MongoDBCapabilityException`), pins read concern, read
   preference and write concern for it, and a driver `TimeoutException` surfaces as
-  `MongoDBPersistenceException` or `MongoDBRetrievalException`. A save that is cancelled or times out ends its
+  `MongoDBUnavailableException`. A save that is cancelled or times out ends its
   server transaction (it can return up to about 5 s late on a stalled link).
 - Documented the expected `InvalidOperationException` ("Only ConversationId or ChatHistoryProvider may be used")
   raised by MAF's `ChatClientAgent` when a service-managed-history chat client (the OpenAI/Azure OpenAI Responses
@@ -115,14 +118,14 @@ establish a public API compatibility baseline in the SemVer sense -- see
 - Index setup is one interface, `IMongoDBIndexSetup` (`EnsureIndexesAsync`, `ValidateIndexesAsync`), on every provider and
   store, RAG included, with `MongoDBIndexSetup` to run several at once. The index managers, index definitions and
   `Ensure*`/`Validate*` methods for single indexes are gone from the public API. An existing index is never changed: one
-  that differs is a `MongoDBIndexMismatchException`.
+  that differs is a `MongoDBIndexException` (reason `Mismatch`).
 - History, Memory, the Session Store and the Checkpoint Store that were never set up fail at their first use with
-  `MongoDBIndexMissingException`.
+  `MongoDBIndexException` (reason `Missing`).
 - When `MaxMessages`, `MaxAge` or expiry cuts a conversation, `MongoDBChatHistoryProvider` no longer returns a start that
   a model service may refuse: a tool result without its call, or a confirmation without its request.
-- An embedding model that times out no longer fails the agent run as a cancellation: it is a `MongoDBEmbeddingException`.
+- An embedding model that times out no longer fails the agent run as a cancellation: it is a `MongoDBAgentFrameworkException`.
 - Memory and RAG leave out a stored document they cannot read, with a warning, instead of failing the search. A search that
-  finds nothing else still throws `MongoDBMappingException`. RAG accepts ids of any type but null, `Guid` included.
+  finds nothing else still throws `MongoDBAgentFrameworkException`. RAG accepts ids of any type but null, `Guid` included.
 - Memory does not recall expired memories, and its warnings about a failed recall or save name the cause.
 - Of a very long text, `MongoDBRetriever.CreateTextSearchProvider` searches for the last 4,000 characters.
 - Hybrid searches keep working while one of their indexes is being rebuilt.
@@ -155,7 +158,7 @@ establish a public API compatibility baseline in the SemVer sense -- see
   as text, is stored as its JSON text in the same field. The schema versions are 6 (History), 2 (sessions) and 2
   (checkpoints); documents from earlier builds are not read. Stop old writers before upgrading.
 - `MongoDBChatHistoryProvider`, `MongoDBAgentSessionStore` and `MongoDBCheckpointStore` reject a document over MongoDB's 16 MiB
-  limit with `MongoDBPersistenceException`, before anything is sent, instead of a raw driver `FormatException` (or, for
+  limit with `MongoDBAgentFrameworkException`, before anything is sent, instead of a raw driver `FormatException` (or, for
   `SetAsync`, a generic persistence error wrapping the server's refusal). Sizes are serialized document bytes, not characters; the message never contains the content.
 - `MongoDBChatHistoryProvider` saves each message on its own terms, so a turn can be sent again after a failure: a message with an
   id is stored once and the new answer is added. It used to fail as "partly stored". The same id with different content is

@@ -19,7 +19,7 @@ agent. The session, user (optional) and tenant (optional) are a `MongoDBSessionI
 the framework hooks read it from the run's session (`session.SetMongoDBIdentity`), and the
 direct APIs take it as an argument, so one provider serves every conversation
 ([ADR 0019](../../decisions/0019-take-identity-from-the-session.md)). A run whose session
-has no identity fails with `MongoDBConfigurationException` before any server call. The
+has no identity fails with `InvalidOperationException` before any server call. The
 session ID is used exactly as given; the user and tenant are trimmed.
 
 The constructor takes an `IMongoDatabase`, the options and an optional `ILoggerFactory`; `CollectionName` is an option
@@ -158,8 +158,7 @@ sharded cluster or `mongos`; a single-node replica set such as Atlas Local is en
   also costs one server session and up to three `killSessions` commands, even when the abort succeeded. The Checkpoint store
   uses the same mechanism for its save (`MongoDBTransactionSupport`).
 - **Driver timeouts.** A driver `TimeoutException` (no server could be selected in time) surfaces as
-  `MongoDBPersistenceException` from save and clear and as `MongoDBRetrievalException` from load, as any other driver failure
-  does.
+  `MongoDBUnavailableException` from save, load and clear, as a lost connection does (ADR 0027).
 - **Callers that wrap `IMongoDatabase`** in a decorator must return collections that forward `Database.Client`, the session
   overloads, `InsertManyAsync`, `DeleteManyAsync` and `WithReadPreference` and `WithWriteConcern`.
 

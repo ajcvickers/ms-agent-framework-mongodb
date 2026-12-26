@@ -95,10 +95,10 @@ reranking. It was 10 for each result until 2026-12-24 (L-107).
   `VectorEnn`, and `FullText` (see [slice 10](dotnet-rag-full-text-search.md)) are all accepted here.
 - Embedding failures and invalid vectors (dimension mismatch, non-finite values) surface as
   `MongoDBEmbeddingException` through the shared `Internal.EmbeddingValidator`, reused unchanged from Memory.
-  `MongoDBEmbeddingException` inherits `MongoDBRetrievalException`, so a caller can handle both as one.
+  Callers see it as `MongoDBAgentFrameworkException` (ADR 0027).
 - `MongoException` thrown by `AggregateAsync` is translated to `MongoDBRetrievalException`, preserving the driver
-  exception as `InnerException`. So is the `TimeoutException` the driver throws when no server can be reached, in every
-  search mode (L-096).
+  exception as `InnerException`. An unreachable server, or the driver's `TimeoutException`, is `MongoDBUnavailableException`
+  in every search mode (L-096, ADR 0027).
 - `OperationCanceledException` and `MongoDBMappingException` always propagate unchanged from `SearchAsync`.
 - `SearchAsync` wraps `SearchCoreAsync` in the same `WithDeadlineAsync` helper Memory uses: when
   `MongoDBRetrieverOptions.RetrievalTimeout` is configured, a linked, timeout-bounded token drives the operation

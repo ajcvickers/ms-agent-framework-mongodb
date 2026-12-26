@@ -41,6 +41,7 @@ says otherwise.
 | [0024](0024-create-everything-from-a-database-and-own-nothing.md) | Create everything from a database, and own nothing | Proposed (.NET only) |
 | [0025](0025-set-up-indexes-through-the-components.md) | Set up indexes through the components that use them | Proposed (.NET only) |
 | [0026](0026-register-components-in-a-service-collection.md) | Register the components in a service collection | Proposed (.NET only) |
+| [0027](0027-six-public-exceptions.md) | Six public exception types | Proposed (.NET only) |
 
 External release prerequisites are tracked in the [resolved implementation decisions](../spec/project/scope.md#resolved-implementation-decisions) and Foundation gate.
 
