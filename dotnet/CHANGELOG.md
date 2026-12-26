@@ -24,10 +24,9 @@ establish a public API compatibility baseline in the SemVer sense -- see
   `MongoDBChatHistoryProviderOptions`, `UserId` and `TenantId` on `MongoDBAgentSessionStoreOptions`, the session ids that
   methods took, and the state factory that `MongoDBMemoryProvider` constructors took (now
   `MongoDBMemoryProviderOptions.StateFactory`, for scopes other than the default ones). An existing database needs its
-  indexes updated: Memory's has a new filter field, `tenant_id` (use `MongoDBMemoryIndexManager.UpdateIndexAsync`, or drop and
-  create the index; the `Ensure*` methods report the old one as a mismatch), and the Session Store has a new index
-  (`EnsureIndexesAsync` creates it).
-- `MongoDBMemoryProvider` (`AIContextProvider`) and `MongoDBMemoryIndexManager`
+  indexes updated: Memory's has a new filter field, `tenant_id` (drop the index and run `EnsureIndexesAsync` again, which
+  reports the old one as a mismatch), and the Session Store has a new index (`EnsureIndexesAsync` creates it).
+- `MongoDBMemoryProvider` (`AIContextProvider`)
   for scoped semantic conversation recall over MongoDB Vector Search.
   `MongoDBMemoryProviderOptions.DiagnoseEmptySearch` (default on) logs a warning when a search that returns nothing
   finds the Vector Search index missing, not yet queryable or failed; it adds one `listSearchIndexes` call to such searches.
@@ -39,12 +38,9 @@ establish a public API compatibility baseline in the SemVer sense -- see
   When MongoDB can't be reached, Memory and RAG (every search mode) now report it as `MongoDBRetrievalException` or
   `MongoDBPersistenceException` instead of the driver's `TimeoutException`, so an agent run goes on without recalled or
   retrieved context instead of failing. A message too big for one document is a `MongoDBPersistenceException`.
-  The index management and `Validate*` methods report it as the new `MongoDBConnectionException`, no longer as the
+  Index setup and validation report it as the new `MongoDBConnectionException`, no longer as the
   driver's `TimeoutException` or as a missing capability.
-  The Memory and RAG `Ensure*` index methods create the collection when it does not exist yet, so they work on a new
-  database; the create-only methods do not.
-- `MongoDBMemoryProvider.EnsureIndexesAsync` and `ValidateIndexesAsync`, for the ordinary indexes of the Memory collection.
-  Call the first: until now nothing created the TTL index, so `Retention` never deleted anything.
+  `EnsureIndexesAsync` creates the collection when it does not exist yet, so it works on a new database.
 - `MongoDBMemoryProviderOptions.MinScore` leaves memories that are not close enough out of an agent's context, and each
   recalled entry carries its score as `_memory_score`.
 - `MongoDBMemoryScope.AnyUser`, `AnyAgent` and `AnyTenant` (see Changed).
@@ -59,8 +55,7 @@ establish a public API compatibility baseline in the SemVer sense -- see
   A driver `TimeoutException` (no server could be selected) from History surfaces as
   `MongoDBPersistenceException` or `MongoDBRetrievalException`.
 - `MongoDBRAGProvider` (VectorAnn/ENN, FullText, HybridRrf), typed
-  `MongoDBRAGFilter`, and
-  `MongoDBRAGIndexManager` for read-only authoritative knowledge retrieval.
+  `MongoDBRAGFilter`, for read-only authoritative knowledge retrieval.
 - `MongoDBAgentSessionStore` lists a user's most recently saved sessions first.
 - `MongoDBAgentSessionStore`, an Agent Framework `AgentSessionStore` that the framework's web hosts can use, with methods of its
   own for versions, expiration and listing. A host's isolation key becomes the session's user, so Chat History and Memory
@@ -89,9 +84,8 @@ establish a public API compatibility baseline in the SemVer sense -- see
   (Atlas Native Reranking, GA on MongoDB Atlas with MongoDB 9.0+; requires Native Reranking enabled in Project
   Settings) after VectorAnn, FullText, and HybridRrf retrieval. `MongoDBRAGResult.RerankScore` surfaces the
   rerank score, and `ScoreDetails` carries `{ retrievalScore, rerankScore, rerankModel }`.
-  `ValidateRerankCapabilityAsync` fails fast with a clear capability error on unsupported deployments (server
-  older than 9.0, self-managed/Atlas Local, or the feature disabled), as does a recognized server rejection of
-  `$rerank` at retrieval time. VectorEnn is excluded (exact search cannot over-fetch a rerank candidate pool).
+  Searches and `ValidateIndexesAsync` fail fast with a clear capability error on a server older than 9.0, and a
+  recognized server rejection of `$rerank` (self-managed, Atlas Local, or the feature disabled) is the same error. VectorEnn is excluded (exact search cannot over-fetch a rerank candidate pool).
   See the `RAGReranking` sample for a side-by-side quality comparison.
 - `net11.0` and `net472` (.NET Framework 4.7.2 and later) targets.
 - Finalized NuGet package metadata: authors, license (MIT), project/
@@ -111,9 +105,12 @@ establish a public API compatibility baseline in the SemVer sense -- see
 
 ### Changed
 
-- The `Ensure*` methods of `MongoDBMemoryIndexManager` and `MongoDBRAGIndexManager` never change an existing index. One that
-  does not match is a `MongoDBIndexMismatchException` that says what differs; call an `Update*` method to replace it. They
-  used to replace its whole definition, with any analyzer or fields of its own.
+- Index setup is one interface, `IMongoDBIndexSetup` (`EnsureIndexesAsync`, `ValidateIndexesAsync`), on every provider and
+  store, RAG included, with `MongoDBIndexSetup` to run several at once. The index managers, index definitions and
+  `Ensure*`/`Validate*` methods for single indexes are gone from the public API. An existing index is never changed: one
+  that differs is a `MongoDBIndexMismatchException`.
+- History, Memory, the Session Store and the Checkpoint Store that were never set up fail at their first use with
+  `MongoDBIndexMissingException`.
 - When `MaxMessages`, `MaxAge` or expiry cuts a conversation, `MongoDBChatHistoryProvider` no longer returns a start that
   a model service may refuse: a tool result without its call, or a confirmation without its request.
 - An embedding model that times out no longer fails the agent run as a cancellation: it is a `MongoDBEmbeddingException`.

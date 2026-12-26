@@ -117,7 +117,7 @@ It needs the privilege to list search indexes and adds one `listSearchIndexes` c
 search; an inspection that fails is logged at debug level (with the exception type and server code, never the index
 name) and never changes the result. The inspection runs inside the retrieval deadline, so a hung inspection makes the
 search time out. It does not check an index's type or definition: a READY index of the wrong type or definition is not
-reported; use `ValidateSearchIndexAsync`/`ValidateHybridSearchCapabilityAsync` for that.
+reported; use `ValidateIndexesAsync` for that.
 For `HybridRrf` the capability pre-check already reports a missing or not-ready index as an exception, so the diagnosis
 covers an index that regresses within that check's cache window.
 

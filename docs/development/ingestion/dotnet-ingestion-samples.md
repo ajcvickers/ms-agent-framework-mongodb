@@ -27,8 +27,8 @@ The library calls the same public seams the runtime package exposes rather
 than duplicating them: `Microsoft.Extensions.AI.IEmbeddingGenerator<string,
 Embedding<float>>` for embeddings (the same abstraction
 `MongoDBRAGProvider`/`MongoDBMemoryProvider` use), and the existing
-`MongoDBRAGProvider`/`MongoDBRAGIndexManager` for querying and index
-provisioning in the parent-document pattern -- this slice never re-implements
+`MongoDBRAGProvider` for querying and index
+setup in the parent-document pattern -- this slice never re-implements
 Vector Search querying or index management.
 
 ## Two ingestion patterns, one shared pipeline shape
@@ -277,8 +277,7 @@ Credential-gated integration tests (skip cleanly, not a failure, without
   asserting `DeleteSourceAsync` deletes all of them while leaving another
   source and another tenant's same-named source untouched.
 - `ParentDocumentSmokeIntegrationTests` provisions its own uniquely-named
-  Vector Search index via `MongoDBRAGIndexManager.EnsureVectorSearchIndexAsync
-  (waitUntilReady: true)`, ingests a parent+child document via
+  Vector Search index with `MongoDBRAGProvider.EnsureIndexesAsync`, ingests a parent+child document via
   `ParentDocumentIngestionPipeline`, searches via
   `MongoDBRAGChildChunkSearcher`+`MongoDBRAGProvider`, hydrates via
   `MongoParentLookup`+`ParentDocumentRetriever`, bounded-polls for Atlas
@@ -302,8 +301,8 @@ child-chunk search + parent hydration, then explicit data cleanup unless
 name**: each always generates its own unique, sample-prefixed name (e.g.
 `agent_framework_sample_incr_<guid>` / `agent_framework_sample_pd_<guid>`) at
 startup, checks whether that generated name happens to already exist (via
-`MongoDBRAGIndexManager.GetVectorSearchIndexAsync`), provisions it via
-`EnsureVectorSearchIndexAsync(waitUntilReady: true, timeout: 3 minutes)` only
+the driver's search-index listing), sets it up with
+`MongoDBRAGProvider.EnsureIndexesAsync` (waiting up to 3 minutes) only
 if absent, and tracks whether *this run* created it. The `finally` block always
 drops the index only when this run created it -- never an arbitrary, pre-existing,
 or externally configured index. (The `MONGODB_INGESTION_COLLECTION` env var

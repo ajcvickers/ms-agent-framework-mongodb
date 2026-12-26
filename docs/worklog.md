@@ -1739,3 +1739,7 @@ with `FakeTimeProvider`. Choices, made with the user:
 ### L-120 · 2026-12-26 · fix · A rejected `$rerank` in hybrid search is no longer reported as `$rankFusion`
 
 - Found by running the `RAGReranking` sample. With reranking on, the server's "unrecognized stage" code (40324) matched the `$rankFusion` case first, whichever stage it named. A rejection that names `rerank` is now the reranking error. Older than this branch.
+
+### L-121 · 2026-12-26 · change · Documentation for index setup (ADR 0025)
+
+- ADR 0025 supersedes ADR 0016 for .NET. README, changelog, least-privilege, threat model and development guides describe `IMongoDBIndexSetup`; the dated RAG slices keep their history, with a note that the methods they name are internal.

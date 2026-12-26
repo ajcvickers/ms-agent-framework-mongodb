@@ -68,6 +68,9 @@ output. No pipeline adds a narrowing `$project`, so `RawDocument` preservation i
 
 ## Results and capability gating
 
+> Since 2026-12-26 the validation methods named here are internal. Applications call `ValidateIndexesAsync`
+> ([ADR 0025](../../decisions/0025-set-up-indexes-through-the-components.md)).
+
 `MongoDBRAGResult.RerankScore` (nullable) carries the rerank relevance score; when reranking is enabled `Score`
 equals it (the rerank score is the ranking score), and `ScoreDetails` carries `{ retrievalScore, rerankScore,
 rerankModel }` so both orderings are diagnosable.

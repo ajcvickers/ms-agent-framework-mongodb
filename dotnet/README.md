@@ -79,8 +79,7 @@ var memory = new MongoDBMemoryProvider(
         Retention = TimeSpan.FromDays(365),
     });
 
-await memory.EnsureIndexesAsync(); // Without these, nothing deletes expired memories.
-await memory.EnsureVectorSearchIndexAsync(waitUntilReady: true);
+await memory.EnsureIndexesAsync(); // Once, at deployment. See Index Management.
 ```
 
 The vector index needs to know how many dimensions the embeddings have. That comes from the embedding generator; set
@@ -108,8 +107,7 @@ The scope's tenant, application, agent, user and session are placed inside
 - `DeleteByIdAsync`, `ClearSessionAsync`, `ClearUserAsync`, and `ListAsync`
   always require a durable authorization scope. A user, agent, tenant or application left out of a `MongoDBMemoryScope`
   matches only memories stored without one; set `AnyUser`, `AnyAgent` or `AnyTenant` to reach everyone's.
-- Only `EnsureIndexesAsync` and `EnsureVectorSearchIndexAsync` create indexes;
-  `ValidateIndexesAsync` and `ValidateVectorSearchIndexAsync` are read-only.
+- Only `EnsureIndexesAsync` creates indexes; `ValidateIndexesAsync` is read-only.
 
 Direct APIs surface stable `MongoDBIntegrationException` categories.
 Framework retrieval fails open only for operational retrieval/embedding
@@ -505,8 +503,8 @@ completely translatable into a `$vectorSearch` match filter or a `$search` compo
 `MongoDBRAGProvider` executes live `VectorAnn`/`VectorEnn`/`FullText`/`HybridRrf` retrieval through `SearchAsync`,
 and `CreateTextSearchProvider` gives it to an agent (see [RAG in an agent](#rag-in-an-agent)). `HybridRrf` uses MongoDB's native `$rankFusion` stage to combine a
 Vector Search ANN input and a Search text input (weighted reciprocal-rank fusion) and requires **both** an
-embedding generator and Search index/field configuration; `ValidateHybridSearchCapabilityAsync` is an
-opt-in seam validating MongoDB 8.0+ and both indexes without ever being called implicitly by `SearchAsync`.
+embedding generator and Search index/field configuration; `ValidateIndexesAsync` checks MongoDB 8.0+ and both
+indexes, and `SearchAsync` checks them too before a hybrid search.
 `FullText` never invokes the embedding generator, so it can be `null` there. `CollectionName` is required. The number of
 dimensions comes from the embedding generator; set `VectorDimensions` when it does not report one.
 
@@ -579,7 +577,7 @@ var rerankOptions = new MongoDBRAGProviderOptions
 };
 
 var rerankRag = new MongoDBRAGProvider(database, embeddingGenerator, rerankOptions);
-await rerankRag.ValidateRerankCapabilityAsync();  // fails fast and clearly on an unsupported deployment
+await rerankRag.ValidateIndexesAsync();  // the indexes, and a server new enough for $rerank
 IReadOnlyList<MongoDBRAGResult> rerankedResults = await rerankRag.SearchAsync("What color do widgets ship in?");
 ```
 
@@ -644,59 +642,36 @@ surface, pipeline shape, and deferred work.
 
 ## Index Management
 
-`MongoDBMemoryIndexManager` and `MongoDBRAGIndexManager` (`dotnet/src/MongoDB.AgentFramework/Memory/` and
-`.../RAG/`) are explicit, feature-specific facades over the same shared internal index mechanics
-`MongoDBMemoryProvider`/`MongoDBRAGProvider` use, created from a database, a collection name and a definition,
-without requiring a provider or an embedding generator. They exist to keep the "provisioner"
-role (creating, updating, waiting for, and dropping indexes) operationally and privilege-separate from the
-"runtime" role a running provider plays (ADR
-[0006](https://github.com/mongodb/mongo-maf-provider/blob/main/docs/decisions/0006-make-index-provisioning-explicit.md)/[0016](https://github.com/mongodb/mongo-maf-provider/blob/main/docs/decisions/0016-keep-index-facades-in-runtime-packages.md)):
+Nothing creates an index on its own. Every provider and store implements `IMongoDBIndexSetup`: what its indexes have to be
+follows from its options.
 
 ```csharp
-var definition = new MongoDBVectorSearchIndexDefinition(
-    indexName: "agent_framework_memory",
-    vectorFieldName: "content_embedding",
-    vectorDimensions: 1536,
-    filterFieldPaths: ["tenant_id", "application_id", "agent_id", "user_id", "session_id"]);
+// Deployment, as an identity that may create indexes: creates what is missing and waits for the search indexes.
+await MongoDBIndexSetup.EnsureIndexesAsync([history, memory, sessions, checkpoints, rag]);
 
-// Provisioner: run under a distinct, more privileged identity than the runtime provider connects with.
-var provisioner = new MongoDBMemoryIndexManager(provisionerDatabase, "agent_memories", definition);
-await provisioner.EnsureIndexAsync(waitUntilReady: true, timeout: TimeSpan.FromMinutes(5));
-
-// Runtime: read-only validation only -- never creates, updates, or drops.
-var runtime = new MongoDBMemoryIndexManager(database, "agent_memories", definition);
-MongoDBIndexComparison comparison = await runtime.ValidateIndexAsync();
+// Application start, as the runtime identity: changes nothing.
+await MongoDBIndexSetup.ValidateIndexesAsync([history, memory, sessions, checkpoints, rag]);
 ```
 
-Every `Get*`/`List*`/`Validate*` method never mutates MongoDB; only `Create*`/`Ensure*`/`Update*`/`Drop*` do, and only
-when explicitly called -- never from a constructor or a framework lifecycle hook. `Create*` is a strict, non-idempotent
-create-only operation (throws `MongoDBIndexAlreadyExistsException` if the index already exists); `Ensure*` is the
-idempotent operation shown above and is what a deployment retry loop should call: it creates a missing index and never
-changes an existing one, which can have analyzers or fields of its own. An index that does not match is a
-`MongoDBIndexMismatchException` that says what differs; `Update*` replaces its whole definition. Both validate the index
-afterwards, so a rival concurrent creator winning with an incompatible definition is still caught. Comparison is semantic and
-order-insensitive, and distinguishes an actionable mismatch (`MongoDBIndexComparison.Mismatches`) from a merely
-informational compatible difference (`CompatibleDifferences`). A terminal `Failed` build is never automatically
-retried or repaired -- it surfaces immediately as `MongoDBIndexFailedException` and never enters the polling loop. `WaitUntilReadyAsync`/`Ensure*(waitUntilReady: true)` poll
-with a bounded, cancellable exponential backoff whose per-attempt deadline bounds even a hung underlying call,
-distinguishing the caller's own cancellation from the bounded timeout. A connected identity lacking
-index-management privileges raises `MongoDBIndexPrivilegeException` distinctly from a generic deployment error.
+- An existing index is never changed. One that differs is a `MongoDBIndexMismatchException` that says how: change it
+  yourself, or drop it and run setup again.
+- History, Memory, Sessions and Checkpoints that were never set up fail at their first use with
+  `MongoDBIndexMissingException`.
+- A search against a missing search index finds nothing and raises no error. Memory and RAG then warn in the log
+  (`DiagnoseEmptySearch`, on by default).
+- `MongoDBIndexSetupOptions` sets how long to wait, whether to wait, and who is told about progress.
 
-**Least privilege:** runtime identities (what `MongoDBMemoryProvider`/`MongoDBRAGProvider` connect with) should only
-ever need collection read/write/aggregate plus Search query permissions -- never `createSearchIndexes`/
-`updateSearchIndexes`/`dropSearchIndexes`. Reserve those index-management privileges for a separate provisioner
-identity that runs the `Ensure*`/`Update*`/`Drop*` calls, typically as a deployment-pipeline step. Exact
-built-in/custom MongoDB roles must still be verified against the target deployment before package publication.
+**Least privilege:** the runtime identity needs to read and write its collections, query the search indexes and list
+indexes (without `listIndexes` the first-use check is skipped). Only the identity that runs setup needs to create indexes.
 
-Run the sample after setting `MONGODB_URI` and `MONGODB_DATABASE` (optionally `MONGODB_MEMORY_COLLECTION` and
-`MONGODB_RAG_COLLECTION`):
+The sample sets up and validates a Memory provider and a hybrid RAG provider, then drops their search indexes. Set
+`MONGODB_URI` and `MONGODB_DATABASE` (optionally `MONGODB_MEMORY_COLLECTION` and `MONGODB_RAG_COLLECTION`):
 
 ```powershell
 dotnet run --project samples\IndexManagementQuickstart\IndexManagementQuickstart.csproj
 ```
 
-The sample constructs separate provisioner and runtime facade instances side by side over both a Memory Vector
-Search index and a RAG Hybrid (Vector Search + Search) index pair, then drops all three indexes at the end. See the
+See the
 [.NET Index Management developer guide](https://github.com/mongodb/mongo-maf-provider/blob/main/docs/development/index-management/dotnet-index-management.md).
 
 ## Ingestion samples (sample-only, not part of the runtime package)
@@ -706,7 +681,7 @@ Search index and a RAG Hybrid (Vector Search + Search) index pair, then drops al
 parent-document RAG pattern, per docs/spec/features/ingestion.md's "Knowledge ingestion and bootstrap boundary". It
 adds **no public type to `MongoDB.AgentFramework`**; `dotnet pack` on the runtime project never includes any
 ingestion sample type. It calls the same public `IEmbeddingGenerator<string, Embedding<float>>` abstraction and the
-existing `MongoDBRAGProvider`/`MongoDBRAGIndexManager` for querying and provisioning, rather than duplicating them.
+existing `MongoDBRAGProvider` for querying and index setup, rather than duplicating them.
 
 `IncrementalIngestionPipeline` (flat chunk schema) and `ParentDocumentIngestionPipeline` (parent + embedded child
 chunk schema) share the same reconciliation shape: `DocumentChunker` produces bounded, overlap-configurable,
@@ -741,7 +716,7 @@ dotnet run --project samples\ParentDocumentRAGQuickstart\ParentDocumentRAGQuicks
 
 Neither sample accepts a user-supplied Vector Search index name. Each generates its own unique, sample-prefixed
 index name at startup (e.g. `agent_framework_sample_incr_<guid>` / `agent_framework_sample_pd_<guid>`), provisions
-it via `MongoDBRAGIndexManager.EnsureVectorSearchIndexAsync(waitUntilReady: true)` only if it doesn't already exist,
+it with `MongoDBRAGProvider.EnsureIndexesAsync` only if it doesn't already exist,
 and tracks whether this run created it so cleanup never drops a pre-existing or externally configured index.
 `IncrementalIngestionQuickstart` runs four steps against the same tenant: three sequential ingestions of one source
 (new, unchanged, changed+stale-deleted) printing upserted/unchanged/deleted counts, then a fourth run that ingests a

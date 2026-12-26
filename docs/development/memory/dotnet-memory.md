@@ -53,7 +53,7 @@ healthy or a search finds results. An index that reports `queryable: true` is he
 search indexes and adds one `listSearchIndexes` call to each empty search; an inspection that fails is logged at debug
 level (with the exception type and server code, never the index name) and never changes the result. The inspection runs
 inside the retrieval deadline, so a hung inspection makes the search time out. It does not check an index's type or
-definition: a READY index of the wrong type or definition is not reported; use `ValidateVectorSearchIndexAsync` for that.
+definition: a READY index of the wrong type or definition is not reported; use `ValidateIndexesAsync` for that.
 
 ## Data and control flow
 
@@ -201,22 +201,17 @@ or agent. `ListAsync` returns content-free metadata with a maximum page size of
 100 and `_id` keyset cursors. MongoDB deletion does not remove independent
 backup, replica, application audit, or legal-retention copies.
 
-No constructor, direct runtime API, or framework hook provisions an index. Memory needs two calls:
+No constructor, direct runtime API, or framework hook provisions an index. `EnsureIndexesAsync` creates all of Memory's:
 
-- `EnsureIndexesAsync` creates the ordinary indexes: `memory_scope` (application, user, `_id`), which list and delete use,
-  and `memory_expiration_ttl`, which deletes expired memories. **Without it `Retention` only writes a date, and nothing is
-  ever deleted.** `ValidateIndexesAsync` checks them without changing anything.
-- `EnsureVectorSearchIndexAsync` creates the vector index.
+- the ordinary indexes: `memory_scope` (application, user, `_id`), which list and delete use, and
+  `memory_expiration_ttl`, which deletes expired memories;
+- the vector index, with all five filter paths (`tenant_id`, `application_id`, `agent_id`, `user_id`, `session_id`), and
+  the collection if it does not exist yet. By default it waits until the index answers queries.
 
-`EnsureVectorSearchIndexAsync` explicitly creates the configured vector index
-(and the collection, if it does not exist yet) with all five filter paths (`tenant_id`, `application_id`, `agent_id`, `user_id`, `session_id`) and can poll for readiness. After creation, polling
-tolerates both temporarily missing and building index observations. Deadline
-expiry raises `MongoDBTimeoutException` with the last index state as its inner
-exception; caller cancellation always propagates.
-`ValidateVectorSearchIndexAsync` is read-only and checks path, dimensions,
-similarity, filters, READY status, and queryability. Runtime roles need normal
-collection read/write/delete privileges; index provisioning should use a
-separately authorized principal.
+A provider that was never set up fails at its first use with `MongoDBIndexMissingException`.
+`ValidateIndexesAsync` is read-only and checks the ordinary indexes and the vector index's path, dimensions, similarity,
+filters, status and queryability. Runtime roles need normal collection read/write/delete privileges and `listIndexes`;
+index setup should use a separately authorized principal.
 
 ## Verification
 

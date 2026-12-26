@@ -11,7 +11,7 @@ two documents drifting apart); it records the shared pattern and links to the au
 Every feature that touches a MongoDB Search or Vector Search index recognizes the same two roles, per ADR
 [0006](../../decisions/0006-make-index-provisioning-explicit.md) (index provisioning is an explicit, separate
 operation, never implicit at construction/agent-hook time) and
-[0016](../../decisions/0016-keep-index-facades-in-runtime-packages.md):
+[0025](../../decisions/0025-set-up-indexes-through-the-components.md):
 
 - **Runtime role**: used by the deployed application for retrieval, writes, and deletes. Never granted
   `createSearchIndexes`/`dropSearchIndexes`/`updateSearchIndexes` (or the equivalent index-management privilege on
@@ -19,11 +19,17 @@ operation, never implicit at construction/agent-hook time) and
   `MongoDBChatHistoryProvider`, `MongoDBAgentSessionStore`, or `MongoDBCheckpointStore` instance is constructed
   with in production.
 - **Provisioner role**: a separately authorized, deployment-time-only identity used to create, update, drop, or
-  validate indexes (`EnsureIndexesAsync`, the `MongoDBMemoryIndexManager`/`MongoDBRAGIndexManager` facades, and
-  each store's own `EnsureIndexesAsync`/`ValidateIndexesAsync`). This identity is never embedded in application
+  validate indexes (`EnsureIndexesAsync` and `ValidateIndexesAsync` of each provider and store). This identity is never embedded in application
   configuration alongside the runtime role's credentials, and this project never creates or updates an index
   implicitly from provider construction, an agent hook, or a direct search/read/write call -- provisioning is
   always an explicit, separately invoked operation.
+
+## Listing indexes at run time
+
+History, Memory, the Session Store and the Checkpoint Store look once, at their first use, for their ordinary indexes, so
+their runtime identity needs `listIndexes`. Without it the check is skipped and the store works, but a missing setup goes
+unnoticed. Memory and RAG also list search indexes (`listSearchIndexes`) after a search that returns nothing, unless
+`DiagnoseEmptySearch` is off.
 
 ## Per-feature privilege detail (authoritative source)
 
