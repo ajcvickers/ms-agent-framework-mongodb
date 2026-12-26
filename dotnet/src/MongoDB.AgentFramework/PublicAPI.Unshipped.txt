@@ -447,3 +447,6 @@ MongoDB.AgentFramework.MongoDBIndexException.Reason.get -> MongoDB.AgentFramewor
 override MongoDB.AgentFramework.MongoDBUnavailableException.IsTransient.get -> bool
 override MongoDB.AgentFramework.MongoDBIndexException.IsTransient.get -> bool
 virtual MongoDB.AgentFramework.MongoDBAgentFrameworkException.IsTransient.get -> bool
+MongoDB.AgentFramework.MongoDBAgentFrameworkTelemetry
+const MongoDB.AgentFramework.MongoDBAgentFrameworkTelemetry.ActivitySourceName = "MongoDB.AgentFramework" -> string!
+const MongoDB.AgentFramework.MongoDBAgentFrameworkTelemetry.MeterName = "MongoDB.AgentFramework" -> string!

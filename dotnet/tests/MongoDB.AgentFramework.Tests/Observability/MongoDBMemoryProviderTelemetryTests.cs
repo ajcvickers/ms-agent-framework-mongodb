@@ -45,10 +45,10 @@ public sealed class MongoDBMemoryProviderTelemetryTests : MemoryRealServerTestBa
         await provider.StoreAsync([new ChatMessage(ChatRole.User, "blue preference")], UserScope);
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryFeature.Memory, activity.GetTagItem("feature"));
-        Assert.Equal(MongoDBTelemetryOperation.Persist, activity.GetTagItem("operation"));
-        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("outcome"));
-        Assert.Equal(1, activity.GetTagItem("result_count"));
+        Assert.Equal(MongoDBTelemetryFeature.Memory, activity.GetTagItem("mongodb.agentframework.feature"));
+        Assert.Equal(MongoDBTelemetryOperation.Persist, activity.GetTagItem("mongodb.agentframework.operation"));
+        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal(1, activity.GetTagItem("mongodb.agentframework.result_count"));
 
         RecordedLogEntry log = Assert.Single(logger.Entries);
         Dictionary<string, object?> fields = log.State.ToDictionary(pair => pair.Key, pair => pair.Value);
@@ -76,11 +76,11 @@ public sealed class MongoDBMemoryProviderTelemetryTests : MemoryRealServerTestBa
 
         Assert.Single(results);
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOperation.Retrieve, activity.GetTagItem("operation"));
-        Assert.Equal(MongoDBTelemetryMode.Ann, activity.GetTagItem("mode"));
-        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("outcome"));
-        Assert.Equal(1, activity.GetTagItem("result_count"));
-        Assert.NotNull(activity.GetTagItem("candidate_bucket"));
+        Assert.Equal(MongoDBTelemetryOperation.Retrieve, activity.GetTagItem("mongodb.agentframework.operation"));
+        Assert.Equal(MongoDBTelemetryMode.Ann, activity.GetTagItem("mongodb.agentframework.mode"));
+        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal(1, activity.GetTagItem("mongodb.agentframework.result_count"));
+        Assert.NotNull(activity.GetTagItem("mongodb.agentframework.candidate_bucket"));
     }
 
     [FreshDatabase("It creates and waits for a vector search index.")]
@@ -98,8 +98,8 @@ public sealed class MongoDBMemoryProviderTelemetryTests : MemoryRealServerTestBa
         await provider.SearchAsync("blue", UserScope);
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOutcome.Empty, activity.GetTagItem("outcome"));
-        Assert.Equal(0, activity.GetTagItem("result_count"));
+        Assert.Equal(MongoDBTelemetryOutcome.Empty, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal(0, activity.GetTagItem("mongodb.agentframework.result_count"));
     }
 
     [Fact]
@@ -119,8 +119,8 @@ public sealed class MongoDBMemoryProviderTelemetryTests : MemoryRealServerTestBa
         // seeing it.
         Assert.Contains(SentinelSecret, exception.InnerException!.Message, StringComparison.Ordinal);
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("outcome"));
-        Assert.Equal("unavailable", activity.GetTagItem("error_category"));
+        Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal("unavailable", activity.GetTagItem("error.type"));
         foreach (KeyValuePair<string, string?> tag in activity.TagObjects.Select(
             t => new KeyValuePair<string, string?>(t.Key, t.Value?.ToString())))
         {
@@ -154,8 +154,8 @@ public sealed class MongoDBMemoryProviderTelemetryTests : MemoryRealServerTestBa
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => search);
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOutcome.Cancelled, activity.GetTagItem("outcome"));
-        Assert.Null(activity.GetTagItem("error_category"));
+        Assert.Equal(MongoDBTelemetryOutcome.Cancelled, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Null(activity.GetTagItem("error.type"));
     }
 
     [Fact(Timeout = 30_000)]
@@ -182,8 +182,8 @@ public sealed class MongoDBMemoryProviderTelemetryTests : MemoryRealServerTestBa
         await Assert.ThrowsAsync<MongoDBTimeoutException>(() => store);
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("outcome"));
-        Assert.Equal("timeout", activity.GetTagItem("error_category"));
+        Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal("timeout", activity.GetTagItem("error.type"));
     }
 
     [Fact(Timeout = 30_000)]
@@ -206,8 +206,8 @@ public sealed class MongoDBMemoryProviderTelemetryTests : MemoryRealServerTestBa
         await Assert.ThrowsAsync<MongoDBTimeoutException>(() => search);
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("outcome"));
-        Assert.Equal("timeout", activity.GetTagItem("error_category"));
+        Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal("timeout", activity.GetTagItem("error.type"));
     }
 
     [Fact]
@@ -223,9 +223,9 @@ public sealed class MongoDBMemoryProviderTelemetryTests : MemoryRealServerTestBa
         await provider.DeleteByIdAsync(id, UserScope);
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOperation.Delete, activity.GetTagItem("operation"));
-        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("outcome"));
-        Assert.Equal(1, activity.GetTagItem("result_count"));
+        Assert.Equal(MongoDBTelemetryOperation.Delete, activity.GetTagItem("mongodb.agentframework.operation"));
+        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal(1, activity.GetTagItem("mongodb.agentframework.result_count"));
         Assert.Empty(await AllDocumentsAsync());
     }
 
@@ -242,9 +242,9 @@ public sealed class MongoDBMemoryProviderTelemetryTests : MemoryRealServerTestBa
 
         Assert.Single(listed.Items);
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOperation.List, activity.GetTagItem("operation"));
-        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("outcome"));
-        Assert.Equal(1, activity.GetTagItem("result_count"));
+        Assert.Equal(MongoDBTelemetryOperation.List, activity.GetTagItem("mongodb.agentframework.operation"));
+        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal(1, activity.GetTagItem("mongodb.agentframework.result_count"));
     }
 
     [FreshDatabase("It creates a vector search index and lists the indexes.")]
@@ -259,8 +259,8 @@ public sealed class MongoDBMemoryProviderTelemetryTests : MemoryRealServerTestBa
         await provider.EnsureVectorSearchIndexAsync();
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOperation.EnsureIndex, activity.GetTagItem("operation"));
-        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("outcome"));
+        Assert.Equal(MongoDBTelemetryOperation.EnsureIndex, activity.GetTagItem("mongodb.agentframework.operation"));
+        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("mongodb.agentframework.outcome"));
         Assert.All(activity.TagObjects, tag => Assert.NotEqual("index_name", tag.Key));
         Assert.Contains(await ListRealIndexesAsync(), index => index["name"] == IndexName);
     }

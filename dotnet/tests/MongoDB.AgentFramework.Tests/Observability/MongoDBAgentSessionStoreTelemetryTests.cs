@@ -54,10 +54,10 @@ public sealed class MongoDBAgentSessionStoreTelemetryTests : IAsyncLifetime
         await store.CreateAsync(new("session-1"), new TestSession(), new FakeSessionAgent());
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryFeature.SessionStore, activity.GetTagItem("feature"));
-        Assert.Equal(MongoDBTelemetryOperation.Persist, activity.GetTagItem("operation"));
-        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("outcome"));
-        Assert.Equal(1, activity.GetTagItem("result_count"));
+        Assert.Equal(MongoDBTelemetryFeature.SessionStore, activity.GetTagItem("mongodb.agentframework.feature"));
+        Assert.Equal(MongoDBTelemetryOperation.Persist, activity.GetTagItem("mongodb.agentframework.operation"));
+        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal(1, activity.GetTagItem("mongodb.agentframework.result_count"));
 
         RecordedLogEntry log = Assert.Single(logger.Entries);
         Dictionary<string, object?> fields = log.State.ToDictionary(pair => pair.Key, pair => pair.Value);
@@ -78,9 +78,9 @@ public sealed class MongoDBAgentSessionStoreTelemetryTests : IAsyncLifetime
         await store.SetAsync(new("session-2"), new TestSession(), agent);
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOperation.Persist, activity.GetTagItem("operation"));
-        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("outcome"));
-        Assert.Equal(1, activity.GetTagItem("result_count"));
+        Assert.Equal(MongoDBTelemetryOperation.Persist, activity.GetTagItem("mongodb.agentframework.operation"));
+        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal(1, activity.GetTagItem("mongodb.agentframework.result_count"));
     }
 
     [Fact]
@@ -97,9 +97,9 @@ public sealed class MongoDBAgentSessionStoreTelemetryTests : IAsyncLifetime
 
         Assert.NotNull(record);
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOperation.Load, activity.GetTagItem("operation"));
-        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("outcome"));
-        Assert.Equal(1, activity.GetTagItem("result_count"));
+        Assert.Equal(MongoDBTelemetryOperation.Load, activity.GetTagItem("mongodb.agentframework.operation"));
+        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal(1, activity.GetTagItem("mongodb.agentframework.result_count"));
     }
 
     [Fact]
@@ -113,8 +113,8 @@ public sealed class MongoDBAgentSessionStoreTelemetryTests : IAsyncLifetime
 
         Assert.Null(record);
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOutcome.Empty, activity.GetTagItem("outcome"));
-        Assert.Equal(0, activity.GetTagItem("result_count"));
+        Assert.Equal(MongoDBTelemetryOutcome.Empty, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal(0, activity.GetTagItem("mongodb.agentframework.result_count"));
     }
 
     [Fact]
@@ -130,9 +130,9 @@ public sealed class MongoDBAgentSessionStoreTelemetryTests : IAsyncLifetime
 
         Assert.True(deleted);
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOperation.Delete, activity.GetTagItem("operation"));
-        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("outcome"));
-        Assert.Equal(1, activity.GetTagItem("result_count"));
+        Assert.Equal(MongoDBTelemetryOperation.Delete, activity.GetTagItem("mongodb.agentframework.operation"));
+        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal(1, activity.GetTagItem("mongodb.agentframework.result_count"));
     }
 
     [Fact]
@@ -146,8 +146,8 @@ public sealed class MongoDBAgentSessionStoreTelemetryTests : IAsyncLifetime
 
         Assert.False(deleted);
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOutcome.Empty, activity.GetTagItem("outcome"));
-        Assert.Equal(0, activity.GetTagItem("result_count"));
+        Assert.Equal(MongoDBTelemetryOutcome.Empty, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal(0, activity.GetTagItem("mongodb.agentframework.result_count"));
     }
 
     [Fact]
@@ -163,9 +163,9 @@ public sealed class MongoDBAgentSessionStoreTelemetryTests : IAsyncLifetime
 
         Assert.Single(page.Items);
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOperation.List, activity.GetTagItem("operation"));
-        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("outcome"));
-        Assert.Equal(1, activity.GetTagItem("result_count"));
+        Assert.Equal(MongoDBTelemetryOperation.List, activity.GetTagItem("mongodb.agentframework.operation"));
+        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal(1, activity.GetTagItem("mongodb.agentframework.result_count"));
     }
 
     [Fact]
@@ -179,8 +179,8 @@ public sealed class MongoDBAgentSessionStoreTelemetryTests : IAsyncLifetime
 
         Assert.Empty(page.Items);
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOutcome.Empty, activity.GetTagItem("outcome"));
-        Assert.Equal(0, activity.GetTagItem("result_count"));
+        Assert.Equal(MongoDBTelemetryOutcome.Empty, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal(0, activity.GetTagItem("mongodb.agentframework.result_count"));
     }
 
     [Fact]
@@ -194,8 +194,8 @@ public sealed class MongoDBAgentSessionStoreTelemetryTests : IAsyncLifetime
         await store.EnsureIndexesAsync();
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOperation.EnsureIndex, activity.GetTagItem("operation"));
-        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("outcome"));
+        Assert.Equal(MongoDBTelemetryOperation.EnsureIndex, activity.GetTagItem("mongodb.agentframework.operation"));
+        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("mongodb.agentframework.outcome"));
         Assert.All(activity.TagObjects, tag => Assert.NotEqual("index_name", tag.Key));
     }
 
@@ -212,8 +212,8 @@ public sealed class MongoDBAgentSessionStoreTelemetryTests : IAsyncLifetime
         await store.ValidateIndexesAsync();
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOperation.ValidateIndex, activity.GetTagItem("operation"));
-        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("outcome"));
+        Assert.Equal(MongoDBTelemetryOperation.ValidateIndex, activity.GetTagItem("mongodb.agentframework.operation"));
+        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("mongodb.agentframework.outcome"));
     }
 
     [Fact]
@@ -230,8 +230,8 @@ public sealed class MongoDBAgentSessionStoreTelemetryTests : IAsyncLifetime
             () => store.CreateAsync(new("session-6"), new TestSession(), new FakeSessionAgent()));
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("outcome"));
-        Assert.Equal("unavailable", activity.GetTagItem("error_category"));
+        Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal("unavailable", activity.GetTagItem("error.type"));
         foreach (KeyValuePair<string, string?> tag in activity.TagObjects.Select(
             t => new KeyValuePair<string, string?>(t.Key, t.Value?.ToString())))
         {
@@ -270,9 +270,9 @@ public sealed class MongoDBAgentSessionStoreTelemetryTests : IAsyncLifetime
 
         Assert.Same(failure, thrown);
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOperation.Load, activity.GetTagItem("operation"));
-        Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("outcome"));
-        Assert.Equal("unknown", activity.GetTagItem("error_category"));
+        Assert.Equal(MongoDBTelemetryOperation.Load, activity.GetTagItem("mongodb.agentframework.operation"));
+        Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal("unknown", activity.GetTagItem("error.type"));
     }
 
     // A driver failure in the read a write makes after a conflict or a no-match is a persistence failure (R-059).
@@ -296,9 +296,9 @@ public sealed class MongoDBAgentSessionStoreTelemetryTests : IAsyncLifetime
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
         Assert.Equal(
             trigger == "delete" ? MongoDBTelemetryOperation.Delete : MongoDBTelemetryOperation.Persist,
-            activity.GetTagItem("operation"));
-        Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("outcome"));
-        Assert.Equal("unavailable", activity.GetTagItem("error_category"));
+            activity.GetTagItem("mongodb.agentframework.operation"));
+        Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal("unavailable", activity.GetTagItem("error.type"));
     }
 
     private MongoDBAgentSessionStore CreateStore(

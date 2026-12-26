@@ -46,10 +46,10 @@ public sealed class MongoDBRetrieverIndexManagerTelemetryTests : RAGRealServerTe
 
         Assert.Single(listed);
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryFeature.Rag, activity.GetTagItem("feature"));
-        Assert.Equal(MongoDBTelemetryOperation.List, activity.GetTagItem("operation"));
-        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("outcome"));
-        Assert.Equal(1, activity.GetTagItem("result_count"));
+        Assert.Equal(MongoDBTelemetryFeature.Rag, activity.GetTagItem("mongodb.agentframework.feature"));
+        Assert.Equal(MongoDBTelemetryOperation.List, activity.GetTagItem("mongodb.agentframework.operation"));
+        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal(1, activity.GetTagItem("mongodb.agentframework.result_count"));
         Assert.All(activity.TagObjects, tag => Assert.NotEqual("index_name", tag.Key));
     }
 
@@ -65,8 +65,8 @@ public sealed class MongoDBRetrieverIndexManagerTelemetryTests : RAGRealServerTe
 
         Assert.Null(index);
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOperation.List, activity.GetTagItem("operation"));
-        Assert.Equal(MongoDBTelemetryOutcome.Empty, activity.GetTagItem("outcome"));
+        Assert.Equal(MongoDBTelemetryOperation.List, activity.GetTagItem("mongodb.agentframework.operation"));
+        Assert.Equal(MongoDBTelemetryOutcome.Empty, activity.GetTagItem("mongodb.agentframework.outcome"));
     }
 
     [Fact(Timeout = 60_000)]
@@ -80,9 +80,9 @@ public sealed class MongoDBRetrieverIndexManagerTelemetryTests : RAGRealServerTe
         await Assert.ThrowsAsync<MongoDBIndexMissingException>(() => manager.ValidateVectorSearchIndexAsync());
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOperation.ValidateIndex, activity.GetTagItem("operation"));
-        Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("outcome"));
-        Assert.NotNull(activity.GetTagItem("error_category"));
+        Assert.Equal(MongoDBTelemetryOperation.ValidateIndex, activity.GetTagItem("mongodb.agentframework.operation"));
+        Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.NotNull(activity.GetTagItem("error.type"));
 
         RecordedLogEntry log = Assert.Single(logger.Entries);
         Assert.All(log.State, pair => Assert.NotEqual("index_name", pair.Key));
@@ -101,8 +101,8 @@ public sealed class MongoDBRetrieverIndexManagerTelemetryTests : RAGRealServerTe
         // Must not record a nested activity/log for either the Vector or Search validation it internally
         // performs -- only the single outer Hybrid operation.
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOperation.ValidateIndex, activity.GetTagItem("operation"));
-        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("outcome"));
+        Assert.Equal(MongoDBTelemetryOperation.ValidateIndex, activity.GetTagItem("mongodb.agentframework.operation"));
+        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("mongodb.agentframework.outcome"));
     }
 
     [Fact(Timeout = 60_000)]
@@ -115,8 +115,8 @@ public sealed class MongoDBRetrieverIndexManagerTelemetryTests : RAGRealServerTe
         await manager.CreateHybridAsync();
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOperation.EnsureIndex, activity.GetTagItem("operation"));
-        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("outcome"));
+        Assert.Equal(MongoDBTelemetryOperation.EnsureIndex, activity.GetTagItem("mongodb.agentframework.operation"));
+        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("mongodb.agentframework.outcome"));
         // Both indexes were really created by that one call.
         await RAGSearchHelpers.WaitForIndexAsync(Collection, VectorName, queryable: false, IndexDeadline);
         await RAGSearchHelpers.WaitForIndexAsync(Collection, SearchName, queryable: false, IndexDeadline);
@@ -133,8 +133,8 @@ public sealed class MongoDBRetrieverIndexManagerTelemetryTests : RAGRealServerTe
 
         // The internal readiness wait must reuse the outer activity rather than record a second, nested one.
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOperation.EnsureIndex, activity.GetTagItem("operation"));
-        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("outcome"));
+        Assert.Equal(MongoDBTelemetryOperation.EnsureIndex, activity.GetTagItem("mongodb.agentframework.operation"));
+        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("mongodb.agentframework.outcome"));
         // Real server: the wait returned only once the index was queryable.
         Assert.Equal(VectorName, info.Name);
         Assert.True((await RAGSearchHelpers.ListIndexesAsync(Collection)).Single()["queryable"].ToBoolean());
@@ -152,8 +152,8 @@ public sealed class MongoDBRetrieverIndexManagerTelemetryTests : RAGRealServerTe
         // Internally drives both the vector and the search ensure (each of which could themselves wait for readiness);
         // only the outer Hybrid operation must be recorded.
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOperation.EnsureIndex, activity.GetTagItem("operation"));
-        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("outcome"));
+        Assert.Equal(MongoDBTelemetryOperation.EnsureIndex, activity.GetTagItem("mongodb.agentframework.operation"));
+        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("mongodb.agentframework.outcome"));
         await RAGSearchHelpers.WaitForIndexAsync(Collection, VectorName, queryable: false, IndexDeadline);
         await RAGSearchHelpers.WaitForIndexAsync(Collection, SearchName, queryable: false, IndexDeadline);
     }
@@ -169,8 +169,8 @@ public sealed class MongoDBRetrieverIndexManagerTelemetryTests : RAGRealServerTe
         await manager.DropVectorSearchIndexAsync();
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOperation.Delete, activity.GetTagItem("operation"));
-        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("outcome"));
+        Assert.Equal(MongoDBTelemetryOperation.Delete, activity.GetTagItem("mongodb.agentframework.operation"));
+        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("mongodb.agentframework.outcome"));
         Assert.All(activity.TagObjects, tag => Assert.NotEqual("index_name", tag.Key));
         await RAGSearchHelpers.WaitForIndexAbsentAsync(Collection, VectorName, IndexDeadline);
     }
@@ -193,8 +193,8 @@ public sealed class MongoDBRetrieverIndexManagerTelemetryTests : RAGRealServerTe
 
         Assert.Equal(1, injector.CallCount(List));
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOutcome.Cancelled, activity.GetTagItem("outcome"));
-        Assert.Null(activity.GetTagItem("error_category"));
+        Assert.Equal(MongoDBTelemetryOutcome.Cancelled, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Null(activity.GetTagItem("error.type"));
     }
 
     private MongoDBRetrieverIndexManager CreateVectorManager(

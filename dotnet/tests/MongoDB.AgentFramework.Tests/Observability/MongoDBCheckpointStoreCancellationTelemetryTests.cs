@@ -31,7 +31,7 @@ public sealed class MongoDBCheckpointStoreCancellationTelemetryTests
             () => store.DeleteCheckpointsAsync("session-10", cts.Token));
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOutcome.Cancelled, activity.GetTagItem("outcome"));
-        Assert.Null(activity.GetTagItem("error_category"));
+        Assert.Equal(MongoDBTelemetryOutcome.Cancelled, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Null(activity.GetTagItem("error.type"));
     }
 }

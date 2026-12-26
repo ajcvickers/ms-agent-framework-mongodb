@@ -203,7 +203,9 @@ internal static class TelemetryAllowlist
     /// operation/outcome produces them); <c>feature</c>/<c>operation</c>/<c>outcome</c> are always present.</summary>
     public static readonly ISet<string> ActivityTagKeys = new HashSet<string>(StringComparer.Ordinal)
     {
-        "feature", "operation", "mode", "outcome", "result_count", "candidate_bucket", "error_category",
+        "mongodb.agentframework.feature", "mongodb.agentframework.operation", "mongodb.agentframework.mode",
+        "mongodb.agentframework.outcome", "mongodb.agentframework.result_count",
+        "mongodb.agentframework.candidate_bucket", "error.type",
     };
 
     /// <summary>Every key a metric measurement's tags may contain. Deliberately excludes
@@ -211,7 +213,8 @@ internal static class TelemetryAllowlist
     /// metric dimensions, only activity tags/log fields.</summary>
     public static readonly ISet<string> MetricDimensionKeys = new HashSet<string>(StringComparer.Ordinal)
     {
-        "feature", "operation", "mode", "outcome", "error_category",
+        "mongodb.agentframework.feature", "mongodb.agentframework.operation", "mongodb.agentframework.mode",
+        "mongodb.agentframework.outcome", "error.type",
     };
 
     /// <summary>Every key a structured log entry's state may contain. <c>duration_ms</c> is always present;

@@ -101,7 +101,7 @@ public sealed class TelemetryAllowlistTests
 
         AssertAllowlisted(activities, metric, logger, scope, Secret);
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("outcome"));
+        Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("mongodb.agentframework.outcome"));
     }
 
     [Fact]
@@ -125,8 +125,8 @@ public sealed class TelemetryAllowlistTests
 
         AssertAllowlisted(activities, metric, logger, scope);
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOutcome.Cancelled, activity.GetTagItem("outcome"));
-        Assert.Null(activity.GetTagItem("error_category"));
+        Assert.Equal(MongoDBTelemetryOutcome.Cancelled, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Null(activity.GetTagItem("error.type"));
     }
 
     [Fact]
@@ -148,8 +148,8 @@ public sealed class TelemetryAllowlistTests
 
         AssertAllowlisted(activities, metric, logger, scope, Secret);
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("outcome"));
-        Assert.Equal("timeout", activity.GetTagItem("error_category"));
+        Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal("timeout", activity.GetTagItem("error.type"));
     }
 
     private static void AssertAllowlisted(

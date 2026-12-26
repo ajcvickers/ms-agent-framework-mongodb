@@ -56,12 +56,12 @@ public sealed class MongoDBRetrieverTelemetryTests : RAGRealServerTestBase
 
         Assert.Single(results);
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryFeature.Rag, activity.GetTagItem("feature"));
-        Assert.Equal(MongoDBTelemetryOperation.Retrieve, activity.GetTagItem("operation"));
-        Assert.Equal(MongoDBTelemetryMode.Ann, activity.GetTagItem("mode"));
-        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("outcome"));
-        Assert.Equal(1, activity.GetTagItem("result_count"));
-        Assert.Equal("11-100", activity.GetTagItem("candidate_bucket"));
+        Assert.Equal(MongoDBTelemetryFeature.Rag, activity.GetTagItem("mongodb.agentframework.feature"));
+        Assert.Equal(MongoDBTelemetryOperation.Retrieve, activity.GetTagItem("mongodb.agentframework.operation"));
+        Assert.Equal(MongoDBTelemetryMode.Ann, activity.GetTagItem("mongodb.agentframework.mode"));
+        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal(1, activity.GetTagItem("mongodb.agentframework.result_count"));
+        Assert.Equal("11-100", activity.GetTagItem("mongodb.agentframework.candidate_bucket"));
     }
 
     [Fact(Timeout = 90_000)]
@@ -85,10 +85,10 @@ public sealed class MongoDBRetrieverTelemetryTests : RAGRealServerTestBase
 
         Assert.Empty(results);
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryMode.FullText, activity.GetTagItem("mode"));
-        Assert.Equal(MongoDBTelemetryOutcome.Empty, activity.GetTagItem("outcome"));
-        Assert.Equal(0, activity.GetTagItem("result_count"));
-        Assert.Null(activity.GetTagItem("candidate_bucket"));
+        Assert.Equal(MongoDBTelemetryMode.FullText, activity.GetTagItem("mongodb.agentframework.mode"));
+        Assert.Equal(MongoDBTelemetryOutcome.Empty, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal(0, activity.GetTagItem("mongodb.agentframework.result_count"));
+        Assert.Null(activity.GetTagItem("mongodb.agentframework.candidate_bucket"));
     }
 
     [Fact(Timeout = 90_000)]
@@ -113,9 +113,9 @@ public sealed class MongoDBRetrieverTelemetryTests : RAGRealServerTestBase
         await provider.SearchAsync("blue widgets");
 
         IReadOnlyList<Activity> mine = activities.StoppedUnder(scope);
-        Assert.Contains(mine, a => a.GetTagItem("operation") as string == MongoDBTelemetryOperation.Retrieve
-            && a.GetTagItem("mode") as string == MongoDBTelemetryMode.HybridRrf);
-        Assert.Contains(mine, a => a.GetTagItem("operation") as string == MongoDBTelemetryOperation.ValidateIndex);
+        Assert.Contains(mine, a => a.GetTagItem("mongodb.agentframework.operation") as string == MongoDBTelemetryOperation.Retrieve
+            && a.GetTagItem("mongodb.agentframework.mode") as string == MongoDBTelemetryMode.HybridRrf);
+        Assert.Contains(mine, a => a.GetTagItem("mongodb.agentframework.operation") as string == MongoDBTelemetryOperation.ValidateIndex);
     }
 
     [Fact(Timeout = 30_000)]
@@ -137,8 +137,8 @@ public sealed class MongoDBRetrieverTelemetryTests : RAGRealServerTestBase
         Assert.Contains(SentinelSecret, exception.InnerException!.Message, StringComparison.Ordinal);
         Assert.Equal(1, injector.CallCount(Aggregate));
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("outcome"));
-        Assert.Equal("unavailable", activity.GetTagItem("error_category"));
+        Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal("unavailable", activity.GetTagItem("error.type"));
         foreach (KeyValuePair<string, string?> tag in activity.TagObjects.Select(
             t => new KeyValuePair<string, string?>(t.Key, t.Value?.ToString())))
         {
@@ -173,8 +173,8 @@ public sealed class MongoDBRetrieverTelemetryTests : RAGRealServerTestBase
 
         Assert.Equal(1, injector.CallCount(Aggregate));
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOutcome.Cancelled, activity.GetTagItem("outcome"));
-        Assert.Null(activity.GetTagItem("error_category"));
+        Assert.Equal(MongoDBTelemetryOutcome.Cancelled, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Null(activity.GetTagItem("error.type"));
     }
 
     [Fact(Timeout = 30_000)]
@@ -207,8 +207,8 @@ public sealed class MongoDBRetrieverTelemetryTests : RAGRealServerTestBase
 
         Assert.Equal(1, injector.CallCount(Aggregate));
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("outcome"));
-        Assert.Equal("timeout", activity.GetTagItem("error_category"));
+        Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal("timeout", activity.GetTagItem("error.type"));
     }
 
     [Fact(Timeout = 60_000)]
@@ -226,8 +226,8 @@ public sealed class MongoDBRetrieverTelemetryTests : RAGRealServerTestBase
         await provider.ValidateSearchIndexAsync();
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOperation.ValidateIndex, activity.GetTagItem("operation"));
-        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("outcome"));
+        Assert.Equal(MongoDBTelemetryOperation.ValidateIndex, activity.GetTagItem("mongodb.agentframework.operation"));
+        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("mongodb.agentframework.outcome"));
         Assert.All(activity.TagObjects, tag => Assert.NotEqual("index_name", tag.Key));
     }
 
@@ -281,8 +281,8 @@ public sealed class MongoDBRetrieverEmbeddingTelemetryTests
 
         Assert.Empty(injector.Calls);
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOutcome.Cancelled, activity.GetTagItem("outcome"));
-        Assert.Null(activity.GetTagItem("error_category"));
+        Assert.Equal(MongoDBTelemetryOutcome.Cancelled, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Null(activity.GetTagItem("error.type"));
     }
 
     [Fact(Timeout = 30_000)]
@@ -310,7 +310,7 @@ public sealed class MongoDBRetrieverEmbeddingTelemetryTests
 
         Assert.Empty(injector.Calls);
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("outcome"));
-        Assert.Equal("timeout", activity.GetTagItem("error_category"));
+        Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal("timeout", activity.GetTagItem("error.type"));
     }
 }

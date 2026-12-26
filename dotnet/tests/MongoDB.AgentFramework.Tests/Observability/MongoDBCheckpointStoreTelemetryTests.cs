@@ -55,10 +55,10 @@ public sealed class MongoDBCheckpointStoreTelemetryTests : IAsyncLifetime
         await store.CreateCheckpointAsync("session-1", JsonSerializer.SerializeToElement("value"));
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryFeature.CheckpointStore, activity.GetTagItem("feature"));
-        Assert.Equal(MongoDBTelemetryOperation.Persist, activity.GetTagItem("operation"));
-        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("outcome"));
-        Assert.Equal(1, activity.GetTagItem("result_count"));
+        Assert.Equal(MongoDBTelemetryFeature.CheckpointStore, activity.GetTagItem("mongodb.agentframework.feature"));
+        Assert.Equal(MongoDBTelemetryOperation.Persist, activity.GetTagItem("mongodb.agentframework.operation"));
+        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal(1, activity.GetTagItem("mongodb.agentframework.result_count"));
 
         RecordedLogEntry log = Assert.Single(logger.Entries);
         Dictionary<string, object?> fields = log.State.ToDictionary(pair => pair.Key, pair => pair.Value);
@@ -78,9 +78,9 @@ public sealed class MongoDBCheckpointStoreTelemetryTests : IAsyncLifetime
         await store.RetrieveCheckpointAsync("session-2", saved);
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOperation.Load, activity.GetTagItem("operation"));
-        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("outcome"));
-        Assert.Equal(1, activity.GetTagItem("result_count"));
+        Assert.Equal(MongoDBTelemetryOperation.Load, activity.GetTagItem("mongodb.agentframework.operation"));
+        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal(1, activity.GetTagItem("mongodb.agentframework.result_count"));
     }
 
     [Fact]
@@ -94,8 +94,8 @@ public sealed class MongoDBCheckpointStoreTelemetryTests : IAsyncLifetime
             store.RetrieveCheckpointAsync("session-3", new CheckpointInfo("session-3", "missing")).AsTask());
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOutcome.Empty, activity.GetTagItem("outcome"));
-        Assert.Equal(0, activity.GetTagItem("result_count"));
+        Assert.Equal(MongoDBTelemetryOutcome.Empty, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal(0, activity.GetTagItem("mongodb.agentframework.result_count"));
     }
 
     [Fact]
@@ -109,9 +109,9 @@ public sealed class MongoDBCheckpointStoreTelemetryTests : IAsyncLifetime
         Assert.Single(await store.RetrieveIndexAsync("session-5"));
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOperation.List, activity.GetTagItem("operation"));
-        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("outcome"));
-        Assert.Equal(1, activity.GetTagItem("result_count"));
+        Assert.Equal(MongoDBTelemetryOperation.List, activity.GetTagItem("mongodb.agentframework.operation"));
+        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal(1, activity.GetTagItem("mongodb.agentframework.result_count"));
     }
 
     [Fact]
@@ -124,8 +124,8 @@ public sealed class MongoDBCheckpointStoreTelemetryTests : IAsyncLifetime
         Assert.Empty(await store.RetrieveIndexAsync("session-6"));
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOutcome.Empty, activity.GetTagItem("outcome"));
-        Assert.Equal(0, activity.GetTagItem("result_count"));
+        Assert.Equal(MongoDBTelemetryOutcome.Empty, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal(0, activity.GetTagItem("mongodb.agentframework.result_count"));
     }
 
     [Fact]
@@ -141,9 +141,9 @@ public sealed class MongoDBCheckpointStoreTelemetryTests : IAsyncLifetime
         await store.DeleteCheckpointsAsync("session-7");
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOperation.Delete, activity.GetTagItem("operation"));
-        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("outcome"));
-        Assert.Equal(2, activity.GetTagItem("result_count"));
+        Assert.Equal(MongoDBTelemetryOperation.Delete, activity.GetTagItem("mongodb.agentframework.operation"));
+        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal(2, activity.GetTagItem("mongodb.agentframework.result_count"));
     }
 
     [Fact]
@@ -156,8 +156,8 @@ public sealed class MongoDBCheckpointStoreTelemetryTests : IAsyncLifetime
         Assert.Equal(0, await store.DeleteCheckpointsAsync("session-8"));
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOutcome.Empty, activity.GetTagItem("outcome"));
-        Assert.Equal(0, activity.GetTagItem("result_count"));
+        Assert.Equal(MongoDBTelemetryOutcome.Empty, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal(0, activity.GetTagItem("mongodb.agentframework.result_count"));
     }
 
     [Fact]
@@ -171,8 +171,8 @@ public sealed class MongoDBCheckpointStoreTelemetryTests : IAsyncLifetime
         await store.EnsureIndexesAsync();
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOperation.EnsureIndex, activity.GetTagItem("operation"));
-        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("outcome"));
+        Assert.Equal(MongoDBTelemetryOperation.EnsureIndex, activity.GetTagItem("mongodb.agentframework.operation"));
+        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("mongodb.agentframework.outcome"));
         Assert.All(activity.TagObjects, tag => Assert.NotEqual("index_name", tag.Key));
     }
 
@@ -189,8 +189,8 @@ public sealed class MongoDBCheckpointStoreTelemetryTests : IAsyncLifetime
         await store.ValidateIndexesAsync();
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOperation.ValidateIndex, activity.GetTagItem("operation"));
-        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("outcome"));
+        Assert.Equal(MongoDBTelemetryOperation.ValidateIndex, activity.GetTagItem("mongodb.agentframework.operation"));
+        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("mongodb.agentframework.outcome"));
     }
 
     [Fact]
@@ -208,8 +208,8 @@ public sealed class MongoDBCheckpointStoreTelemetryTests : IAsyncLifetime
             () => store.CreateCheckpointAsync("session-9", JsonSerializer.SerializeToElement("value")).AsTask());
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("outcome"));
-        Assert.Equal("persistence", activity.GetTagItem("error_category"));
+        Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal("persistence", activity.GetTagItem("error.type"));
         foreach (KeyValuePair<string, string?> tag in activity.TagObjects.Select(
             t => new KeyValuePair<string, string?>(t.Key, t.Value?.ToString())))
         {
@@ -246,8 +246,8 @@ public sealed class MongoDBCheckpointStoreTelemetryTests : IAsyncLifetime
         await Assert.ThrowsAsync<MongoDBTimeoutException>(() => clock.RunAsync(() => create));
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("outcome"));
-        Assert.Equal("timeout", activity.GetTagItem("error_category"));
+        Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal("timeout", activity.GetTagItem("error.type"));
     }
 
     private MongoDBCheckpointStore CreateStore(

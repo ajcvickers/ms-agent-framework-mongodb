@@ -38,10 +38,10 @@ public sealed class MongoDBChatHistoryProviderTelemetryTests : HistoryRealServer
         await provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "hello")]);
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryFeature.History, activity.GetTagItem("feature"));
-        Assert.Equal(MongoDBTelemetryOperation.Persist, activity.GetTagItem("operation"));
-        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("outcome"));
-        Assert.Equal(1, activity.GetTagItem("result_count"));
+        Assert.Equal(MongoDBTelemetryFeature.History, activity.GetTagItem("mongodb.agentframework.feature"));
+        Assert.Equal(MongoDBTelemetryOperation.Persist, activity.GetTagItem("mongodb.agentframework.operation"));
+        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal(1, activity.GetTagItem("mongodb.agentframework.result_count"));
 
         RecordedLogEntry log = Assert.Single(logger.Entries);
         Dictionary<string, object?> fields = log.State.ToDictionary(pair => pair.Key, pair => pair.Value);
@@ -67,9 +67,9 @@ public sealed class MongoDBChatHistoryProviderTelemetryTests : HistoryRealServer
 
         Assert.Single(messages);
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOperation.Load, activity.GetTagItem("operation"));
-        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("outcome"));
-        Assert.Equal(1, activity.GetTagItem("result_count"));
+        Assert.Equal(MongoDBTelemetryOperation.Load, activity.GetTagItem("mongodb.agentframework.operation"));
+        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal(1, activity.GetTagItem("mongodb.agentframework.result_count"));
     }
 
     [Fact]
@@ -83,8 +83,8 @@ public sealed class MongoDBChatHistoryProviderTelemetryTests : HistoryRealServer
         await provider.GetMessagesAsync(new("session"));
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOutcome.Empty, activity.GetTagItem("outcome"));
-        Assert.Equal(0, activity.GetTagItem("result_count"));
+        Assert.Equal(MongoDBTelemetryOutcome.Empty, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal(0, activity.GetTagItem("mongodb.agentframework.result_count"));
     }
 
     [Fact]
@@ -103,9 +103,9 @@ public sealed class MongoDBChatHistoryProviderTelemetryTests : HistoryRealServer
         await provider.ClearMessagesAsync(new("session"));
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOperation.Delete, activity.GetTagItem("operation"));
-        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("outcome"));
-        Assert.Equal(1, activity.GetTagItem("result_count"));
+        Assert.Equal(MongoDBTelemetryOperation.Delete, activity.GetTagItem("mongodb.agentframework.operation"));
+        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal(1, activity.GetTagItem("mongodb.agentframework.result_count"));
         Assert.Empty(await AllDocumentsAsync());
     }
 
@@ -119,8 +119,8 @@ public sealed class MongoDBChatHistoryProviderTelemetryTests : HistoryRealServer
         await provider.EnsureIndexesAsync();
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOperation.EnsureIndex, activity.GetTagItem("operation"));
-        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("outcome"));
+        Assert.Equal(MongoDBTelemetryOperation.EnsureIndex, activity.GetTagItem("mongodb.agentframework.operation"));
+        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("mongodb.agentframework.outcome"));
         Assert.All(activity.TagObjects, tag => Assert.NotEqual("index_name", tag.Key));
     }
 
@@ -145,8 +145,8 @@ public sealed class MongoDBChatHistoryProviderTelemetryTests : HistoryRealServer
         Assert.Contains(SentinelSecret, exception.InnerException!.Message, StringComparison.Ordinal);
         Assert.Equal(["FindOneAndUpdateAsync", "InsertManyAsync"], injector.Calls);
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("outcome"));
-        Assert.Equal("unavailable", activity.GetTagItem("error_category"));
+        Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal("unavailable", activity.GetTagItem("error.type"));
         foreach (KeyValuePair<string, string?> tag in activity.TagObjects.Select(
             t => new KeyValuePair<string, string?>(t.Key, t.Value?.ToString())))
         {
@@ -179,8 +179,8 @@ public sealed class MongoDBChatHistoryProviderTelemetryTests : HistoryRealServer
         await Assert.ThrowsAsync<MongoDBMappingException>(() => provider.GetMessagesAsync(new("session")));
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("outcome"));
-        Assert.Equal("mapping", activity.GetTagItem("error_category"));
+        Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal("mapping", activity.GetTagItem("error.type"));
     }
 
     private static MongoDBChatHistoryProvider CreateProvider(
@@ -213,8 +213,8 @@ public sealed class MongoDBChatHistoryProviderTelemetryInputTests
         await provider.SaveMessagesAsync(new("session"), []);
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOutcome.Empty, activity.GetTagItem("outcome"));
-        Assert.Equal(0, activity.GetTagItem("result_count"));
+        Assert.Equal(MongoDBTelemetryOutcome.Empty, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal(0, activity.GetTagItem("mongodb.agentframework.result_count"));
         Assert.Empty(_injector.Calls);
     }
 
@@ -232,8 +232,8 @@ public sealed class MongoDBChatHistoryProviderTelemetryInputTests
         await Assert.ThrowsAsync<MongoDBMappingException>(() => provider.SaveMessagesAsync(new("session"), [message]));
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("outcome"));
-        Assert.Equal("mapping", activity.GetTagItem("error_category"));
+        Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal("mapping", activity.GetTagItem("error.type"));
         Assert.Empty(_injector.Calls);
     }
 
@@ -250,8 +250,8 @@ public sealed class MongoDBChatHistoryProviderTelemetryInputTests
             () => provider.GetMessagesAsync(new("session"), cts.Token));
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOutcome.Cancelled, activity.GetTagItem("outcome"));
-        Assert.Null(activity.GetTagItem("error_category"));
+        Assert.Equal(MongoDBTelemetryOutcome.Cancelled, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Null(activity.GetTagItem("error.type"));
         Assert.Empty(_injector.Calls);
     }
 

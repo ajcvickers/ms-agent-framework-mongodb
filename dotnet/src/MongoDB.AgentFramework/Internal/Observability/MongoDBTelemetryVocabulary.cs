@@ -1,6 +1,20 @@
 namespace MongoDB.AgentFramework.Internal.Observability;
 
 /// <summary>
+/// The names of the span tags and metric dimensions, in OpenTelemetry's form. Log fields keep their short names.
+/// </summary>
+internal static class MongoDBTelemetryTag
+{
+    public const string Feature = "mongodb.agentframework.feature";
+    public const string Operation = "mongodb.agentframework.operation";
+    public const string Mode = "mongodb.agentframework.mode";
+    public const string Outcome = "mongodb.agentframework.outcome";
+    public const string ResultCount = "mongodb.agentframework.result_count";
+    public const string CandidateBucket = "mongodb.agentframework.candidate_bucket";
+    public const string ErrorType = "error.type";
+}
+
+/// <summary>
 /// Stable, low-cardinality <c>feature</c> values for the telemetry contract in
 /// docs/spec/observability-security.md. Never add a value here without updating that spec first: the whole
 /// point of a closed vocabulary is that a telemetry backend's dimension cardinality never grows unbounded.

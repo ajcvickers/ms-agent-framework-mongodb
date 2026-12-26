@@ -32,15 +32,9 @@ namespace MongoDB.AgentFramework.Internal.Observability;
 /// </remarks>
 internal static class MongoDBTelemetry
 {
-    /// <summary>The <see cref="ActivitySource"/>/<see cref="Meter"/> name every MongoDB Agent Framework
-    /// operation shares. A consumer wires this into whatever OpenTelemetry (or other) pipeline it already
-    /// runs; this project never exports telemetry itself.</summary>
-    public const string ActivitySourceName = "MongoDB.AgentFramework";
+    public const string ActivitySourceName = MongoDBAgentFrameworkTelemetry.ActivitySourceName;
 
-    /// <summary>Alias kept distinct from <see cref="ActivitySourceName"/> in call sites for readability; both
-    /// currently share the same string, matching the existing convention of naming the meter after the
-    /// activity source it accompanies.</summary>
-    public const string MeterName = ActivitySourceName;
+    public const string MeterName = MongoDBAgentFrameworkTelemetry.MeterName;
 
     /// <summary>The name of the single duration histogram instrument every operation reports to.</summary>
     public const string DurationInstrumentName = "mongodb.agentframework.operation.duration";
@@ -90,11 +84,11 @@ internal static class MongoDBTelemetry
         _ = cancellationToken;
 
         using Activity? activity = Source.StartActivity($"mongodb.{feature}.{operation}");
-        activity?.SetTag("feature", feature);
-        activity?.SetTag("operation", operation);
+        activity?.SetTag(MongoDBTelemetryTag.Feature, feature);
+        activity?.SetTag(MongoDBTelemetryTag.Operation, operation);
         if (mode is not null)
         {
-            activity?.SetTag("mode", mode);
+            activity?.SetTag(MongoDBTelemetryTag.Mode, mode);
         }
 
         long startTimestamp = Stopwatch.GetTimestamp();
@@ -164,20 +158,20 @@ internal static class MongoDBTelemetry
     {
         double elapsedMilliseconds = Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds;
 
-        activity?.SetTag("outcome", result.Outcome);
+        activity?.SetTag(MongoDBTelemetryTag.Outcome, result.Outcome);
         if (result.ResultCount is int resultCount)
         {
-            activity?.SetTag("result_count", resultCount);
+            activity?.SetTag(MongoDBTelemetryTag.ResultCount, resultCount);
         }
 
         if (result.CandidateBucket is not null)
         {
-            activity?.SetTag("candidate_bucket", result.CandidateBucket);
+            activity?.SetTag(MongoDBTelemetryTag.CandidateBucket, result.CandidateBucket);
         }
 
         if (errorCategory is not null)
         {
-            activity?.SetTag("error_category", errorCategory);
+            activity?.SetTag(MongoDBTelemetryTag.ErrorType, errorCategory);
         }
 
         activity?.SetStatus(
@@ -186,22 +180,23 @@ internal static class MongoDBTelemetry
                 : ActivityStatusCode.Ok);
 
         TagList metricTags = default;
-        metricTags.Add("feature", feature);
-        metricTags.Add("operation", operation);
+        metricTags.Add(MongoDBTelemetryTag.Feature, feature);
+        metricTags.Add(MongoDBTelemetryTag.Operation, operation);
         if (mode is not null)
         {
-            metricTags.Add("mode", mode);
+            metricTags.Add(MongoDBTelemetryTag.Mode, mode);
         }
 
-        metricTags.Add("outcome", result.Outcome);
+        metricTags.Add(MongoDBTelemetryTag.Outcome, result.Outcome);
         if (errorCategory is not null)
         {
-            metricTags.Add("error_category", errorCategory);
+            metricTags.Add(MongoDBTelemetryTag.ErrorType, errorCategory);
         }
 
         Duration.Record(elapsedMilliseconds, metricTags);
 
-        LogLevel level = result.Outcome == MongoDBTelemetryOutcome.Failed ? LogLevel.Warning : LogLevel.Information;
+        // A run makes several operations, so one that did not fail is Debug: not in an application's log by default.
+        LogLevel level = result.Outcome == MongoDBTelemetryOutcome.Failed ? LogLevel.Warning : LogLevel.Debug;
         if (!logger.IsEnabled(level))
         {
             return;

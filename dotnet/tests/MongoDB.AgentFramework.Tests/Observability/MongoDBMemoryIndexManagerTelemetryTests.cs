@@ -31,10 +31,10 @@ public sealed class MongoDBMemoryIndexManagerTelemetryTests : MemoryRealServerTe
         await manager.ListIndexesAsync();
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryFeature.Memory, activity.GetTagItem("feature"));
-        Assert.Equal(MongoDBTelemetryOperation.List, activity.GetTagItem("operation"));
-        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("outcome"));
-        Assert.Equal(1, activity.GetTagItem("result_count"));
+        Assert.Equal(MongoDBTelemetryFeature.Memory, activity.GetTagItem("mongodb.agentframework.feature"));
+        Assert.Equal(MongoDBTelemetryOperation.List, activity.GetTagItem("mongodb.agentframework.operation"));
+        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal(1, activity.GetTagItem("mongodb.agentframework.result_count"));
         Assert.All(activity.TagObjects, tag => Assert.NotEqual("index_name", tag.Key));
     }
 
@@ -50,9 +50,9 @@ public sealed class MongoDBMemoryIndexManagerTelemetryTests : MemoryRealServerTe
 
         Assert.Null(index);
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOperation.List, activity.GetTagItem("operation"));
-        Assert.Equal(MongoDBTelemetryOutcome.Empty, activity.GetTagItem("outcome"));
-        Assert.Equal(0, activity.GetTagItem("result_count"));
+        Assert.Equal(MongoDBTelemetryOperation.List, activity.GetTagItem("mongodb.agentframework.operation"));
+        Assert.Equal(MongoDBTelemetryOutcome.Empty, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal(0, activity.GetTagItem("mongodb.agentframework.result_count"));
     }
 
     [Fact]
@@ -67,9 +67,9 @@ public sealed class MongoDBMemoryIndexManagerTelemetryTests : MemoryRealServerTe
         await Assert.ThrowsAsync<MongoDBIndexMissingException>(() => manager.ValidateIndexAsync());
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOperation.ValidateIndex, activity.GetTagItem("operation"));
-        Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("outcome"));
-        Assert.NotNull(activity.GetTagItem("error_category"));
+        Assert.Equal(MongoDBTelemetryOperation.ValidateIndex, activity.GetTagItem("mongodb.agentframework.operation"));
+        Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.NotNull(activity.GetTagItem("error.type"));
 
         RecordedLogEntry log = Assert.Single(logger.Entries);
         // The failure the caller gets names the index (MongoDBIndexMissingException: "Vector Search index 'facade_vector'
@@ -111,8 +111,8 @@ public sealed class MongoDBMemoryIndexManagerTelemetryTests : MemoryRealServerTe
         // The internal readiness wait must reuse EnsureIndexAsync's own outer activity/log rather than
         // recording a second, nested one for WaitUntilReadyCoreAsync.
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOperation.EnsureIndex, activity.GetTagItem("operation"));
-        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("outcome"));
+        Assert.Equal(MongoDBTelemetryOperation.EnsureIndex, activity.GetTagItem("mongodb.agentframework.operation"));
+        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("mongodb.agentframework.outcome"));
         // The wait looped: it saw both replaced BUILDING listings before the real one.
         Assert.True(injector.CallCount("SearchIndexes.ListAsync") >= 5);
         Assert.True((await ListRealIndexesAsync()).Single()["queryable"].ToBoolean());
@@ -131,8 +131,8 @@ public sealed class MongoDBMemoryIndexManagerTelemetryTests : MemoryRealServerTe
         await manager.DropIndexAsync();
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOperation.Delete, activity.GetTagItem("operation"));
-        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("outcome"));
+        Assert.Equal(MongoDBTelemetryOperation.Delete, activity.GetTagItem("mongodb.agentframework.operation"));
+        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("mongodb.agentframework.outcome"));
         Assert.All(activity.TagObjects, tag => Assert.NotEqual("index_name", tag.Key));
     }
 
@@ -154,8 +154,8 @@ public sealed class MongoDBMemoryIndexManagerTelemetryTests : MemoryRealServerTe
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => validate);
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOutcome.Cancelled, activity.GetTagItem("outcome"));
-        Assert.Null(activity.GetTagItem("error_category"));
+        Assert.Equal(MongoDBTelemetryOutcome.Cancelled, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Null(activity.GetTagItem("error.type"));
     }
 
     private MongoDBMemoryIndexManager CreateManager(

@@ -30,7 +30,7 @@ public sealed class MongoDBAgentSessionStoreCancellationTelemetryTests
             () => store.GetAsync(new("session-7"), new FakeSessionAgent(), cancellationToken: cts.Token));
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOutcome.Cancelled, activity.GetTagItem("outcome"));
-        Assert.Null(activity.GetTagItem("error_category"));
+        Assert.Equal(MongoDBTelemetryOutcome.Cancelled, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Null(activity.GetTagItem("error.type"));
     }
 }

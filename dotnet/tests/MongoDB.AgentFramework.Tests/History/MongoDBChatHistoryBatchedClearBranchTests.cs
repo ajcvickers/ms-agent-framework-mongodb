@@ -38,8 +38,8 @@ public sealed class MongoDBChatHistoryBatchedClearBranchTests : HistoryRealServe
         // Exactly one batch is deleted outside the transaction when the session holds a batch or more, none below.
         Assert.Equal(offset >= 0 ? 1 : 0, NonTransactionalDeletes(recorder));
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
-        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("outcome"));
-        Assert.Equal(total, activity.GetTagItem("result_count"));
+        Assert.Equal(MongoDBTelemetryOutcome.Success, activity.GetTagItem("mongodb.agentframework.outcome"));
+        Assert.Equal(total, activity.GetTagItem("mongodb.agentframework.result_count"));
     }
 
     [Fact(Timeout = 60_000)]
