@@ -3,18 +3,18 @@ using MongoDB.Bson;
 namespace MongoDB.AgentFramework.Internal;
 
 /// <summary>
-/// The comparison category a leaf <see cref="MongoDBRAGFilter"/> node uses, needed (independently of the field
+/// The comparison category a leaf <see cref="MongoDBSearchFilter"/> node uses, needed (independently of the field
 /// path) to check operator/mapping compatibility against a Search index's static field-mapping definitions.
 /// </summary>
 internal enum FilterOperatorCategory
 {
-    /// <summary>An equality or inequality comparison (<see cref="MongoDBRAGFilter.Equal"/>/<see cref="MongoDBRAGFilter.NotEqual"/>).</summary>
+    /// <summary>An equality or inequality comparison (<see cref="MongoDBSearchFilter.Equal"/>/<see cref="MongoDBSearchFilter.NotEqual"/>).</summary>
     Equality,
 
-    /// <summary>A membership or non-membership comparison (<see cref="MongoDBRAGFilter.In"/>/<see cref="MongoDBRAGFilter.NotIn"/>).</summary>
+    /// <summary>A membership or non-membership comparison (<see cref="MongoDBSearchFilter.In"/>/<see cref="MongoDBSearchFilter.NotIn"/>).</summary>
     Membership,
 
-    /// <summary>A numeric or date range comparison (<see cref="MongoDBRAGFilter.Range(string, double?, double?, bool, bool)"/>).</summary>
+    /// <summary>A numeric or date range comparison (<see cref="MongoDBSearchFilter.Range(string, double?, double?, bool, bool)"/>).</summary>
     Range,
 }
 
@@ -49,7 +49,7 @@ internal enum FilterValueCategory
 
     /// <summary>
     /// A UUID (binary subtype 4) value, compatible with a Search <c>uuid</c> mapping. Not reachable through any
-    /// public <see cref="MongoDBRAGFilter"/> factory today (see <see cref="Internal.RAGFilterValues.ToBsonValue"/>,
+    /// public <see cref="MongoDBSearchFilter"/> factory today (see <see cref="Internal.RAGFilterValues.ToBsonValue"/>,
     /// which does not accept <see cref="Guid"/>); retained so the category set is complete and forward-compatible
     /// if UUID filter values are ever added, without requiring another breaking enum change.
     /// </summary>
@@ -61,7 +61,7 @@ internal static class BsonValueCategories
 {
     /// <summary>
     /// Categorizes <paramref name="value"/>. Every BSON type <see cref="RAGFilterValues.ToBsonValue"/> can ever
-    /// produce is covered; any other type (unreachable through the public <see cref="MongoDBRAGFilter"/> API
+    /// produce is covered; any other type (unreachable through the public <see cref="MongoDBSearchFilter"/> API
     /// today, but defended against for any future internal construction path) throws
     /// <see cref="MongoDBConfigurationException"/> rather than silently miscategorizing it.
     /// </summary>
@@ -102,13 +102,13 @@ internal readonly record struct FilterFieldReference(
 
 /// <summary>
 /// Extracts an immutable, de-duplicated list of the field paths, operator categories, and value categories a
-/// <see cref="MongoDBRAGFilter"/> tree references, used by Hybrid's capability validation to check that every
+/// <see cref="MongoDBSearchFilter"/> tree references, used by Hybrid's capability validation to check that every
 /// mandatory-filter field is actually configured (as a Vector Search <c>filter</c> field, and as an
 /// operator-and-value-type-compatible Search mapping) rather than only translatable.
 /// </summary>
 internal static class RAGFilterFieldReferences
 {
-    public static IReadOnlyList<FilterFieldReference> Enumerate(MongoDBRAGFilter? filter)
+    public static IReadOnlyList<FilterFieldReference> Enumerate(MongoDBSearchFilter? filter)
     {
         if (filter is null)
         {
@@ -120,22 +120,22 @@ internal static class RAGFilterFieldReferences
         return [.. references.Distinct()];
     }
 
-    private static void Collect(MongoDBRAGFilter filter, List<FilterFieldReference> references)
+    private static void Collect(MongoDBSearchFilter filter, List<FilterFieldReference> references)
     {
         switch (filter)
         {
-            case MongoDBRAGFilter.EqualityFilter equality:
+            case MongoDBSearchFilter.EqualityFilter equality:
                 references.Add(new FilterFieldReference(
                     equality.FieldPath, FilterOperatorCategory.Equality, BsonValueCategories.Of(equality.Value)));
                 break;
-            case MongoDBRAGFilter.MembershipFilter membership:
+            case MongoDBSearchFilter.MembershipFilter membership:
                 FilterValueCategory membershipCategories = membership.Values
                     .Select(BsonValueCategories.Of)
                     .Aggregate(FilterValueCategory.None, (accumulated, category) => accumulated | category);
                 references.Add(new FilterFieldReference(
                     membership.FieldPath, FilterOperatorCategory.Membership, membershipCategories));
                 break;
-            case MongoDBRAGFilter.RangeFilter range:
+            case MongoDBSearchFilter.RangeFilter range:
                 // RangeFilter's constructor guarantees Minimum and Maximum share the same value category when
                 // both are present, so whichever bound exists (at least one is guaranteed) determines the
                 // category.
@@ -144,8 +144,8 @@ internal static class RAGFilterFieldReferences
                     FilterOperatorCategory.Range,
                     BsonValueCategories.Of(range.Minimum ?? range.Maximum!)));
                 break;
-            case MongoDBRAGFilter.LogicalFilter logical:
-                foreach (MongoDBRAGFilter operand in logical.Operands)
+            case MongoDBSearchFilter.LogicalFilter logical:
+                foreach (MongoDBSearchFilter operand in logical.Operands)
                 {
                     Collect(operand, references);
                 }

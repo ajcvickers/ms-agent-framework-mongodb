@@ -19,10 +19,10 @@ call either feature.
 
 This slice establishes contracts only. It intentionally does not contact
 MongoDB, generate embeddings, build complete retrieval pipelines, provision
-indexes, or install an on-demand tool. `MongoDBRAGProvider.search()` validates
+indexes, or install an on-demand tool. `MongoDBRetriever.search()` validates
 an empty query and otherwise raises `MongoDBCapabilityError` with the missing
 mode implementation. Later mode slices replace that boundary with direct,
-read-only execution. `MongoDBRAGContextProvider` establishes the public
+read-only execution. `MongoDBRetrieverContextProvider` establishes the public
 `ContextProvider` integration seam without claiming context injection behavior
 before those slices exist.
 
@@ -37,10 +37,10 @@ All public symbols below are re-exported by `agent_framework_mongodb`:
   `GreaterThanOrEqualFilter`, `LessThanFilter`, and
   `LessThanOrEqualFilter`.
 - `AndFilter` and `OrFilter` for bounded composition.
-- `MongoDBRAGProviderOptions`, `MongoDBRAGSearchOptions`, and
-  `MongoDBRAGParentOptions`.
-- `MongoDBRAGResult`, `MongoDBRAGProvider`, and
-  `MongoDBRAGContextProvider`.
+- `MongoDBRetrieverOptions`, `MongoDBRetrieverSearchOptions`, and
+  `MongoDBRetrieverParentOptions`.
+- `MongoDBSearchResult`, `MongoDBRetriever`, and
+  `MongoDBRetrieverContextProvider`.
 
 Constructors normalize explicit list/tuple inputs to tuples and mode strings to
 `MongoDBSearchMode`. Scalar strings/bytes and arbitrary iterables are never
@@ -78,7 +78,7 @@ remain application-owned.
 
 ## Option normalization
 
-`MongoDBRAGProviderOptions` is immutable. Defaults are `top_k=5`,
+`MongoDBRetrieverOptions` is immutable. Defaults are `top_k=5`,
 `num_candidates=50` for ANN and hybrid, and fusion weights of `1.0`.
 `top_k` is bounded to 100 and candidates to 10,000, with candidates at least
 `top_k`. ANN requires dimensions and a vector index. ENN requires the same and
@@ -98,7 +98,7 @@ typed relevance filter with the immutable mandatory filter by conjunction; it
 never replaces the mandatory filter. Detailed score diagnostics are opt-in and
 their eventual MongoDB shape is not part of this contract.
 
-`MongoDBRAGParentOptions` is the only enrichment-related contract in this
+`MongoDBRetrieverParentOptions` is the only enrichment-related contract in this
 slice. It permits a validated same-database collection name or the current
 collection and validates parent ID/text fields, parent count, text length,
 lookup fan-out, and context-token bounds. Arbitrary enrichment pipelines,
@@ -108,7 +108,7 @@ execution responsibility of a later mode slice.
 
 ## Results, citations, and privacy
 
-`MongoDBRAGResult` preserves the caller-visible ID, required non-empty text,
+`MongoDBSearchResult` preserves the caller-visible ID, required non-empty text,
 finite native score, optional source name and URL, immutable normalized
 metadata, and the original raw document object. Scores are not normalized or
 described as probabilities. `to_citation()` returns the public Agent Framework

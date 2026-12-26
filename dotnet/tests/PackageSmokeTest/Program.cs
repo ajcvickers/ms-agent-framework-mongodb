@@ -90,17 +90,17 @@ Check("MongoDBChatHistoryProvider + MongoDBChatHistoryProviderOptions", () =>
 });
 
 // ---- RAG: all four MongoDBSearchMode values (VectorAnn, VectorEnn, FullText, HybridRrf) ----
-MongoDBRAGFilter filter = MongoDBRAGFilter.And(
-    MongoDBRAGFilter.Equal("tenant_id", "smoke-test"),
-    MongoDBRAGFilter.In("category", ["news", "docs"]));
+MongoDBSearchFilter filter = MongoDBSearchFilter.And(
+    MongoDBSearchFilter.Equal("tenant_id", "smoke-test"),
+    MongoDBSearchFilter.In("category", ["news", "docs"]));
 
-MongoDBRAGProvider? vectorRagProvider = null;
-Check("MongoDBRAGProvider (VectorAnn) + MongoDBRAGProviderOptions + MongoDBRAGFilter", () =>
+MongoDBRetriever? vectorRagProvider = null;
+Check("MongoDBRetriever (VectorAnn) + MongoDBRetrieverOptions + MongoDBSearchFilter", () =>
 {
-    vectorRagProvider = new MongoDBRAGProvider(
+    vectorRagProvider = new MongoDBRetriever(
         database,
         embeddingGenerator,
-        new MongoDBRAGProviderOptions
+        new MongoDBRetrieverOptions
         {
             CollectionName = "rag_chunks",
             VectorDimensions = 3,
@@ -111,20 +111,20 @@ Check("MongoDBRAGProvider (VectorAnn) + MongoDBRAGProviderOptions + MongoDBRAGFi
         });
 });
 
-Check("MongoDBRAGProvider.CreateTextSearchProvider", () =>
+Check("MongoDBRetriever.CreateTextSearchProvider", () =>
 {
     _ = vectorRagProvider!.CreateTextSearchProvider();
 });
 
 // VectorEnn (exact nearest neighbor) shares VectorAnn's vector-only constructor family, but its options must
-// leave NumCandidates unset (MongoDBRAGProviderOptions.Validate rejects it for exact search).
-MongoDBRAGProvider? vectorEnnRagProvider = null;
-Check("MongoDBRAGProvider (VectorEnn) + MongoDBRAGProviderOptions + MongoDBRAGFilter", () =>
+// leave NumCandidates unset (MongoDBRetrieverOptions.Validate rejects it for exact search).
+MongoDBRetriever? vectorEnnRagProvider = null;
+Check("MongoDBRetriever (VectorEnn) + MongoDBRetrieverOptions + MongoDBSearchFilter", () =>
 {
-    vectorEnnRagProvider = new MongoDBRAGProvider(
+    vectorEnnRagProvider = new MongoDBRetriever(
         database,
         embeddingGenerator,
-        new MongoDBRAGProviderOptions
+        new MongoDBRetrieverOptions
         {
             CollectionName = "rag_chunks",
             VectorDimensions = 3,
@@ -135,13 +135,13 @@ Check("MongoDBRAGProvider (VectorEnn) + MongoDBRAGProviderOptions + MongoDBRAGFi
         });
 });
 
-MongoDBRAGProvider? fullTextRagProvider = null;
-Check("MongoDBRAGProvider (FullText, no embedding generator)", () =>
+MongoDBRetriever? fullTextRagProvider = null;
+Check("MongoDBRetriever (FullText, no embedding generator)", () =>
 {
-    fullTextRagProvider = new MongoDBRAGProvider(
+    fullTextRagProvider = new MongoDBRetriever(
         database,
         embeddingGenerator: null,
-        new MongoDBRAGProviderOptions
+        new MongoDBRetrieverOptions
         {
             CollectionName = "rag_chunks",
             SearchMode = MongoDBSearchMode.FullText,
@@ -152,13 +152,13 @@ Check("MongoDBRAGProvider (FullText, no embedding generator)", () =>
         });
 });
 
-MongoDBRAGProvider? hybridRagProvider = null;
-Check("MongoDBRAGProvider (HybridRrf)", () =>
+MongoDBRetriever? hybridRagProvider = null;
+Check("MongoDBRetriever (HybridRrf)", () =>
 {
-    hybridRagProvider = new MongoDBRAGProvider(
+    hybridRagProvider = new MongoDBRetriever(
         database,
         embeddingGenerator,
-        new MongoDBRAGProviderOptions
+        new MongoDBRetrieverOptions
         {
             CollectionName = "rag_chunks",
             VectorDimensions = 3,

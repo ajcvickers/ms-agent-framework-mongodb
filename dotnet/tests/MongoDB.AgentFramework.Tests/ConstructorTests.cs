@@ -28,16 +28,16 @@ public sealed class ConstructorTests
 
     private static MongoDBMemoryProviderOptions Memory => new() { ApplicationId = "app" };
 
-    private static MongoDBRAGProviderOptions Rag => new() { CollectionName = "articles" };
+    private static MongoDBRetrieverOptions Rag => new() { CollectionName = "articles" };
 
     [Theory]
     [InlineData(typeof(MongoDBChatHistoryProvider))]
     [InlineData(typeof(MongoDBAgentSessionStore))]
     [InlineData(typeof(MongoDBCheckpointStore))]
     [InlineData(typeof(MongoDBMemoryProvider))]
-    [InlineData(typeof(MongoDBRAGProvider))]
+    [InlineData(typeof(MongoDBRetriever))]
     [InlineData(typeof(MongoDBMemoryIndexManager))]
-    [InlineData(typeof(MongoDBRAGIndexManager))]
+    [InlineData(typeof(MongoDBRetrieverIndexManager))]
     public void ThereIsOneConstructorAndNothingToDispose(Type type)
     {
         ParameterInfo[] parameters = Assert.Single(type.GetConstructors()).GetParameters();
@@ -58,14 +58,14 @@ public sealed class ConstructorTests
         Assert.Equal("database", Null(() => new MongoDBAgentSessionStore(NoDatabase, Sessions)));
         Assert.Equal("database", Null(() => new MongoDBCheckpointStore(NoDatabase, Checkpoints)));
         Assert.Equal("database", Null(() => new MongoDBMemoryProvider(NoDatabase, model, Memory)));
-        Assert.Equal("database", Null(() => new MongoDBRAGProvider(NoDatabase, model, Rag)));
+        Assert.Equal("database", Null(() => new MongoDBRetriever(NoDatabase, model, Rag)));
         Assert.Equal("options", Null(() => new MongoDBChatHistoryProvider(Database, null!)));
         Assert.Equal("options", Null(() => new MongoDBAgentSessionStore(Database, null!)));
         Assert.Equal("options", Null(() => new MongoDBCheckpointStore(Database, null!)));
         Assert.Equal("options", Null(() => new MongoDBMemoryProvider(Database, model, null!)));
-        Assert.Equal("options", Null(() => new MongoDBRAGProvider(Database, model, null!)));
+        Assert.Equal("options", Null(() => new MongoDBRetriever(Database, model, null!)));
         Assert.Equal("embeddingGenerator", Null(() => new MongoDBMemoryProvider(Database, null!, Memory)));
-        Assert.Equal("embeddingGenerator", Null(() => new MongoDBRAGProvider(Database, null, Rag)));
+        Assert.Equal("embeddingGenerator", Null(() => new MongoDBRetriever(Database, null, Rag)));
     }
 
     [Fact]
@@ -78,7 +78,7 @@ public sealed class ConstructorTests
         Assert.Contains("CollectionName", Invalid(() => new MongoDBCheckpointStore(Database, Checkpoints.With(static o => o.CollectionName = " "))));
         Assert.Contains("CollectionName", Invalid(() => new MongoDBMemoryProvider(Database, model, Memory.With(static o => o.CollectionName = " "))));
         // The only one without a default: nobody can guess where the documents are.
-        Assert.Contains("CollectionName", Invalid(() => new MongoDBRAGProvider(Database, model, new MongoDBRAGProviderOptions())));
+        Assert.Contains("CollectionName", Invalid(() => new MongoDBRetriever(Database, model, new MongoDBRetrieverOptions())));
     }
 
     [Fact]
@@ -90,16 +90,16 @@ public sealed class ConstructorTests
         Assert.Contains("AgentId", Invalid(() => new MongoDBAgentSessionStore(Database, new() { ApplicationId = "app" })));
         Assert.Contains("WorkflowId", Invalid(() => new MongoDBCheckpointStore(Database, new())));
         Assert.Contains("ApplicationId", Invalid(() => new MongoDBMemoryProvider(Database, model, new())));
-        Assert.Contains("MaxResults", Invalid(() => new MongoDBRAGProvider(Database, model, Rag.With(static o => o.MaxResults = 0))));
+        Assert.Contains("MaxResults", Invalid(() => new MongoDBRetriever(Database, model, Rag.With(static o => o.MaxResults = 0))));
         Assert.Contains("similarity", Invalid(
             () => new MongoDBMemoryProvider(Database, model, Memory.With(static o => o.Similarity = (MongoDBVectorSimilarity)9))));
-        Assert.Contains("vectorDefinition", Invalid(() => new MongoDBRAGIndexManager(Database, "articles")));
+        Assert.Contains("vectorDefinition", Invalid(() => new MongoDBRetrieverIndexManager(Database, "articles")));
     }
 
     [Fact]
     public void FullTextSearchNeedsNoEmbeddingGenerator()
     {
-        var provider = new MongoDBRAGProvider(Database, null, Rag.With(static o => o.SearchMode = MongoDBSearchMode.FullText));
+        var provider = new MongoDBRetriever(Database, null, Rag.With(static o => o.SearchMode = MongoDBSearchMode.FullText));
 
         Assert.NotNull(provider.CreateTextSearchProvider());
     }
@@ -115,17 +115,17 @@ public sealed class ConstructorTests
         Assert.Contains("5", await ExpectedAsync(reports, configured: 5), StringComparison.Ordinal);
         Assert.Contains("5", await ExpectedAsync(silent, configured: 5), StringComparison.Ordinal);
         Assert.Contains("VectorDimensions", Invalid(() => new MongoDBMemoryProvider(Database, silent, Memory)));
-        Assert.Contains("VectorDimensions", Invalid(() => new MongoDBRAGProvider(Database, silent, Rag)));
+        Assert.Contains("VectorDimensions", Invalid(() => new MongoDBRetriever(Database, silent, Rag)));
         Assert.Contains("positive", Invalid(
             () => new MongoDBMemoryProvider(Database, reports, Memory.With(static o => o.VectorDimensions = 0))));
         Assert.Contains("positive", Invalid(
-            () => new MongoDBRAGProvider(Database, reports, Rag.With(static o => o.VectorDimensions = 0))));
+            () => new MongoDBRetriever(Database, reports, Rag.With(static o => o.VectorDimensions = 0))));
 
         static async Task<string> ExpectedAsync(RecordingEmbeddingGenerator model, int? configured)
         {
             // The internal constructor: the public one first looks for the indexes, and there is no server here.
             var memory = new MongoDBMemoryProvider(MemoryCollection, model, Memory.With(o => o.VectorDimensions = configured));
-            var rag = new MongoDBRAGProvider(Database, model, Rag.With(o => o.VectorDimensions = configured));
+            var rag = new MongoDBRetriever(Database, model, Rag.With(o => o.VectorDimensions = configured));
             string fromMemory = (await Assert.ThrowsAsync<MongoDBEmbeddingException>(
                 () => memory.SearchAsync("bike", new MongoDBMemoryScope("app", userId: "user")))).Message;
             string fromRag = (await Assert.ThrowsAsync<MongoDBEmbeddingException>(() => rag.SearchAsync("bike"))).Message;
@@ -142,8 +142,8 @@ public sealed class ConstructorTests
         MongoDBMemoryProviderOptions options = Memory.With(static o => o.VectorDimensions = 4);
         var provider = new MongoDBMemoryProvider(MemoryCollection, new RecordingEmbeddingGenerator(), options);
 
-        MongoDBRAGProviderOptions ragOptions = Rag.With(static o => o.VectorDimensions = 4);
-        var rag = new MongoDBRAGProvider(Database, new RecordingEmbeddingGenerator(), ragOptions);
+        MongoDBRetrieverOptions ragOptions = Rag.With(static o => o.VectorDimensions = 4);
+        var rag = new MongoDBRetriever(Database, new RecordingEmbeddingGenerator(), ragOptions);
 
         options.VectorDimensions = 3;
         options.MaxResults = 0;
@@ -192,14 +192,14 @@ public sealed class ConstructorTests
                 DiagnoseEmptySearch = false,
             },
             new MongoDBMemoryProviderOptions { StateFactory = static _ => new(new MongoDBMemoryScope("app")) });
-        AllCopied(static o => o.Copy(), new MongoDBRAGProviderOptions
+        AllCopied(static o => o.Copy(), new MongoDBRetrieverOptions
         {
             CollectionName = "c", SearchMode = MongoDBSearchMode.HybridRrf, VectorIndexName = "v", SearchIndexName = "s",
             VectorFieldName = "f", VectorDimensions = 4, SearchTextFieldNames = ["t"], IdFieldName = "id",
             ChunkTextFieldName = "chunk", SourceNameFieldName = "name", SourceUrlFieldName = "url", MetadataFieldNames = ["m"],
             MaxResults = 7, NumCandidates = 80, VectorWeight = 2, TextWeight = 3, VectorCandidateLimit = 60,
             TextCandidateLimit = 61, EnableReranking = true, RerankModel = "rerank-3", RerankCandidateCount = 50,
-            IncludeScoreDetails = true, MandatoryFilter = MongoDBRAGFilter.Equal("tenant", "t"), RetrievalTimeout = second,
+            IncludeScoreDetails = true, MandatoryFilter = MongoDBSearchFilter.Equal("tenant", "t"), RetrievalTimeout = second,
             DiagnoseEmptySearch = false, Similarity = MongoDBVectorSimilarity.Euclidean, SearchAnalyzer = "lucene.english",
         });
 
@@ -231,12 +231,12 @@ public sealed class ConstructorTests
         _ = new MongoDBAgentSessionStore(Database, Sessions, factory);
         _ = new MongoDBCheckpointStore(Database, Checkpoints, factory);
         _ = new MongoDBMemoryProvider(Database, model, Memory, factory);
-        _ = new MongoDBRAGProvider(Database, model, Rag, factory);
+        _ = new MongoDBRetriever(Database, model, Rag, factory);
 
         Assert.Equal(
             [
                 typeof(MongoDBChatHistoryProvider).FullName!, typeof(MongoDBAgentSessionStore).FullName!,
-                typeof(MongoDBCheckpointStore).FullName!, typeof(MongoDBMemoryProvider).FullName!, typeof(MongoDBRAGProvider).FullName!,
+                typeof(MongoDBCheckpointStore).FullName!, typeof(MongoDBMemoryProvider).FullName!, typeof(MongoDBRetriever).FullName!,
             ],
             factory.Categories);
     }

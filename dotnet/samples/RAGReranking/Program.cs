@@ -38,7 +38,7 @@ Console.WriteLine();
 
 await SeedKnowledgeAsync(collection);
 
-var baseOptions = new MongoDBRAGProviderOptions
+var baseOptions = new MongoDBRetrieverOptions
 {
     CollectionName = collectionName,
     VectorDimensions = 3,
@@ -50,14 +50,14 @@ var baseOptions = new MongoDBRAGProviderOptions
 };
 
 // Creates both search indexes and waits until they answer queries.
-await new MongoDBRAGProvider(client.GetDatabase(databaseName), embeddingGenerator, baseOptions).EnsureIndexesAsync();
+await new MongoDBRetriever(client.GetDatabase(databaseName), embeddingGenerator, baseOptions).EnsureIndexesAsync();
 
-IReadOnlyList<MongoDBRAGResult> baseline = await SearchWithPollingAsync(baseOptions);
+IReadOnlyList<MongoDBSearchResult> baseline = await SearchWithPollingAsync(baseOptions);
 Console.WriteLine("WITHOUT reranking (retrieval score order):");
 Print(baseline);
 Console.WriteLine();
 
-var rerankOptions = new MongoDBRAGProviderOptions
+var rerankOptions = new MongoDBRetrieverOptions
 {
     CollectionName = collectionName,
     VectorDimensions = 3,
@@ -74,13 +74,13 @@ var rerankOptions = new MongoDBRAGProviderOptions
 
 // Proactive check: a clear error (not a generic retrieval failure) when the server is older than MongoDB 9.0. Whether
 // Native Reranking is switched on for the deployment is only found by searching.
-var rerankProvider = new MongoDBRAGProvider(
+var rerankProvider = new MongoDBRetriever(
     client.GetDatabase(databaseName),
     embeddingGenerator,
     rerankOptions);
 await rerankProvider.ValidateIndexesAsync();
 
-IReadOnlyList<MongoDBRAGResult> reranked = await SearchWithPollingAsync(rerankOptions);
+IReadOnlyList<MongoDBSearchResult> reranked = await SearchWithPollingAsync(rerankOptions);
 Console.WriteLine("WITH native reranking (rerank score order):");
 Print(reranked);
 Console.WriteLine();
@@ -95,9 +95,9 @@ Console.WriteLine(rerankedTop == "rerank-chunk-1"
     : $"Top chunk: '{baselineTop}' without reranking vs. '{rerankedTop}' with reranking. " +
       "Inspect the orderings above; reranking is a relevance re-ordering, not a content change.");
 
-void Print(IReadOnlyList<MongoDBRAGResult> results)
+void Print(IReadOnlyList<MongoDBSearchResult> results)
 {
-    foreach (MongoDBRAGResult result in results)
+    foreach (MongoDBSearchResult result in results)
     {
         string details = result.RerankScore is { } rerankScore &&
             result.ScoreDetails is { } scoreDetails
@@ -110,16 +110,16 @@ void Print(IReadOnlyList<MongoDBRAGResult> results)
 // Atlas Search indexes newly seeded documents asynchronously, so an immediate query can race the index and miss
 // chunks even though seeding already completed. Poll boundedly until the full knowledge base is searchable so
 // the side-by-side comparison is deterministic; production SearchAsync never polls.
-async Task<IReadOnlyList<MongoDBRAGResult>> SearchWithPollingAsync(MongoDBRAGProviderOptions options)
+async Task<IReadOnlyList<MongoDBSearchResult>> SearchWithPollingAsync(MongoDBRetrieverOptions options)
 {
-    var provider = new MongoDBRAGProvider(
+    var provider = new MongoDBRetriever(
         client.GetDatabase(databaseName),
         embeddingGenerator,
         options);
     using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
     while (true)
     {
-        IReadOnlyList<MongoDBRAGResult> results = await provider.SearchAsync(Query, cts.Token);
+        IReadOnlyList<MongoDBSearchResult> results = await provider.SearchAsync(Query, cts.Token);
         if (results.Count >= 3 || cts.IsCancellationRequested)
         {
             return results;

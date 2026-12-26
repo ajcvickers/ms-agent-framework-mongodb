@@ -4,7 +4,7 @@ namespace MongoDB.AgentFramework;
 
 /// <summary>
 /// An immutable, inspected snapshot of a MongoDB Search or Vector Search index, returned by
-/// <see cref="MongoDBMemoryIndexManager"/>/<see cref="MongoDBRAGIndexManager"/>'s read-only inspection methods
+/// <see cref="MongoDBMemoryIndexManager"/>/<see cref="MongoDBRetrieverIndexManager"/>'s read-only inspection methods
 /// (<c>GetIndexAsync</c>/<c>ListIndexesAsync</c>) and by <c>EnsureIndexAsync</c>/<c>WaitUntilReadyAsync</c> on
 /// success. Retrieval methods that return this type never mutate MongoDB.
 /// </summary>

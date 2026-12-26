@@ -14,14 +14,14 @@ record the rationale without overriding those specifications.
 
 ## Public seams and responsibilities
 
-`MongoDBRAGProvider.search()` is the deterministic direct seam.
-`MongoDBRAGContextProvider` delegates to it for Agent Framework context
+`MongoDBRetriever.search()` is the deterministic direct seam.
+`MongoDBRetrieverContextProvider` delegates to it for Agent Framework context
 injection. The implementation is in
 `python/src/agent_framework_mongodb/rag/provider.py`; immutable configuration is
 in `rag/options.py`, and complete typed-filter translation is in
 `rag/_filters.py`.
 
-Set `MongoDBRAGProviderOptions.mode` to
+Set `MongoDBRetrieverOptions.mode` to
 `MongoDBSearchMode.HYBRID_RRF`. Hybrid requires a caller-owned embedding
 generator, vector dimensions, independently named Vector Search and Search
 indexes, and an existing knowledge collection. Defaults are `top_k=5`,
@@ -43,7 +43,7 @@ Each search follows this order:
 5. generate and dimension-check one query embedding
 6. execute one read-only `aggregate` and consume its cursor
 7. map the fused score, configured fields, metadata, sources, and original raw
-   document to `MongoDBRAGResult`
+   document to `MongoDBSearchResult`
 
 No constructor, hook, capability validation, or search creates or updates an
 index. `ensure_vector_search_index()` and `ensure_search_index()` remain
@@ -87,7 +87,7 @@ fusion.
 
 ## Parent hydration and errors
 
-`MongoDBRAGParentOptions` is legal in hybrid mode. Hydration runs only after
+`MongoDBRetrieverParentOptions` is legal in hybrid mode. Hydration runs only after
 fusion, is bounded by parent count, lookup fan-out, text length, and context
 tokens, and de-duplicates parents by configured identity. Its second read
 reapplies only the immutable provider authorization filter; a per-call relevance
@@ -96,7 +96,7 @@ selection and typed field paths prevent arbitrary enrichment.
 
 Parent mode adds an application-configured but provider-controlled child
 predicate, defaulting to `record_type == "child"`.
-`MongoDBRAGParentOptions.child_record_field` must be a safe configured field
+`MongoDBRetrieverParentOptions.child_record_field` must be a safe configured field
 path, and `child_record_value` must be a non-null BSON scalar. The provider
 conjoins this predicate with the complete effective filter independently inside
 both `$vectorSearch.filter` and `$search.compound.filter` before either input
@@ -109,7 +109,7 @@ mapping, timeout, authorization, and retrieval errors with driver exceptions as
 causes. Cancellation propagates through index reads, capability commands,
 embedding, aggregate execution, cursor consumption, and parent hydration.
 Only transient retrieval and deadline errors fail open at
-`MongoDBRAGContextProvider.before_run`; capability, security, configuration,
+`MongoDBRetrieverContextProvider.before_run`; capability, security, configuration,
 index, mapping, and cancellation errors propagate. Logs contain stable operation
 fields, not queries, filters, embeddings, documents, hosts, or credentials.
 

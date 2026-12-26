@@ -2,7 +2,7 @@ using MongoDB.Bson;
 
 namespace MongoDB.AgentFramework.Tests.RAG;
 
-/// <summary>Chunk documents in the shape the default vector index and <see cref="MongoDBRAGProvider"/> options read.</summary>
+/// <summary>Chunk documents in the shape the default vector index and <see cref="MongoDBRetriever"/> options read.</summary>
 internal static class RAGChunkDocuments
 {
     /// <summary>The vector <see cref="RecordingEmbeddingGenerator"/> returns for every query.</summary>

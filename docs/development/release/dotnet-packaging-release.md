@@ -242,7 +242,7 @@ Until 2026-12-25 two PublicApiAnalyzer rules, RS0026 and RS0027 (overloads with
 optional parameters), were suppressed for the whole project, because every
 constructor had a sibling with a logger. Each type has one constructor now
 ([ADR 0024](../../decisions/0024-create-everything-from-a-database-and-own-nothing.md)),
-and the only exception left is RS0026 around the two `MongoDBRAGFilter.Range`
+and the only exception left is RS0026 around the two `MongoDBSearchFilter.Range`
 overloads.
 
 ## Reproducible, deterministic packing

@@ -31,17 +31,17 @@ var memoryProvider = new MongoDBMemoryProvider(
         PersistenceFailFast = true,
     });
 
-var ragOptions = new MongoDBRAGProviderOptions
+var ragOptions = new MongoDBRetrieverOptions
 {
     CollectionName = settings.RagCollectionName,
     VectorDimensions = 3,
     SearchMode = MongoDBSearchMode.VectorAnn,
     VectorIndexName = settings.RagVectorIndexName,
     MaxResults = 3,
-    MandatoryFilter = MongoDBRAGFilter.Equal("tenant_id", settings.RagTenantId),
+    MandatoryFilter = MongoDBSearchFilter.Equal("tenant_id", settings.RagTenantId),
 };
 
-var ragProvider = new MongoDBRAGProvider(
+var ragProvider = new MongoDBRetriever(
     database,
     embeddingGenerator,
     ragOptions);

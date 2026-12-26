@@ -10,7 +10,7 @@ provisioning is explicit. They remain proposed and do not override the specifica
 
 ## Architecture and public seams
 
-`MongoDBMemoryContextProvider` and `MongoDBRAGContextProvider` are the public
+`MongoDBMemoryContextProvider` and `MongoDBRetrieverContextProvider` are the public
 feature-specific facades. They delegate to the shared managers in
 `python/src/agent_framework_mongodb/_shared/indexes.py`; runtime retrieval and Agent
 Framework hooks never call a mutating manager operation.

@@ -3,7 +3,7 @@ using MongoDB.Bson;
 namespace MongoDB.AgentFramework.Internal;
 
 /// <summary>
-/// Translates a bounded <see cref="MongoDBRAGFilter"/> into a complete Vector Search match filter or a complete
+/// Translates a bounded <see cref="MongoDBSearchFilter"/> into a complete Vector Search match filter or a complete
 /// Search compound filter. Translation is either complete for the whole filter tree or it fails with an actionable
 /// <see cref="MongoDBRetrievalException"/>; it never emits a partially translated filter.
 /// </summary>
@@ -13,14 +13,14 @@ internal static class RAGFilterTranslator
     /// Translates <paramref name="filter"/> into a <c>$vectorSearch.filter</c> match document, or <see langword="null"/>
     /// when there is no effective filter.
     /// </summary>
-    public static BsonDocument? TranslateVectorFilter(MongoDBRAGFilter? filter) =>
+    public static BsonDocument? TranslateVectorFilter(MongoDBSearchFilter? filter) =>
         filter is null ? null : TranslateVectorClause(filter);
 
     /// <summary>
     /// Translates <paramref name="filter"/> into a <c>$search</c> compound <c>filter</c> array, or <see langword="null"/>
     /// when there is no effective filter.
     /// </summary>
-    public static BsonArray? TranslateSearchFilter(MongoDBRAGFilter? filter)
+    public static BsonArray? TranslateSearchFilter(MongoDBSearchFilter? filter)
     {
         if (filter is null)
         {
@@ -29,7 +29,7 @@ internal static class RAGFilterTranslator
 
         // A top-level AND flattens into multiple filter-array entries because `compound.filter` already ANDs its
         // entries; this avoids an unnecessary nested `compound` wrapper for the common mandatory-filter case.
-        if (filter is MongoDBRAGFilter.LogicalFilter { Operator: MongoDBRAGFilter.LogicalOperator.And } and)
+        if (filter is MongoDBSearchFilter.LogicalFilter { Operator: MongoDBSearchFilter.LogicalOperator.And } and)
         {
             return [.. and.Operands.Select(TranslateSearchClause)];
         }
@@ -37,26 +37,26 @@ internal static class RAGFilterTranslator
         return [TranslateSearchClause(filter)];
     }
 
-    private static BsonDocument TranslateVectorClause(MongoDBRAGFilter filter) => filter switch
+    private static BsonDocument TranslateVectorClause(MongoDBSearchFilter filter) => filter switch
     {
-        MongoDBRAGFilter.EqualityFilter equality => new BsonDocument(
+        MongoDBSearchFilter.EqualityFilter equality => new BsonDocument(
             equality.FieldPath,
             new BsonDocument(equality.Negate ? "$ne" : "$eq", equality.Value)),
-        MongoDBRAGFilter.MembershipFilter membership => new BsonDocument(
+        MongoDBSearchFilter.MembershipFilter membership => new BsonDocument(
             membership.FieldPath,
             new BsonDocument(membership.Negate ? "$nin" : "$in", new BsonArray(membership.Values))),
-        MongoDBRAGFilter.RangeFilter range => new BsonDocument(range.FieldPath, VectorRangeOperators(range)),
-        MongoDBRAGFilter.LogicalFilter { Operator: MongoDBRAGFilter.LogicalOperator.And } and => new BsonDocument(
+        MongoDBSearchFilter.RangeFilter range => new BsonDocument(range.FieldPath, VectorRangeOperators(range)),
+        MongoDBSearchFilter.LogicalFilter { Operator: MongoDBSearchFilter.LogicalOperator.And } and => new BsonDocument(
             "$and",
             new BsonArray(and.Operands.Select(TranslateVectorClause))),
-        MongoDBRAGFilter.LogicalFilter { Operator: MongoDBRAGFilter.LogicalOperator.Or } or => new BsonDocument(
+        MongoDBSearchFilter.LogicalFilter { Operator: MongoDBSearchFilter.LogicalOperator.Or } or => new BsonDocument(
             "$or",
             new BsonArray(or.Operands.Select(TranslateVectorClause))),
         _ => throw new MongoDBRetrievalException(
             $"Filter node '{filter.GetType().Name}' has no Vector Search translation."),
     };
 
-    private static BsonDocument VectorRangeOperators(MongoDBRAGFilter.RangeFilter range)
+    private static BsonDocument VectorRangeOperators(MongoDBSearchFilter.RangeFilter range)
     {
         var bounds = new BsonDocument();
         if (range.Minimum is { } minimum)
@@ -72,17 +72,17 @@ internal static class RAGFilterTranslator
         return bounds;
     }
 
-    private static BsonDocument TranslateSearchClause(MongoDBRAGFilter filter) => filter switch
+    private static BsonDocument TranslateSearchClause(MongoDBSearchFilter filter) => filter switch
     {
-        MongoDBRAGFilter.EqualityFilter { Negate: false } equality => SearchEquals(equality),
-        MongoDBRAGFilter.EqualityFilter { Negate: true } equality => MustNot(SearchEquals(equality)),
-        MongoDBRAGFilter.MembershipFilter { Negate: false } membership => SearchIn(membership),
-        MongoDBRAGFilter.MembershipFilter { Negate: true } membership => MustNot(SearchIn(membership)),
-        MongoDBRAGFilter.RangeFilter range => SearchRange(range),
-        MongoDBRAGFilter.LogicalFilter { Operator: MongoDBRAGFilter.LogicalOperator.And } and => new BsonDocument(
+        MongoDBSearchFilter.EqualityFilter { Negate: false } equality => SearchEquals(equality),
+        MongoDBSearchFilter.EqualityFilter { Negate: true } equality => MustNot(SearchEquals(equality)),
+        MongoDBSearchFilter.MembershipFilter { Negate: false } membership => SearchIn(membership),
+        MongoDBSearchFilter.MembershipFilter { Negate: true } membership => MustNot(SearchIn(membership)),
+        MongoDBSearchFilter.RangeFilter range => SearchRange(range),
+        MongoDBSearchFilter.LogicalFilter { Operator: MongoDBSearchFilter.LogicalOperator.And } and => new BsonDocument(
             "compound",
             new BsonDocument("filter", new BsonArray(and.Operands.Select(TranslateSearchClause)))),
-        MongoDBRAGFilter.LogicalFilter { Operator: MongoDBRAGFilter.LogicalOperator.Or } or => new BsonDocument(
+        MongoDBSearchFilter.LogicalFilter { Operator: MongoDBSearchFilter.LogicalOperator.Or } or => new BsonDocument(
             "compound",
             new BsonDocument
             {
@@ -93,15 +93,15 @@ internal static class RAGFilterTranslator
             $"Filter node '{filter.GetType().Name}' has no Search translation."),
     };
 
-    private static BsonDocument SearchEquals(MongoDBRAGFilter.EqualityFilter equality) => new(
+    private static BsonDocument SearchEquals(MongoDBSearchFilter.EqualityFilter equality) => new(
         "equals",
         new BsonDocument { { "path", equality.FieldPath }, { "value", equality.Value } });
 
-    private static BsonDocument SearchIn(MongoDBRAGFilter.MembershipFilter membership) => new(
+    private static BsonDocument SearchIn(MongoDBSearchFilter.MembershipFilter membership) => new(
         "in",
         new BsonDocument { { "path", membership.FieldPath }, { "value", new BsonArray(membership.Values) } });
 
-    private static BsonDocument SearchRange(MongoDBRAGFilter.RangeFilter range)
+    private static BsonDocument SearchRange(MongoDBSearchFilter.RangeFilter range)
     {
         var document = new BsonDocument { { "path", range.FieldPath } };
         if (range.Minimum is { } minimum)

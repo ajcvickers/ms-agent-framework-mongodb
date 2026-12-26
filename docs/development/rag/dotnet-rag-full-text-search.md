@@ -11,7 +11,7 @@ contracts and typed filter AST from [slice 6](dotnet-rag.md) and the `SearchAsyn
 introduced in [slice 8](dotnet-rag-vector-search.md), reusing that slice's result mapping, cancellation, timeout,
 and citation formatting entirely unchanged.
 
-This slice adds live `MongoDBSearchMode.FullText` retrieval through the existing `MongoDBRAGProvider.SearchAsync`
+This slice adds live `MongoDBSearchMode.FullText` retrieval through the existing `MongoDBRetriever.SearchAsync`
 seam. It intentionally does **not** implement `HybridRrf`, Search index provisioning, or on-demand retrieval tools.
 Those remain later implementation-map slices (12, 13).
 
@@ -44,14 +44,14 @@ building a 3-stage pipeline:
    `Internal.FieldPath.ReservedScoreAlias` (`_ragScore`) alias the vector pipeline uses.
 
 Like the vector pipeline, there is intentionally **no** trailing `$project` stage, so the complete original document
-survives untouched to `MongoDBRAGProvider.MapResult`, which reads and strips the reserved score alias exactly as
+survives untouched to `MongoDBRetriever.MapResult`, which reads and strips the reserved score alias exactly as
 described in [slice 8](dotnet-rag-vector-search.md#result-mapping) — that method, `MapScore`, `MapId`, and
-`MongoDBRAGResult` itself required **no** changes for `FullText`, since they only read fields from whatever
+`MongoDBSearchResult` itself required **no** changes for `FullText`, since they only read fields from whatever
 `BsonDocument` the pipeline returns and are entirely agnostic to which retrieval mode produced it.
 
 ## Mode-specific option validation
 
-`MongoDBRAGProviderOptions.Validate()` already validated `FullText`'s `SearchIndexName`/`SearchTextFieldNames`
+`MongoDBRetrieverOptions.Validate()` already validated `FullText`'s `SearchIndexName`/`SearchTextFieldNames`
 requirement and the vector family's `VectorIndexName`/`VectorFieldName` requirement independently per mode (see
 [slice 6](dotnet-rag.md)) — this slice required no options-validation changes. `FullText` does not require any
 vector configuration, and `VectorAnn`/`VectorEnn` do not require any search configuration; only `HybridRrf` requires
@@ -103,7 +103,7 @@ Memory's `EnsureVectorSearchIndexAsync`/`ValidateVectorSearchIndexAsync` pattern
   `MongoDBConnectionException` (L-097).
 - `OperationCanceledException` always propagates unchanged, never wrapped.
 
-Tests live in `MongoDBRAGSearchIndexValidationTests`, running against real Atlas Local search indexes (with `FaultInjector` over
+Tests live in `MongoDBRetrieverSearchIndexValidationTests`, running against real Atlas Local search indexes (with `FaultInjector` over
 `SearchIndexes.ListAsync` for call counts and for index definitions the server refuses to hold) and a settable-clock `FakeTimeProvider`. They cover:
 missing index, wrong index type, missing/wrong-type configured text field, nested dotted field paths, dynamic-
 mapping field-skip (both the boolean and object `mappings.dynamic` shapes), a malformed `mappings.dynamic` shape, a
@@ -118,11 +118,11 @@ second network call, `refresh: true` bypass, TTL expiry, and no stale-serving ac
 
 Atlas Search indexes newly written or re-seeded documents asynchronously, so a query issued immediately after
 `InsertManyAsync`/`ReplaceOneAsync` can race the index and intermittently miss a document that is not yet
-searchable. `MongoDBRAGIntegrationTests.FullTextSearchIsolatesTenantsOnAPreProvisionedIndex` and the FullText section
+searchable. `MongoDBRetrieverIntegrationTests.FullTextSearchIsolatesTenantsOnAPreProvisionedIndex` and the FullText section
 of `RAGQuickstart` now call a test/sample-local `PollUntilSearchableAsync` helper that repeatedly invokes
 `SearchAsync` until the expected document ID(s) appear or a bounded timeout (30 seconds, 1-second interval) elapses,
 propagating cancellation as a clear `TimeoutException` rather than a bare `OperationCanceledException`. This keeps
-both deterministic without introducing any polling in the production `MongoDBRAGProvider.SearchAsync` path itself —
+both deterministic without introducing any polling in the production `MongoDBRetriever.SearchAsync` path itself —
 polling exists only in test/sample code, never in the library.
 
 `FullTextSearchIsolatesTenantsOnAPreProvisionedIndex` additionally uses a second, unfiltered `readinessProvider`
@@ -142,7 +142,7 @@ translation to `MongoDBTimeoutException` through the same `WithDeadlineAsync` wr
 on this path. Result mapping (`MapId`, `MapScore`, `RawDocument` preservation, metadata/source resolution) is
 identical to the vector pipeline, since both pipelines route through the same `MapResult`.
 
-A FullText search against a missing or unbuilt search index returns nothing, with no error; `MongoDBRAGProviderOptions.DiagnoseEmptySearch`, on by
+A FullText search against a missing or unbuilt search index returns nothing, with no error; `MongoDBRetrieverOptions.DiagnoseEmptySearch`, on by
 default, inspects the search index after an empty search and logs a warning
 (see [the vector-search page](dotnet-rag-vector-search.md)).
 
@@ -158,17 +158,17 @@ Tests live under `dotnet/tests/MongoDB.AgentFramework.Tests/RAG/` and were writt
   filter placement inside `compound.filter` (and omission when there is no effective filter), and asserts the
   pipeline has exactly three stages (`$search`, `$limit`, `$set`) with **no** trailing `$project` stage.
 - `ConstructorTests` — no embedding generator is required in this mode, and one is in every other.
-- `MongoDBRAGFullTextSearchTests` — `$search` stage shape with the configured index/text fields, mandatory-filter
+- `MongoDBRetrieverFullTextSearchTests` — `$search` stage shape with the configured index/text fields, mandatory-filter
   placement inside `compound.filter`, a dedicated proof that `FullText` never invokes an embedding generator even
   when one is configured, native `searchScore`
   capture and complete raw-document preservation, and the absence of a narrowing `$project` stage. The existing
   `UnsupportedModesAreRejectedBeforeAnyEmbeddingOrNetworkCall` theory now only asserts `HybridRrf` is unsupported,
   since `FullText` is implemented in this slice.
 - (The agent adapter's tests are listed in [slice 8](dotnet-rag-vector-search.md).)
-- `MongoDBRAGContractTests` — a new `MandatoryFilterIsCompletelyTranslatedInsideTheSearchCompoundFilter` test
+- `MongoDBRetrieverContractTests` — a new `MandatoryFilterIsCompletelyTranslatedInsideTheSearchCompoundFilter` test
   asserting a multi-branch AND/OR `MandatoryFilter` is completely translated inside `$search.compound.filter`,
   alongside the existing vector-mode contract test.
-- `MongoDBRAGIntegrationTests` — a new credential-gated `integration-rag-search` test,
+- `MongoDBRetrieverIntegrationTests` — a new credential-gated `integration-rag-search` test,
   `FullTextSearchIsolatesTenantsOnAPreProvisionedIndex`. Because index provisioning is out of scope for this slice,
   it targets a fixed, operator-provisioned Search index (`MONGODB_RAG_SEARCH_INDEX`, defaulting to
   `agent_framework_rag_search`) over the shared `MONGODB_RAG_COLLECTION` collection, rather than creating its own
@@ -177,7 +177,7 @@ Tests live under `dotnet/tests/MongoDB.AgentFramework.Tests/RAG/` and were writt
   names (`tenant_id`) and never contains the reserved `_ragScore` alias. It polls via `PollUntilSearchableAsync`
   (see [review fix](#deterministic-fulltext-sampleintegration-tests-review-fix) above) before asserting, so it is
   not flaky against real Atlas Search indexing lag.
-- `MongoDBRAGSearchIndexValidationTests` — see the
+- `MongoDBRetrieverSearchIndexValidationTests` — see the
   [Search-index capability validation review fix](#search-index-capability-validation-review-fix) above for full
   coverage.
 

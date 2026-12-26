@@ -23,13 +23,13 @@ public sealed class RAGRealServerTestBaseTests : RAGRealServerTestBase
     {
         await SeedAsync(Chunk("c1", "blue is preferred", [0.1f, 0.2f, 0.3f], "tenant-a"));
         await ProvisionAsync(vector: true, search: false);
-        MongoDBRAGProvider provider = CreateProvider(new MongoDBRAGProviderOptions
+        MongoDBRetriever provider = CreateProvider(new MongoDBRetrieverOptions
         {
             SearchMode = MongoDBSearchMode.VectorEnn,
-            MandatoryFilter = MongoDBRAGFilter.Equal("tenant_id", "tenant-a"),
+            MandatoryFilter = MongoDBSearchFilter.Equal("tenant_id", "tenant-a"),
         });
 
-        IReadOnlyList<MongoDBRAGResult> results = await provider.SearchAsync("blue");
+        IReadOnlyList<MongoDBSearchResult> results = await provider.SearchAsync("blue");
 
         Assert.Equal("c1", Assert.Single(results).Id);
     }
@@ -41,17 +41,17 @@ public sealed class RAGRealServerTestBaseTests : RAGRealServerTestBase
         await ProvisionAsync(vector: true, search: false);
         var recorder = new CommandRecorder();
         IMongoCollection<BsonDocument> recorded = await RecordedCollectionAsync(recorder);
-        MongoDBRAGProvider control = CreateProvider(
-            new MongoDBRAGProviderOptions
+        MongoDBRetriever control = CreateProvider(
+            new MongoDBRetrieverOptions
             {
                 SearchMode = MongoDBSearchMode.VectorEnn,
-                MandatoryFilter = MongoDBRAGFilter.Equal("tenant_id", "tenant-a"),
+                MandatoryFilter = MongoDBSearchFilter.Equal("tenant_id", "tenant-a"),
             },
             collection: recorded);
-        MongoDBRAGProvider otherTenant = CreateProvider(new MongoDBRAGProviderOptions
+        MongoDBRetriever otherTenant = CreateProvider(new MongoDBRetrieverOptions
         {
             SearchMode = MongoDBSearchMode.VectorEnn,
-            MandatoryFilter = MongoDBRAGFilter.Equal("tenant_id", "tenant-b"),
+            MandatoryFilter = MongoDBSearchFilter.Equal("tenant_id", "tenant-b"),
         });
 
         await RAGSearchHelpers.EmptyProofAsync(

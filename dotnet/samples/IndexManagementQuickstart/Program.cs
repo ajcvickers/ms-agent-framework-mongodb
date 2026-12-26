@@ -25,7 +25,7 @@ var memory = new MongoDBMemoryProvider(database, new SampleEmbeddingGenerator(),
     VectorDimensions = 3,
     ApplicationId = "index-management-sample",
 });
-var rag = new MongoDBRAGProvider(database, new SampleEmbeddingGenerator(), new MongoDBRAGProviderOptions
+var rag = new MongoDBRetriever(database, new SampleEmbeddingGenerator(), new MongoDBRetrieverOptions
 {
     CollectionName = ragCollectionName,
     VectorDimensions = 3,
@@ -33,7 +33,7 @@ var rag = new MongoDBRAGProvider(database, new SampleEmbeddingGenerator(), new M
     VectorIndexName = "agent_framework_rag_vector",
     SearchIndexName = "agent_framework_rag_search",
     SearchTextFieldNames = ["text"],
-    MandatoryFilter = MongoDBRAGFilter.Equal("tenant_id", "quickstart"),
+    MandatoryFilter = MongoDBSearchFilter.Equal("tenant_id", "quickstart"),
 });
 
 Console.WriteLine("== Provisioner role: set up (deployment-time identity) ==");

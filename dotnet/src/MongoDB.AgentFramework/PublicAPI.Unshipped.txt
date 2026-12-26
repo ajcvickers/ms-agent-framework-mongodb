@@ -392,95 +392,95 @@ static MongoDB.AgentFramework.MongoDBMemorySearchResult.operator ==(MongoDB.Agen
 MongoDB.AgentFramework.MongoDBPersistenceException
 MongoDB.AgentFramework.MongoDBPersistenceException.MongoDBPersistenceException(string! message) -> void
 MongoDB.AgentFramework.MongoDBPersistenceException.MongoDBPersistenceException(string! message, System.Exception! innerException) -> void
-MongoDB.AgentFramework.MongoDBRAGFilter
-static MongoDB.AgentFramework.MongoDBRAGFilter.And(params MongoDB.AgentFramework.MongoDBRAGFilter![]! operands) -> MongoDB.AgentFramework.MongoDBRAGFilter!
-static MongoDB.AgentFramework.MongoDBRAGFilter.Equal(string! fieldPath, object! value) -> MongoDB.AgentFramework.MongoDBRAGFilter!
-static MongoDB.AgentFramework.MongoDBRAGFilter.In(string! fieldPath, System.Collections.Generic.IEnumerable<object!>! values) -> MongoDB.AgentFramework.MongoDBRAGFilter!
-static MongoDB.AgentFramework.MongoDBRAGFilter.NotEqual(string! fieldPath, object! value) -> MongoDB.AgentFramework.MongoDBRAGFilter!
-static MongoDB.AgentFramework.MongoDBRAGFilter.NotIn(string! fieldPath, System.Collections.Generic.IEnumerable<object!>! values) -> MongoDB.AgentFramework.MongoDBRAGFilter!
-static MongoDB.AgentFramework.MongoDBRAGFilter.Or(params MongoDB.AgentFramework.MongoDBRAGFilter![]! operands) -> MongoDB.AgentFramework.MongoDBRAGFilter!
-static MongoDB.AgentFramework.MongoDBRAGFilter.Range(string! fieldPath, System.DateTimeOffset? minimum, System.DateTimeOffset? maximum, bool minimumInclusive = true, bool maximumInclusive = true) -> MongoDB.AgentFramework.MongoDBRAGFilter!
-static MongoDB.AgentFramework.MongoDBRAGFilter.Range(string! fieldPath, double? minimum, double? maximum, bool minimumInclusive = true, bool maximumInclusive = true) -> MongoDB.AgentFramework.MongoDBRAGFilter!
-MongoDB.AgentFramework.MongoDBRAGProvider
-MongoDB.AgentFramework.MongoDBRAGProvider.CreateTextSearchProvider(System.Action<Microsoft.Agents.AI.TextSearchProviderOptions!>? configure = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null) -> Microsoft.Agents.AI.TextSearchProvider!
-MongoDB.AgentFramework.MongoDBRAGProvider.EnsureIndexesAsync(MongoDB.AgentFramework.MongoDBIndexSetupOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
-MongoDB.AgentFramework.MongoDBRAGProvider.MongoDBRAGProvider(MongoDB.Driver.IMongoDatabase! database, Microsoft.Extensions.AI.IEmbeddingGenerator<string!, Microsoft.Extensions.AI.Embedding<float>!>? embeddingGenerator, MongoDB.AgentFramework.MongoDBRAGProviderOptions! options, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null) -> void
-MongoDB.AgentFramework.MongoDBRAGProvider.SearchAsync(string! query, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<MongoDB.AgentFramework.MongoDBRAGResult!>!>!
-MongoDB.AgentFramework.MongoDBRAGProvider.ValidateIndexesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
-MongoDB.AgentFramework.MongoDBRAGProviderOptions
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.ChunkTextFieldName.get -> string!
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.ChunkTextFieldName.set -> void
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.CollectionName.get -> string?
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.CollectionName.set -> void
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.DiagnoseEmptySearch.get -> bool
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.DiagnoseEmptySearch.set -> void
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.EnableReranking.get -> bool
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.EnableReranking.set -> void
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.IdFieldName.get -> string!
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.IdFieldName.set -> void
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.IncludeScoreDetails.get -> bool
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.IncludeScoreDetails.set -> void
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.MandatoryFilter.get -> MongoDB.AgentFramework.MongoDBRAGFilter?
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.MandatoryFilter.set -> void
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.MaxResults.get -> int
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.MaxResults.set -> void
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.MetadataFieldNames.get -> System.Collections.Generic.IReadOnlyList<string!>?
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.MetadataFieldNames.set -> void
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.MongoDBRAGProviderOptions() -> void
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.NumCandidates.get -> int?
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.NumCandidates.set -> void
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.RerankCandidateCount.get -> int?
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.RerankCandidateCount.set -> void
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.RerankModel.get -> string?
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.RerankModel.set -> void
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.RetrievalTimeout.get -> System.TimeSpan?
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.RetrievalTimeout.set -> void
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.SearchAnalyzer.get -> string?
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.SearchAnalyzer.set -> void
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.SearchIndexName.get -> string!
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.SearchIndexName.set -> void
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.SearchMode.get -> MongoDB.AgentFramework.MongoDBSearchMode
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.SearchMode.set -> void
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.SearchTextFieldNames.get -> System.Collections.Generic.IReadOnlyList<string!>?
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.SearchTextFieldNames.set -> void
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.Similarity.get -> MongoDB.AgentFramework.MongoDBVectorSimilarity?
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.Similarity.set -> void
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.SourceNameFieldName.get -> string?
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.SourceNameFieldName.set -> void
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.SourceUrlFieldName.get -> string?
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.SourceUrlFieldName.set -> void
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.TextCandidateLimit.get -> int?
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.TextCandidateLimit.set -> void
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.TextWeight.get -> double
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.TextWeight.set -> void
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.VectorCandidateLimit.get -> int?
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.VectorCandidateLimit.set -> void
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.VectorDimensions.get -> int?
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.VectorDimensions.set -> void
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.VectorFieldName.get -> string!
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.VectorFieldName.set -> void
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.VectorIndexName.get -> string!
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.VectorIndexName.set -> void
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.VectorWeight.get -> double
-MongoDB.AgentFramework.MongoDBRAGProviderOptions.VectorWeight.set -> void
-MongoDB.AgentFramework.MongoDBRAGResult
-MongoDB.AgentFramework.MongoDBRAGResult.<Clone>$() -> MongoDB.AgentFramework.MongoDBRAGResult!
-MongoDB.AgentFramework.MongoDBRAGResult.Equals(MongoDB.AgentFramework.MongoDBRAGResult? other) -> bool
-override MongoDB.AgentFramework.MongoDBRAGResult.Equals(object? obj) -> bool
-override MongoDB.AgentFramework.MongoDBRAGResult.GetHashCode() -> int
-MongoDB.AgentFramework.MongoDBRAGResult.Id.get -> string!
-MongoDB.AgentFramework.MongoDBRAGResult.Metadata.get -> System.Collections.Generic.IReadOnlyDictionary<string!, MongoDB.Bson.BsonValue!>!
-MongoDB.AgentFramework.MongoDBRAGResult.MongoDBRAGResult(string! id, string! text, double score, string? sourceName = null, string? sourceUrl = null, System.Collections.Generic.IReadOnlyDictionary<string!, MongoDB.Bson.BsonValue!>? metadata = null, MongoDB.Bson.BsonDocument? rawDocument = null, MongoDB.Bson.BsonDocument? scoreDetails = null, double? rerankScore = null) -> void
-MongoDB.AgentFramework.MongoDBRAGResult.RawDocument.get -> MongoDB.Bson.BsonDocument!
-MongoDB.AgentFramework.MongoDBRAGResult.RerankScore.get -> double?
-MongoDB.AgentFramework.MongoDBRAGResult.Score.get -> double
-MongoDB.AgentFramework.MongoDBRAGResult.ScoreDetails.get -> MongoDB.Bson.BsonDocument?
-MongoDB.AgentFramework.MongoDBRAGResult.SourceName.get -> string?
-MongoDB.AgentFramework.MongoDBRAGResult.SourceUrl.get -> string?
-MongoDB.AgentFramework.MongoDBRAGResult.Text.get -> string!
-override MongoDB.AgentFramework.MongoDBRAGResult.ToString() -> string!
-static MongoDB.AgentFramework.MongoDBRAGResult.operator !=(MongoDB.AgentFramework.MongoDBRAGResult? left, MongoDB.AgentFramework.MongoDBRAGResult? right) -> bool
-static MongoDB.AgentFramework.MongoDBRAGResult.operator ==(MongoDB.AgentFramework.MongoDBRAGResult? left, MongoDB.AgentFramework.MongoDBRAGResult? right) -> bool
+MongoDB.AgentFramework.MongoDBSearchFilter
+static MongoDB.AgentFramework.MongoDBSearchFilter.And(params MongoDB.AgentFramework.MongoDBSearchFilter![]! operands) -> MongoDB.AgentFramework.MongoDBSearchFilter!
+static MongoDB.AgentFramework.MongoDBSearchFilter.Equal(string! fieldPath, object! value) -> MongoDB.AgentFramework.MongoDBSearchFilter!
+static MongoDB.AgentFramework.MongoDBSearchFilter.In(string! fieldPath, System.Collections.Generic.IEnumerable<object!>! values) -> MongoDB.AgentFramework.MongoDBSearchFilter!
+static MongoDB.AgentFramework.MongoDBSearchFilter.NotEqual(string! fieldPath, object! value) -> MongoDB.AgentFramework.MongoDBSearchFilter!
+static MongoDB.AgentFramework.MongoDBSearchFilter.NotIn(string! fieldPath, System.Collections.Generic.IEnumerable<object!>! values) -> MongoDB.AgentFramework.MongoDBSearchFilter!
+static MongoDB.AgentFramework.MongoDBSearchFilter.Or(params MongoDB.AgentFramework.MongoDBSearchFilter![]! operands) -> MongoDB.AgentFramework.MongoDBSearchFilter!
+static MongoDB.AgentFramework.MongoDBSearchFilter.Range(string! fieldPath, System.DateTimeOffset? minimum, System.DateTimeOffset? maximum, bool minimumInclusive = true, bool maximumInclusive = true) -> MongoDB.AgentFramework.MongoDBSearchFilter!
+static MongoDB.AgentFramework.MongoDBSearchFilter.Range(string! fieldPath, double? minimum, double? maximum, bool minimumInclusive = true, bool maximumInclusive = true) -> MongoDB.AgentFramework.MongoDBSearchFilter!
+MongoDB.AgentFramework.MongoDBRetriever
+MongoDB.AgentFramework.MongoDBRetriever.CreateTextSearchProvider(System.Action<Microsoft.Agents.AI.TextSearchProviderOptions!>? configure = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null) -> Microsoft.Agents.AI.TextSearchProvider!
+MongoDB.AgentFramework.MongoDBRetriever.EnsureIndexesAsync(MongoDB.AgentFramework.MongoDBIndexSetupOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+MongoDB.AgentFramework.MongoDBRetriever.MongoDBRetriever(MongoDB.Driver.IMongoDatabase! database, Microsoft.Extensions.AI.IEmbeddingGenerator<string!, Microsoft.Extensions.AI.Embedding<float>!>? embeddingGenerator, MongoDB.AgentFramework.MongoDBRetrieverOptions! options, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null) -> void
+MongoDB.AgentFramework.MongoDBRetriever.SearchAsync(string! query, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<MongoDB.AgentFramework.MongoDBSearchResult!>!>!
+MongoDB.AgentFramework.MongoDBRetriever.ValidateIndexesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+MongoDB.AgentFramework.MongoDBRetrieverOptions
+MongoDB.AgentFramework.MongoDBRetrieverOptions.ChunkTextFieldName.get -> string!
+MongoDB.AgentFramework.MongoDBRetrieverOptions.ChunkTextFieldName.set -> void
+MongoDB.AgentFramework.MongoDBRetrieverOptions.CollectionName.get -> string?
+MongoDB.AgentFramework.MongoDBRetrieverOptions.CollectionName.set -> void
+MongoDB.AgentFramework.MongoDBRetrieverOptions.DiagnoseEmptySearch.get -> bool
+MongoDB.AgentFramework.MongoDBRetrieverOptions.DiagnoseEmptySearch.set -> void
+MongoDB.AgentFramework.MongoDBRetrieverOptions.EnableReranking.get -> bool
+MongoDB.AgentFramework.MongoDBRetrieverOptions.EnableReranking.set -> void
+MongoDB.AgentFramework.MongoDBRetrieverOptions.IdFieldName.get -> string!
+MongoDB.AgentFramework.MongoDBRetrieverOptions.IdFieldName.set -> void
+MongoDB.AgentFramework.MongoDBRetrieverOptions.IncludeScoreDetails.get -> bool
+MongoDB.AgentFramework.MongoDBRetrieverOptions.IncludeScoreDetails.set -> void
+MongoDB.AgentFramework.MongoDBRetrieverOptions.MandatoryFilter.get -> MongoDB.AgentFramework.MongoDBSearchFilter?
+MongoDB.AgentFramework.MongoDBRetrieverOptions.MandatoryFilter.set -> void
+MongoDB.AgentFramework.MongoDBRetrieverOptions.MaxResults.get -> int
+MongoDB.AgentFramework.MongoDBRetrieverOptions.MaxResults.set -> void
+MongoDB.AgentFramework.MongoDBRetrieverOptions.MetadataFieldNames.get -> System.Collections.Generic.IReadOnlyList<string!>?
+MongoDB.AgentFramework.MongoDBRetrieverOptions.MetadataFieldNames.set -> void
+MongoDB.AgentFramework.MongoDBRetrieverOptions.MongoDBRetrieverOptions() -> void
+MongoDB.AgentFramework.MongoDBRetrieverOptions.NumCandidates.get -> int?
+MongoDB.AgentFramework.MongoDBRetrieverOptions.NumCandidates.set -> void
+MongoDB.AgentFramework.MongoDBRetrieverOptions.RerankCandidateCount.get -> int?
+MongoDB.AgentFramework.MongoDBRetrieverOptions.RerankCandidateCount.set -> void
+MongoDB.AgentFramework.MongoDBRetrieverOptions.RerankModel.get -> string?
+MongoDB.AgentFramework.MongoDBRetrieverOptions.RerankModel.set -> void
+MongoDB.AgentFramework.MongoDBRetrieverOptions.RetrievalTimeout.get -> System.TimeSpan?
+MongoDB.AgentFramework.MongoDBRetrieverOptions.RetrievalTimeout.set -> void
+MongoDB.AgentFramework.MongoDBRetrieverOptions.SearchAnalyzer.get -> string?
+MongoDB.AgentFramework.MongoDBRetrieverOptions.SearchAnalyzer.set -> void
+MongoDB.AgentFramework.MongoDBRetrieverOptions.SearchIndexName.get -> string!
+MongoDB.AgentFramework.MongoDBRetrieverOptions.SearchIndexName.set -> void
+MongoDB.AgentFramework.MongoDBRetrieverOptions.SearchMode.get -> MongoDB.AgentFramework.MongoDBSearchMode
+MongoDB.AgentFramework.MongoDBRetrieverOptions.SearchMode.set -> void
+MongoDB.AgentFramework.MongoDBRetrieverOptions.SearchTextFieldNames.get -> System.Collections.Generic.IReadOnlyList<string!>?
+MongoDB.AgentFramework.MongoDBRetrieverOptions.SearchTextFieldNames.set -> void
+MongoDB.AgentFramework.MongoDBRetrieverOptions.Similarity.get -> MongoDB.AgentFramework.MongoDBVectorSimilarity?
+MongoDB.AgentFramework.MongoDBRetrieverOptions.Similarity.set -> void
+MongoDB.AgentFramework.MongoDBRetrieverOptions.SourceNameFieldName.get -> string?
+MongoDB.AgentFramework.MongoDBRetrieverOptions.SourceNameFieldName.set -> void
+MongoDB.AgentFramework.MongoDBRetrieverOptions.SourceUrlFieldName.get -> string?
+MongoDB.AgentFramework.MongoDBRetrieverOptions.SourceUrlFieldName.set -> void
+MongoDB.AgentFramework.MongoDBRetrieverOptions.TextCandidateLimit.get -> int?
+MongoDB.AgentFramework.MongoDBRetrieverOptions.TextCandidateLimit.set -> void
+MongoDB.AgentFramework.MongoDBRetrieverOptions.TextWeight.get -> double
+MongoDB.AgentFramework.MongoDBRetrieverOptions.TextWeight.set -> void
+MongoDB.AgentFramework.MongoDBRetrieverOptions.VectorCandidateLimit.get -> int?
+MongoDB.AgentFramework.MongoDBRetrieverOptions.VectorCandidateLimit.set -> void
+MongoDB.AgentFramework.MongoDBRetrieverOptions.VectorDimensions.get -> int?
+MongoDB.AgentFramework.MongoDBRetrieverOptions.VectorDimensions.set -> void
+MongoDB.AgentFramework.MongoDBRetrieverOptions.VectorFieldName.get -> string!
+MongoDB.AgentFramework.MongoDBRetrieverOptions.VectorFieldName.set -> void
+MongoDB.AgentFramework.MongoDBRetrieverOptions.VectorIndexName.get -> string!
+MongoDB.AgentFramework.MongoDBRetrieverOptions.VectorIndexName.set -> void
+MongoDB.AgentFramework.MongoDBRetrieverOptions.VectorWeight.get -> double
+MongoDB.AgentFramework.MongoDBRetrieverOptions.VectorWeight.set -> void
+MongoDB.AgentFramework.MongoDBSearchResult
+MongoDB.AgentFramework.MongoDBSearchResult.<Clone>$() -> MongoDB.AgentFramework.MongoDBSearchResult!
+MongoDB.AgentFramework.MongoDBSearchResult.Equals(MongoDB.AgentFramework.MongoDBSearchResult? other) -> bool
+override MongoDB.AgentFramework.MongoDBSearchResult.Equals(object? obj) -> bool
+override MongoDB.AgentFramework.MongoDBSearchResult.GetHashCode() -> int
+MongoDB.AgentFramework.MongoDBSearchResult.Id.get -> string!
+MongoDB.AgentFramework.MongoDBSearchResult.Metadata.get -> System.Collections.Generic.IReadOnlyDictionary<string!, MongoDB.Bson.BsonValue!>!
+MongoDB.AgentFramework.MongoDBSearchResult.MongoDBSearchResult(string! id, string! text, double score, string? sourceName = null, string? sourceUrl = null, System.Collections.Generic.IReadOnlyDictionary<string!, MongoDB.Bson.BsonValue!>? metadata = null, MongoDB.Bson.BsonDocument? rawDocument = null, MongoDB.Bson.BsonDocument? scoreDetails = null, double? rerankScore = null) -> void
+MongoDB.AgentFramework.MongoDBSearchResult.RawDocument.get -> MongoDB.Bson.BsonDocument!
+MongoDB.AgentFramework.MongoDBSearchResult.RerankScore.get -> double?
+MongoDB.AgentFramework.MongoDBSearchResult.Score.get -> double
+MongoDB.AgentFramework.MongoDBSearchResult.ScoreDetails.get -> MongoDB.Bson.BsonDocument?
+MongoDB.AgentFramework.MongoDBSearchResult.SourceName.get -> string?
+MongoDB.AgentFramework.MongoDBSearchResult.SourceUrl.get -> string?
+MongoDB.AgentFramework.MongoDBSearchResult.Text.get -> string!
+override MongoDB.AgentFramework.MongoDBSearchResult.ToString() -> string!
+static MongoDB.AgentFramework.MongoDBSearchResult.operator !=(MongoDB.AgentFramework.MongoDBSearchResult? left, MongoDB.AgentFramework.MongoDBSearchResult? right) -> bool
+static MongoDB.AgentFramework.MongoDBSearchResult.operator ==(MongoDB.AgentFramework.MongoDBSearchResult? left, MongoDB.AgentFramework.MongoDBSearchResult? right) -> bool
 MongoDB.AgentFramework.MongoDBRetrievalException
 MongoDB.AgentFramework.MongoDBRetrievalException.MongoDBRetrievalException(string! message) -> void
 MongoDB.AgentFramework.MongoDBRetrievalException.MongoDBRetrievalException(string! message, System.Exception! innerException) -> void
@@ -517,8 +517,8 @@ MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder.AddCheckpointStore(System.Ac
 MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder.AddCheckpointStore(string! name, System.Action<MongoDB.AgentFramework.MongoDBCheckpointStoreOptions!>! configure) -> MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder!
 MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder.AddMemory(System.Action<MongoDB.AgentFramework.MongoDBMemoryProviderOptions!>! configure) -> MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder!
 MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder.AddMemory(string! name, System.Action<MongoDB.AgentFramework.MongoDBMemoryProviderOptions!>! configure) -> MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder!
-MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder.AddRAG(System.Action<MongoDB.AgentFramework.MongoDBRAGProviderOptions!>! configure) -> MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder!
-MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder.AddRAG(string! name, System.Action<MongoDB.AgentFramework.MongoDBRAGProviderOptions!>! configure) -> MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder!
+MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder.AddRetriever(System.Action<MongoDB.AgentFramework.MongoDBRetrieverOptions!>! configure) -> MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder!
+MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder.AddRetriever(string! name, System.Action<MongoDB.AgentFramework.MongoDBRetrieverOptions!>! configure) -> MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder!
 MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder.AddSessionStore(System.Action<MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions!>! configure) -> MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder!
 MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder.AddSessionStore(string! name, System.Action<MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions!>! configure) -> MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder!
 MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder.EnsureIndexesOnStartup() -> MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder!

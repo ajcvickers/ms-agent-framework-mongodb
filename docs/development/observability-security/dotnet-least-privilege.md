@@ -15,7 +15,7 @@ operation, never implicit at construction/agent-hook time) and
 
 - **Runtime role**: used by the deployed application for retrieval, writes, and deletes. Never granted
   `createSearchIndexes`/`dropSearchIndexes`/`updateSearchIndexes` (or the equivalent index-management privilege on
-  a non-Search collection index). This is the identity a `MongoDBMemoryProvider`, `MongoDBRAGProvider`,
+  a non-Search collection index). This is the identity a `MongoDBMemoryProvider`, `MongoDBRetriever`,
   `MongoDBChatHistoryProvider`, `MongoDBAgentSessionStore`, or `MongoDBCheckpointStore` instance is constructed
   with in production.
 - **Provisioner role**: a separately authorized, deployment-time-only identity used to create, update, drop, or
@@ -42,11 +42,11 @@ unnoticed. Memory and RAG also list search indexes (`listSearchIndexes`) after a
 | Workflow Checkpoint Store | find, insert, scoped delete, update/`findAndModify` (the latter for `AllocateSequenceAsync`'s per-session sequence counter), plus transaction usage against a replica set/sharded cluster/`mongos` deployment; on cancellation it also sends a best-effort `killSessions` for its own session to `admin`, which needs no extra privilege and is not available on Atlas M0/Flex or to Stable API strict clients | Index management, separate from runtime | [persistence/dotnet-checkpoint-store.md](../persistence/dotnet-checkpoint-store.md) |
 
 **RAG's runtime role deserves emphasis**: unlike every other feature, RAG's runtime identity needs no write
-privilege at all. `MongoDBRAGProvider.SearchAsync` and its supporting validation methods only ever issue
+privilege at all. `MongoDBRetriever.SearchAsync` and its supporting validation methods only ever issue
 `aggregate`/`listSearchIndexes`/`runCommand` (buildInfo capability check) calls; there is no code path anywhere in
-`MongoDBRAGProvider` that inserts, updates, replaces, upserts, or deletes a document. The RAG tests run against a real Atlas
+`MongoDBRetriever` that inserts, updates, replaces, upserts, or deletes a document. The RAG tests run against a real Atlas
 Local server (the old restricted fake collection double is gone), so this property rests on the code
-itself: `MongoDBRAGProvider` only ever calls the read operations listed above.
+itself: `MongoDBRetriever` only ever calls the read operations listed above.
 
 ## Exact built-in/custom MongoDB role names remain deployment-specific
 

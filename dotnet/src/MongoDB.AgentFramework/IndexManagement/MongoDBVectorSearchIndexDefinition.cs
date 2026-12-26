@@ -6,7 +6,7 @@ namespace MongoDB.AgentFramework;
 /// An immutable, structured Vector Search index definition: the indexed vector field's path, dimensions, and
 /// similarity function, plus every field path that must be independently declared as a Vector Search
 /// <c>type: "filter"</c> field. Used both for Memory's fixed scope-filter definition and for RAG's Vector Search
-/// (and Hybrid's vector branch) definition, where every <see cref="MongoDBRAGProviderOptions.MandatoryFilter"/>
+/// (and Hybrid's vector branch) definition, where every <see cref="MongoDBRetrieverOptions.MandatoryFilter"/>
 /// field reference must appear in <see cref="FilterFieldPaths"/> (docs/spec/features/index-management.md and
 /// rag.md's field-path validation requirement).
 /// </summary>

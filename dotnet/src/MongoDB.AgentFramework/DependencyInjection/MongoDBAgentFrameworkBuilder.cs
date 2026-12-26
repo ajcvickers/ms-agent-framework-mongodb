@@ -74,15 +74,15 @@ public sealed class MongoDBAgentFrameworkBuilder
         AddSessionStore(name, configure, named: true);
 
     /// <summary>
-    /// Adds a <see cref="MongoDBRAGProvider"/>. The embedding generator, which full-text search does not need, comes
+    /// Adds a <see cref="MongoDBRetriever"/>. The embedding generator, which full-text search does not need, comes
     /// from the services.
     /// </summary>
-    public MongoDBAgentFrameworkBuilder AddRAG(Action<MongoDBRAGProviderOptions> configure) =>
-        AddRAG(null, configure, named: false);
+    public MongoDBAgentFrameworkBuilder AddRetriever(Action<MongoDBRetrieverOptions> configure) =>
+        AddRetriever(null, configure, named: false);
 
-    /// <summary>Adds a <see cref="MongoDBRAGProvider"/> keyed by <paramref name="name"/>.</summary>
-    public MongoDBAgentFrameworkBuilder AddRAG(string name, Action<MongoDBRAGProviderOptions> configure) =>
-        AddRAG(name, configure, named: true);
+    /// <summary>Adds a <see cref="MongoDBRetriever"/> keyed by <paramref name="name"/>.</summary>
+    public MongoDBAgentFrameworkBuilder AddRetriever(string name, Action<MongoDBRetrieverOptions> configure) =>
+        AddRetriever(name, configure, named: true);
 
     /// <summary>Adds a <see cref="MongoDBCheckpointStore"/>.</summary>
     public MongoDBAgentFrameworkBuilder AddCheckpointStore(Action<MongoDBCheckpointStoreOptions> configure) =>
@@ -156,9 +156,9 @@ public sealed class MongoDBAgentFrameworkBuilder
         return this;
     }
 
-    private MongoDBAgentFrameworkBuilder AddRAG(
-        string? name, Action<MongoDBRAGProviderOptions> configure, bool named) =>
-        Add(name, configure, named, (services, options, loggers) => new MongoDBRAGProvider(
+    private MongoDBAgentFrameworkBuilder AddRetriever(
+        string? name, Action<MongoDBRetrieverOptions> configure, bool named) =>
+        Add(name, configure, named, (services, options, loggers) => new MongoDBRetriever(
             _database(services),
             services.GetService<IEmbeddingGenerator<string, Embedding<float>>>(),
             options,

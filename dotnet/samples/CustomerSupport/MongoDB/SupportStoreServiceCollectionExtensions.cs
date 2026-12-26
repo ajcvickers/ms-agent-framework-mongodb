@@ -13,7 +13,7 @@ public static class SupportStoreServiceCollectionExtensions
     public static IServiceCollection AddMongoSupportStore(this IServiceCollection services, MongoSupportStoreOptions options)
     {
         services.AddMongoDBAgentFramework(options.DatabaseName)
-            .AddRAG(rag =>
+            .AddRetriever(rag =>
             {
                 rag.CollectionName = "help_articles";
                 rag.VectorDimensions = options.EmbeddingDimensions;

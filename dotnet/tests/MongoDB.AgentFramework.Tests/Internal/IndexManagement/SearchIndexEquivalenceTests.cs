@@ -16,7 +16,7 @@ public sealed class SearchIndexEquivalenceTests
         var definition = new MongoDBSearchIndexDefinition(
             "facade_search",
             ["content"],
-            MongoDBRAGFilter.Equal("metadata.tenant_id", "acme"));
+            MongoDBSearchFilter.Equal("metadata.tenant_id", "acme"));
 
         BsonDocument built = SearchIndexEquivalence.BuildDefinition(definition);
 
@@ -38,7 +38,7 @@ public sealed class SearchIndexEquivalenceTests
         var definition = new MongoDBSearchIndexDefinition(
             "facade_search",
             ["title"],
-            MongoDBRAGFilter.Equal("title", "acme"));
+            MongoDBSearchFilter.Equal("title", "acme"));
 
         BsonDocument built = SearchIndexEquivalence.BuildDefinition(definition);
 
@@ -58,7 +58,7 @@ public sealed class SearchIndexEquivalenceTests
         var definition = new MongoDBSearchIndexDefinition(
             "facade_search",
             ["content"],
-            MongoDBRAGFilter.In("mixed_id", ["acme", 42]));
+            MongoDBSearchFilter.In("mixed_id", ["acme", 42]));
 
         BsonDocument built = SearchIndexEquivalence.BuildDefinition(definition);
 
@@ -73,9 +73,9 @@ public sealed class SearchIndexEquivalenceTests
     [Fact]
     public void BuildDefinition_roundtrips_a_nested_path_combined_with_a_range_filter_on_a_sibling_field()
     {
-        MongoDBRAGFilter filter = MongoDBRAGFilter.And(
-            MongoDBRAGFilter.Equal("metadata.tenant_id", "acme"),
-            MongoDBRAGFilter.Range("metadata.published_at", minimum: DateTimeOffset.UnixEpoch, maximum: null));
+        MongoDBSearchFilter filter = MongoDBSearchFilter.And(
+            MongoDBSearchFilter.Equal("metadata.tenant_id", "acme"),
+            MongoDBSearchFilter.Range("metadata.published_at", minimum: DateTimeOffset.UnixEpoch, maximum: null));
         var definition = new MongoDBSearchIndexDefinition("facade_search", ["content"], filter);
 
         BsonDocument built = SearchIndexEquivalence.BuildDefinition(definition);

@@ -13,7 +13,7 @@ record rationale without weakening those requirements.
 
 ## Public seams and control flow
 
-`MongoDBRAGProvider` in
+`MongoDBRetriever` in
 `python/src/agent_framework_mongodb/rag/provider.py` owns deterministic direct
 search. Construction validates immutable mappings, bounds, mode options, and
 ownership but performs no I/O. `search()` rejects empty queries, resolves
@@ -21,7 +21,7 @@ per-call options without replacing the application filter, completely translates
 the effective filter, validates all effective filter paths against the named
 index before embedding, requests exactly one query embedding,
 validates count/dimensions/finite values, runs an aggregation, and maps
-`MongoDBRAGResult`.
+`MongoDBSearchResult`.
 
 ANN emits `numCandidates`; ENN emits `exact: true`. The two options never coexist.
 `$vectorSearch` is first, and the complete typed filter is nested in its
@@ -31,7 +31,7 @@ Configured nested text, source title/URL, and metadata paths are resolved withou
 dynamic code. Missing ID/text/score raises `MongoDBMappingError`; optional source
 and metadata fields remain absent.
 
-`MongoDBRAGContextProvider(ContextProvider)` delegates to the same direct search.
+`MongoDBRetrieverContextProvider(ContextProvider)` delegates to the same direct search.
 `before_run` constructs a query from the bounded recent user/assistant input,
 adds an instruction that retrieved text is attributed data rather than trusted
 instructions, and injects system messages with framework citation annotations
@@ -40,7 +40,7 @@ another conversation session. `after_run` is intentionally a no-op.
 
 ## Parent hydration
 
-When `MongoDBRAGParentOptions` is present, child results provide a bounded,
+When `MongoDBRetrieverParentOptions` is present, child results provide a bounded,
 de-duplicated parent-ID set. A second read-only aggregation against the
 allowlisted same-database collection reads all those IDs and reapplies the
 complete provider-owned mandatory authorization filter. Per-call relevance

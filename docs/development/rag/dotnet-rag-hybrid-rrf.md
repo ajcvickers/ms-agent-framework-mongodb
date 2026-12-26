@@ -12,7 +12,7 @@ introduced in [slice 8](dotnet-rag-vector-search.md) and [slice 10](dotnet-rag-f
 slices' result mapping, cancellation, timeout, and citation formatting entirely unchanged.
 
 This slice adds live `MongoDBSearchMode.HybridRrf` retrieval through the existing
-`MongoDBRAGProvider.SearchAsync` seam, using MongoDB's native `$rankFusion` aggregation stage (rag.md 196-260).
+`MongoDBRetriever.SearchAsync` seam, using MongoDB's native `$rankFusion` aggregation stage (rag.md 196-260).
 Search/Vector Search index **provisioning** remains out of scope (implementation-map slice 13).
 
 ## Hybrid rank-fusion pipeline
@@ -61,7 +61,7 @@ FullText pipelines' established rule — the mandatory filter is placed **inside
 `filter`, `$search.compound.filter`), never applied after fusion; `$rankFusion` itself performs de-duplication
 across the two same-collection candidate sets, so no separate application-side de-dup step exists or is needed.
 There is intentionally no `$project` stage, matching the vector/FullText pipelines, so the complete original
-document survives to `MongoDBRAGProvider.MapResult` unmodified.
+document survives to `MongoDBRetriever.MapResult` unmodified.
 
 `RAGPipelineBuilder` was refactored (no behavior change to the existing vector/FullText builders) to extract shared
 private `BuildVectorSearchStage`/`BuildFullTextSearchStage`/`ScoreAliasStage`/`TextPath` helpers, reused by all three
@@ -79,17 +79,17 @@ rather than indexing the key directly, to match this.
 `$rankFusion`'s fused rank score is captured through the same `{ $meta: "score" }` mechanism the vector
 (`vectorSearchScore`) and FullText (`searchScore`) pipelines already use for their native scores — just with
 `"score"` as the meta keyword — via the shared `ScoreAliasStage` helper, aliased to the same reserved
-`Internal.FieldPath.ReservedScoreAlias` (`_ragScore`) `MapResult` already reads and strips. `MongoDBRAGResult` gained
+`Internal.FieldPath.ReservedScoreAlias` (`_ragScore`) `MapResult` already reads and strips. `MongoDBSearchResult` gained
 a new `ScoreDetails` property (nullable `BsonDocument`, immutable — deep-cloned on construction and on every getter
 read, matching `RawDocument`'s existing immutability pattern) exposing `$rankFusion`'s optional raw `scoreDetails`
 diagnostic metadata (rag.md: "its internal shape is not a compatibility guarantee") when
-`MongoDBRAGProviderOptions.IncludeScoreDetails` is `true`. `MapResult` extracts and strips a second reserved alias,
+`MongoDBRetrieverOptions.IncludeScoreDetails` is `true`. `MapResult` extracts and strips a second reserved alias,
 `Internal.FieldPath.ReservedScoreDetailsAlias` (`_ragScoreDetails`), the same way it already handles `_ragScore`, so
 neither ever leaks into `RawDocument`.
 
 ## Mode-specific options
 
-`MongoDBRAGProviderOptions` (already present before this slice, see prior hardening) exposes Hybrid-only options,
+`MongoDBRetrieverOptions` (already present before this slice, see prior hardening) exposes Hybrid-only options,
 all validated as unused outside `HybridRrf`:
 
 - `VectorCandidateLimit`/`TextCandidateLimit` (`int?`, bounded by `MaxNumCandidates`) — override the default
@@ -163,7 +163,7 @@ CancellationToken)` seam, mirroring `ValidateSearchIndexAsync`'s
   the pre-flight `buildInfo` check reports `8.0+` but `$rankFusion` is still disabled/unavailable; it does not
   replace the mandatory pre-aggregation validation above.
 
-Tests live in `MongoDBRAGHybridCapabilityValidationTests`, running against real Atlas Local indexes, with `FaultInjector`
+Tests live in `MongoDBRetrieverHybridCapabilityValidationTests`, running against real Atlas Local indexes, with `FaultInjector`
 replacing the `buildInfo` reply of `Database.RunCommandAsync` where the test needs an old or unparsable server version
 (the Atlas Local image's own version is real), and reusing `FakeTimeProvider`. They cover: server version below 8, exactly 8, an
 unparsable version string, a `buildInfo` command failure wrapped as `MongoDBCapabilityException`, cancellation propagation,
@@ -173,10 +173,10 @@ success with both valid indexes, mode gating (no network calls for a non-`Hybrid
 behavior (TTL reuse, `refresh: true` bypass, TTL expiry, and no stale-serving across a `requireReady` escalation),
 mandatory-filter field validation against both indexes (missing/wrong-type Vector Search filter field, unmapped/
 incompatible Search field, nested AND/OR coverage, and the no-cache-on-unverified-dynamic-mapping behavior).
-`MongoDBRAGHybridSearchFaultTests` additionally covers `SearchAsync` invoking validation before aggregating (and never
+`MongoDBRetrieverHybridSearchFaultTests` additionally covers `SearchAsync` invoking validation before aggregating (and never
 aggregating when it fails), reusing the cache across calls, and wrapping a recognized `$rankFusion`-unsupported
 command error as `MongoDBCapabilityException` while an unrelated command error still becomes
-`MongoDBRetrievalException`; `MongoDBRAGHybridSearchTests` covers the stage shape the real server receives.
+`MongoDBRetrievalException`; `MongoDBRetrieverHybridSearchTests` covers the stage shape the real server receives.
 
 ### Value-category-aware Search filter compatibility (review fix)
 
@@ -190,19 +190,19 @@ time.
 - The internal `FilterFieldReference` (`Internal/RAGFilterFieldReferences.cs`) now carries a `FilterValueCategory`
   `[Flags]` bitmask alongside its field path and `FilterOperatorCategory`, computed from the filter's actual BSON
   value(s) via `BsonValueCategories.Of`: `String`, `Boolean`, `Number`, `Date`, `ObjectId`, and a defensive `Uuid`
-  category (not reachable through any public `MongoDBRAGFilter` factory today, since
+  category (not reachable through any public `MongoDBSearchFilter` factory today, since
   `Internal/RAGFilterValues.ToBsonValue` does not accept `Guid`; retained so the category set is complete and
   forward-compatible without another breaking enum change). A bitmask (not a list) was chosen specifically so the
   record struct's default structural equality keeps working correctly for `RAGFilterFieldReferences.Enumerate`'s
   `.Distinct()` call. `Equality` filters get a single category; `Membership` filters OR together every value's
   category (so a mixed-type `in` list is flagged as referencing more than one category); `Range` filters take
   whichever bound is present, relying on a new eager check described below.
-- `MongoDBRAGFilter.RangeFilter`'s internal constructor now throws `MongoDBConfigurationException` if both
+- `MongoDBSearchFilter.RangeFilter`'s internal constructor now throws `MongoDBConfigurationException` if both
   `Minimum` and `Maximum` are present but have different value categories (for example a numeric minimum with a
   date maximum). Neither public `Range` overload can construct this today (each always produces same-category
   bounds), so this is a defensive invariant consistent with the class's documented "eagerly validated, always fully
   translatable" guarantee, reachable in tests only through the internal constructor directly.
-- `ValidateSearchFilterFields`/`IsFilterValueCategoryCompatible` (`RAG/MongoDBRAGProvider.cs`) now check
+- `ValidateSearchFilterFields`/`IsFilterValueCategoryCompatible` (`RAG/MongoDBRetriever.cs`) now check
   compatibility **per individual value-category flag**, requiring every flag present in a reference's
   `ValueCategories` to be satisfied by *at least one* mapping definition in the field's (possibly multi-type-array)
   mapping list — not necessarily the same definition for every flag. This directly supports "a mapping array may
@@ -211,7 +211,7 @@ time.
   `Uuid → uuid`; `Range` — `Number → number|numberFacet`, `Date → date|dateFacet` (`Range` can only ever produce a
   `Number` or `Date` category, so any other case is structurally unreachable but still defensively rejected rather
   than silently accepted).
-- New tests (`MongoDBRAGFilterTests`, `RAGFilterFieldReferencesTests`, `MongoDBRAGHybridCapabilityValidationTests`)
+- New tests (`MongoDBSearchFilterTests`, `RAGFilterFieldReferencesTests`, `MongoDBRetrieverHybridCapabilityValidationTests`)
   cover: the mismatched-Range-bound-category rejection; heterogeneous membership category unions and nested-filter
   category propagation; a string value rejected against a `string`-mapped field and accepted against a
   `token`-mapped field; a numeric value rejected against a `token`-only mapping; a mixed string/numeric membership
@@ -238,12 +238,12 @@ being reused.
 
 ## Vector candidate relationship validation
 
-`MongoDBRAGProviderOptions.Validate()` now additionally rejects `HybridRrf` options whose effective `NumCandidates`
+`MongoDBRetrieverOptions.Validate()` now additionally rejects `HybridRrf` options whose effective `NumCandidates`
 (the configured value; when unset it is derived from `VectorCandidateLimit` and always large enough) is less than the effective
 `VectorCandidateLimit` (the configured value, or its own default when unset): `$vectorSearch`'s ANN candidate pool
 must be at least as large as the number of vector candidates fed into `$rankFusion`, or the rank fusion input would
-be silently truncated. The defaults are in `MongoDBRAGProviderOptions.DefaultHybridLimit` and `Internal/AnnCandidates.cs`,
-so the provider's pipeline builders and this validation share one definition. Covered by new `MongoDBRAGProviderOptionsTests` cases across explicit/
+be silently truncated. The defaults are in `MongoDBRetrieverOptions.DefaultHybridLimit` and `Internal/AnnCandidates.cs`,
+so the provider's pipeline builders and this validation share one definition. Covered by new `MongoDBRetrieverOptionsTests` cases across explicit/
 default/mixed-null combinations.
 
 ## Agents
@@ -259,7 +259,7 @@ translation, and the read-only guarantee. Result mapping (`MapId`, `MapScore`, `
 metadata/source resolution) is identical across all four modes, since every pipeline routes through the same
 `MapResult`.
 
-`MongoDBRAGProviderOptions.DiagnoseEmptySearch` also covers `HybridRrf` (it inspects the vector index, then
+`MongoDBRetrieverOptions.DiagnoseEmptySearch` also covers `HybridRrf` (it inspects the vector index, then
 the search index; see [the vector-search page](dotnet-rag-vector-search.md)). The capability pre-check already throws for
 a missing or not-ready index, so the diagnosis only adds a warning for a regression inside the pre-check's cache window.
 
@@ -269,20 +269,20 @@ Tests live under `dotnet/tests/MongoDB.AgentFramework.Tests/RAG/` and were writt
 
 - `RAGPipelineBuilderTests` — `BuildHybridRankFusionPipeline` stage shape (`$rankFusion`/`$limit`/`$set`), both
   input branches' independent filter placement, candidate limits, weights, and the `scoreDetails` opt-in/omission.
-- `MongoDBRAGResultTests` — the new `ScoreDetails` property's default (`null`), content preservation, and
+- `MongoDBSearchResultTests` — the new `ScoreDetails` property's default (`null`), content preservation, and
   immutability against both source and getter-snapshot mutation.
-- `MongoDBRAGHybridSearchTests` — rank-fusion stage/dual-filter structure, weights/candidate limits, fused score
+- `MongoDBRetrieverHybridSearchTests` — rank-fusion stage/dual-filter structure, weights/candidate limits, fused score
   and complete raw-document preservation, `scoreDetails` opt-in, and the absence of a `$project` stage. The
   `UnsupportedModesAreRejectedBeforeAnyEmbeddingOrNetworkCall` theory was removed: `HybridRrf` was its last
   remaining case, and no unsupported mode remains once this slice lands.
 - (The agent adapter's tests are listed in [slice 8](dotnet-rag-vector-search.md).)
-- `MongoDBRAGContractTests` — a new
+- `MongoDBRetrieverContractTests` — a new
   `MandatoryFilterIsCompletelyAndIndependentlyTranslatedIntoBothHybridInputBranches` test asserting a multi-branch
   AND/OR/IN/range `MandatoryFilter` translates completely and independently into both `$vectorSearch.filter` and
   `$search.compound.filter` within the same Hybrid pipeline.
-- `MongoDBRAGHybridCapabilityValidationTests` — see
+- `MongoDBRetrieverHybridCapabilityValidationTests` — see
   [Hybrid capability validation](#hybrid-capability-validation) above for full coverage.
-- `MongoDBRAGIntegrationTests` — a new credential-gated `integration-rag-hybrid` test,
+- `MongoDBRetrieverIntegrationTests` — a new credential-gated `integration-rag-hybrid` test,
   `HybridRrfSearchIsolatesTenantsOnPreProvisionedIndexes`. It targets the same fixed, operator-provisioned Vector
   Search and Search indexes the existing Vector/FullText integration tests use (`MONGODB_RAG_VECTOR_INDEX`/
   `MONGODB_RAG_SEARCH_INDEX`, defaulting to `agent_framework_rag_vector`/`agent_framework_rag_search`), rather than

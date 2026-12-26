@@ -8,7 +8,7 @@ These projects complement the existing quickstarts under `dotnet/samples`. Each 
 | `OnDemandRetrievalTool` | query-text-only AI tool over application-owned retrieval policy | none | none |
 | `WorkflowRetrieval` | deterministic direct retrieval inside an Agent Framework workflow step | none | none |
 | `MemoryAndRAG` | one agent combining conversational Memory and authoritative RAG | scoped Memory writes only | clears only the configured Memory session and its `-earlier` seed session unless `--keep` |
-| `StructuredMetadataRetrieval` | typed structured-output plan translated to `MongoDBRAGFilter` | none | none |
+| `StructuredMetadataRetrieval` | typed structured-output plan translated to `MongoDBSearchFilter` | none | none |
 | `MongoDBDocumentLoader` | bounded MongoDB source paging into an ingestion-neutral document | none | none |
 | `IncrementalIngestionQuickstart` | incremental chunk ingestion | scoped chunk writes | deletes sample chunks unless `--keep-data`; always drops its temporary index |
 | `ParentDocumentRAGQuickstart` | parent-document retrieval | scoped parent and child writes | deletes sample chunks unless `--keep-data`; always drops its temporary index |
@@ -96,7 +96,7 @@ Expected output reports separate Memory and RAG context in one agent response. T
 
 ## Structured metadata retrieval
 
-Set `MONGODB_URI`, `MONGODB_DATABASE`, `MONGODB_RAG_COLLECTION`, `MONGODB_RAG_SEARCH_INDEX`, and `MONGODB_RAG_TENANT`. The sample deserializes a closed structured plan (`query`, `category`, `visibility`) and translates it to `MongoDBRAGFilter.Equal` plus `MongoDBRAGFilter.In`; it never accepts raw BSON, operators, field paths, or pipelines from structured output. The Search index must map `text`, `tenant_id`, `metadata.category`, and `visibility`.
+Set `MONGODB_URI`, `MONGODB_DATABASE`, `MONGODB_RAG_COLLECTION`, `MONGODB_RAG_SEARCH_INDEX`, and `MONGODB_RAG_TENANT`. The sample deserializes a closed structured plan (`query`, `category`, `visibility`) and translates it to `MongoDBSearchFilter.Equal` plus `MongoDBSearchFilter.In`; it never accepts raw BSON, operators, field paths, or pipelines from structured output. The Search index must map `text`, `tenant_id`, `metadata.category`, and `visibility`.
 
 ```powershell
 dotnet run --project samples\StructuredMetadataRetrieval\StructuredMetadataRetrieval.csproj -- --validate-only

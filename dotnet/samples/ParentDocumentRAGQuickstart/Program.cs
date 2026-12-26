@@ -8,7 +8,7 @@ using MongoDB.Driver;
 // retrieval" section and docs/spec/samples.md): only small embedded child chunks are ever searched by Vector
 // Search, and after retrieval a second, bounded, de-duplicated, tenant-scoped lookup hydrates each matched chunk's
 // full parent document with source attribution. There is no unrestricted pipeline callback anywhere in this flow.
-// Provisioning/querying reuse the existing public MongoDBRAGProvider; none of this sample's
+// Provisioning/querying reuse the existing public MongoDBRetriever; none of this sample's
 // ingestion or retrieval code is part of MongoDB.AgentFramework's public runtime API.
 string uri = Environment.GetEnvironmentVariable("MONGODB_URI")
     ?? throw new InvalidOperationException("Set MONGODB_URI.");
@@ -37,7 +37,7 @@ IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator = new SampleEmb
 
 // The provider's options say what the index has to be. Creating it is an explicit step: neither ingestion nor search
 // ever creates an index as a side effect.
-var searchOptions = new MongoDBRAGProviderOptions
+var searchOptions = new MongoDBRetrieverOptions
 {
     CollectionName = collectionName,
     VectorDimensions = 3,
@@ -47,11 +47,11 @@ var searchOptions = new MongoDBRAGProviderOptions
     MetadataFieldNames = [ChunkRecord.ParentIdFieldName],
     // The mandatory filter is the sole authorization boundary here: it constrains Vector Search to this
     // tenant's child records only, applied inside $vectorSearch itself, not as an application-side post-filter.
-    MandatoryFilter = MongoDBRAGFilter.And(
-        MongoDBRAGFilter.Equal(ChunkRecord.TenantIdFieldName, TenantId),
-        MongoDBRAGFilter.Equal(ChunkRecord.RecordTypeFieldName, ChunkRecord.ChildRecordType)),
+    MandatoryFilter = MongoDBSearchFilter.And(
+        MongoDBSearchFilter.Equal(ChunkRecord.TenantIdFieldName, TenantId),
+        MongoDBSearchFilter.Equal(ChunkRecord.RecordTypeFieldName, ChunkRecord.ChildRecordType)),
 };
-var ragProvider = new MongoDBRAGProvider(
+var ragProvider = new MongoDBRetriever(
     client.GetDatabase(databaseName),
     embeddingGenerator,
     searchOptions);
@@ -100,7 +100,7 @@ await SampleCleanupOrchestration.RunAsync(
 
         await provisioner.ProvisionAsync();
 
-        var childSearcher = new MongoDBRAGChildChunkSearcher(ragProvider);
+        var childSearcher = new MongoDBRetrieverChildChunkSearcher(ragProvider);
         var parentLookup = new MongoParentLookup(collection);
         var retriever = new ParentDocumentRetriever(childSearcher, parentLookup, TenantId, maxParents: 5);
 

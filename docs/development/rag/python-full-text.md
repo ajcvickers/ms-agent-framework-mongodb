@@ -13,7 +13,7 @@ record the rationale.
 
 ## Public seams and pipeline
 
-`MongoDBRAGProvider.search()` and `MongoDBRAGContextProvider.search()` are the
+`MongoDBRetriever.search()` and `MongoDBRetrieverContextProvider.search()` are the
 direct-search seams. Select `MongoDBSearchMode.FULL_TEXT`, configure
 `search_index_name`, one or more `text_fields`, and the index
 `search_analyzer`. That option accepts only MongoDB's documented built-in
@@ -100,7 +100,7 @@ No query, field path, index name, operator, or pipeline is model-controlled.
 The runtime path calls only index inspection and `aggregate`; it never writes
 documents or provisions indexes.
 
-`MongoDBRAGResult` maps configured nested ID, text, source name/URL, and
+`MongoDBSearchResult` maps configured nested ID, text, source name/URL, and
 metadata paths while retaining the original document. `_ragScore` is exposed
 unchanged as MongoDB `searchScore`; it is not normalized or described as a
 probability. `to_citation()` preserves source attribution for Agent Framework.
@@ -139,7 +139,7 @@ index inspection, read/aggregate, and Search query privileges.
 
 ## Parent hydration, resilience, and ownership
 
-Optional `MongoDBRAGParentOptions` uses ranked child IDs to perform one bounded
+Optional `MongoDBRetrieverParentOptions` uses ranked child IDs to perform one bounded
 same-database parent aggregation. That `$match` combines the parent IDs with a
 complete classic-MongoDB translation of the provider authorization filter.
 Per-call relevance filters remain child constraints. Parent ordering, fan-out,
@@ -156,7 +156,7 @@ predicate.
 Direct search, capability/index validation, mapping, and ensure failures
 propagate with stable integration errors and the PyMongo failure as cause.
 Only transient retrieval/deadline errors fail open in
-`MongoDBRAGContextProvider.before_run`; cancellation, authorization,
+`MongoDBRetrieverContextProvider.before_run`; cancellation, authorization,
 configuration, filter, capability, index, and mapping failures propagate.
 Warnings contain only low-cardinality operation fields. Queries, filters,
 documents, source data, credentials, and driver messages are not logged.

@@ -12,7 +12,7 @@ ADRs remain proposed and do not override the specification.
 
 `IMongoDBIndexSetup` (`dotnet/src/MongoDB.AgentFramework/IndexManagement/`) is implemented by
 `MongoDBChatHistoryProvider`, `MongoDBMemoryProvider`, `MongoDBAgentSessionStore`, `MongoDBCheckpointStore` and
-`MongoDBRAGProvider`. `MongoDBIndexSetup` calls several at once. What the indexes have to be follows from the options.
+`MongoDBRetriever`. `MongoDBIndexSetup` calls several at once. What the indexes have to be follows from the options.
 
 | Operation | Mutates? | Notes |
 | --- | --- | --- |
@@ -22,7 +22,7 @@ ADRs remain proposed and do not override the specification.
 History, Memory, Sessions and Checkpoints also look once, at first use, for their ordinary indexes by name, and throw
 `MongoDBIndexMissingException` naming `EnsureIndexesAsync`. A missing search index only warns (`DiagnoseEmptySearch`).
 
-`MongoDBMemoryIndexManager`, `MongoDBRAGIndexManager` and the definition and status types are internal since 2026-12-26.
+`MongoDBMemoryIndexManager`, `MongoDBRetrieverIndexManager` and the definition and status types are internal since 2026-12-26.
 Only tests use them.
 
 ## Shared internal mechanics (no duplication)
@@ -176,8 +176,8 @@ verified against the target deployment before package publication; this has not 
 
 Public-seam tests are under
 `dotnet/tests/MongoDB.AgentFramework.Tests/Memory/` and
-`dotnet/tests/MongoDB.AgentFramework.Tests/RAG/` (`MongoDBRAGIndexManagerRealServerTests.cs`,
-`MongoDBRAGIndexManagerFaultTests.cs` and `MongoDBRAGIndexManagerLifecycleTests.cs`).
+`dotnet/tests/MongoDB.AgentFramework.Tests/RAG/` (`MongoDBRetrieverIndexManagerRealServerTests.cs`,
+`MongoDBRetrieverIndexManagerFaultTests.cs` and `MongoDBRetrieverIndexManagerLifecycleTests.cs`).
 The Memory index-manager tests (updated 2026-12-14) run against Atlas Local with
 no server double: `MongoDBMemoryIndexManagerRealServerTests.cs` and
 `MongoDBMemoryIndexAndReadinessRealServerTests.cs` use the real server, and
@@ -219,12 +219,12 @@ loop directly: transient retry/backoff, non-transient fail-fast, the stable
 last-transient-exception preserved as timeout context, caller-cancellation-
 vs-timeout distinction, and a per-attempt deadline bounding a hung attempt
 that never itself observes cancellation. `ConstructorTests.cs` covers the
-constructors, and `RAG/MongoDBRAGIndexManagerLifecycleTests.cs` what the RAG
+constructors, and `RAG/MongoDBRetrieverIndexManagerLifecycleTests.cs` what the RAG
 facade refuses when a definition is missing.
 
 The provisioner-then-runtime integration tests
 (`Memory/MongoDBMemoryIndexManagerIntegrationTests.cs`,
-`RAG/MongoDBRAGIndexManagerIntegrationTests.cs`) exercise the full
+`RAG/MongoDBRetrieverIndexManagerIntegrationTests.cs`) exercise the full
 provisioner-then-runtime sequence (`EnsureIndexAsync`/`EnsureHybridAsync` with
 `waitUntilReady: true`, then `ValidateIndexAsync`/`ValidateHybridAsync`,
 `ListIndexesAsync`, idempotent re-`Ensure`, and `Drop*`) with a uniquely named

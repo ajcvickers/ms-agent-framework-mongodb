@@ -25,8 +25,8 @@ public sealed class InMemoryHistoryInteropTests : RAGRealServerTestBase
     {
         await SeedAsync(Chunk("chunk-1", RetrievedText, QueryEmbedding, "tenant-a"));
         await ProvisionAsync(vector: true, search: false);
-        MongoDBRAGProvider ragProvider = CreateProvider(
-            new MongoDBRAGProviderOptions { SearchMode = MongoDBSearchMode.VectorAnn });
+        MongoDBRetriever ragProvider = CreateProvider(
+            new MongoDBRetrieverOptions { SearchMode = MongoDBSearchMode.VectorAnn });
 
         // Atlas Search indexes the seeded chunk asynchronously: wait until a search returns it, so both runs do.
         await RAGSearchHelpers.SearchUntilCountAsync(ragProvider, "blue widgets", 1, TimeSpan.FromSeconds(30));

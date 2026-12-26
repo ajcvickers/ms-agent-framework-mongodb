@@ -54,7 +54,7 @@ public sealed class MongoSupportStore : ISupportStore
     private readonly IMongoCollection<BsonDocument> _articles;
     private readonly IMongoCollection<BsonDocument> _memories;
     private readonly IMongoCollection<BsonDocument> _settings;
-    private readonly MongoDBRAGProvider _help;
+    private readonly MongoDBRetriever _help;
     private readonly MongoDBCheckpointStore _checkpoints;
     private readonly MongoDBChatHistoryProvider _history;
     private readonly MongoDBMemoryProvider _memory;
@@ -89,7 +89,7 @@ public sealed class MongoSupportStore : ISupportStore
         IMongoClient client,
         IEmbeddingGenerator<string, Embedding<float>> embeddings,
         MongoSupportStoreOptions options,
-        MongoDBRAGProvider help,
+        MongoDBRetriever help,
         MongoDBCheckpointStore checkpoints,
         MongoDBChatHistoryProvider history,
         MongoDBMemoryProvider memory,

@@ -24,7 +24,7 @@ the `agent-framework-mongodb` wheel. Its public sample seams are:
 
 The runnable `python/samples/incremental_ingestion.py` waits up to ten minutes for
 the existing Vector Search index through the public read-only
-`MongoDBRAGProvider` before ingestion. It never calls an index creation/update API.
+`MongoDBRetriever` before ingestion. It never calls an index creation/update API.
 
 ```text
 sample source -> bounded loader -> neutral documents -> hash lookup

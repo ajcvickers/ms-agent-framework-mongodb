@@ -8,10 +8,10 @@ namespace MongoDB.AgentFramework.Samples.Ingestion.Tests;
 /// <summary>
 /// An end-to-end smoke test for the parent-document RAG pattern against a live MongoDB deployment: ingests a
 /// parent+child document with <see cref="ParentDocumentIngestionPipeline"/>, searches child chunks through
-/// <see cref="MongoDBRAGChildChunkSearcher"/> wrapping a real <see cref="MongoDBRAGProvider"/>, and hydrates the
+/// <see cref="MongoDBRetrieverChildChunkSearcher"/> wrapping a real <see cref="MongoDBRetriever"/>, and hydrates the
 /// bounded, de-duplicated, tenant-scoped parent through <see cref="MongoParentLookup"/> and
 /// <see cref="ParentDocumentRetriever"/>. Index provisioning uses the existing public
-/// <see cref="MongoDBRAGProvider"/> via <see cref="GeneratedIndexProvisioner"/> (ownership recorded before the
+/// <see cref="MongoDBRetriever"/> via <see cref="GeneratedIndexProvisioner"/> (ownership recorded before the
 /// create attempt) and cleanup runs through <see cref="SampleCleanupOrchestration"/> (exception-safe from before
 /// provisioning, every cleanup step always attempted). The test runs in its own database, dropped afterwards.
 /// </summary>
@@ -64,7 +64,7 @@ public sealed class ParentDocumentSmokeIntegrationTests : IAsyncLifetime
             new BatchEmbedder(new FixedVectorEmbeddingGenerator(), dimensions: 3),
             new ChunkingOptions { WindowSize = 60, OverlapSize = 10 });
 
-        var searchOptions = new MongoDBRAGProviderOptions
+        var searchOptions = new MongoDBRetrieverOptions
         {
             CollectionName = collectionName,
             VectorDimensions = 3,
@@ -72,11 +72,11 @@ public sealed class ParentDocumentSmokeIntegrationTests : IAsyncLifetime
             VectorIndexName = vectorIndexName,
             MaxResults = 5,
             MetadataFieldNames = [ChunkRecord.ParentIdFieldName],
-            MandatoryFilter = MongoDBRAGFilter.And(
-                MongoDBRAGFilter.Equal(ChunkRecord.TenantIdFieldName, tenantId),
-                MongoDBRAGFilter.Equal(ChunkRecord.RecordTypeFieldName, ChunkRecord.ChildRecordType)),
+            MandatoryFilter = MongoDBSearchFilter.And(
+                MongoDBSearchFilter.Equal(ChunkRecord.TenantIdFieldName, tenantId),
+                MongoDBSearchFilter.Equal(ChunkRecord.RecordTypeFieldName, ChunkRecord.ChildRecordType)),
         };
-        var ragProvider = new MongoDBRAGProvider(
+        var ragProvider = new MongoDBRetriever(
             _client.GetDatabase(databaseName),
             new FixedVectorEmbeddingGenerator(),
             searchOptions);
@@ -108,7 +108,7 @@ public sealed class ParentDocumentSmokeIntegrationTests : IAsyncLifetime
                 await pipeline.IngestAsync(document);
                 await provisioner.ProvisionAsync();
 
-                var childSearcher = new MongoDBRAGChildChunkSearcher(ragProvider);
+                var childSearcher = new MongoDBRetrieverChildChunkSearcher(ragProvider);
                 var parentLookup = new MongoParentLookup(collection);
                 var retriever = new ParentDocumentRetriever(childSearcher, parentLookup, tenantId);
 

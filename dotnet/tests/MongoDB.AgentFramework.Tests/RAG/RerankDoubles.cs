@@ -7,7 +7,7 @@ using System.Reflection;
 namespace MongoDB.AgentFramework.Tests.RAG;
 
 // The only RAG server double: Atlas Local rejects $rerank (R-050). It serves the rerank tests and the score-mapping tests
-// that need a pipeline-produced score the server cannot be made to return (MongoDBRAGScoreMappingTests), whose mapping
+// that need a pipeline-produced score the server cannot be made to return (MongoDBRetrieverScoreMappingTests), whose mapping
 // code is private; that wider use is approved (L-071). Storable document shapes are tested on the real server instead.
 public sealed class RerankServerState
 {
@@ -29,7 +29,7 @@ public sealed class RerankServerState
 }
 
 // The only RAG server double: Atlas Local rejects $rerank (R-050). It serves the rerank tests and the score-mapping tests
-// that need a pipeline-produced score the server cannot be made to return (MongoDBRAGScoreMappingTests), whose mapping
+// that need a pipeline-produced score the server cannot be made to return (MongoDBRetrieverScoreMappingTests), whose mapping
 // code is private; that wider use is approved (L-071). Storable document shapes are tested on the real server instead.
 public class RerankCollectionProxy : DispatchProxy
 {
@@ -82,7 +82,7 @@ public class RerankCollectionProxy : DispatchProxy
 }
 
 // The only RAG server double: Atlas Local rejects $rerank (R-050). It serves the rerank tests and the score-mapping tests
-// that need a pipeline-produced score the server cannot be made to return (MongoDBRAGScoreMappingTests), whose mapping
+// that need a pipeline-produced score the server cannot be made to return (MongoDBRetrieverScoreMappingTests), whose mapping
 // code is private; that wider use is approved (L-071). Storable document shapes are tested on the real server instead.
 public class RerankDatabaseProxy : DispatchProxy
 {

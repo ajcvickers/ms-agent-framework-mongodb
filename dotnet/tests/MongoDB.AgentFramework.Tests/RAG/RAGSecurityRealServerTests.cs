@@ -38,8 +38,8 @@ public sealed class RAGSecurityRealServerTests : RAGRealServerTestBase
         })
         {
             var injector = FaultInjector.Over(Collection);
-            var options = new MongoDBRAGProviderOptions { SearchMode = mode };
-            MongoDBRAGProvider provider = mode == MongoDBSearchMode.FullText
+            var options = new MongoDBRetrieverOptions { SearchMode = mode };
+            MongoDBRetriever provider = mode == MongoDBSearchMode.FullText
                 ? CreateFullTextProvider(options, injector.Collection)
                 : CreateProvider(options, collection: injector.Collection);
 

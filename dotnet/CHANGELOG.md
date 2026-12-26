@@ -48,7 +48,7 @@ establish a public API compatibility baseline in the SemVer sense -- see
 - `MongoDBMemoryProviderOptions.MinScore` leaves memories that are not close enough out of an agent's context, and each
   recalled entry carries its score as `_memory_score`.
 - `MongoDBMemoryScope.AnyUser`, `AnyAgent` and `AnyTenant` (see Changed).
-- `MongoDBRAGProviderOptions.DiagnoseEmptySearch` (default on) does the same for RAG: a search that returns nothing
+- `MongoDBRetrieverOptions.DiagnoseEmptySearch` (default on) does the same for RAG: a search that returns nothing
   inspects the index or indexes its mode queries (vector, search, or both for hybrid) and logs a warning for one that is
   missing, not yet queryable or failed; it adds one `listSearchIndexes` call per inspected index to such searches.
 - `MongoDBChatHistoryProvider` (`ChatHistoryProvider`) for lossless, ordered
@@ -58,8 +58,8 @@ establish a public API compatibility baseline in the SemVer sense -- see
   is cleared in batches, so a clear that fails part way is finished by running it again.
   A driver `TimeoutException` (no server could be selected) from History surfaces as
   `MongoDBPersistenceException` or `MongoDBRetrievalException`.
-- `MongoDBRAGProvider` (VectorAnn/ENN, FullText, HybridRrf), typed
-  `MongoDBRAGFilter`, for read-only authoritative knowledge retrieval.
+- `MongoDBRetriever` (VectorAnn/ENN, FullText, HybridRrf), typed
+  `MongoDBSearchFilter`, for read-only authoritative knowledge retrieval.
 - `MongoDBAgentSessionStore` lists a user's most recently saved sessions first.
 - `MongoDBAgentSessionStore`, an Agent Framework `AgentSessionStore` that the framework's web hosts can use, with methods of its
   own for versions, expiration and listing. A host's isolation key becomes the session's user, so Chat History and Memory
@@ -83,10 +83,10 @@ establish a public API compatibility baseline in the SemVer sense -- see
   with the three resolutions (disable stored output, drop the provider, or set
   `ChatClientAgentOptions.ThrowOnChatHistoryProviderConflict = false`). See the
   [.NET Chat History developer guide](../docs/development/history/dotnet-history.md).
-- Native reranking for `MongoDBRAGProvider`: `MongoDBRAGProviderOptions.EnableReranking`,
+- Native reranking for `MongoDBRetriever`: `MongoDBRetrieverOptions.EnableReranking`,
   `RerankModel` (default `rerank-2.5`), and `RerankCandidateCount` append MongoDB's native `$rerank` stage
   (Atlas Native Reranking, GA on MongoDB Atlas with MongoDB 9.0+; requires Native Reranking enabled in Project
-  Settings) after VectorAnn, FullText, and HybridRrf retrieval. `MongoDBRAGResult.RerankScore` surfaces the
+  Settings) after VectorAnn, FullText, and HybridRrf retrieval. `MongoDBSearchResult.RerankScore` surfaces the
   rerank score, and `ScoreDetails` carries `{ retrievalScore, rerankScore, rerankModel }`.
   Searches and `ValidateIndexesAsync` fail fast with a clear capability error on a server older than 9.0, and a
   recognized server rejection of `$rerank` (self-managed, Atlas Local, or the feature disabled) is the same error. VectorEnn is excluded (exact search cannot over-fetch a rerank candidate pool).
@@ -124,7 +124,7 @@ establish a public API compatibility baseline in the SemVer sense -- see
 - Memory and RAG leave out a stored document they cannot read, with a warning, instead of failing the search. A search that
   finds nothing else still throws `MongoDBMappingException`. RAG accepts ids of any type but null, `Guid` included.
 - Memory does not recall expired memories, and its warnings about a failed recall or save name the cause.
-- Of a very long text, `MongoDBRAGProvider.CreateTextSearchProvider` searches for the last 4,000 characters.
+- Of a very long text, `MongoDBRetriever.CreateTextSearchProvider` searches for the last 4,000 characters.
 - Hybrid searches keep working while one of their indexes is being rebuilt.
 
 - Target frameworks are now `net11.0`, `net10.0` and `net472`. The `net8.0` and
@@ -141,7 +141,7 @@ establish a public API compatibility baseline in the SemVer sense -- see
   3.14.1 and `System.Text.Json` 11.0.1 (declared for `net472` only; on `net10.0` and later it is part of the runtime, so the floor
   cannot protect those apps: they need the 10.0.16 or 11.0.1 runtime for
   GHSA-jhxf-6qff-p2jg). Previously Agent Framework was capped below 1.17.0.
-- `MongoDBRAGProvider.CreateTextSearchProvider` replaces `MongoDBRAGContextProvider` and its options. It creates Agent
+- `MongoDBRetriever.CreateTextSearchProvider` replaces `MongoDBRetrieverContextProvider` and its options. It creates Agent
   Framework's `TextSearchProvider`, which searches before each model call or gives the model a search tool. The model now
   sees each passage's source name and its URL (`http` and `https` only), and a search before a model call also uses the last
   three things the user said. Such a search that fails for any reason, a wrong option or index included, is logged by the

@@ -95,8 +95,8 @@ public abstract class RAGRealServerTestBase : IAsyncLifetime
 
     private protected static MongoDBSearchIndexDefinition SearchDefinition(
         string name = "agent_framework_rag_search",
-        MongoDBRAGFilter? mandatoryFilter = null) =>
-        new(name, ["text"], mandatoryFilter ?? MongoDBRAGFilter.Equal("tenant_id", "tenant-a"));
+        MongoDBSearchFilter? mandatoryFilter = null) =>
+        new(name, ["text"], mandatoryFilter ?? MongoDBSearchFilter.Equal("tenant_id", "tenant-a"));
 
     /// <summary>
     /// Inserts chunk documents (<c>_id</c>, <c>text</c>, <c>embedding</c>, <c>tenant_id</c> and optionally
@@ -105,7 +105,7 @@ public abstract class RAGRealServerTestBase : IAsyncLifetime
     protected Task SeedAsync(params BsonDocument[] chunks) => Collection.InsertManyAsync(chunks);
 
     /// <summary>
-    /// Creates the requested index or indexes through <see cref="MongoDBRAGIndexManager"/> with the default
+    /// Creates the requested index or indexes through <see cref="MongoDBRetrieverIndexManager"/> with the default
     /// definitions and waits until each is queryable. Seed first.
     /// </summary>
     protected Task ProvisionAsync(bool vector, bool search, IMongoCollection<BsonDocument>? collection = null) =>
@@ -126,7 +126,7 @@ public abstract class RAGRealServerTestBase : IAsyncLifetime
         bool vector = vectorDefinition is not null;
         bool search = searchDefinition is not null;
         Assert.True(vector || search, "Provision at least one index.");
-        var indexManager = new MongoDBRAGIndexManager(collection ?? Collection, vectorDefinition, searchDefinition);
+        var indexManager = new MongoDBRetrieverIndexManager(collection ?? Collection, vectorDefinition, searchDefinition);
 
         if (vector && search)
         {
@@ -153,26 +153,26 @@ public abstract class RAGRealServerTestBase : IAsyncLifetime
     }
 
     /// <summary>A full-text provider, which needs no embedding generator.</summary>
-    internal MongoDBRAGProvider CreateFullTextProvider(
-        MongoDBRAGProviderOptions? options = null,
+    internal MongoDBRetriever CreateFullTextProvider(
+        MongoDBRetrieverOptions? options = null,
         IMongoCollection<BsonDocument>? collection = null) =>
         new(
             collection ?? Collection,
             embeddingGenerator: null,
-            options ?? new MongoDBRAGProviderOptions { SearchMode = MongoDBSearchMode.FullText });
+            options ?? new MongoDBRetrieverOptions { SearchMode = MongoDBSearchMode.FullText });
 
     // Internal: RecordingEmbeddingGenerator is internal, so this cannot be protected on a public class.
-    internal MongoDBRAGProvider CreateProvider(
-        MongoDBRAGProviderOptions? options = null,
+    internal MongoDBRetriever CreateProvider(
+        MongoDBRetrieverOptions? options = null,
         RecordingEmbeddingGenerator? embeddings = null,
         IMongoCollection<BsonDocument>? collection = null,
         TimeProvider? clock = null,
-        ILogger<MongoDBRAGProvider>? logger = null)
+        ILogger<MongoDBRetriever>? logger = null)
     {
-        var provider = new MongoDBRAGProvider(
+        var provider = new MongoDBRetriever(
             collection ?? Collection,
             embeddings ?? new RecordingEmbeddingGenerator(),
-            options ?? new MongoDBRAGProviderOptions { SearchMode = MongoDBSearchMode.VectorEnn },
+            options ?? new MongoDBRetrieverOptions { SearchMode = MongoDBSearchMode.VectorEnn },
             logger);
         if (clock is not null)
         {

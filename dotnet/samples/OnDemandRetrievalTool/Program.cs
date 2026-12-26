@@ -7,17 +7,17 @@ using MongoDB.Driver;
 
 OnDemandOptions command = OnDemandOptions.Parse(args);
 OnDemandSettings settings = OnDemandSettings.Load();
-var providerOptions = new MongoDBRAGProviderOptions
+var providerOptions = new MongoDBRetrieverOptions
 {
     CollectionName = settings.CollectionName,
     SearchMode = MongoDBSearchMode.FullText,
     SearchIndexName = settings.SearchIndexName,
     SearchTextFieldNames = ["text"],
     MaxResults = 3,
-    MandatoryFilter = MongoDBRAGFilter.Equal("tenant_id", settings.TenantId),
+    MandatoryFilter = MongoDBSearchFilter.Equal("tenant_id", settings.TenantId),
 };
 
-var provider = new MongoDBRAGProvider(
+var provider = new MongoDBRetriever(
     new MongoClient(settings.ConnectionString).GetDatabase(settings.DatabaseName),
     embeddingGenerator: null,
     providerOptions);
@@ -42,11 +42,11 @@ if (string.IsNullOrWhiteSpace(rendered))
 
 Console.WriteLine(rendered);
 
-static AIFunction BuildRetrievalTool(MongoDBRAGProvider provider)
+static AIFunction BuildRetrievalTool(MongoDBRetriever provider)
 {
     async Task<string> RetrieveKnowledgeAsync(string query, CancellationToken cancellationToken)
     {
-        IReadOnlyList<MongoDBRAGResult> results = await provider.SearchAsync(query, cancellationToken);
+        IReadOnlyList<MongoDBSearchResult> results = await provider.SearchAsync(query, cancellationToken);
         return string.Join(
             Environment.NewLine + Environment.NewLine,
             results.Select(static result =>

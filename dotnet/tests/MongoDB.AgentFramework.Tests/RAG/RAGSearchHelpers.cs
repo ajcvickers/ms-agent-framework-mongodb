@@ -20,8 +20,8 @@ internal static class RAGSearchHelpers
     /// <see cref="EmptyProofAsync"/>. Throws <see cref="TimeoutException"/> naming the last count
     /// seen when <paramref name="deadline"/> passes first.
     /// </summary>
-    public static async Task<IReadOnlyList<MongoDBRAGResult>> SearchUntilCountAsync(
-        MongoDBRAGProvider provider,
+    public static async Task<IReadOnlyList<MongoDBSearchResult>> SearchUntilCountAsync(
+        MongoDBRetriever provider,
         string query,
         int expected,
         TimeSpan deadline)
@@ -31,7 +31,7 @@ internal static class RAGSearchHelpers
         int lastCount = -1;
         while (true)
         {
-            IReadOnlyList<MongoDBRAGResult> results = await provider.SearchAsync(query);
+            IReadOnlyList<MongoDBSearchResult> results = await provider.SearchAsync(query);
             string[] ids = results.Select(result => result.Id).ToArray();
             lastCount = ids.Length;
             if (ids.Length == expected)
@@ -66,7 +66,7 @@ internal static class RAGSearchHelpers
     /// <paramref name="deadline"/> passes first.
     /// </summary>
     public static async Task<TException> SearchUntilThrowsAsync<TException>(
-        MongoDBRAGProvider provider,
+        MongoDBRetriever provider,
         string query,
         TimeSpan deadline)
         where TException : Exception
@@ -102,14 +102,14 @@ internal static class RAGSearchHelpers
     /// <see cref="SearchUntilCountAsync"/> caller's.
     /// </summary>
     public static async Task EmptyProofAsync(
-        MongoDBRAGProvider provider,
+        MongoDBRetriever provider,
         string emptyQuery,
         string controlQuery,
         int controlExpected,
         TimeSpan deadline,
-        MongoDBRAGProvider? controlProvider = null)
+        MongoDBRetriever? controlProvider = null)
     {
-        IReadOnlyList<MongoDBRAGResult> control =
+        IReadOnlyList<MongoDBSearchResult> control =
             await SearchUntilCountAsync(controlProvider ?? provider, controlQuery, controlExpected, deadline);
         Assert.NotEmpty(control);
         Assert.Empty(await provider.SearchAsync(emptyQuery));

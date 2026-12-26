@@ -7,14 +7,14 @@ namespace MongoDB.AgentFramework.Tests.RAG;
 /// Index-listing documents (as <c>listSearchIndexes</c> returns them) for tests that substitute a listing through
 /// <c>FaultInjector.ReplaceResult</c>: a FAILED, long-BUILDING or otherwise unreachable state a real server can't be made
 /// to produce on demand. Each use names what it simulates. Replaces the former index-fixture helper; the default names match
-/// the default <see cref="MongoDBRAGProviderOptions"/> field and index names.
+/// the default <see cref="MongoDBRetrieverOptions"/> field and index names.
 /// </summary>
 internal static class RAGIndexDocuments
 {
     /// <summary>
     /// Builds a Vector Search index definition. <paramref name="filterFieldPaths"/> adds additional
     /// <c>type: "filter"</c> fields (beyond the vector field itself), matching the mandatory-filter fields a test
-    /// configures on <see cref="MongoDBRAGProviderOptions.MandatoryFilter"/>.
+    /// configures on <see cref="MongoDBRetrieverOptions.MandatoryFilter"/>.
     /// </summary>
     public static BsonDocument ValidVectorIndex(
         string indexName = "agent_framework_rag_vector",
@@ -50,7 +50,7 @@ internal static class RAGIndexDocuments
     /// Search field type) and <paramref name="multiTypeFilterFieldTypes"/> entries (field path to an array of
     /// Atlas Search field types, matching the multi-type mapping array shape Atlas Search allows for a single
     /// field path), matching the mandatory-filter fields a test configures on
-    /// <see cref="MongoDBRAGProviderOptions.MandatoryFilter"/>.
+    /// <see cref="MongoDBRetrieverOptions.MandatoryFilter"/>.
     /// </summary>
     public static BsonDocument ValidSearchIndex(
         string indexName = "agent_framework_rag_search",

@@ -4,7 +4,7 @@ namespace MongoDB.AgentFramework.Samples.Ingestion;
 
 /// <summary>
 /// Batches embedding generation for ingestion, calling the same public <see cref="IEmbeddingGenerator{TInput,
-/// TEmbedding}"/> abstraction the runtime <c>MongoDBRAGProvider</c> and <c>MongoDBMemoryProvider</c> use
+/// TEmbedding}"/> abstraction the runtime <c>MongoDBRetriever</c> and <c>MongoDBMemoryProvider</c> use
 /// (docs/spec/features/ingestion.md's "call the same embedding abstraction" requirement), in bounded batches, with
 /// per-vector dimension and finite-value validation and full cancellation propagation.
 /// </summary>

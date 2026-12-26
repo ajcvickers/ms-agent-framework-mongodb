@@ -270,7 +270,7 @@ A vulnerable floor fails restore (NuGetAudit, NU1901-NU1904, as errors) and the 
   (`SearchIndexes.<Method>`). `ReplaceResult`/`ReplaceResultFromCall` may substitute only a result the server can't be
   made to produce on demand: an unacknowledged `DeleteResult`, a FAILED or long-BUILDING index listing, an empty
   "not yet listed"/"vanished" listing for races,
-  a READY-but-not-queryable or STALE listing (`MongoDBRAGDiagnoseEmptySearchTests`, `MongoDBRAGHybridSearchTests`), an old or unparsable server version
+  a READY-but-not-queryable or STALE listing (`MongoDBRetrieverDiagnoseEmptySearchTests`, `MongoDBRetrieverHybridSearchTests`), an old or unparsable server version
   (`Database.RunCommandAsync`, `buildInfo`), or an index definition the server refuses to hold (a malformed shape it
   rejects at create). It never fakes a success, and each use carries a comment naming what
   it simulates. A hook may also alter a call's argument to force a failure that the real driver or server then reports,
@@ -311,10 +311,10 @@ A vulnerable floor fails restore (NuGetAudit, NU1901-NU1904, as errors) and the 
   `-p:NetFrameworkTfm=net472`.
 - The Persistence, History, Memory and RAG server doubles are gone (R-050), except one: `RAG/RerankDoubles.cs`, a
   canned-aggregate `DispatchProxy` double for `$rerank`, which Atlas Local rejects (code 40324). It serves the rerank
-  tests and the score-mapping tests (approved, L-071) in `RAG/MongoDBRAGScoreMappingTests.cs` that need a pipeline-produced score the server cannot be
+  tests and the score-mapping tests (approved, L-071) in `RAG/MongoDBRetrieverScoreMappingTests.cs` that need a pipeline-produced score the server cannot be
   made to return (a missing, non-numeric or non-finite score, a numeric BSON type other than double, `scoreDetails`
   without a rerank score), whose mapping code is private; mapping tests for stored document shapes run on the real
-  server in `RAG/MongoDBRAGMappingRealServerTests.cs`.
+  server in `RAG/MongoDBRetrieverMappingRealServerTests.cs`.
   `Memory/MemoryTestDoubles.cs` and `RAG/RAGTestSupport.cs` keep only the embedding-model stand-in
   (`RecordingEmbeddingGenerator`) and a cursor helper (`ListCursor<T>`), RAG's also a list that throws when enumerated
   too often. `FaultInjector` and `LostCommitReply` are in `Infrastructure/`; `FaultInjector` also wraps

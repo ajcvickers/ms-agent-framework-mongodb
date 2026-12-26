@@ -7,7 +7,7 @@ using MongoDB.Driver;
 StructuredMetadataOptions command = StructuredMetadataOptions.Parse(args);
 StructuredMetadataSettings settings = StructuredMetadataSettings.Load();
 RetrievalPlan plan = RetrievalPlan.Parse();
-var providerOptions = new MongoDBRAGProviderOptions
+var providerOptions = new MongoDBRetrieverOptions
 {
     CollectionName = settings.CollectionName,
     SearchMode = MongoDBSearchMode.FullText,
@@ -18,7 +18,7 @@ var providerOptions = new MongoDBRAGProviderOptions
     MandatoryFilter = plan.ToMandatoryFilter(settings.TenantId),
 };
 
-var provider = new MongoDBRAGProvider(
+var provider = new MongoDBRetriever(
     new MongoClient(settings.ConnectionString).GetDatabase(settings.DatabaseName),
     embeddingGenerator: null,
     providerOptions);
@@ -30,7 +30,7 @@ if (command.ValidateOnly)
 }
 
 await provider.ValidateIndexesAsync();
-IReadOnlyList<MongoDBRAGResult> results = await provider.SearchAsync(plan.Query);
+IReadOnlyList<MongoDBSearchResult> results = await provider.SearchAsync(plan.Query);
 if (results.Count == 0)
 {
     throw new InvalidOperationException(
@@ -38,7 +38,7 @@ if (results.Count == 0)
         "and visibility fields before running this sample.");
 }
 
-foreach (MongoDBRAGResult result in results)
+foreach (MongoDBSearchResult result in results)
 {
     string category = result.Metadata.TryGetValue("metadata.category", out BsonValue? categoryValue)
         ? categoryValue.ToString() ?? "n/a"
@@ -127,13 +127,13 @@ internal sealed class RetrievalPlan
         return plan;
     }
 
-    public MongoDBRAGFilter ToMandatoryFilter(string tenantId)
+    public MongoDBSearchFilter ToMandatoryFilter(string tenantId)
     {
         Validate();
-        return MongoDBRAGFilter.And(
-            MongoDBRAGFilter.Equal("tenant_id", tenantId),
-            MongoDBRAGFilter.Equal("metadata.category", Category),
-            MongoDBRAGFilter.In(
+        return MongoDBSearchFilter.And(
+            MongoDBSearchFilter.Equal("tenant_id", tenantId),
+            MongoDBSearchFilter.Equal("metadata.category", Category),
+            MongoDBSearchFilter.In(
                 "visibility",
                 Visibility.Select(static value => (object)value.ToFilterValue()).ToArray()));
     }

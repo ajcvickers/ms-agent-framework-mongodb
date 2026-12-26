@@ -20,12 +20,12 @@ namespace MongoDB.AgentFramework.Internal;
 /// dedicated typed builder for in this context, are assembled directly as BSON -- as is the optional native
 /// <c>$rerank</c> stage (<see cref="RerankSpec"/>), which the minimum supported driver does not represent at all.
 /// No pipeline includes a narrowing
-/// <c>$project</c> stage: <see cref="MongoDBRAGResult.RawDocument"/> must preserve the complete original document,
+/// <c>$project</c> stage: <see cref="MongoDBSearchResult.RawDocument"/> must preserve the complete original document,
 /// so the only fields any pipeline adds beyond the original document are the reserved
 /// <see cref="FieldPath.ReservedScoreAlias"/> score alias and, for Hybrid RRF when explicitly requested or when
 /// reranking is enabled, the reserved <see cref="FieldPath.ReservedScoreDetailsAlias"/> diagnostic alias (plus
 /// the transient <see cref="FieldPath.ReservedRetrievalScoreAlias"/> preservation alias in the Hybrid rerank
-/// pipeline); <c>MongoDBRAGProvider.MapResult</c>
+/// pipeline); <c>MongoDBRetriever.MapResult</c>
 /// reads and then strips both before constructing the public result.
 /// </summary>
 internal static class RAGPipelineBuilder
@@ -110,7 +110,7 @@ internal static class RAGPipelineBuilder
     /// <paramref name="limit"/> (topK), then a <c>$set</c> stage capturing MongoDB's native
     /// <c>{ $meta: "searchScore" }</c> under the reserved <see cref="FieldPath.ReservedScoreAlias"/> alias. Like
     /// the vector pipeline, no stage narrows the document, so
-    /// <see cref="MongoDBRAGResult.RawDocument"/> preserves the complete original document alongside the added
+    /// <see cref="MongoDBSearchResult.RawDocument"/> preserves the complete original document alongside the added
     /// score alias.
     /// </summary>
     /// <param name="indexName">The configured Search index name.</param>
@@ -168,7 +168,7 @@ internal static class RAGPipelineBuilder
     /// <see cref="FieldPath.ReservedScoreDetailsAlias"/> alias (rag.md: "not a compatibility guarantee"). Per
     /// rag.md's hybrid rules, no stage after <c>$rankFusion</c> ever filters again, de-duplication is left entirely
     /// to <c>$rankFusion</c>'s own semantics, and — like every other mode's pipeline — no stage narrows the
-    /// document (no <c>$project</c>), so <see cref="MongoDBRAGResult.RawDocument"/> preserves the complete original
+    /// document (no <c>$project</c>), so <see cref="MongoDBSearchResult.RawDocument"/> preserves the complete original
     /// document alongside the added alias(es).
     /// </summary>
     /// <param name="vectorIndexName">The configured Vector Search index name.</param>
@@ -401,7 +401,7 @@ internal static class RAGPipelineBuilder
     /// narrow to <see cref="RerankSpec.TopK"/>, then re-alias <see cref="FieldPath.ReservedScoreAlias"/> to the
     /// rerank score -- <c>$rerank</c> replaces <c>{ $meta: "score" }</c>, so the earlier alias still holds the
     /// retrieval score and becomes <c>retrievalScore</c> in <see cref="FieldPath.ReservedScoreDetailsAlias"/>
-    /// alongside <c>rerankScore</c> and <c>rerankModel</c>. <see cref="MongoDBRAGProvider.MapResult"/> reads and
+    /// alongside <c>rerankScore</c> and <c>rerankModel</c>. <see cref="MongoDBRetriever.MapResult"/> reads and
     /// strips both aliases, so the rerank score becomes the result's ranking score while the retrieval score
     /// survives in diagnostics.
     /// </summary>

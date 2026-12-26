@@ -7,7 +7,7 @@ internal static class FieldPath
     /// <summary>
     /// The reserved alias the vector/search pipelines use to carry MongoDB's native score under, shared by
     /// <see cref="Validate"/> (which rejects any configured field path that collides with it) and by
-    /// <c>RAGPipelineBuilder</c>/<c>MongoDBRAGProvider</c> (which write and read it, respectively), so the literal
+    /// <c>RAGPipelineBuilder</c>/<c>MongoDBRetriever</c> (which write and read it, respectively), so the literal
     /// is defined exactly once.
     /// </summary>
     internal const string ReservedScoreAlias = "_ragScore";
@@ -15,7 +15,7 @@ internal static class FieldPath
     /// <summary>
     /// The reserved alias <see cref="MongoDBSearchMode.HybridRrf"/>'s pipeline uses to carry <c>$rankFusion</c>'s
     /// optional <c>scoreDetails</c> diagnostic metadata under, when
-    /// <see cref="MongoDBRAGProviderOptions.IncludeScoreDetails"/> is enabled. Shares <see cref="Validate"/>'s
+    /// <see cref="MongoDBRetrieverOptions.IncludeScoreDetails"/> is enabled. Shares <see cref="Validate"/>'s
     /// collision guard with <see cref="ReservedScoreAlias"/> for the same reason.
     /// </summary>
     internal const string ReservedScoreDetailsAlias = "_ragScoreDetails";

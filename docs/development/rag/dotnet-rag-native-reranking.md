@@ -24,7 +24,7 @@ Verified against MongoDB's public documentation before implementation:
 
 ## Options
 
-`MongoDBRAGProviderOptions` gains:
+`MongoDBRetrieverOptions` gains:
 
 - `EnableReranking` (default `false`) — the single opt-in switch.
 - `RerankModel` (default `rerank-2.5`) — the Voyage AI model name passed to
@@ -71,11 +71,11 @@ output. No pipeline adds a narrowing `$project`, so `RawDocument` preservation i
 > Since 2026-12-26 the validation methods named here are internal. Applications call `ValidateIndexesAsync`
 > ([ADR 0025](../../decisions/0025-set-up-indexes-through-the-components.md)).
 
-`MongoDBRAGResult.RerankScore` (nullable) carries the rerank relevance score; when reranking is enabled `Score`
+`MongoDBSearchResult.RerankScore` (nullable) carries the rerank relevance score; when reranking is enabled `Score`
 equals it (the rerank score is the ranking score), and `ScoreDetails` carries `{ retrievalScore, rerankScore,
 rerankModel }` so both orderings are diagnosable.
 
-`MongoDBRAGProvider.ValidateRerankCapabilityAsync` gates on the `buildInfo` major version (9+), cached for the
+`MongoDBRetriever.ValidateRerankCapabilityAsync` gates on the `buildInfo` major version (9+), cached for the
 same bounded 30-second interval as the hybrid capability check and explicitly refreshable; `SearchAsync` invokes
 it before every reranking retrieval so an unsupported deployment fails fast instead of surfacing a generic
 retrieval failure. The version gate cannot see every unsupported topology (Native Reranking disabled in Project

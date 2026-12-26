@@ -94,7 +94,7 @@ public sealed class RAGPipelineBuilderTests
 
         // Exactly two stages: $vectorSearch and the $set score stage. There must be no trailing $project stage,
         // since narrowing the result there would discard fields of the original document that were not explicitly
-        // configured, breaking the guarantee that MongoDBRAGResult.RawDocument preserves the complete document.
+        // configured, breaking the guarantee that MongoDBSearchResult.RawDocument preserves the complete document.
         Assert.Equal(2, stages.Length);
         Assert.True(stages[0].Contains("$vectorSearch"));
         Assert.Equal(

@@ -4,24 +4,24 @@ using MongoDB.Driver;
 
 WorkflowRetrievalOptions command = WorkflowRetrievalOptions.Parse(args);
 WorkflowRetrievalSettings settings = WorkflowRetrievalSettings.Load();
-var providerOptions = new MongoDBRAGProviderOptions
+var providerOptions = new MongoDBRetrieverOptions
 {
     CollectionName = settings.CollectionName,
     SearchMode = MongoDBSearchMode.FullText,
     SearchIndexName = settings.SearchIndexName,
     SearchTextFieldNames = ["text"],
     MaxResults = 3,
-    MandatoryFilter = MongoDBRAGFilter.Equal("tenant_id", settings.TenantId),
+    MandatoryFilter = MongoDBSearchFilter.Equal("tenant_id", settings.TenantId),
 };
 
-var provider = new MongoDBRAGProvider(
+var provider = new MongoDBRetriever(
     new MongoClient(settings.ConnectionString).GetDatabase(settings.DatabaseName),
     embeddingGenerator: null,
     providerOptions);
 
 async ValueTask<string> RetrieveAsync(string query, CancellationToken cancellationToken)
 {
-    IReadOnlyList<MongoDBRAGResult> results = await provider.SearchAsync(query, cancellationToken);
+    IReadOnlyList<MongoDBSearchResult> results = await provider.SearchAsync(query, cancellationToken);
     if (results.Count == 0)
     {
         throw new InvalidOperationException(

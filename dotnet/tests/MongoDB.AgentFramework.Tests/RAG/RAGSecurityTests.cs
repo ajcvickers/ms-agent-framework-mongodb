@@ -7,7 +7,7 @@ namespace MongoDB.AgentFramework.Tests.RAG;
 
 /// <summary>
 /// Consolidated security assertions for the RAG feature, per docs/spec/observability-security.md's mandatory
-/// requirements: the authorization-carrying <see cref="MongoDBRAGProviderOptions.MandatoryFilter"/> must land
+/// requirements: the authorization-carrying <see cref="MongoDBRetrieverOptions.MandatoryFilter"/> must land
 /// inside every active retrieval branch's own MongoDB Search/Vector Search stage -- before any candidate
 /// limiting or <c>$rankFusion</c> combination -- never as a post-hoc, bypassable application-side filter; the
 /// public surface must never accept a raw BSON pipeline, filter document, or arbitrary MongoDB operator from a
@@ -158,9 +158,9 @@ public sealed class RAGSecurityTests
     [Fact]
     public void SearchAsync_public_overloads_accept_only_a_plain_query_string_and_cancellation_token()
     {
-        MethodInfo[] searchOverloads = typeof(MongoDBRAGProvider)
+        MethodInfo[] searchOverloads = typeof(MongoDBRetriever)
             .GetMethods(BindingFlags.Public | BindingFlags.Instance)
-            .Where(m => m.Name == nameof(MongoDBRAGProvider.SearchAsync))
+            .Where(m => m.Name == nameof(MongoDBRetriever.SearchAsync))
             .ToArray();
 
         Assert.NotEmpty(searchOverloads);
@@ -180,17 +180,17 @@ public sealed class RAGSecurityTests
     }
 
     [Fact]
-    public void MongoDBRAGFilter_exposes_no_public_constructor_or_raw_BSON_producing_factory()
+    public void MongoDBSearchFilter_exposes_no_public_constructor_or_raw_BSON_producing_factory()
     {
         // The filter AST is a closed hierarchy: every subtype's constructor is internal, and every public
         // factory method accepts only typed field paths/values/operands -- never a BsonDocument, BsonArray,
         // or a raw pipeline-stage string a caller could use to smuggle an arbitrary operator or field
         // reference into a query MongoDB itself will execute.
-        Assert.Empty(typeof(MongoDBRAGFilter).GetConstructors(BindingFlags.Public | BindingFlags.Instance));
+        Assert.Empty(typeof(MongoDBSearchFilter).GetConstructors(BindingFlags.Public | BindingFlags.Instance));
 
-        MethodInfo[] factories = typeof(MongoDBRAGFilter)
+        MethodInfo[] factories = typeof(MongoDBSearchFilter)
             .GetMethods(BindingFlags.Public | BindingFlags.Static)
-            .Where(m => m.ReturnType == typeof(MongoDBRAGFilter))
+            .Where(m => m.ReturnType == typeof(MongoDBSearchFilter))
             .ToArray();
         Assert.NotEmpty(factories);
         foreach (MethodInfo factory in factories)
@@ -202,12 +202,12 @@ public sealed class RAGSecurityTests
     }
 
     [Fact]
-    public void MongoDBRAGProviderOptions_exposes_no_raw_BSON_pipeline_or_filter_document_property()
+    public void MongoDBRetrieverOptions_exposes_no_raw_BSON_pipeline_or_filter_document_property()
     {
         // Options are the only place authorization/query shaping is configured; none of its settable
         // properties may accept a raw BsonDocument/BsonArray (an escape hatch that would let a caller bypass
-        // the typed, bounded MongoDBRAGFilter AST and field-path validation).
-        PropertyInfo[] properties = typeof(MongoDBRAGProviderOptions)
+        // the typed, bounded MongoDBSearchFilter AST and field-path validation).
+        PropertyInfo[] properties = typeof(MongoDBRetrieverOptions)
             .GetProperties(BindingFlags.Public | BindingFlags.Instance);
         Assert.DoesNotContain(
             properties,
@@ -224,17 +224,17 @@ public sealed class RAGSecurityTests
     [InlineData("a.$b")]
     [InlineData(".leadingDot")]
     [InlineData("trailingDot.")]
-    public void MongoDBRAGFilter_rejects_invalid_or_operator_injecting_field_paths(string fieldPath)
+    public void MongoDBSearchFilter_rejects_invalid_or_operator_injecting_field_paths(string fieldPath)
     {
-        Assert.Throws<MongoDBConfigurationException>(() => MongoDBRAGFilter.Equal(fieldPath, "value"));
+        Assert.Throws<MongoDBConfigurationException>(() => MongoDBSearchFilter.Equal(fieldPath, "value"));
     }
 
     [Theory]
     [InlineData("")]
     [InlineData(" ")]
-    public void MongoDBRAGProviderOptions_rejects_invalid_index_names(string indexName)
+    public void MongoDBRetrieverOptions_rejects_invalid_index_names(string indexName)
     {
-        var options = new MongoDBRAGProviderOptions
+        var options = new MongoDBRetrieverOptions
         {
             SearchMode = MongoDBSearchMode.VectorAnn,
             VectorIndexName = indexName,
@@ -245,9 +245,9 @@ public sealed class RAGSecurityTests
     [Theory]
     [InlineData("")]
     [InlineData("$injected")]
-    public void MongoDBRAGProviderOptions_rejects_invalid_configured_field_paths(string fieldPath)
+    public void MongoDBRetrieverOptions_rejects_invalid_configured_field_paths(string fieldPath)
     {
-        var options = new MongoDBRAGProviderOptions
+        var options = new MongoDBRetrieverOptions
         {
             SearchMode = MongoDBSearchMode.VectorAnn,
             VectorFieldName = fieldPath,
@@ -263,10 +263,10 @@ public sealed class RAGSecurityTests
     [Fact]
     public void MaxResults_is_rejected_above_its_maximum()
     {
-        var options = new MongoDBRAGProviderOptions
+        var options = new MongoDBRetrieverOptions
         {
             SearchMode = MongoDBSearchMode.VectorAnn,
-            MaxResults = MongoDBRAGProviderOptions.MaxResultsLimit + 1,
+            MaxResults = MongoDBRetrieverOptions.MaxResultsLimit + 1,
         };
         Assert.Throws<MongoDBConfigurationException>(options.Validate);
     }
@@ -274,22 +274,22 @@ public sealed class RAGSecurityTests
     [Fact]
     public void NumCandidates_is_rejected_above_its_maximum()
     {
-        var options = new MongoDBRAGProviderOptions
+        var options = new MongoDBRetrieverOptions
         {
             SearchMode = MongoDBSearchMode.VectorAnn,
-            NumCandidates = MongoDBRAGProviderOptions.MaxNumCandidates + 1,
+            NumCandidates = MongoDBRetrieverOptions.MaxNumCandidates + 1,
         };
         Assert.Throws<MongoDBConfigurationException>(options.Validate);
     }
 
     [Theory]
-    [InlineData(nameof(MongoDBRAGProviderOptions.VectorCandidateLimit))]
-    [InlineData(nameof(MongoDBRAGProviderOptions.TextCandidateLimit))]
+    [InlineData(nameof(MongoDBRetrieverOptions.VectorCandidateLimit))]
+    [InlineData(nameof(MongoDBRetrieverOptions.TextCandidateLimit))]
     public void HybridCandidateLimits_are_each_independently_bounded_by_the_same_maximum(string propertyName)
     {
-        var options = new MongoDBRAGProviderOptions { SearchMode = MongoDBSearchMode.HybridRrf };
-        typeof(MongoDBRAGProviderOptions).GetProperty(propertyName)!.SetValue(
-            options, MongoDBRAGProviderOptions.MaxNumCandidates + 1);
+        var options = new MongoDBRetrieverOptions { SearchMode = MongoDBSearchMode.HybridRrf };
+        typeof(MongoDBRetrieverOptions).GetProperty(propertyName)!.SetValue(
+            options, MongoDBRetrieverOptions.MaxNumCandidates + 1);
 
         Assert.Throws<MongoDBConfigurationException>(options.Validate);
     }
@@ -297,30 +297,30 @@ public sealed class RAGSecurityTests
     [Fact]
     public void MembershipFilter_is_rejected_above_its_maximum_value_count()
     {
-        object[] tooMany = [.. Enumerable.Range(0, MongoDBRAGFilter.MaxMembershipValues + 1).Select(i => (object)i)];
-        Assert.Throws<MongoDBConfigurationException>(() => MongoDBRAGFilter.In("field", tooMany));
+        object[] tooMany = [.. Enumerable.Range(0, MongoDBSearchFilter.MaxMembershipValues + 1).Select(i => (object)i)];
+        Assert.Throws<MongoDBConfigurationException>(() => MongoDBSearchFilter.In("field", tooMany));
     }
 
     [Fact]
     public void LogicalFilter_is_rejected_above_its_maximum_operand_count()
     {
-        MongoDBRAGFilter[] tooMany =
+        MongoDBSearchFilter[] tooMany =
         [
-            .. Enumerable.Range(0, MongoDBRAGFilter.MaxLogicalOperands + 1)
-                .Select(i => MongoDBRAGFilter.Equal("field", i)),
+            .. Enumerable.Range(0, MongoDBSearchFilter.MaxLogicalOperands + 1)
+                .Select(i => MongoDBSearchFilter.Equal("field", i)),
         ];
-        Assert.Throws<MongoDBConfigurationException>(() => MongoDBRAGFilter.And(tooMany));
+        Assert.Throws<MongoDBConfigurationException>(() => MongoDBSearchFilter.And(tooMany));
     }
 
     [Fact]
     public void LogicalFilter_nesting_is_rejected_above_its_maximum_depth()
     {
-        MongoDBRAGFilter current = MongoDBRAGFilter.Equal("field", 1);
+        MongoDBSearchFilter current = MongoDBSearchFilter.Equal("field", 1);
         Assert.Throws<MongoDBConfigurationException>(() =>
         {
-            for (int depth = 0; depth <= MongoDBRAGFilter.MaxNestingDepth + 1; depth++)
+            for (int depth = 0; depth <= MongoDBSearchFilter.MaxNestingDepth + 1; depth++)
             {
-                current = MongoDBRAGFilter.And(current, MongoDBRAGFilter.Equal("field", depth));
+                current = MongoDBSearchFilter.And(current, MongoDBSearchFilter.Equal("field", depth));
             }
         });
     }

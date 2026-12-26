@@ -6,7 +6,7 @@ namespace MongoDB.AgentFramework.Samples.Ingestion;
 /// created but the bounded wait for it to become READY times out) still leaves <see cref="CreatedByThisRun"/>
 /// correctly recorded as <see langword="true"/>, and a caller's cleanup step will still attempt to drop the index
 /// it started creating rather than silently leaking it. Delegate-based so it is testable with fakes without a
-/// live MongoDB deployment or a concrete <c>MongoDBRAGProvider</c> (which is sealed).
+/// live MongoDB deployment or a concrete <c>MongoDBRetriever</c> (which is sealed).
 /// Sample-local orchestration only; not part of MongoDB.AgentFramework's public runtime API.
 /// </summary>
 public sealed class GeneratedIndexProvisioner
@@ -18,7 +18,7 @@ public sealed class GeneratedIndexProvisioner
     /// <summary>
     /// Initializes a provisioner over caller-supplied existence-check, ensure (create + optionally wait until
     /// ready), and validate delegates -- typically a search-index listing and a single
-    /// <c>MongoDBRAGProvider</c>'s <c>EnsureIndexesAsync</c>/<c>ValidateIndexesAsync</c> methods for one generated,
+    /// <c>MongoDBRetriever</c>'s <c>EnsureIndexesAsync</c>/<c>ValidateIndexesAsync</c> methods for one generated,
     /// sample-owned index name.
     /// </summary>
     public GeneratedIndexProvisioner(

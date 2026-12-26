@@ -7,8 +7,8 @@ namespace MongoDB.AgentFramework.Internal.IndexManagement;
 /// <summary>
 /// Shared low-level <see cref="IMongoSearchIndexManager"/> mechanics -- find, list, idempotent create, idempotent
 /// drop, update, and status classification -- used by both the existing <see cref="MongoDBMemoryProvider"/>/
-/// <see cref="MongoDBRAGProvider"/> validate/ensure methods and the new <see cref="MongoDBMemoryIndexManager"/>/
-/// <see cref="MongoDBRAGIndexManager"/> facades, so this driver-calling code exists exactly once. Every method
+/// <see cref="MongoDBRetriever"/> validate/ensure methods and the new <see cref="MongoDBMemoryIndexManager"/>/
+/// <see cref="MongoDBRetrieverIndexManager"/> facades, so this driver-calling code exists exactly once. Every method
 /// that can fail accepts a <c>mapException</c> delegate so each caller preserves its own established exception
 /// type for a given failure (for example Memory wraps index-inspection failures as
 /// <see cref="MongoDBRetrievalException"/>, while RAG wraps the same failure as <see cref="MongoDBCapabilityException"/>

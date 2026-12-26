@@ -36,7 +36,7 @@ public sealed class RegistrationRealServerTests : IAsyncLifetime
             .AddChatHistory(Identify)
             .AddMemory(Memory)
             .AddSessionStore(Identify)
-            .AddRAG(Help)
+            .AddRetriever(Help)
             .AddCheckpointStore(o => o.WorkflowId = "workflow");
         using ServiceProvider provider = services.BuildServiceProvider();
 
@@ -45,7 +45,7 @@ public sealed class RegistrationRealServerTests : IAsyncLifetime
             provider.GetRequiredService<MongoDBChatHistoryProvider>(),
             provider.GetRequiredService<MongoDBMemoryProvider>(),
             provider.GetRequiredService<MongoDBAgentSessionStore>(),
-            provider.GetRequiredService<MongoDBRAGProvider>(),
+            provider.GetRequiredService<MongoDBRetriever>(),
             provider.GetRequiredService<MongoDBCheckpointStore>(),
         ];
 
@@ -63,14 +63,14 @@ public sealed class RegistrationRealServerTests : IAsyncLifetime
             .AddChatHistory("billing", o => o.ApplicationId = "app")
             .AddSessionStore("billing", o => o.ApplicationId = "app")
             .AddMemory("billing", Memory)
-            .AddRAG("help", Help)
-            .AddRAG("terms", o => { Help(o); o.CollectionName = "terms"; });
+            .AddRetriever("help", Help)
+            .AddRetriever("terms", o => { Help(o); o.CollectionName = "terms"; });
         using ServiceProvider provider = services.BuildServiceProvider();
 
         Assert.NotSame(
-            provider.GetRequiredKeyedService<MongoDBRAGProvider>("help"),
-            provider.GetRequiredKeyedService<MongoDBRAGProvider>("terms"));
-        Assert.Null(provider.GetService<MongoDBRAGProvider>());
+            provider.GetRequiredKeyedService<MongoDBRetriever>("help"),
+            provider.GetRequiredKeyedService<MongoDBRetriever>("terms"));
+        Assert.Null(provider.GetService<MongoDBRetriever>());
         Assert.Equal(5, provider.GetServices<IMongoDBIndexSetup>().Count());
 
         IOptionsMonitor<MongoDBChatHistoryProviderOptions> history =
@@ -197,7 +197,7 @@ public sealed class RegistrationRealServerTests : IAsyncLifetime
     {
         MongoDBAgentFrameworkBuilder framework = Services().AddMongoDBAgentFramework(Db.Name);
 
-        Assert.Throws<MongoDBConfigurationException>(() => framework.AddRAG(" ", Help));
+        Assert.Throws<MongoDBConfigurationException>(() => framework.AddRetriever(" ", Help));
         Assert.Throws<MongoDBConfigurationException>(() => Services().AddMongoDBAgentFramework(" "));
     }
 
@@ -219,7 +219,7 @@ public sealed class RegistrationRealServerTests : IAsyncLifetime
         options.VectorDimensions = 3;
     }
 
-    private static void Help(MongoDBRAGProviderOptions options)
+    private static void Help(MongoDBRetrieverOptions options)
     {
         options.CollectionName = "help";
         options.VectorDimensions = 3;

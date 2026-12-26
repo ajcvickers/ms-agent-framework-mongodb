@@ -14,7 +14,7 @@ This document describes the .NET portion of implementation-map
 contracts and typed filter AST from [slice 6](dotnet-rag.md). The ADRs remain proposed and do not override the
 specification.
 
-This slice adds live `VectorAnn`/`VectorEnn` retrieval through `MongoDBRAGProvider.SearchAsync` and an
+This slice adds live `VectorAnn`/`VectorEnn` retrieval through `MongoDBRetriever.SearchAsync` and an
 adapter for agents, now `CreateTextSearchProvider`. It intentionally does **not** implement `FullText` or `HybridRrf`
 modes or Vector Search index provisioning. Those are later implementation-map slices (10, 12, 13). `FullText` is now implemented in
 [slice 10](dotnet-rag-full-text-search.md), which builds directly on this slice's `SearchAsync`/context-adapter seams
@@ -22,14 +22,14 @@ and reuses this document's result-mapping, cancellation, and citation sections u
 
 ## Public surface
 
-- `MongoDBRAGProvider` (`dotnet/src/MongoDB.AgentFramework/RAG/MongoDBRAGProvider.cs`) — a sealed,
+- `MongoDBRetriever` (`dotnet/src/MongoDB.AgentFramework/RAG/MongoDBRetriever.cs`) — a sealed,
   provider with one constructor: an `IMongoDatabase`, an embedding generator (`null` is allowed for `FullText`), the options
   and an optional `ILoggerFactory` ([ADR 0024](../../decisions/0024-create-everything-from-a-database-and-own-nothing.md)).
   `CollectionName` is required, `SearchMode` defaults to `VectorAnn`, and the number of dimensions is `VectorDimensions` or
   else what the embedding generator reports. The options are copied and checked at once. Nothing is disposable.
 - `SearchAsync(string query, CancellationToken cancellationToken = default)` — the sole direct retrieval seam. It
   embeds `query` with the caller-provided `IEmbeddingGenerator<string, Embedding<float>>`, builds and executes a
-  `$vectorSearch`-first aggregation pipeline, and returns an immutable `IReadOnlyList<MongoDBRAGResult>`.
+  `$vectorSearch`-first aggregation pipeline, and returns an immutable `IReadOnlyList<MongoDBSearchResult>`.
 - `CreateTextSearchProvider(configure, loggerFactory)` — creates the framework's `TextSearchProvider` over `SearchAsync`
   for an agent; see [below](#agents-createtextsearchprovider).
 
@@ -51,15 +51,15 @@ BSON for the two trailing stages the driver has no dedicated builder for:
 
 The pipeline intentionally does **not** include a trailing `$project` stage: an earlier revision narrowed the result
 to the configured field mappings there, which silently discarded any original document field the mapping
-configuration did not name, breaking the guarantee that `MongoDBRAGResult.RawDocument` preserves the complete
-original document. `MongoDBRAGProvider.MapResult` instead reads and validates the reserved score alias directly from
+configuration did not name, breaking the guarantee that `MongoDBSearchResult.RawDocument` preserves the complete
+original document. `MongoDBRetriever.MapResult` instead reads and validates the reserved score alias directly from
 the unmodified cursor document, then removes that one internal key from a copy before constructing the public
-`MongoDBRAGResult` (whose constructor deep-clones its input), so every other original field survives and the
+`MongoDBSearchResult` (whose constructor deep-clones its input), so every other original field survives and the
 internal alias never leaks into `RawDocument`.
 
 ### ANN candidate default
 
-When `NumCandidates` is not explicitly configured for `VectorAnn`, `MongoDBRAGProvider` computes
+When `NumCandidates` is not explicitly configured for `VectorAnn`, `MongoDBRetriever` computes
 `Math.Min(MaxNumCandidates, Math.Max(limit * 20, 100))` (`Internal/AnnCandidates.cs`, shared with Memory): 20 for each
 result, as MongoDB recommends, at least 100, and at most the 10,000 allowed for
 explicit configuration. `limit` is the one of the `$vectorSearch` stage: `MaxResults`, or `RerankCandidateCount` when
@@ -67,7 +67,7 @@ reranking. It was 10 for each result until 2026-12-24 (L-107).
 
 ## Result mapping
 
-`MongoDBRAGProvider.MapResult` resolves each configured field path against the (unnarrowed) document with
+`MongoDBRetriever.MapResult` resolves each configured field path against the (unnarrowed) document with
 `Internal.FieldPath`:
 
 - **Id** — resolved with the throwing `FieldPath.Resolve` (a missing ID is a mapping defect, not an optional field)
@@ -86,7 +86,7 @@ reranking. It was 10 for each result until 2026-12-24 (L-107).
 - **Metadata** — each configured `MetadataFieldNames` entry resolved with `FieldPath.TryResolve`; absent entries are
   skipped rather than included as `null`.
 - **RawDocument** — the complete original document (minus the reserved score alias, stripped as described above) is
-  passed to the `MongoDBRAGResult` constructor, which deep-clones it (see [slice 6](dotnet-rag.md)).
+  passed to the `MongoDBSearchResult` constructor, which deep-clones it (see [slice 6](dotnet-rag.md)).
 
 ## Errors and cancellation
 
@@ -101,13 +101,13 @@ reranking. It was 10 for each result until 2026-12-24 (L-107).
   search mode (L-096).
 - `OperationCanceledException` and `MongoDBMappingException` always propagate unchanged from `SearchAsync`.
 - `SearchAsync` wraps `SearchCoreAsync` in the same `WithDeadlineAsync` helper Memory uses: when
-  `MongoDBRAGProviderOptions.RetrievalTimeout` is configured, a linked, timeout-bounded token drives the operation
+  `MongoDBRetrieverOptions.RetrievalTimeout` is configured, a linked, timeout-bounded token drives the operation
   and an internally-triggered cancellation (one the caller's own token did not request) is translated to
   `MongoDBTimeoutException`.
 - No write operation of any kind is issued by `SearchAsync` or the pipeline it builds — retrieval is entirely
-  read-only, verified by the collection-call allow-list in `MongoDBRAGProviderSearchFaultTests` (a search issues aggregates and nothing else).
+  read-only, verified by the collection-call allow-list in `MongoDBRetrieverSearchFaultTests` (a search issues aggregates and nothing else).
 
-A vector, exact-nearest-neighbour or full-text search against a missing index returns nothing, with no error (on Atlas Local 8.3.2 a search against an index that is still PENDING fails instead; on 9.0.9 it returns nothing). `MongoDBRAGProviderOptions.DiagnoseEmptySearch` (on by default since 2026-12-26) has a search that returns no
+A vector, exact-nearest-neighbour or full-text search against a missing index returns nothing, with no error (on Atlas Local 8.3.2 a search against an index that is still PENDING fails instead; on 9.0.9 it returns nothing). `MongoDBRetrieverOptions.DiagnoseEmptySearch` (on by default since 2026-12-26) has a search that returns no
 results list the index or indexes its mode queries (the vector index for `VectorAnn`/`VectorEnn`, the search index for
 `FullText`, both for `HybridRrf`, vector first) and log a warning for one that is missing, not yet queryable, or failed.
 The empty result is still returned and the index name is not logged: the warning names the kind ("vector search index"
@@ -123,7 +123,7 @@ covers an index that regresses within that check's cache window.
 
 ## Agents: `CreateTextSearchProvider`
 
-An agent uses RAG through the framework's `TextSearchProvider`, which `MongoDBRAGProvider.CreateTextSearchProvider` creates
+An agent uses RAG through the framework's `TextSearchProvider`, which `MongoDBRetriever.CreateTextSearchProvider` creates
 over `SearchAsync` ([ADR 0021](../../decisions/0021-give-agents-rag-through-text-search-provider.md)). It searches before each
 model call, or gives the model a search tool (`SearchTime = OnDemandFunctionCalling`). The model supplies the text to look for
 and nothing else.
@@ -141,7 +141,7 @@ Cite the source of each passage you use, with its URL when it has one.
   looking like the end of itself or the start of another source. It can still try to persuade the model: treat it as
   untrusted input.
 - **Not shown:** the id, score and metadata, and a source without a name or URL. For another format set `ContextFormatter`; each
-  search result's `RawRepresentation` is the complete `MongoDBRAGResult`. `ContextPrompt` and `CitationsPrompt` replace the
+  search result's `RawRepresentation` is the complete `MongoDBSearchResult`. `ContextPrompt` and `CitationsPrompt` replace the
   first and last line of ours.
 - **URLs:** only absolute `http` and `https` URLs. Anything else, such as `javascript:`, `file:` or a relative path, is left out
   and the source name stays. Parentheses, spaces and line breaks in a URL are percent-encoded, so it cannot end a Markdown
@@ -175,20 +175,20 @@ Tests live under `dotnet/tests/MongoDB.AgentFramework.Tests/RAG/` and were writt
   `$project` stage, so the complete document survives to `MapResult`.
 - `ConstructorTests` — null arguments, a missing collection name, invalid options, where the number of dimensions comes from,
   and that the options are a snapshot.
-- `MongoDBRAGVectorSearchTests` (with `MongoDBRAGProviderSearchFaultTests`, `MongoDBRAGProviderOfflineTests` and `MongoDBRAGScoreMappingTests`) — ANN/ENN filter-in-stage placement, `numCandidates`/`limit`/`exact` wiring,
+- `MongoDBRetrieverVectorSearchTests` (with `MongoDBRetrieverSearchFaultTests`, `MongoDBRetrieverOfflineTests` and `MongoDBRetrieverScoreMappingTests`) — ANN/ENN filter-in-stage placement, `numCandidates`/`limit`/`exact` wiring,
   capability gating before any embedding/network call, empty-query rejection, embedding dimension/finiteness
   validation, missing-ID/missing-text mapping errors (each fixture now includes a valid `_ragScore` so the test
   actually exercises the ID/text mapping path rather than failing earlier on score validation), missing-optional-
   field-produces-null mapping, missing/non-numeric/non-finite `_ragScore` mapping errors, complete raw-document
   preservation with the reserved score alias stripped, `MongoException` translation, cancellation propagation,
   timeout translation, and a no-write-operations guarantee.
-- `MongoDBRAGTextSearchProviderTests` — a real agent over a real index: what the model sees, a passage that imitates another
+- `MongoDBRetrieverTextSearchProviderTests` — a real agent over a real index: what the model sees, a passage that imitates another
   source, URL schemes, the text searched for in follow-ups, the tool, the application's own prompts and format, a failed
   search, cancellation, and a message without text.
-- `MongoDBRAGContractTests` — a language-neutral-style contract test (there is no Python RAG implementation yet to
+- `MongoDBRetrieverContractTests` — a language-neutral-style contract test (there is no Python RAG implementation yet to
   share a JSON fixture with) asserting that a multi-branch AND/OR `MandatoryFilter` is completely translated inside
   the `$vectorSearch` stage for both ANN and ENN.
-- `MongoDBRAGIntegrationTests` — a credential-gated `integration-rag` test. Because index provisioning is out of
+- `MongoDBRetrieverIntegrationTests` — a credential-gated `integration-rag` test. Because index provisioning is out of
   scope for this slice, it targets a fixed, operator-provisioned collection/index pair
   (`MONGODB_RAG_COLLECTION`/`MONGODB_RAG_VECTOR_INDEX`, both with defaults) rather than creating its own index per
   run, and only ever inserts/deletes documents whose IDs carry a unique, test-owned prefix. It also asserts, against
@@ -204,7 +204,7 @@ just-completed `InsertManyAsync` at different times, so a query issued immediate
 miss a document that Atlas has not finished indexing/replicating yet — exactly the same class of flakiness already
 fixed for FullText search (see
 [dotnet-rag-full-text-search.md](dotnet-rag-full-text-search.md#deterministic-fulltext-sampleintegration-tests-review-fix)).
-`MongoDBRAGIntegrationTests.VectorAnnAndEnnSearchIsolateTenantsOnAPreProvisionedIndex` now polls readiness for ANN
+`MongoDBRetrieverIntegrationTests.VectorAnnAndEnnSearchIsolateTenantsOnAPreProvisionedIndex` now polls readiness for ANN
 and ENN **independently** (two separate unfiltered `readinessProvider` instances, one per search mode, each with its
 own bounded 30-second/1-second-interval `PollUntilSearchableAsync` deadline) before ever asserting on the
 tenant-A-scoped provider's results for that mode. Each readiness poll requires **both** the included tenant's
@@ -213,7 +213,7 @@ subsequent `Assert.DoesNotContain(..., tenantBId)` isolation assertion could pas
 B's document was never indexed/searchable in the first place, rather than because the `MandatoryFilter` actually
 excluded it. Only once both tenants' documents are confirmed searchable for a given mode does the test poll the
 tenant-A-scoped provider for tenant A's document and assert tenant B is excluded. As with FullText, polling exists
-only in this test, never in the production `MongoDBRAGProvider.SearchAsync` path.
+only in this test, never in the production `MongoDBRetriever.SearchAsync` path.
 
 Run:
 
@@ -223,7 +223,7 @@ dotnet test dotnet\MongoDB.AgentFramework.slnx
 ```
 
 The sample at `dotnet/samples/RAGQuickstart/` seeds a small two-document knowledge collection, runs
-`MongoDBRAGProvider.SearchAsync` directly, and shows what `CreateTextSearchProvider` adds to a model call. It requires `MONGODB_URI`/`MONGODB_DATABASE` and a pre-provisioned Vector Search index (see
+`MongoDBRetriever.SearchAsync` directly, and shows what `CreateTextSearchProvider` adds to a model call. It requires `MONGODB_URI`/`MONGODB_DATABASE` and a pre-provisioned Vector Search index (see
 the sample's header comment) since this slice does not provision indexes.
 
 ## Deferred to later slices

@@ -157,7 +157,7 @@ public sealed class AgentRunTests : IAsyncLifetime
     [Trait("Category", "Integration")]
     public async Task RagContextReachesTheModelAsUserContent()
     {
-        (MongoDBRAGProvider ragProvider, string retrievedText, _) =
+        (MongoDBRetriever ragProvider, string retrievedText, _) =
             await SeedAndProvisionRagAsync();
         {
             TextSearchProvider ragContext = ragProvider.CreateTextSearchProvider();
@@ -187,7 +187,7 @@ public sealed class AgentRunTests : IAsyncLifetime
         // R-027 and R-047: with both providers on one agent the run must not fail, the retrieved chunk must be
         // injected on every turn, and it must never be stored in, replayed from, or embedded as part of a later
         // query.
-        (MongoDBRAGProvider ragProvider, string retrievedText, RecordingEmbeddingGenerator embeddings) =
+        (MongoDBRetriever ragProvider, string retrievedText, RecordingEmbeddingGenerator embeddings) =
             await SeedAndProvisionRagAsync();
         {
             MongoDBChatHistoryProvider history = await CreateHistoryProviderAsync();
@@ -224,7 +224,7 @@ public sealed class AgentRunTests : IAsyncLifetime
     {
         // History, Memory and RAG on one agent, in either provider order: each turn injects the recalled memory
         // and the retrieved chunk once, and only the conversation itself is stored in history.
-        (MongoDBRAGProvider ragProvider, string retrievedText, _) =
+        (MongoDBRetriever ragProvider, string retrievedText, _) =
             await SeedAndProvisionRagAsync();
         {
             const string RememberedText = "Remember that the customer prefers blue.";
@@ -420,11 +420,11 @@ public sealed class AgentRunTests : IAsyncLifetime
 
     /// <summary>
     /// Creates the test's collection, seeds one tenant-A chunk, provisions and waits for the vector
-    /// index with <see cref="MongoDBRAGIndexManager"/>, and returns a provider already proven to retrieve that
+    /// index with <see cref="MongoDBRetrieverIndexManager"/>, and returns a provider already proven to retrieve that
     /// chunk. Atlas Search indexes newly written documents asynchronously, so the caller is handed a provider that
     /// is known to return the chunk before an agent run, keeping the run itself deterministic.
     /// </summary>
-    private async Task<(MongoDBRAGProvider Provider, string RetrievedText, RecordingEmbeddingGenerator Embeddings)> SeedAndProvisionRagAsync()
+    private async Task<(MongoDBRetriever Provider, string RetrievedText, RecordingEmbeddingGenerator Embeddings)> SeedAndProvisionRagAsync()
     {
         const string RetrievedText = "Widgets ship in blue for tenant A.";
         const string VectorIndexName = "agent_framework_rag_vector";
@@ -448,20 +448,20 @@ public sealed class AgentRunTests : IAsyncLifetime
             similarity: "cosine",
             filterFieldPaths: ["tenant_id"]);
         {
-            var indexManager = new MongoDBRAGIndexManager(collection, vectorDefinition, searchDefinition: null);
+            var indexManager = new MongoDBRetrieverIndexManager(collection, vectorDefinition, searchDefinition: null);
             await indexManager.EnsureVectorSearchIndexAsync();
             await indexManager.WaitUntilVectorSearchIndexReadyAsync(IndexReadyTimeout);
         }
 
-        var options = new MongoDBRAGProviderOptions
+        var options = new MongoDBRetrieverOptions
         {
             SearchMode = MongoDBSearchMode.VectorAnn,
             VectorIndexName = VectorIndexName,
             MaxResults = 5,
-            MandatoryFilter = MongoDBRAGFilter.Equal("tenant_id", "tenant-a"),
+            MandatoryFilter = MongoDBSearchFilter.Equal("tenant_id", "tenant-a"),
         };
         var embeddings = new RecordingEmbeddingGenerator();
-        var provider = new MongoDBRAGProvider(collection, embeddings, options);
+        var provider = new MongoDBRetriever(collection, embeddings, options);
         await PollUntilSearchableAsync(provider, "blue widgets", "chunk-1");
         return (provider, RetrievedText, embeddings);
     }
@@ -483,7 +483,7 @@ public sealed class AgentRunTests : IAsyncLifetime
     }
 
     private static async Task PollUntilSearchableAsync(
-        MongoDBRAGProvider provider,
+        MongoDBRetriever provider,
         string query,
         string expectedId)
     {
@@ -492,7 +492,7 @@ public sealed class AgentRunTests : IAsyncLifetime
         {
             while (true)
             {
-                IReadOnlyList<MongoDBRAGResult> results = await provider.SearchAsync(query, cts.Token);
+                IReadOnlyList<MongoDBSearchResult> results = await provider.SearchAsync(query, cts.Token);
                 if (results.Any(result => result.Id == expectedId))
                 {
                     return;

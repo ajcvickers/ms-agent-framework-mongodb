@@ -51,14 +51,14 @@ builder.Services.AddMongoDBAgentFramework("my_app")
     .AddChatHistory(o => { o.ApplicationId = "my-app"; o.AgentId = "assistant"; })
     .AddMemory(o => o.ApplicationId = "my-app")
     .AddSessionStore(o => { o.ApplicationId = "my-app"; o.AgentId = "assistant"; })
-    .AddRAG("help", o => o.CollectionName = "help_articles")
+    .AddRetriever("help", o => o.CollectionName = "help_articles")
     .AddCheckpointStore("refund", o => o.WorkflowId = "refund")
     .EnsureIndexesOnStartup();   // or ValidateIndexesOnStartup()
 ```
 
 - Each component is a singleton of its own type: ask for `MongoDBMemoryProvider`, not `AIContextProvider`, which is not
   registered. Each is also listed as an `IMongoDBIndexSetup`.
-- A name makes it a keyed singleton (`[FromKeyedServices("help")] MongoDBRAGProvider`), so there can be several of one
+- A name makes it a keyed singleton (`[FromKeyedServices("help")] MongoDBRetriever`), so there can be several of one
   type. For Chat History and the Session Store the name is also the `AgentId`, unless one is set.
 - The options are standard .NET options under that name, so `builder.Services.Configure<MongoDBMemoryProviderOptions>(section)`
   binds them from configuration. The `Add*` call still needs a delegate, which can be `_ => { }`.
@@ -524,14 +524,14 @@ and the
 
 ## RAG contracts, typed filters, Vector Search (ANN/ENN), FullText, and HybridRrf
 
-`MongoDBSearchMode` (`VectorAnn`, `VectorEnn`, `FullText`, `HybridRrf`), the bounded typed `MongoDBRAGFilter` AST,
-the immutable `MongoDBRAGResult`, and `MongoDBRAGProviderOptions` are available under
-`dotnet/src/MongoDB.AgentFramework/RAG/`. `MongoDBRAGFilter` is created only through static factories
+`MongoDBSearchMode` (`VectorAnn`, `VectorEnn`, `FullText`, `HybridRrf`), the bounded typed `MongoDBSearchFilter` AST,
+the immutable `MongoDBSearchResult`, and `MongoDBRetrieverOptions` are available under
+`dotnet/src/MongoDB.AgentFramework/RAG/`. `MongoDBSearchFilter` is created only through static factories
 (`Equal`, `NotEqual`, `In`, `NotIn`, `Range`, `And`, `Or`) with bounded nesting depth and value counts, and is
 completely translatable into a `$vectorSearch` match filter or a `$search` compound filter through the internal
 `RAGFilterTranslator`.
 
-`MongoDBRAGProvider` executes live `VectorAnn`/`VectorEnn`/`FullText`/`HybridRrf` retrieval through `SearchAsync`,
+`MongoDBRetriever` executes live `VectorAnn`/`VectorEnn`/`FullText`/`HybridRrf` retrieval through `SearchAsync`,
 and `CreateTextSearchProvider` gives it to an agent (see [RAG in an agent](#rag-in-an-agent)). `HybridRrf` uses MongoDB's native `$rankFusion` stage to combine a
 Vector Search ANN input and a Search text input (weighted reciprocal-rank fusion) and requires **both** an
 embedding generator and Search index/field configuration; `ValidateIndexesAsync` checks MongoDB 8.0+ and both
@@ -540,11 +540,11 @@ indexes, and `SearchAsync` checks them too before a hybrid search.
 dimensions comes from the embedding generator; set `VectorDimensions` when it does not report one.
 
 ```csharp
-MongoDBRAGFilter filter = MongoDBRAGFilter.And(
-    MongoDBRAGFilter.Equal("tenant_id", "tenant-a"),
-    MongoDBRAGFilter.In("category", ["news", "docs"]));
+MongoDBSearchFilter filter = MongoDBSearchFilter.And(
+    MongoDBSearchFilter.Equal("tenant_id", "tenant-a"),
+    MongoDBSearchFilter.In("category", ["news", "docs"]));
 
-var vectorOptions = new MongoDBRAGProviderOptions
+var vectorOptions = new MongoDBRetrieverOptions
 {
     CollectionName = "knowledge_chunks",
     SearchMode = MongoDBSearchMode.VectorAnn,   // the default
@@ -554,12 +554,12 @@ var vectorOptions = new MongoDBRAGProviderOptions
     MandatoryFilter = filter,
 };
 
-var rag = new MongoDBRAGProvider(database, embeddingGenerator, vectorOptions);
+var rag = new MongoDBRetriever(database, embeddingGenerator, vectorOptions);
 
-IReadOnlyList<MongoDBRAGResult> results = await rag.SearchAsync("What color do widgets ship in?");
+IReadOnlyList<MongoDBSearchResult> results = await rag.SearchAsync("What color do widgets ship in?");
 
 // FullText: no embedding generator required.
-var fullTextOptions = new MongoDBRAGProviderOptions
+var fullTextOptions = new MongoDBRetrieverOptions
 {
     CollectionName = "knowledge_chunks",
     SearchMode = MongoDBSearchMode.FullText,
@@ -569,12 +569,12 @@ var fullTextOptions = new MongoDBRAGProviderOptions
     MandatoryFilter = filter,
 };
 
-var fullTextRag = new MongoDBRAGProvider(database, embeddingGenerator: null, fullTextOptions);
-IReadOnlyList<MongoDBRAGResult> fullTextResults = await fullTextRag.SearchAsync("What color do widgets ship in?");
+var fullTextRag = new MongoDBRetriever(database, embeddingGenerator: null, fullTextOptions);
+IReadOnlyList<MongoDBSearchResult> fullTextResults = await fullTextRag.SearchAsync("What color do widgets ship in?");
 
 // HybridRrf: native $rankFusion over both a Vector Search input and a Search input; requires both an embedding
 // generator and Search index/field configuration.
-var hybridOptions = new MongoDBRAGProviderOptions
+var hybridOptions = new MongoDBRetrieverOptions
 {
     CollectionName = "knowledge_chunks",
     SearchMode = MongoDBSearchMode.HybridRrf,
@@ -585,15 +585,15 @@ var hybridOptions = new MongoDBRAGProviderOptions
     MandatoryFilter = filter,
 };
 
-var hybridRag = new MongoDBRAGProvider(database, embeddingGenerator, hybridOptions);
-IReadOnlyList<MongoDBRAGResult> hybridResults = await hybridRag.SearchAsync("What color do widgets ship in?");
+var hybridRag = new MongoDBRetriever(database, embeddingGenerator, hybridOptions);
+IReadOnlyList<MongoDBSearchResult> hybridResults = await hybridRag.SearchAsync("What color do widgets ship in?");
 
 // Native reranking ($rerank): one option reorders VectorAnn, FullText, or HybridRrf results with a Voyage AI
 // reranking model running inside Atlas, so the most relevant chunks come first. Requires MongoDB Atlas on
 // MongoDB 9.0+ with Native Reranking enabled in Project Settings (unavailable on self-managed/Atlas Local;
 // rerank-3 models additionally require a dedicated M10+ cluster). The rerank score becomes Score and is also
 // exposed as RerankScore; ScoreDetails carries { retrievalScore, rerankScore, rerankModel }.
-var rerankOptions = new MongoDBRAGProviderOptions
+var rerankOptions = new MongoDBRetrieverOptions
 {
     CollectionName = "knowledge_chunks",
     SearchMode = MongoDBSearchMode.HybridRrf,
@@ -607,9 +607,9 @@ var rerankOptions = new MongoDBRAGProviderOptions
     MandatoryFilter = filter,
 };
 
-var rerankRag = new MongoDBRAGProvider(database, embeddingGenerator, rerankOptions);
+var rerankRag = new MongoDBRetriever(database, embeddingGenerator, rerankOptions);
 await rerankRag.ValidateIndexesAsync();  // the indexes, and a server new enough for $rerank
-IReadOnlyList<MongoDBRAGResult> rerankedResults = await rerankRag.SearchAsync("What color do widgets ship in?");
+IReadOnlyList<MongoDBSearchResult> rerankedResults = await rerankRag.SearchAsync("What color do widgets ship in?");
 ```
 
 See `samples/RAGReranking` for a runnable side-by-side comparison of answer quality with and without reranking on
@@ -617,7 +617,7 @@ the same knowledge base.
 
 ### RAG in an agent
 
-`CreateTextSearchProvider` creates Agent Framework's own `TextSearchProvider` over a `MongoDBRAGProvider`. By default it
+`CreateTextSearchProvider` creates Agent Framework's own `TextSearchProvider` over a `MongoDBRetriever`. By default it
 searches before each model call. To let the model search when it needs to, give it the search as a tool:
 
 ```csharp
@@ -639,7 +639,7 @@ var agent = new ChatClientAgent(chatClient, new ChatClientAgentOptions
 
 - The model sees each passage as a line of JSON with its source name, URL and text, so it can cite the source, and a passage
   cannot pose as another one. Set `ContextFormatter` for another format; each result's `RawRepresentation` is the
-  `MongoDBRAGResult`.
+  `MongoDBSearchResult`.
 - Only `http` and `https` source URLs are shown to the model.
 - A search before a model call also uses the last three things the user said, so a follow-up question finds something. They are
   kept in the session. `RecentMessageMemoryLimit` changes that. Of a very long text, such as a pasted log, only the last 4,000
@@ -653,7 +653,7 @@ var agent = new ChatClientAgent(chatClient, new ChatClientAgentOptions
 See `samples/CustomerSupport` for an agent that uses the tool.
 
 This slice does not provision Vector Search or Search indexes itself; the target index/indexes must already exist
-before `MongoDBRAGProvider` connects. See [Index Management](#index-management) below for the separate facade that
+before `MongoDBRetriever` connects. See [Index Management](#index-management) below for the separate facade that
 provisions them.
 
 Run the sample after setting `MONGODB_URI`, `MONGODB_DATABASE`, and a pre-provisioned Vector Search index
@@ -712,7 +712,7 @@ See the
 parent-document RAG pattern, per docs/spec/features/ingestion.md's "Knowledge ingestion and bootstrap boundary". It
 adds **no public type to `MongoDB.AgentFramework`**; `dotnet pack` on the runtime project never includes any
 ingestion sample type. It calls the same public `IEmbeddingGenerator<string, Embedding<float>>` abstraction and the
-existing `MongoDBRAGProvider` for querying and index setup, rather than duplicating them.
+existing `MongoDBRetriever` for querying and index setup, rather than duplicating them.
 
 `IncrementalIngestionPipeline` (flat chunk schema) and `ParentDocumentIngestionPipeline` (parent + embedded child
 chunk schema) share the same reconciliation shape: `DocumentChunker` produces bounded, overlap-configurable,
@@ -728,7 +728,7 @@ sources" manifest against `ListSourceIdsAsync` to tombstone whole sources that h
 Cancellation propagates through every read/embed/write/cleanup step.
 
 `ParentDocumentRetriever` performs the parent-document RAG pattern's retrieval half: a child-only
-`IChildChunkSearcher.SearchAsync` (backed by `MongoDBRAGChildChunkSearcher` over an existing `MongoDBRAGProvider`
+`IChildChunkSearcher.SearchAsync` (backed by `MongoDBRetrieverChildChunkSearcher` over an existing `MongoDBRetriever`
 constrained to child records), then one bounded, de-duplicated, tenant-scoped `IParentLookup.FindParentsAsync` call
 hydrating at most `maxParents` distinct best-scoring parents with source attribution -- never a per-child lookup,
 unbounded fan-out, or caller-suppliable pipeline callback. An optional `ParentContextBoundingOptions`
@@ -747,7 +747,7 @@ dotnet run --project samples\ParentDocumentRAGQuickstart\ParentDocumentRAGQuicks
 
 Neither sample accepts a user-supplied Vector Search index name. Each generates its own unique, sample-prefixed
 index name at startup (e.g. `agent_framework_sample_incr_<guid>` / `agent_framework_sample_pd_<guid>`), provisions
-it with `MongoDBRAGProvider.EnsureIndexesAsync` only if it doesn't already exist,
+it with `MongoDBRetriever.EnsureIndexesAsync` only if it doesn't already exist,
 and tracks whether this run created it so cleanup never drops a pre-existing or externally configured index.
 `IncrementalIngestionQuickstart` runs four steps against the same tenant: three sequential ingestions of one source
 (new, unchanged, changed+stale-deleted) printing upserted/unchanged/deleted counts, then a fourth run that ingests a

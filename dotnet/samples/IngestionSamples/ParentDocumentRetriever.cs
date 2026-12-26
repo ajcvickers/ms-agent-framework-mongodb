@@ -31,8 +31,8 @@ public sealed class ParentDocumentRetriever
     /// Must be positive.
     /// </param>
     /// <param name="parentIdMetadataFieldName">
-    /// The <see cref="MongoDBRAGResult.Metadata"/> key each child result's parent ID is read from. The searcher's
-    /// own <c>MongoDBRAGProviderOptions.MetadataFieldNames</c> must include the underlying field path (typically
+    /// The <see cref="MongoDBSearchResult.Metadata"/> key each child result's parent ID is read from. The searcher's
+    /// own <c>MongoDBRetrieverOptions.MetadataFieldNames</c> must include the underlying field path (typically
     /// <c>"parent_id"</c>) for this value to be populated.
     /// </param>
     /// <param name="contextBounding">
@@ -83,16 +83,16 @@ public sealed class ParentDocumentRetriever
         ArgumentNullException.ThrowIfNull(query);
         cancellationToken.ThrowIfCancellationRequested();
 
-        IReadOnlyList<MongoDBRAGResult> childResults = await _childSearcher
+        IReadOnlyList<MongoDBSearchResult> childResults = await _childSearcher
             .SearchAsync(query, cancellationToken)
             .ConfigureAwait(false);
 
         // De-duplicate parent IDs while keeping only the first (best-ranked, since results are already ordered by
         // score) child match per parent, and bound fan-out to _maxParents before the parent lookup query is ever
         // issued.
-        var bestChildByParent = new Dictionary<string, MongoDBRAGResult>(StringComparer.Ordinal);
+        var bestChildByParent = new Dictionary<string, MongoDBSearchResult>(StringComparer.Ordinal);
         var order = new List<string>();
-        foreach (MongoDBRAGResult child in childResults)
+        foreach (MongoDBSearchResult child in childResults)
         {
             if (!child.Metadata.TryGetValue(_parentIdMetadataFieldName, out BsonValue? parentIdValue) ||
                 parentIdValue is null || parentIdValue.IsBsonNull)
@@ -134,7 +134,7 @@ public sealed class ParentDocumentRetriever
                 continue;
             }
 
-            MongoDBRAGResult bestChild = bestChildByParent[parentId];
+            MongoDBSearchResult bestChild = bestChildByParent[parentId];
             results.Add(new ParentSearchResult(
                 parentId,
                 parent.Content,

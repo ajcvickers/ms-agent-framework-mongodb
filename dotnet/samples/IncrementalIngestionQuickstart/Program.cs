@@ -36,17 +36,17 @@ var pipeline = new IncrementalIngestionPipeline(store, embedder, new ChunkingOpt
 // name for this run, so cleanup can only ever drop an index this run itself created -- never an arbitrary
 // pre-existing or user-configured index.
 string vectorIndexName = $"agent_framework_sample_incr_{Guid.NewGuid():N}";
-var ragProvider = new MongoDBRAGProvider(
+var ragProvider = new MongoDBRetriever(
     client.GetDatabase(databaseName),
     new SampleEmbeddingGenerator(),
-    new MongoDBRAGProviderOptions
+    new MongoDBRetrieverOptions
     {
         CollectionName = collectionName,
         VectorDimensions = 3,
         SearchMode = MongoDBSearchMode.VectorAnn,
         VectorIndexName = vectorIndexName,
         // The filtered fields are indexed for filtering.
-        MandatoryFilter = MongoDBRAGFilter.Equal(ChunkRecord.TenantIdFieldName, TenantId),
+        MandatoryFilter = MongoDBSearchFilter.Equal(ChunkRecord.TenantIdFieldName, TenantId),
     });
 
 // GeneratedIndexProvisioner records ownership *before* attempting to create the index (not only after success),
