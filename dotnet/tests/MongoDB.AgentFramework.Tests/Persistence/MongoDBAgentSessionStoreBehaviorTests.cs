@@ -1840,7 +1840,11 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
         {
             MongoDBAgentSessionPage page = await store.ListAsync(userId, tenantId, limit, token);
             Assert.True(page.Items.Count <= limit);
-            seen.AddRange(page.Items.Select(item => item.SessionId));
+            List<string> ids = page.Items.Select(item => item.SessionId).ToList();
+            // A page that brings nothing new would make this loop endless.
+            Assert.NotEmpty(ids);
+            Assert.Empty(ids.Intersect(seen));
+            seen.AddRange(ids);
             token = page.ContinuationToken;
         } while (token is not null);
 

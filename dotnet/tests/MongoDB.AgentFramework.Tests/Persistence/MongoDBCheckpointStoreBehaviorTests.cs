@@ -317,12 +317,10 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
         await CreateStore(tenantId: "other").SaveCheckpointAsync("session-9", "other-tenant", payload);
 
         // The token ends with the position, in eight bytes. Position 0 is before the first checkpoint.
-        string token = firstPage.ContinuationToken!.Replace('-', '+').Replace('_', '/');
-        byte[] bytes = Convert.FromBase64String(token.PadRight((token.Length + 3) / 4 * 4, '='));
+        byte[] bytes = TokenBytes(firstPage.ContinuationToken!);
         bytes.AsSpan(bytes.Length - 8).Clear();
-        string changed = Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
-        MongoDBCheckpointPage page = await store.ListCheckpointsAsync("session-9", limit: 10, changed);
+        MongoDBCheckpointPage page = await store.ListCheckpointsAsync("session-9", limit: 10, TokenFrom(bytes));
 
         Assert.Equal(["cp-0", "cp-1", "cp-2"], page.Items.Select(static item => item.CheckpointId));
     }
@@ -1319,6 +1317,33 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
             store.ListCheckpointsAsync("session-extra-part", limit: 1, token + ".extra"));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AContinuationTokenInAnotherFormatIsRejected(bool otherVersion)
+    {
+        var store = CreateStore();
+        JsonElement payload = JsonSerializer.SerializeToElement("value");
+        await store.SaveCheckpointAsync("session-format", "cp-0", payload);
+        await store.SaveCheckpointAsync("session-format", "cp-1", payload);
+        string token = (await store.ListCheckpointsAsync("session-format", limit: 1)).ContinuationToken!;
+        byte[] bytes = TokenBytes(token);
+        Assert.Equal(token, TokenFrom(bytes));
+
+        // The first byte is the version of the format, and the position is the last thing in the token.
+        if (otherVersion)
+        {
+            bytes[0]++;
+        }
+        else
+        {
+            bytes = [.. bytes, 0];
+        }
+
+        await Assert.ThrowsAsync<MongoDBConfigurationException>(() =>
+            store.ListCheckpointsAsync("session-format", limit: 1, TokenFrom(bytes)));
+    }
+
     [Fact]
     public async Task AContinuationTokenThatIsNotBase64UrlIsRejectedAsInvalid()
     {
@@ -1752,12 +1777,22 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
         do
         {
             MongoDBCheckpointPage page = await store.ListCheckpointsAsync(sessionId, limit, token);
-            seen.AddRange(page.Items.Select(item => item.CheckpointId));
+            List<string> ids = page.Items.Select(item => item.CheckpointId).ToList();
+            // A page that brings nothing new would make this loop endless.
+            Assert.NotEmpty(ids);
+            Assert.Empty(ids.Intersect(seen));
+            seen.AddRange(ids);
             token = page.ContinuationToken;
         } while (token is not null);
 
         return seen;
     }
+
+    private static byte[] TokenBytes(string token) => Convert.FromBase64String(
+        token.Replace('-', '+').Replace('_', '/').PadRight((token.Length + 3) / 4 * 4, '='));
+
+    private static string TokenFrom(byte[] bytes) =>
+        Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
     private static void AssertUniqueAndGapFree(IReadOnlyCollection<long> sequences) =>
         Assert.Equal(Enumerable.Range(1, sequences.Count).Select(value => (long)value), sequences.Order());
