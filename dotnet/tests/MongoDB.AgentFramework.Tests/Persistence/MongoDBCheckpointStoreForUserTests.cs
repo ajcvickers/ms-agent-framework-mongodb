@@ -143,10 +143,46 @@ public sealed class MongoDBCheckpointStoreForUserTests : IAsyncLifetime
         Assert.Empty(await store.RetrieveIndexAsync("session"));
     }
 
-    private MongoDBCheckpointStore CreateStore(string? tenantId = null) =>
+    [Fact]
+    public async Task ApplicationsThatShareAWorkflowReachOnlyTheirOwnCheckpoints()
+    {
+        MongoDBCheckpointStore[] stores =
+        [
+            CreateStore(),
+            CreateStore(applicationId: "shop"),
+            CreateStore(applicationId: "support"),
+            CreateStore(applicationId: "shop").ForUser("alice"),
+        ];
+        var saved = new List<CheckpointInfo>();
+        foreach (MongoDBCheckpointStore store in stores)
+        {
+            saved.Add(await store.CreateCheckpointAsync("session", Payload));
+        }
+
+        for (int owner = 0; owner < stores.Length; owner++)
+        {
+            Assert.Equal([saved[owner]], await stores[owner].RetrieveIndexAsync("session"));
+            for (int other = 0; other < stores.Length; other++)
+            {
+                if (other != owner)
+                {
+                    await Assert.ThrowsAsync<KeyNotFoundException>(
+                        () => stores[owner].RetrieveCheckpointAsync("session", saved[other]).AsTask());
+                }
+            }
+        }
+
+        await stores[1].DeleteCheckpointsAsync("session");
+
+        Assert.Empty(await stores[1].RetrieveIndexAsync("session"));
+        Assert.Equal([saved[2]], await stores[2].RetrieveIndexAsync("session"));
+        Assert.Equal([saved[0]], await stores[0].RetrieveIndexAsync("session"));
+    }
+
+    private MongoDBCheckpointStore CreateStore(string? tenantId = null, string? applicationId = null) =>
         new(
             _db.Collection(CollectionName),
-            new MongoDBCheckpointStoreOptions { TenantId = tenantId, WorkflowId = "workflow" });
+            new MongoDBCheckpointStoreOptions { TenantId = tenantId, WorkflowId = "workflow", ApplicationId = applicationId });
 
     private async Task<List<BsonDocument>> DocumentsAsync(string type) =>
         await _db.Collection(CollectionName)

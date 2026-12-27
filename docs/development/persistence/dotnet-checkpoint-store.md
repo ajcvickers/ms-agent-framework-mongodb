@@ -88,6 +88,9 @@ when it is saved.
 
 ## Schema and indexes
 
+Set `ApplicationId` when applications share a database. It is stored as `application_id` and enters the scope hash only
+when set, so a store without one reads and writes as it did (L-154).
+
 Representative checkpoint document:
 
 ```json

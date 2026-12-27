@@ -1917,3 +1917,5 @@ The user took every recommendation.
 8. `DeleteByIdAsync` returns `bool`, checkpoint fields are named as History's, and a failure is logged once. The rest of R-115 is declined.
 
 ### L-155 · 2026-12-27 · change · Reranking sees more than will be returned (R-106)
+
+### L-156 · 2026-12-27 · change · The checkpoint store takes an ApplicationId (R-107)

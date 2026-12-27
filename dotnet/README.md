@@ -495,9 +495,10 @@ long deleted = await store.DeleteCheckpointsAsync("run-7");
 ```
 
 Checkpoints are **immutable historical records** stored in a collection and
-document `doc_type` kept entirely separate from Session Store's session
+document `_kind` kept entirely separate from Session Store's session
 documents. A canonical tenant (optional)/workflow (required) authorization
-scope is applied to every query before any sort, limit, or delete. To keep users
+scope is applied to every query before any sort, limit, or delete. When applications share a database, set
+`ApplicationId` too: without it, two that use the same `WorkflowId` reach each other's checkpoints. To keep users
 apart too, make each run's manager from that user's view, `CheckpointManager.CreateJson(store.ForUser(userId))`: a view
 reaches only its own user's checkpoints, and the store itself reaches none of them. Each
 checkpoint carries a monotonically, atomically allocated `sequence` number

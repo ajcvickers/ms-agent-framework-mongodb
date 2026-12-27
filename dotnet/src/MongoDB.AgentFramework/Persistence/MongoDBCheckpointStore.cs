@@ -622,6 +622,11 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
             .SetOnInsert("tenant_id", scope["tenant_id"])
             .SetOnInsert("workflow_id", scope["workflow_id"])
             .SetOnInsert("session_id", sessionId);
+        if (scope["application_id"] is BsonString application)
+        {
+            update = update.SetOnInsert("application_id", application);
+        }
+
         if (scope["user_id"] is BsonString user)
         {
             update = update.SetOnInsert("user_id", user);
@@ -670,6 +675,11 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
             },
             { "checkpoint", storedPayload },
         };
+        if (scope["application_id"] is BsonString application)
+        {
+            document.Add("application_id", application);
+        }
+
         if (scope["user_id"] is BsonString user)
         {
             document.Add("user_id", user);
@@ -683,6 +693,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
         {
             { "tenant_id", _options.TenantId is null ? BsonNull.Value : _options.TenantId },
             { "workflow_id", _options.WorkflowId },
+            { "application_id", _options.ApplicationId is null ? BsonNull.Value : _options.ApplicationId },
             { "user_id", _userId is null ? BsonNull.Value : _userId },
         };
 
@@ -693,9 +704,13 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
         BsonDocument dimensions = IsolationScope();
         return new BsonDocument
         {
-            { "scope_discriminator", CanonicalScopeDiscriminator(_options.TenantId, _options.WorkflowId!, _userId) },
+            {
+                "scope_discriminator",
+                CanonicalScopeDiscriminator(_options.TenantId, _options.ApplicationId, _options.WorkflowId!, _userId)
+            },
             { "tenant_id", dimensions["tenant_id"] },
             { "workflow_id", dimensions["workflow_id"] },
+            { "application_id", dimensions["application_id"] },
             { "user_id", dimensions["user_id"] },
         };
     }
@@ -703,7 +718,8 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
     private static FilterDefinition<BsonDocument> ScopeFilter(BsonDocument scope) =>
         Builders<BsonDocument>.Filter.Eq("tenant_id", scope["tenant_id"]) &
         Builders<BsonDocument>.Filter.Eq("workflow_id", scope["workflow_id"]) &
-        // Equality with null matches a missing field: the store's own documents have none.
+        // Equality with null matches a missing field: a document without an application or a user has none.
+        Builders<BsonDocument>.Filter.Eq("application_id", scope["application_id"]) &
         Builders<BsonDocument>.Filter.Eq("user_id", scope["user_id"]);
 
     private static FilterDefinition<BsonDocument> ScopeSessionFilter(BsonDocument scope, string sessionId) =>
@@ -878,13 +894,20 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
         StoredId.Write(stream, value);
     }
 
-    private static string CanonicalScopeDiscriminator(string? tenantId, string workflowId, string? userId)
+    private static string CanonicalScopeDiscriminator(string? tenantId, string? applicationId, string workflowId, string? userId)
     {
         using var stream = new MemoryStream();
-        // A view has its own marker, so no user id gives a view the ids of the store's own documents.
-        StoredId.Write(stream, userId is null ? "workflow-scope" : "workflow-user-scope");
+        // A view and an application each have their own marker, so no user id gives a view the ids of the store's own
+        // documents, and a store without an application keeps the ids it has always given.
+        string marker = userId is null ? "workflow-scope" : "workflow-user-scope";
+        StoredId.Write(stream, applicationId is null ? marker : "application-" + marker);
         WriteOptionalLengthPrefixed(stream, tenantId);
         StoredId.Write(stream, workflowId);
+        if (applicationId is not null)
+        {
+            StoredId.Write(stream, applicationId);
+        }
+
         if (userId is not null)
         {
             StoredId.Write(stream, userId);

@@ -134,6 +134,8 @@ override MongoDB.AgentFramework.MongoDBCheckpointStore.RetrieveCheckpointAsync(s
 override MongoDB.AgentFramework.MongoDBCheckpointStore.RetrieveIndexAsync(string! sessionId, Microsoft.Agents.AI.Workflows.CheckpointInfo? withParent = null) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IEnumerable<Microsoft.Agents.AI.Workflows.CheckpointInfo!>!>
 MongoDB.AgentFramework.MongoDBCheckpointStore.ValidateIndexesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 MongoDB.AgentFramework.MongoDBCheckpointStoreOptions
+MongoDB.AgentFramework.MongoDBCheckpointStoreOptions.ApplicationId.get -> string?
+MongoDB.AgentFramework.MongoDBCheckpointStoreOptions.ApplicationId.set -> void
 MongoDB.AgentFramework.MongoDBCheckpointStoreOptions.CollectionName.get -> string!
 MongoDB.AgentFramework.MongoDBCheckpointStoreOptions.CollectionName.set -> void
 MongoDB.AgentFramework.MongoDBCheckpointStoreOptions.MongoDBCheckpointStoreOptions() -> void

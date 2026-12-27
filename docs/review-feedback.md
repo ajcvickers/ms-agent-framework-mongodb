@@ -846,6 +846,8 @@ A workflow hosted as an agent keeps its checkpoints inside the session by defaul
 
 The checkpoint store has no `ApplicationId`. Two applications that share a database, a collection and a `WorkflowId` read and delete each other's checkpoints for a session id.
 
+**Resolved 2026-12-27 (L-156):** an optional `ApplicationId`; without it, ids are what they were.
+
 ## Index management
 
 ### R-017: Memory provider has an index-creation method
