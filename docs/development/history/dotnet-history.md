@@ -19,7 +19,9 @@ agent. The session, user (optional) and tenant (optional) are a `MongoDBSessionI
 the framework hooks read it from the run's session (`session.SetMongoDBIdentity`), and the
 direct APIs take it as an argument, so one provider serves every conversation
 ([ADR 0019](../../decisions/0019-take-identity-from-the-session.md)). A run whose session
-has no identity fails with `InvalidOperationException` before any server call. The
+has no identity fails with `InvalidOperationException` before any server call. So does one
+whose identity was only restored with the session, unless `TrustStoredIdentity` is set
+([ADR 0029](../../decisions/0029-act-only-on-an-identity-the-application-set.md)). The
 session ID is used exactly as given; the user and tenant are trimmed.
 
 The constructor takes an `IMongoDatabase`, the options and an optional `ILoggerFactory`; `CollectionName` is an option

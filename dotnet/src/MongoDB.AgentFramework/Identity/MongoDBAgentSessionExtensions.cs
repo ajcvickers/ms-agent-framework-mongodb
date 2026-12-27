@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Microsoft.Agents.AI;
 
@@ -8,20 +9,26 @@ public static class MongoDBAgentSessionExtensions
 {
     private const string StateKey = "mongodb_session_identity";
 
+    // The identity objects that SetMongoDBIdentity was given. One read back from stored state is a new object, so it is
+    // not here. A table rather than a property, which the stored state could claim to have.
+    private static readonly ConditionalWeakTable<MongoDBSessionIdentity, object> Set = new();
+
     /// <summary>
     /// Says whose conversation the session is, for every MongoDB provider of the agents that run with it. It replaces an
     /// identity set before.
     /// </summary>
     /// <remarks>
-    /// The identity is part of the session's state, so it is serialized with the session.
-    /// <see cref="MongoDBAgentSessionStore"/> replaces the stored user and tenant with its caller's when it loads a session. After
-    /// restoring a session any other way, call this again with the authenticated caller's identity, or whoever wrote the
-    /// stored session decides whose data is read.
+    /// The identity is part of the session's state, so it is serialized with the session, but a provider does not act on
+    /// one that was only read back: whoever wrote the stored session would decide whose data is read.
+    /// <see cref="MongoDBAgentSessionStore"/> sets it, with its caller's user and tenant, on every session it loads. After
+    /// restoring a session any other way, call this again with the authenticated caller's identity, or set the provider
+    /// options' <c>TrustStoredIdentity</c> where only you can write the stored state.
     /// </remarks>
     public static void SetMongoDBIdentity(this AgentSession session, MongoDBSessionIdentity identity)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(identity);
+        Set.GetValue(identity, static _ => new object());
         session.StateBag.SetValue(StateKey, identity);
     }
 
@@ -44,11 +51,29 @@ public static class MongoDBAgentSessionExtensions
         }
     }
 
-    /// <summary>The identity a provider's framework hook needs. Nothing is guessed when it is missing.</summary>
-    internal static MongoDBSessionIdentity RequireMongoDBIdentity(this AgentSession? session, string feature) =>
-        session?.GetMongoDBIdentity() ??
-        throw new InvalidOperationException(
-            $"MongoDB {feature} cannot tell whose conversation this is: the run has no session with an identity. Call " +
-            "session.SetMongoDBIdentity(new MongoDBSessionIdentity(sessionId, userId)) before the run, or load the " +
-            "session through MongoDBAgentSessionStore.");
+    /// <summary>
+    /// The identity a provider's framework hook needs. Nothing is guessed when it is missing, and one that only came back
+    /// with stored state is used only when <paramref name="trustStored"/> says so.
+    /// </summary>
+    internal static MongoDBSessionIdentity RequireMongoDBIdentity(
+        this AgentSession? session,
+        string feature,
+        bool trustStored)
+    {
+        MongoDBSessionIdentity identity = session?.GetMongoDBIdentity() ??
+            throw new InvalidOperationException(
+                $"MongoDB {feature} cannot tell whose conversation this is: the run has no session with an identity. Call " +
+                "session.SetMongoDBIdentity(new MongoDBSessionIdentity(sessionId, userId)) before the run, or load the " +
+                "session through MongoDBAgentSessionStore.");
+        if (!trustStored && !Set.TryGetValue(identity, out _))
+        {
+            throw new InvalidOperationException(
+                $"MongoDB {feature} does not act on the identity of a restored session: it came with the stored state, not " +
+                "from your application. Call session.SetMongoDBIdentity(...) with the authenticated caller's identity, " +
+                "load the session through MongoDBAgentSessionStore, or set TrustStoredIdentity on the options if only " +
+                "your application can write that state.");
+        }
+
+        return identity;
+    }
 }

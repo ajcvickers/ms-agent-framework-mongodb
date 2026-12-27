@@ -41,7 +41,7 @@ Checkpoints are not included. The framework gives a checkpoint store only a sess
 
 - Good, because one agent, one provider of each kind and one session store serve every user.
 - Good, because History now keeps users apart, and Memory keeps tenants apart.
-- Bad, because an application that restores a session without the Session Store must set the identity again, or it trusts the stored one.
+- Bad, because an application that restores a session without the Session Store must set the identity again, or it trusts the stored one. ([ADR 0029](0029-act-only-on-an-identity-the-application-set.md) changes this: such a run now fails.)
 - Bad, because Agent Framework creates the sessions of agents that it hosts in a workflow, and the application cannot set an identity on those. An agent used as a tool has the same problem unless the application passes it a session.
 - Neutral: messages saved with a user get a different scope hash from those saved without one. Without a user the hash is unchanged, and still the one Python writes.
 - Neutral: Python trims session ids in History; .NET uses them exactly as given.

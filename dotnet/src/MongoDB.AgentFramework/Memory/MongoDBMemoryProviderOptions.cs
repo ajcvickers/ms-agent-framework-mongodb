@@ -131,6 +131,14 @@ public sealed class MongoDBMemoryProviderOptions
     /// </summary>
     public Func<IEnumerable<ChatMessage>, IEnumerable<ChatMessage>>? StorageInputResponseMessageFilter { get; set; }
 
+    /// <summary>
+    /// Gets or sets whether to act on the identity of a session that was restored from stored state, without the
+    /// application setting it again. <see langword="false"/> by default: whoever wrote that state chose the user and tenant,
+    /// so the run is refused. Turn it on only when nobody else can write where your sessions and workflow checkpoints are
+    /// kept. A session that <see cref="MongoDBAgentSessionStore"/> loads needs no setting.
+    /// </summary>
+    public bool TrustStoredIdentity { get; set; }
+
     /// <summary>Gets or sets whether adapter persistence failures propagate.</summary>
     public bool PersistenceFailFast { get; set; }
 
@@ -243,6 +251,7 @@ public sealed class MongoDBMemoryProviderOptions
             StorageInputRequestMessageFilter = StorageInputRequestMessageFilter,
             StorageInputResponseMessageFilter = StorageInputResponseMessageFilter,
             PersistenceFailFast = PersistenceFailFast,
+            TrustStoredIdentity = TrustStoredIdentity,
             RetrievalTimeout = RetrievalTimeout,
             PersistenceTimeout = PersistenceTimeout,
             Retention = Retention,

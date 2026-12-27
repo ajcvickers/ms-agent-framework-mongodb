@@ -163,6 +163,7 @@ public sealed class ConstructorTests
             CollectionName = "c", ApplicationId = "app", AgentId = "agent", MaxMessages = 7, MaxAge = TimeSpan.FromHours(1),
             Retention = first, RetrievalTimeout = second, PersistenceTimeout = third,
             ProvideOutputMessageFilter = a, StorageInputRequestMessageFilter = b, StorageInputResponseMessageFilter = c,
+            TrustStoredIdentity = true,
         });
         AllCopied(static o => o.Copy(), new MongoDBAgentSessionStoreOptions
         {
@@ -186,6 +187,7 @@ public sealed class ConstructorTests
                 Similarity = MongoDBVectorSimilarity.Euclidean, ContextPrompt = "p", IncludeCurrentSession = true,
                 SearchInputMessageFilter = a, StorageInputRequestMessageFilter = b, StorageInputResponseMessageFilter = c,
                 PersistenceFailFast = true, Retention = first, RetrievalTimeout = second, PersistenceTimeout = third,
+                TrustStoredIdentity = true,
                 DiagnoseEmptySearch = false,
             },
             new MongoDBMemoryProviderOptions { StateFactory = static _ => new(new MongoDBMemoryScope("app")) });

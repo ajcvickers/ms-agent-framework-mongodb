@@ -26,7 +26,9 @@ application, agent, or user identity and is immutable.
 A run's scopes come from `MongoDBMemoryProviderOptions.ApplicationId`, the optional `AgentId` and the
 `MongoDBSessionIdentity` on the run's session ([ADR 0019](../../decisions/0019-take-identity-from-the-session.md)): it
 searches tenant and user, and stores with the session as well. A run whose session has no identity, or one without a
-user, fails with `InvalidOperationException` before any embedding or server call. An application that needs other
+user, fails with `InvalidOperationException` before any embedding or server call, and so does one whose identity was
+only restored with the session, unless `TrustStoredIdentity` is set
+([ADR 0029](../../decisions/0029-act-only-on-an-identity-the-application-set.md)). An application that needs other
 scopes sets `StateFactory` instead, which returns a `MongoDBMemoryProvider.State(storageScope, searchScope)`; the search
 scope defaults to the storage scope.
 

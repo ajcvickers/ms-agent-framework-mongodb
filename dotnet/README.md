@@ -83,8 +83,14 @@ Chat History and Memory read it from there. The user and the tenant are optional
 A run without an identity fails with `InvalidOperationException`: nothing is guessed.
 
 Take the values from the authenticated caller, never from the model or the message. The identity is stored with the
-session, so after restoring a session yourself, set it again. The [Session Store](#session-store) does that for you: a
-session it returns has the identity you asked for, whatever was stored.
+session, but Chat History and Memory don't act on one that was only read back: a run with a session you restored fails
+until you set the identity again. The [Session Store](#session-store) does that for you: a session it returns has the
+identity you asked for, whatever was stored.
+
+A workflow creates and restores the sessions of the agents it hosts. To give them an identity, wrap the agent in a
+`DelegatingAIAgent` that calls `SetMongoDBIdentity` in `CreateSessionCoreAsync` and `DeserializeSessionCoreAsync`. If only
+your application can write the stored sessions and checkpoints, you can instead set `TrustStoredIdentity` on the Chat
+History and Memory options, and set the identity only when a session is created.
 
 Agent Framework creates the sessions of agents that run inside a workflow. There is no place to set an identity on
 those, so Chat History can't be used there yet, and Memory only with a `StateFactory` that doesn't need one. The same

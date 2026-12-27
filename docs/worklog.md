@@ -1810,3 +1810,8 @@ Taken with the user. Those that change code are not built yet.
 ### L-133 · 2026-12-27 · change · Memory stores only what the user said
 
 - A null `StorageInputResponseMessageFilter` stores no reply; `static messages => messages` stores them all (L-132). The other two filters and `StoreAsync` are unchanged.
+
+### L-134 · 2026-12-27 · change · A restored identity is not acted on (ADR 0029)
+
+- Chat History and Memory refuse an identity that was only read back with a session; `SetMongoDBIdentity` or the Session Store's load is needed, or the new `TrustStoredIdentity` option.
+- A hosted workflow resumed from a checkpoint works with a `DelegatingAIAgent` that sets the identity on create and on restore, or with the option. Without either the run fails.

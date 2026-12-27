@@ -53,6 +53,14 @@ public sealed class MongoDBChatHistoryProviderOptions
     /// <summary>Gets or sets the base-provider filter applied to response messages before storage.</summary>
     public Func<IEnumerable<ChatMessage>, IEnumerable<ChatMessage>>? StorageInputResponseMessageFilter { get; set; }
 
+    /// <summary>
+    /// Gets or sets whether to act on the identity of a session that was restored from stored state, without the
+    /// application setting it again. <see langword="false"/> by default: whoever wrote that state chose the user and tenant,
+    /// so the run is refused. Turn it on only when nobody else can write where your sessions and workflow checkpoints are
+    /// kept. A session that <see cref="MongoDBAgentSessionStore"/> loads needs no setting.
+    /// </summary>
+    public bool TrustStoredIdentity { get; set; }
+
     /// <summary>Validates configuration without contacting MongoDB.</summary>
     internal void Validate()
     {
@@ -86,6 +94,7 @@ public sealed class MongoDBChatHistoryProviderOptions
             ProvideOutputMessageFilter = ProvideOutputMessageFilter,
             StorageInputRequestMessageFilter = StorageInputRequestMessageFilter,
             StorageInputResponseMessageFilter = StorageInputResponseMessageFilter,
+            TrustStoredIdentity = TrustStoredIdentity,
         };
     }
 }

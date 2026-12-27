@@ -734,7 +734,7 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
             return stateFactory(session);
         }
 
-        MongoDBSessionIdentity identity = session.RequireMongoDBIdentity("Memory");
+        MongoDBSessionIdentity identity = session.RequireMongoDBIdentity("Memory", _options.TrustStoredIdentity);
         if (identity.UserId is null)
         {
             throw new InvalidOperationException(

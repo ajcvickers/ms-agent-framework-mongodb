@@ -122,6 +122,8 @@ MongoDB.AgentFramework.MongoDBChatHistoryProviderOptions.StorageInputRequestMess
 MongoDB.AgentFramework.MongoDBChatHistoryProviderOptions.StorageInputRequestMessageFilter.set -> void
 MongoDB.AgentFramework.MongoDBChatHistoryProviderOptions.StorageInputResponseMessageFilter.get -> System.Func<System.Collections.Generic.IEnumerable<Microsoft.Extensions.AI.ChatMessage!>!, System.Collections.Generic.IEnumerable<Microsoft.Extensions.AI.ChatMessage!>!>?
 MongoDB.AgentFramework.MongoDBChatHistoryProviderOptions.StorageInputResponseMessageFilter.set -> void
+MongoDB.AgentFramework.MongoDBChatHistoryProviderOptions.TrustStoredIdentity.get -> bool
+MongoDB.AgentFramework.MongoDBChatHistoryProviderOptions.TrustStoredIdentity.set -> void
 MongoDB.AgentFramework.MongoDBCheckpointStore
 override MongoDB.AgentFramework.MongoDBCheckpointStore.CreateCheckpointAsync(string! sessionId, System.Text.Json.JsonElement value, Microsoft.Agents.AI.Workflows.CheckpointInfo? parent = null) -> System.Threading.Tasks.ValueTask<Microsoft.Agents.AI.Workflows.CheckpointInfo!>
 MongoDB.AgentFramework.MongoDBCheckpointStore.DeleteCheckpointsAsync(string! sessionId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<long>!
@@ -271,6 +273,8 @@ MongoDB.AgentFramework.MongoDBMemoryProviderOptions.VectorFieldName.get -> strin
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.VectorFieldName.set -> void
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.VectorIndexName.get -> string!
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.VectorIndexName.set -> void
+MongoDB.AgentFramework.MongoDBMemoryProviderOptions.TrustStoredIdentity.get -> bool
+MongoDB.AgentFramework.MongoDBMemoryProviderOptions.TrustStoredIdentity.set -> void
 MongoDB.AgentFramework.MongoDBMemoryScope
 MongoDB.AgentFramework.MongoDBMemoryScope.AgentId.get -> string?
 MongoDB.AgentFramework.MongoDBMemoryScope.AnyAgent.get -> bool

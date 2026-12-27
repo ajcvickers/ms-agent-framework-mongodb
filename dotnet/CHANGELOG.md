@@ -34,7 +34,8 @@ establish a public API compatibility baseline in the SemVer sense -- see
   `Microsoft.Extensions.Hosting.Abstractions` and `Microsoft.Extensions.Options`.
 - `MongoDBSessionIdentity`: the session, user and tenant of a conversation, set once with `session.SetMongoDBIdentity(...)`
   and read by Chat History and Memory, so one agent with one set of providers serves every user. The Session Store sets it
-  on the sessions it returns. A run without one fails. It replaces `SessionId` and `TenantId` on
+  on the sessions it returns. A run without one fails, and so does one whose identity was only restored with the session,
+  unless the provider's `TrustStoredIdentity` option is set. It replaces `SessionId` and `TenantId` on
   `MongoDBChatHistoryProviderOptions`, `UserId` and `TenantId` on `MongoDBAgentSessionStoreOptions`, the session ids that
   methods took, and the state factory that `MongoDBMemoryProvider` constructors took (now
   `MongoDBMemoryProviderOptions.StateFactory`, for scopes other than the default ones). An existing database needs its

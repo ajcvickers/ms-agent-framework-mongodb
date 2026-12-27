@@ -567,7 +567,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
     protected override async ValueTask<IEnumerable<ChatMessage>> ProvideChatHistoryAsync(
         InvokingContext context,
         CancellationToken cancellationToken) =>
-        await GetMessagesAsync(context.Session.RequireMongoDBIdentity("History"), cancellationToken)
+        await GetMessagesAsync(Identity(context.Session), cancellationToken)
             .ConfigureAwait(false);
 
     /// <inheritdoc />
@@ -576,10 +576,13 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
         CancellationToken cancellationToken)
     {
         await SaveMessagesAsync(
-            context.Session.RequireMongoDBIdentity("History"),
+            Identity(context.Session),
             context.RequestMessages.Concat(context.ResponseMessages ?? []),
             cancellationToken).ConfigureAwait(false);
     }
+
+    private MongoDBSessionIdentity Identity(AgentSession? session) =>
+        session.RequireMongoDBIdentity("History", _options.TrustStoredIdentity);
 
     private BsonDocument Scope(MongoDBSessionIdentity identity)
     {
