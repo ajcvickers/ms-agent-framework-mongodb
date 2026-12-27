@@ -70,7 +70,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
     }
 
     /// <inheritdoc />
-    public override IReadOnlyList<string> StateKeys => [];
+    public override IReadOnlyList<string> StateKeys => [UnansweredCalls.StateKey];
 
     /// <summary>Loads the identity's latest messages in chronological order.</summary>
     /// <remarks>
@@ -563,22 +563,38 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
             static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
             cancellationToken);
 
-    /// <inheritdoc />
+    /// <summary>Loads the history a run sends to the model.</summary>
+    /// <remarks>
+    /// A tool call that waits for an approval the framework can no longer take, because the session that remembered it was
+    /// not saved, is left out: replaying it would fail every later turn. <see cref="GetMessagesAsync"/> still returns it.
+    /// </remarks>
     protected override async ValueTask<IEnumerable<ChatMessage>> ProvideChatHistoryAsync(
         InvokingContext context,
-        CancellationToken cancellationToken) =>
-        await GetMessagesAsync(Identity(context.Session), cancellationToken)
+        CancellationToken cancellationToken)
+    {
+        IReadOnlyList<ChatMessage> history = await GetMessagesAsync(Identity(context.Session), cancellationToken)
             .ConfigureAwait(false);
+        (IReadOnlyList<ChatMessage> sent, int leftOut) =
+            UnansweredCalls.WithoutLost(context.Agent, context.Session!, history, context.RequestMessages);
+        if (leftOut > 0)
+        {
+            _logger.LogInformation(
+                "MongoDB History left out {Count} tool call(s) that can no longer be answered: the session does not remember them.",
+                leftOut);
+        }
+
+        return sent;
+    }
 
     /// <inheritdoc />
     protected override async ValueTask StoreChatHistoryAsync(
         InvokedContext context,
         CancellationToken cancellationToken)
     {
-        await SaveMessagesAsync(
-            Identity(context.Session),
-            context.RequestMessages.Concat(context.ResponseMessages ?? []),
-            cancellationToken).ConfigureAwait(false);
+        ChatMessage[] messages = UnansweredCalls.ToStore(
+            context.Agent, context.Session!, context.RequestMessages.Concat(context.ResponseMessages ?? []));
+        await SaveMessagesAsync(Identity(context.Session), messages, cancellationToken).ConfigureAwait(false);
+        UnansweredCalls.Remember(context.Agent, context.Session!, messages);
     }
 
     private MongoDBSessionIdentity Identity(AgentSession? session) =>

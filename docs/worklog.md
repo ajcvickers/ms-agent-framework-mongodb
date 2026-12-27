@@ -1874,3 +1874,16 @@ Taken with the user. Those that change code are not built yet.
 
 - The threat model has a row for planted text kept as a memory, and the README says to require approval for tools that act.
 - With the support app's local model, planted text in a memory or a passage made the model call a refund tool that needed no approval, despite the sentence that tells it not to follow such text. Numbers are in `docs/development/dotnet-evidence.md`. No behaviour changed.
+
+### L-147 · 2026-12-27 · decision · History skips approval requests nobody can answer (R-099)
+
+- Chosen over only documenting it and reporting it to the framework, and over letting the approval's save win a conflict. The framework is to be told too; nothing is posted until the text is agreed.
+
+### L-148 · 2026-12-27 · change · A lost session save no longer ends a conversation that asked for approval (R-099, ADR 0031)
+
+- History records the waiting calls under its own key in the session, rather than reading the framework's state, and leaves out of a run's history a call that nothing answers and the session does not hold. No option: it reads `DisableApprovalResponseBinding` and `RequirePerServiceCallChatHistoryPersistence` from the agent.
+- Found while building it: saved per service call, the stored message is the bare tool call, so that mode needed the same rule. And an answer that came too late was stored, which made the request look answered; it is no longer stored.
+- Only function calls count: a hosted MCP tool's request takes its answer without the session, and a first version dropped it.
+- The provider now declares a session state key, so the test that asserted it declares none says so.
+- The support app lists a confirmation only when the session remembers it, and its web page asks the app instead of reading the transcript itself.
+- Not tried: a hosted model service. That it refuses a tool call with no result is what such services document.

@@ -180,8 +180,11 @@ establish a public API compatibility baseline in the SemVer sense -- see
   another message, which tool approval (`ApprovalRequiredAIFunction`) needs. A message without an id is always new.
 - `MongoDBMemoryProvider` stores the same text by the same author in the same scope once. A repeat moves its expiry on, and
   `StoreAsync` does not count it.
-- Neither provider keeps anything in the session any more. `mongodb_history_pending_batches` and
+- The providers no longer keep unfinished saves in the session. `mongodb_history_pending_batches` and
   `mongodb_memory_pending_batches` in stored sessions are ignored.
+- A tool approval request whose session was not saved no longer fails every later turn of the conversation:
+  `MongoDBChatHistoryProvider` leaves it out of what the model is sent. For this it records the calls that wait for an
+  approval in the session (`mongodb_history_unanswered`).
 - The ids of History messages and of memories are made in a new way, which no driver setting changes. Memories stored by earlier
   builds are still found, but the same text can be stored once more.
 - Each provider and store has one constructor, which takes an `IMongoDatabase`, the options and an optional `ILoggerFactory`

@@ -38,7 +38,9 @@ feature had its own way:
 - **History:** a message with an id is stored once, whatever it is sent with. One without an id is always new.
 - **Memory:** a message without an id is identified by its scope, role, author and text. Storing it again only moves its
   expiry on.
-- **Nothing is kept in the session** or in the provider between saves.
+- **Nothing is kept in the session** or in the provider between saves. (History now keeps the calls that wait for an
+  approval in the session: [ADR 0031](0031-leave-out-tool-calls-that-can-no-longer-be-answered.md). Ids still need nothing
+  kept.)
 - **Versions:** a document whose `schema_version` is not the package's own is not read, and the error names both versions and
   what to do. It can be deleted, cleared and replaced as a whole. Fields the package does not know are ignored, so
   the version is raised only when older packages could no longer read a document correctly. There is no

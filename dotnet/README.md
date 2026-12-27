@@ -285,6 +285,13 @@ Version 1 documents have no scope discriminator, so a scoped provider never matc
 them. Stop every older writer before upgrading: a build that reads an earlier version cannot
 read what this one writes, and rolling back means clearing the sessions this build wrote.
 
+**Tool approvals.** History is saved before the session. When a turn asks for approval of a tool and its session is then
+not saved (another request saved first, the process stopped, the write failed), the framework can no longer take an answer.
+History then leaves the request out of what it sends to the model, so the conversation goes on, and an answer that arrives
+for it is ignored and not stored. `GetMessagesAsync` still returns the request, so an app that shows what waits for an
+answer should check that the session remembers it, as the [support app](samples/CustomerSupport/Core/SupportAgent.cs) does.
+Nothing is left out when `DisableApprovalResponseBinding` is on.
+
 **Server-side (service-managed) history.** A `ChatHistoryProvider` keeps history
 *client-side*, in MongoDB. Some chat clients keep history on the *service* instead
 and return a `ConversationId` -- the OpenAI/Azure OpenAI **Responses** client (with

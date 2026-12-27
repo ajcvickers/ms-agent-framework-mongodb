@@ -45,6 +45,7 @@ says otherwise.
 | [0028](0028-the-checkpoint-store-is-the-frameworks-contract.md) | The checkpoint store is the framework's contract | Proposed (.NET only) |
 | [0029](0029-act-only-on-an-identity-the-application-set.md) | Act only on an identity the application set | Proposed (.NET only) |
 | [0030](0030-give-a-checkpoint-store-a-view-per-user.md) | Give a checkpoint store a view per user | Proposed (.NET only) |
+| [0031](0031-leave-out-tool-calls-that-can-no-longer-be-answered.md) | Leave out tool calls that can no longer be answered | Proposed (.NET only) |
 
 External release prerequisites are tracked in the [resolved implementation decisions](../spec/project/scope.md#resolved-implementation-decisions) and Foundation gate.
 

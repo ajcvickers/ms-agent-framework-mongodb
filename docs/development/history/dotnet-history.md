@@ -123,7 +123,13 @@ sharded cluster or `mongos`; a single-node replica set such as Atlas Local is en
     serialized bytes differ is another message: another `System.Text.Json` version or target can spell a value differently
     (`net472` writes `0.1` as `0.10000000000000001`), and a new framework version can add members.
   - `_id` is a SHA-256 of `"message"`, the scope discriminator, the session ID and `stable_message_id`, each with its length
-    in front. The provider keeps nothing in the session or in memory between saves.
+    in front. Identity needs nothing kept in the session or in memory between saves.
+- **Lost approvals** ([ADR 0031](../../decisions/0031-leave-out-tool-calls-that-can-no-longer-be-answered.md)). The session
+  holds, as `mongodb_history_unanswered`, each stored call that still waits, as its call id and message id. A load for a
+  run leaves out an approval request (and, saved per service call, a function call) that no later message answers and the
+  session does not hold, then a message with nothing but reasoning left. The latest call with an ID takes the answer,
+  because some services use an ID again. Only function calls: a service that runs a tool itself takes its answer without
+  the session. `GetMessagesAsync` leaves nothing out.
 - **Concurrent writers.** Two writers saving the same ID with different content both commit, in commit order (before,
   one of them conflicted). If another writer stores some of the messages first, the insert fails with a duplicate key and
   writes nothing; the provider looks the batch up again and inserts the rest. A duplicate key on

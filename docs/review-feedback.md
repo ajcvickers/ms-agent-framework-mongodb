@@ -764,6 +764,8 @@ Found with the customer support app (2026-12-25), reproduced on Atlas Local with
 
 The app replaces the stored session when the turn asked for a confirmation. That does not help after a crash, or when both turns asked for one. Decide with the session conflict setting: users of a host cannot do what the app does. A related surprise, in the framework: a message sent while a request is pending silently declines it.
 
+**Resolved 2026-12-27 (L-147, L-148):** History leaves out a request the session no longer remembers, so the conversation goes on and the user can ask again. Saved per service call, the same loss left a tool call with no result, which is left out too.
+
 ### R-102: A session conflict reaches a hosted client after the answer
 
 **Severity:** major

@@ -143,7 +143,7 @@ public sealed class MongoDBChatHistoryResendTests : HistoryRealServerTestBase
     }
 
     [Fact]
-    public async Task ARunLeavesNothingInTheSession()
+    public async Task ARunThatAsksForNoApprovalLeavesNothingInTheSession()
     {
         await PrepareAsync();
         MongoDBChatHistoryProvider provider = CreateProvider();
@@ -157,7 +157,7 @@ public sealed class MongoDBChatHistoryResendTests : HistoryRealServerTestBase
         await agent.RunAsync("ok", session);
         await agent.RunAsync("ok", session);
 
-        Assert.Empty(provider.StateKeys);
+        Assert.Equal(["mongodb_history_unanswered"], provider.StateKeys);
         Assert.Equal(before, session.StateBag.Serialize().GetRawText());
         Assert.Equal(["ok", "ok", "ok", "ok"], await TextsAsync(provider));
     }
