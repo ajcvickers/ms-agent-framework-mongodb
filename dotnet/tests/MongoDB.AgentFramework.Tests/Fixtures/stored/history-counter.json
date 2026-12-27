@@ -8,5 +8,6 @@
   "user_id" : "user",
   "_kind" : "sequence",
   "schema_version" : { "$numberInt" : "6" },
-  "sequence" : { "$numberLong" : "2" }
+  "sequence" : { "$numberLong" : "2" },
+  "expires_at" : { "$date" : { "$numberLong" : "4951791000000" } }
 }

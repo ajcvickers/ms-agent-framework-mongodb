@@ -207,7 +207,9 @@ Representative message:
 `EnsureIndexesAsync` explicitly creates regular indexes only: unique
 `scope_discriminator`/session/stable-message identity, unique
 `scope_discriminator`/session/sequence, and (when retention is configured) an
-`expires_at` TTL index. Every index has the canonical message partial filter.
+`expires_at` TTL index. The two unique indexes have the canonical message partial filter; the TTL index covers every
+document of a scope, so that a session's sequence counter expires with its last message (L-154). A counter that numbered
+messages which never expire is left without an expiry, because new messages would otherwise get their numbers again.
 `ValidateIndexesAsync` checks exact key order, unique flags, partial filters, and
 TTL expiry. It is read-only. Runtime privileges
 are find, insert, allocator update (`findAndModify`), and scoped delete, used inside transactions, so the deployment must

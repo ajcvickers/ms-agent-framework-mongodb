@@ -527,7 +527,9 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
                     {
                         Name = "history_expiration_ttl",
                         ExpireAfter = TimeSpan.Zero,
-                        PartialFilterExpression = partial,
+                        // Messages and the counter of each session: whatever says when it expires.
+                        PartialFilterExpression =
+                            new BsonDocument("scope_discriminator", new BsonDocument("$type", "string")),
                     }));
         }
 
@@ -638,16 +640,44 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
         IClientSessionHandle session,
         BsonDocument scope,
         int count,
+        DateTime now,
         CancellationToken cancellationToken)
     {
-        UpdateDefinition<BsonDocument> update = Builders<BsonDocument>.Update
-            .Inc("sequence", (long)count)
-            .SetOnInsert("_kind", "sequence")
-            .SetOnInsert("schema_version", SchemaVersion);
-        foreach (BsonElement element in scope)
+        // A pipeline, to decide the expiry from what the counter holds in the same round trip. The scope fields are not
+        // set here: the upsert takes them from the filter's equalities, so no value of the application's is read as an
+        // expression.
+        BsonValue previous = new BsonDocument("$ifNull", new BsonArray { "$sequence", 0L });
+        var set = new BsonDocument
         {
-            update = update.SetOnInsert(element.Name, element.Value);
+            { "_kind", "sequence" },
+            { "schema_version", new BsonDocument("$ifNull", new BsonArray { "$schema_version", SchemaVersion }) },
+            { "sequence", new BsonDocument("$add", new BsonArray { previous, (long)count }) },
+        };
+        BsonDocument[] stages;
+        if (_options.Retention is { } retention)
+        {
+            // The counter expires with the last message. Not one that already numbered messages which never expire: those
+            // would get their numbers again once it was gone.
+            var keeps = new BsonDocument("$and", new BsonArray
+            {
+                new BsonDocument("$gt", new BsonArray { previous, 0L }),
+                new BsonDocument("$eq", new BsonArray { new BsonDocument("$type", "$expires_at"), "missing" }),
+            });
+            set.Add("expires_at", new BsonDocument("$cond", new BsonArray
+            {
+                keeps,
+                "$$REMOVE",
+                new BsonDocument("$max", new BsonArray { "$expires_at", now + retention }),
+            }));
+            stages = [new BsonDocument("$set", set)];
         }
+        else
+        {
+            // These messages never expire, so from now on the counter that numbers them must not either.
+            stages = [new BsonDocument("$set", set), new BsonDocument("$unset", "expires_at")];
+        }
+
+        UpdateDefinition<BsonDocument> update = Builders<BsonDocument>.Update.Pipeline(stages);
 
         BsonDocument? counter = await _collection.FindOneAndUpdateAsync(
             session,
@@ -799,9 +829,9 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
                     try
                     {
                         stage = "counter";
-                        long firstSequence = await AllocateSequenceAsync(
-                            transaction, scope, documents.Length, token).ConfigureAwait(false);
                         DateTime now = DateTime.UtcNow;
+                        long firstSequence = await AllocateSequenceAsync(
+                            transaction, scope, documents.Length, now, token).ConfigureAwait(false);
                         for (int ordinal = 0; ordinal < documents.Length; ordinal++)
                         {
                             foreach (BsonElement field in InsertedFields(firstSequence + ordinal, now))
@@ -946,6 +976,10 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
             .Max("sequence", sequence.ToInt64())
             .SetOnInsert("_kind", "sequence")
             .SetOnInsert("schema_version", SchemaVersion);
+        if (_options.Retention is { } retention)
+        {
+            update = update.SetOnInsert("expires_at", DateTime.UtcNow + retention);
+        }
         foreach (BsonElement element in scope)
         {
             update = update.SetOnInsert(element.Name, element.Value);

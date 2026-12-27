@@ -451,7 +451,42 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
             indexes.Keys.Order(StringComparer.Ordinal));
         Assert.True(indexes["history_scoped_message_unique"]["unique"].ToBoolean());
         Assert.Equal(0, indexes["history_expiration_ttl"]["expireAfterSeconds"].ToDouble());
+        // Messages and their session's counter.
+        Assert.False(indexes["history_expiration_ttl"]["partialFilterExpression"].AsBsonDocument.Contains("_kind"));
         await provider.ValidateIndexesAsync();
+    }
+
+    // The counter carries the user's ids, so it must not outlive the messages it numbered.
+    [Fact]
+    public async Task TheSequenceCounterExpiresWithTheLastMessage()
+    {
+        MongoDBChatHistoryProvider provider = CreateProvider(options: Options().With(o => o.Retention = TimeSpan.FromDays(30)));
+
+        await provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "one")]);
+        await Task.Delay(20);
+        await provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "two")]);
+
+        List<BsonDocument> stored = await AllDocumentsAsync();
+        Assert.Equal(
+            stored.Where(static d => d["_kind"] == "message").Max(static d => d["expires_at"].ToUniversalTime()),
+            stored.Single(static d => d["_kind"] == "sequence")["expires_at"].ToUniversalTime());
+    }
+
+    // A counter that went while messages it numbered stayed would give new messages the old numbers again.
+    [Theory]
+    [InlineData(null, 30)]
+    [InlineData(30, null)]
+    [InlineData(null, null)]
+    public async Task TheSequenceCounterStaysWhileAMessageNeverExpires(int? firstDays, int? thenDays)
+    {
+        foreach (int? days in new[] { firstDays, thenDays })
+        {
+            MongoDBChatHistoryProvider provider = CreateProvider(
+                options: Options().With(o => o.Retention = days is { } value ? TimeSpan.FromDays(value) : null));
+            await provider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "hi")]);
+        }
+
+        Assert.False((await AllDocumentsAsync()).Single(static d => d["_kind"] == "sequence").Contains("expires_at"));
     }
 
     [Fact]

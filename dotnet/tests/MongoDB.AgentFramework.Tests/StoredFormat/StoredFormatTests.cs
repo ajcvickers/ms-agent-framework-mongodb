@@ -54,7 +54,7 @@ public sealed class StoredFormatTests : IAsyncLifetime
             "created_at", "expires_at");
         StoredFixture.AssertStoredAs(
             "history-message-without-id", withoutId, "_id", "stable_message_id", "created_at", "expires_at");
-        StoredFixture.AssertStoredAs("history-counter", stored.Single(static d => d["_kind"] == "sequence"));
+        StoredFixture.AssertStoredAs("history-counter", stored.Single(static d => d["_kind"] == "sequence"), "expires_at");
     }
 
     [Fact]

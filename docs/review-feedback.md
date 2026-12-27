@@ -480,6 +480,8 @@ Found by an external review (L-060). `MongoDBChatHistoryProvider.EnsureIndexesAs
 
 With `Retention` set, messages expire and the counter of each session stays, with its user, tenant and session ids.
 
+**Resolved 2026-12-27 (L-161):** the counter carries the latest expiry of its messages and the TTL index covers it. One that numbered messages which never expire stays.
+
 ## RAG (vector, full-text, hybrid)
 
 ### R-026: RAG injects results as Tool-role messages
