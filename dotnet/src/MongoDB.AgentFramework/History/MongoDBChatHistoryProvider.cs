@@ -972,9 +972,67 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
                 or NotSupportedException or InvalidOperationException)
         {
             throw new MongoDBMappingException(
-                "Agent Framework ChatMessage could not be serialized losslessly.",
+                "Agent Framework ChatMessage could not be serialized losslessly" +
+                (UnserializablePart(message) is { } part
+                    ? $": {part} cannot be written as JSON. Change or remove it."
+                    : "."),
                 exception);
         }
+    }
+
+    // The first part of a message that the serializer refuses, by name only: what it holds can be private.
+    private static string? UnserializablePart(ChatMessage message)
+    {
+        static bool Writes(object? value, Type type)
+        {
+            try
+            {
+                JsonSerializer.SerializeToUtf8Bytes(value, type, AgentAbstractionsJsonUtilities.DefaultOptions);
+                return true;
+            }
+            catch (Exception)
+            {
+                // Whatever a getter or a converter throws, this is the part that fails.
+                return false;
+            }
+        }
+
+        static string? Entry(IEnumerable<KeyValuePair<string, object?>>? entries, string name) =>
+            entries?.Where(entry => !Writes(entry.Value, typeof(object)))
+                .Select(entry => $"{name}[\"{entry.Key}\"]")
+                .FirstOrDefault();
+
+        if (Entry(message.AdditionalProperties, "additionalProperties") is { } own)
+        {
+            return own;
+        }
+
+        for (int index = 0; index < message.Contents.Count; index++)
+        {
+            AIContent content = message.Contents[index];
+            string path = $"contents[{index}]";
+            if (Entry(content.AdditionalProperties, $"{path}.additionalProperties") is { } property)
+            {
+                return property;
+            }
+
+            if (content is FunctionCallContent call && Entry(call.Arguments, $"{path}.arguments") is { } argument)
+            {
+                return argument;
+            }
+
+            if (content is FunctionResultContent result && !Writes(result.Result, typeof(object)))
+            {
+                return $"{path}.result";
+            }
+
+            if (!Writes(content, typeof(AIContent)))
+            {
+                return $"{path} ({content.GetType().Name})";
+            }
+        }
+
+        return null;
     }
 
     private static ChatMessage DeserializeMessage(BsonDocument document)

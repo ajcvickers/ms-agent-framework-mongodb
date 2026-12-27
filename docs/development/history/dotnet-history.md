@@ -44,7 +44,10 @@ L-032). This is an intentional deviation from `docs/spec/features/chat-history.m
 which says context messages are appended; the specs are reference-only for .NET.
 Direct storage (`SaveMessagesAsync`) is not filtered. Direct storage and lifecycle
 storage use the same exact serialization and authorization path, and a message
-that cannot be serialized fails with `MongoDBMappingException`.
+that cannot be serialized fails with `MongoDBMappingException`, which names the part that cannot be written, such as
+`contents[1].additionalProperties["trace"]`, and never its value. What the framework's serializer leaves out is not stored
+and raises nothing: `RawRepresentation`, the `Exception` of a function call or result, and the fields and non-public
+members of an app's own object.
 
 Every message document contains `_kind: "message"`, `schema_version: 6`,
 the complete canonical scope, an atomic sequence,

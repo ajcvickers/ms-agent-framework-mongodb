@@ -1859,3 +1859,9 @@ Taken with the user. Those that change code are not built yet.
 
 - The project, repository and release-notes URLs, the readme and the changelog pointed at `mongodb/mongo-maf-provider`, which answers 404. The repository is `mongodb/ms-agent-framework-mongodb`; this supersedes the name in L-009. The package id and the Evergreen project keep theirs.
 - `PackageLinkTests` fails on a link to another repository or to a file that is not there.
+
+### L-144 · 2026-12-27 · change · An unserializable History message names its part (ABX-113)
+
+- The error names the additional property, function argument, function result or content that the serializer refuses, never its value, as decided on 2026-12-24. Nothing is stripped by the package: the stored JSON is the serializer's.
+- The framework's serializer itself leaves out `RawRepresentation`, a function call's or result's `Exception`, and the fields and non-public members of an app's own object. The History guide says so.
+- The Session Store is unchanged: a state value that cannot be serialized fails in the framework, and `AgentSessionStateBag` does not list its keys. Memory stores text only.

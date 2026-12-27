@@ -164,6 +164,43 @@ public sealed class MongoDBChatHistoryInputValidationTests
         Assert.Empty(_injector.Calls);
     }
 
+    // ABX-113: the app has to know what to change, so the error names the part, never what it holds.
+    [Theory]
+    [InlineData("message", "additionalProperties[\"trace\"]")]
+    [InlineData("content", "contents[1].additionalProperties[\"trace\"]")]
+    [InlineData("argument", "contents[0].arguments[\"trace\"]")]
+    [InlineData("result", "contents[0].result")]
+    [InlineData("type", "contents[0] (PrivateContent)")]
+    public async Task AnUnserializableMessageNamesThePartThatCannotBeStored(string where, string part)
+    {
+        var bad = new ThrowsWhenRead();
+        ChatMessage message = where switch
+        {
+            "message" => new ChatMessage(ChatRole.User, "t")
+            {
+                AdditionalProperties = new() { ["fine"] = 1, ["trace"] = bad },
+            },
+            "content" => new ChatMessage(
+                ChatRole.User,
+                [new TextContent("a"), new TextContent("b") { AdditionalProperties = new() { ["trace"] = bad } }]),
+            "argument" => new ChatMessage(
+                ChatRole.Assistant,
+                [new FunctionCallContent("call", "tool", new Dictionary<string, object?> { ["trace"] = bad })]),
+            "result" => new ChatMessage(ChatRole.Tool, [new FunctionResultContent("call", bad)]),
+            "type" => new ChatMessage(ChatRole.User, [new PrivateContent()]),
+            _ => throw new ArgumentOutOfRangeException(nameof(where), where, null),
+        };
+        MongoDBChatHistoryProvider provider = CreateProvider();
+
+        MongoDBMappingException exception = await Assert.ThrowsAsync<MongoDBMappingException>(
+            () => provider.SaveMessagesAsync(new("session"), [message]));
+
+        Assert.Contains(part, exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("swordfish", exception.Message, StringComparison.Ordinal);
+        Assert.NotNull(exception.InnerException);
+        Assert.Empty(_injector.Calls);
+    }
+
     [Fact]
     public async Task BatchOfOnlyInjectedMessagesStoresNothingAndLeavesSessionStateUntouched()
     {
@@ -199,6 +236,13 @@ public sealed class MongoDBChatHistoryInputValidationTests
             session,
             [new ChatMessage(ChatRole.User, text)],
             []);
+
+    private sealed class PrivateContent : AIContent;
+
+    private sealed class ThrowsWhenRead
+    {
+        public string Value => throw new InvalidOperationException("the password is swordfish");
+    }
 
     private sealed class TestSession : AgentSession
     {
