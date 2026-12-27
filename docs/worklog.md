@@ -1846,3 +1846,7 @@ Taken with the user. Those that change code are not built yet.
 
 - Every search mode, reranked ones included, ends with `$unset` of `VectorFieldName`, so `RawDocument` no longer holds it. Chosen by the user; no option to include it.
 - It stays when `MetadataFieldNames` or another field option reads it or something inside it: asking for a field wins.
+
+### L-141 · 2026-12-27 · fix · The support app's memory step asks a question that recalls (R-105)
+
+- The README asks "What chain fits my bike?" (0.794 with the default embedding model; unrelated memories scored up to 0.737). `MinMemoryScore` stays 0.77. Chosen by the user.

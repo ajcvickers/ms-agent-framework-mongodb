@@ -809,6 +809,8 @@ The Memory and RAG index managers and the RAG `Validate*` methods translate only
 
 Step 4 of its README, run with the default embedding model: "My gravel bike has an 11-speed cassette" scores 0.744 against "Which chain should I buy?", under the app's `MinMemoryScore` of 0.77.
 
+**Resolved 2026-12-27 (L-141):** the step asks "What chain fits my bike?", which scores 0.794 against that memory. The cut-off is unchanged, and other phrasings can still miss.
+
 Only the support app has been reviewed.
 
 ### R-100: The support app does not survive failures, two windows or a new embedding model

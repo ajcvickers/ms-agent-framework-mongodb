@@ -33,7 +33,7 @@ Things to try as Ines:
 1. Ask whether the wheel warranty covers broken spokes. The answer links the article it used.
 2. Ask for a refund of SW-1002 and confirm it. At 489.00 it needs a manager.
 3. Stop the app and start it again. The conversation is still there, and the refund is still waiting under Refund approvals. Approve it.
-4. Say "My gravel bike has an 11-speed cassette". Start a new conversation and ask which chain to buy. Under the answer, the page shows what was remembered and how close it was.
+4. Say "My gravel bike has an 11-speed cassette". Start a new conversation and ask "What chain fits my bike?". Under the answer, the page shows what was remembered and how close it was.
 5. Open the `customer_support` database in Compass. The conversation in `chat_history`, its session in `agent_sessions` and the refund workflow in `workflow_checkpoints` are ordinary documents. `{ "message.contents.text": /warranty/ }` finds the question you asked.
 
 6. Open the same conversation in a second window and write in both.
