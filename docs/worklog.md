@@ -1887,3 +1887,8 @@ Taken with the user. Those that change code are not built yet.
 - The provider now declares a session state key, so the test that asserted it declares none says so.
 - The support app lists a confirmation only when the session remembers it, and its web page asks the app instead of reading the transcript itself.
 - Not tried: a hosted model service. That it refuses a tool call with no result is what such services document.
+
+### L-149 · 2026-12-27 · change · The deep review of 2026-12-24 is rechecked (R-106 to R-117)
+
+- Its bugs are fixed or decided. What is still open and had no number is now R-106 to R-117.
+- One suspicion was tried and is wrong: a `NotEqual` or `NotIn` filter on a field that is not indexed for filtering does not let documents through. Atlas Local refuses the search (`needs to be indexed as token`), for a static mapping without the field and for a dynamic one.

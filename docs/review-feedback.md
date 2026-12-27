@@ -132,6 +132,18 @@ Optional: a line or two, only if the title isn't enough.
 | [R-103](#r-103-a-hosted-workflows-session-outgrows-the-document-limit) | A hosted workflow's session outgrows the document limit | major |
 | [R-104](#r-104-a-rag-search-downloads-the-stored-vectors) | A RAG search downloads the stored vectors | minor |
 | [R-105](#r-105-the-support-apps-memory-walk-through-recalls-nothing) | The support app's memory walk-through recalls nothing | minor |
+| [R-106](#r-106-reranking-by-default-only-reorders-the-same-results) | Reranking by default only reorders the same results | major |
+| [R-107](#r-107-checkpoints-are-not-kept-apart-by-application) | Checkpoints are not kept apart by application | major |
+| [R-108](#r-108-historys-sequence-counters-outlive-the-retention) | History's sequence counters outlive the retention | minor |
+| [R-109](#r-109-listing-memories-fails-on-a-document-the-provider-did-not-write) | Listing memories fails on a document the provider did not write | minor |
+| [R-110](#r-110-the-support-app-can-take-a-newly-approved-refund-for-a-stuck-one) | The support app can take a newly approved refund for a stuck one | minor |
+| [R-111](#r-111-rerank-and-hybrid-failures-are-handled-loosely) | Rerank and hybrid failures are handled loosely | minor |
+| [R-112](#r-112-hybrid-compares-index-definitions-before-every-search) | Hybrid compares index definitions before every search | minor |
+| [R-113](#r-113-some-filter-values-are-refused-and-others-may-never-match) | Some filter values are refused, and others may never match | minor |
+| [R-114](#r-114-parts-of-the-documentation-are-stale-or-wrong) | Parts of the documentation are stale or wrong | minor |
+| [R-115](#r-115-small-api-questions-to-settle-before-release) | Small API questions to settle before release | question |
+| [R-116](#r-116-recall-can-be-filled-by-the-same-words-from-different-conversations) | Recall can be filled by the same words from different conversations | minor |
+| [R-117](#r-117-two-windows-answering-one-confirmation-at-once-is-not-tested) | Two windows answering one confirmation at once is not tested | question |
 
 ## Cross-cutting
 
@@ -326,6 +338,18 @@ The TTL monitor runs once a minute, and an application may not have created the 
 
 **Resolved 2026-12-25 (L-108):** a search skips them. They still take up places among the results until they are deleted.
 
+### R-109: Listing memories fails on a document the provider did not write
+
+**Severity:** minor
+
+Recall skips a document it cannot read (R-093). `ListAsync` throws `KeyNotFoundException` or `InvalidCastException` instead. A `StateFactory` that returns null ends the run with a `NullReferenceException`.
+
+### R-116: Recall can be filled by the same words from different conversations
+
+**Severity:** minor
+
+A memory's id includes the session, so a question asked in three conversations is three memories, and they can fill all of `MaxResults`.
+
 ## Chat history
 
 ### R-015: Chat History ignores AgentSession
@@ -446,6 +470,12 @@ Found by an external review (L-060). `MongoDBChatHistoryProvider.EnsureIndexesAs
 
 **Resolved 2026-12-25 (L-108):** such messages are left out at the start. A complete conversation is returned as stored.
 
+### R-108: History's sequence counters outlive the retention
+
+**Severity:** minor
+
+With `Retention` set, messages expire and the counter of each session stays, with its user, tenant and session ids.
+
 ## RAG (vector, full-text, hybrid)
 
 ### R-026: RAG injects results as Tool-role messages
@@ -522,6 +552,30 @@ The search before a model call embeds the whole text. A pasted log is too long f
 The pipelines project nothing, so that `RawDocument` holds the whole document, embedding included. At 768 dimensions that is about 10 KB per result, around 50 KB for each search with the default five, several times the text. Leaving the vector field out would change what `RawDocument` holds.
 
 **Resolved 2026-12-27 (L-140):** every search ends with `$unset` of the vector field; no option to include it.
+
+### R-106: Reranking by default only reorders the same results
+
+**Severity:** major
+
+`RerankCandidateCount` defaults to `MaxResults`, so `$rerank` gets the results that would have been returned anyway. Hybrid's branch limits do not grow with a larger candidate count either, so it reranks at most what the two branches fetched. The comments on the options say the reranker sees a larger pool.
+
+### R-111: Rerank and hybrid failures are handled loosely
+
+**Severity:** minor
+
+Read in the code; `$rerank` has not run on a real server. The rerank score is read from `$meta` again after the rerank stage set it. A candidate without the text field is sent to `$rerank`. Any server error that names "rerank" is reported as reranking being unsupported, and any that names "rankFusion" as hybrid search being unsupported. A comment says the driver has no `$rerank` builder; it has.
+
+### R-112: Hybrid compares index definitions before every search
+
+**Severity:** minor
+
+Full-text and vector search leave a wrong index to the server or to `ValidateIndexesAsync`. Hybrid refuses to search when an analyzer or similarity differs from the options, and repeats the check on every search when the mapping is dynamic and there is a filter. A filter on a field that is not indexed for filtering does not need this check to be safe: Atlas Local refuses `Equal`, `NotEqual` and `NotIn` on one (tried 2026-12-27).
+
+### R-113: Some filter values are refused, and others may never match
+
+**Severity:** minor
+
+Read in the code. A `Guid` is refused. A `decimal` is accepted and may match nothing. `In` with mixed types works in vector search and fails in full-text. `In` takes at most 200 values. Range bounds are `double`, so a large `long` is rounded.
 
 ## Session and checkpoint persistence
 
@@ -782,6 +836,12 @@ A workflow hosted as an agent keeps its checkpoints inside the session by defaul
 
 **Partly resolved (L-138):** the README says to give a hosted workflow a `MongoDBCheckpointStore`. Keeping those checkpoints apart by user is still open.
 
+### R-107: Checkpoints are not kept apart by application
+
+**Severity:** major
+
+The checkpoint store has no `ApplicationId`. Two applications that share a database, a collection and a `WorkflowId` read and delete each other's checkpoints for a session id.
+
 ## Index management
 
 ### R-017: Memory provider has an index-creation method
@@ -856,6 +916,18 @@ From the deep review of 2026-12-24. Two refunds in one answer: confirming one si
 `_id` is a hash of the scope, the session and `stable_message_id` (L-111), so the unique index `history_scoped_message_unique` on the same three can never refuse anything that `_id` does not. It costs a write and room for every message. Left alone: it can be removed later without breaking anything.
 
 **Not doing for now, checked 2026-12-27:** as said above, it can be removed later without breaking anything.
+
+### R-110: The support app can take a newly approved refund for a stuck one
+
+**Severity:** minor
+
+Recovery measures how long a refund has been stuck from when it was asked for. One approved later than that is at once due for recovery, which can call the payment while the approval is still calling it. The idempotency key protects the money.
+
+### R-117: Two windows answering one confirmation at once is not tested
+
+**Severity:** question
+
+Both pass the pending check and both run the tool; the unique index protects the money. Whether the two saves leave a History that a model service accepts has not been tried.
 
 ## Tests
 
@@ -1192,6 +1264,18 @@ Users who only want Chat History still get `Microsoft.Agents.AI.Workflows` and `
 ## Documentation and ADRs
 
 _Not yet reviewed._
+
+### R-114: Parts of the documentation are stale or wrong
+
+**Severity:** minor
+
+The README says Python has no Session Store and no Checkpoint Store; it has both. It says agents inside a workflow can't be given an identity, just after saying how (L-134). It says RAG does not create its indexes and names a `Validate*` method that is not public. The threat model names `ClearUserAsync` and checkpoint page tokens, both gone, and lists too few pipeline stages. The least-privilege table omits `listSearchIndexes` for Memory. Some XML docs name internal exception types.
+
+### R-115: Small API questions to settle before release
+
+**Severity:** question
+
+Session `ListAsync` takes two loose strings; `DeleteByIdAsync` returns a count of at most one; checkpoint fields are named `doc_type` and `sequence_value` where History says `_kind` and `sequence`; a failed operation is logged twice; History has no reducer; the checkpoint store cannot keep only the latest checkpoints; History and checkpoint loads follow the application's read preference.
 
 ## Upstream issues
 
