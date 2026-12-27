@@ -70,7 +70,7 @@ public sealed class MongoDBAgentSessionStoreIntegrationTests : IAsyncLifetime
             new IntegrationTestSession(bag),
             agent,
             expectedVersion: created.Version);
-        Assert.Equal("2", updated.Version);
+        Assert.StartsWith("2.", updated.Version, StringComparison.Ordinal);
 
         // Retrying the same CAS write with the stale expected version should converge, not conflict, even
         // though real elapsed time means a freshly recomputed default expiry would differ from what the

@@ -417,7 +417,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(agent);
-        long? parsedExpectedVersion = ParseVersionOrNull(expectedVersion);
+        VersionToken? parsedExpectedVersion = ParseVersionOrNull(expectedVersion);
         BsonDocument scope = Scope(identity);
         cancellationToken.ThrowIfCancellationRequested();
         return await WithDeadlineAsync(
@@ -446,7 +446,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
                 {
                     // A logically expired session is not found by a versioned update; it must not be revived. (An
                     // unconditional upsert keeps its in-place behaviour: it rewrites whatever is stored.)
-                    filter &= Builders<BsonDocument>.Filter.Eq("version", expected) & NotExpiredFilter(now);
+                    filter &= VersionFilter(expected) & NotExpiredFilter(now);
                 }
 
                 if (expectedSaves is not null)
@@ -558,7 +558,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
                         "Use CreateAsync, or SetAsync without an expected version, to create it.");
                 }
 
-                if (existing["version"].ToInt64() == parsedExpectedVersion!.Value + 1 &&
+                if (existing["version"].ToInt64() == parsedExpectedVersion!.Value.Number + 1 &&
                     ContentEquals(existing, payload, effectiveExpiresAt, expiryIsDefaultDerived, now))
                 {
                     // The exact write already succeeded on a prior, unacknowledged attempt: converge on the
@@ -568,7 +568,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
 
                 throw new MongoDBConcurrencyException(
                     $"Expected version '{expectedVersion}' does not match the stored version " +
-                    $"'{existing["version"].ToInt64().ToString(CultureInfo.InvariantCulture)}'. " +
+                    $"'{Version(existing)}'. " +
                     "Reload the current session and retry.");
             },
             _options.PersistenceTimeout,
@@ -602,7 +602,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
         string? expectedVersion,
         CancellationToken cancellationToken)
     {
-        long? parsedExpectedVersion = ParseVersionOrNull(expectedVersion);
+        VersionToken? parsedExpectedVersion = ParseVersionOrNull(expectedVersion);
         BsonDocument scope = Scope(identity);
         cancellationToken.ThrowIfCancellationRequested();
         return await WithDeadlineAsync(
@@ -612,7 +612,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
                 FilterDefinition<BsonDocument> filter = IdentityFilter(scope);
                 if (parsedExpectedVersion is { } expected)
                 {
-                    filter &= Builders<BsonDocument>.Filter.Eq("version", expected);
+                    filter &= VersionFilter(expected);
                 }
 
                 DeleteResult result;
@@ -658,7 +658,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
                 {
                     throw new MongoDBConcurrencyException(
                         $"Expected version '{expectedVersion}' does not match the stored version " +
-                        $"'{existing["version"].ToInt64().ToString(CultureInfo.InvariantCulture)}'. " +
+                        $"'{Version(existing)}'. " +
                         "Reload the current session and retry the deletion.");
                 }
 
@@ -1157,7 +1157,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
         {
             SessionId = document["session_id"].AsString,
             Session = session,
-            Version = document["version"].ToInt64().ToString(CultureInfo.InvariantCulture),
+            Version = Version(document),
             CreatedAt = new DateTimeOffset(document["created_at"].ToUniversalTime()),
             UpdatedAt = new DateTimeOffset(document["updated_at"].ToUniversalTime()),
             ExpiresAt = document.TryGetValue("expires_at", out BsonValue expires) && !expires.IsBsonNull
@@ -1173,7 +1173,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
         return new MongoDBAgentSessionSummary
         {
             SessionId = document["session_id"].AsString,
-            Version = document["version"].ToInt64().ToString(CultureInfo.InvariantCulture),
+            Version = Version(document),
             CreatedAt = new DateTimeOffset(document["created_at"].ToUniversalTime()),
             UpdatedAt = new DateTimeOffset(document["updated_at"].ToUniversalTime()),
             ExpiresAt = document.TryGetValue("expires_at", out BsonValue expires) && !expires.IsBsonNull
@@ -1277,21 +1277,36 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
     private static DateTime TruncateToMillisecond(DateTime value) =>
         new(value.Ticks - (value.Ticks % TimeSpan.TicksPerMillisecond), value.Kind);
 
-    private static long? ParseVersionOrNull(string? version)
+    // The version number starts again when a session is deleted and created again, so a version also names the save.
+    private readonly record struct VersionToken(long Number, BsonValue SaveId);
+
+    private static string Version(BsonDocument document) =>
+        document["version"].ToInt64().ToString(CultureInfo.InvariantCulture) + "." +
+        document.GetValue("save_id", BsonNull.Value) switch { BsonString id => id.Value, _ => "" };
+
+    private static FilterDefinition<BsonDocument> VersionFilter(VersionToken expected) =>
+        Builders<BsonDocument>.Filter.Eq("version", expected.Number) &
+        // Equality with null matches a document without the field.
+        Builders<BsonDocument>.Filter.Eq("save_id", expected.SaveId);
+
+    private static VersionToken? ParseVersionOrNull(string? version)
     {
         if (version is null)
         {
             return null;
         }
 
-        if (!long.TryParse(version, NumberStyles.None, CultureInfo.InvariantCulture, out long parsed) ||
-            parsed < 1)
+        int dot = version.IndexOf('.');
+        if (dot < 0 ||
+            !long.TryParse(version.Substring(0, dot), NumberStyles.None, CultureInfo.InvariantCulture, out long number) ||
+            number < 1)
         {
             throw new ArgumentException(
                 $"'{version}' is not a valid Session Store version token.");
         }
 
-        return parsed;
+        string saveId = version.Substring(dot + 1);
+        return new VersionToken(number, saveId.Length == 0 ? BsonNull.Value : (BsonValue)saveId);
     }
 
     private static bool IsDuplicateKey(MongoException exception) =>

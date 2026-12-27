@@ -80,7 +80,7 @@ public sealed class MongoDBAgentSessionStoreDocumentSizeTests : IAsyncLifetime
         MongoDBAgentSessionRecord stored = await WriteAsync(store, write, Snapshot(new string('a', atLimitText)));
 
         Assert.Equal([write == "create" ? "InsertOneAsync" : "FindOneAndUpdateAsync"], injector.Calls);
-        Assert.Equal(write == "update" ? "2" : "1", stored.Version);
+        Assert.StartsWith(write == "update" ? "2." : "1.", stored.Version, StringComparison.Ordinal);
         Assert.Equal(Limit, await StoredSizeAsync(LimitSession));
     }
 
@@ -120,7 +120,7 @@ public sealed class MongoDBAgentSessionStoreDocumentSizeTests : IAsyncLifetime
     {
         var agent = new FakeSessionAgent();
         MongoDBAgentSessionStore store = CreateStore();
-        await store.CreateAsync(new(LimitSession), Snapshot("a"), agent);
+        MongoDBAgentSessionRecord created = await store.CreateAsync(new(LimitSession), Snapshot("a"), agent);
 
         // A field this store doesn't write (added by hand, or by another version): the stored document is 1 MiB larger
         // than the store's own shape, so a snapshot that fits that shape passes the check and results in a document the
@@ -132,7 +132,7 @@ public sealed class MongoDBAgentSessionStoreDocumentSizeTests : IAsyncLifetime
         byte[]? before = await StoredBytesAsync(LimitSession);
 
         MongoDBPersistenceException rejected = await Assert.ThrowsAsync<MongoDBPersistenceException>(
-            () => store.SetAsync(new(LimitSession), Snapshot(new string('a', Limit - (512 * 1024))), agent, expectedVersion: "1"));
+            () => store.SetAsync(new(LimitSession), Snapshot(new string('a', Limit - (512 * 1024))), agent, expectedVersion: created.Version));
 
         MongoCommandException refused = Assert.IsAssignableFrom<MongoCommandException>(rejected.InnerException);
         Assert.Equal("BSONObjectTooLarge", refused.CodeName);
@@ -183,14 +183,24 @@ public sealed class MongoDBAgentSessionStoreDocumentSizeTests : IAsyncLifetime
         Assert.Empty(await _db.DocumentsAsync(CollectionName));
     }
 
-    private static Task<MongoDBAgentSessionRecord> WriteAsync(MongoDBAgentSessionStore store, string write, AgentSession snapshot) =>
-        write switch
+    private async Task<MongoDBAgentSessionRecord> WriteAsync(MongoDBAgentSessionStore store, string write, AgentSession snapshot) =>
+        await (write switch
         {
             "create" => store.CreateAsync(new(LimitSession), snapshot, new FakeSessionAgent()),
             "upsert" => store.SetAsync(new(LimitSession), snapshot, new FakeSessionAgent()),
-            "update" => store.SetAsync(new(LimitSession), snapshot, new FakeSessionAgent(), expectedVersion: "1"),
+            "update" => store.SetAsync(
+                new(LimitSession), snapshot, new FakeSessionAgent(), expectedVersion: await CurrentVersionAsync()),
             _ => throw new ArgumentOutOfRangeException(nameof(write), write, "Unknown write."),
-        };
+        });
+
+    // Read from the collection itself, past the store under test and its injector.
+    private async Task<string> CurrentVersionAsync()
+    {
+        BsonDocument stored = await _db.Collection(CollectionName)
+            .Find(Builders<BsonDocument>.Filter.Eq("session_id", LimitSession))
+            .SingleAsync();
+        return $"{stored["version"].ToInt64()}.{stored["save_id"].AsString}";
+    }
 
     private static TestSession Snapshot(string text)
     {

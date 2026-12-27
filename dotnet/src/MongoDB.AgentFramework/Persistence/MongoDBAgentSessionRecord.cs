@@ -18,7 +18,7 @@ public sealed record MongoDBAgentSessionRecord
     /// <summary>
     /// Gets the compare-and-swap version token. Pass this value back as <c>expectedVersion</c> to
     /// <see cref="MongoDBAgentSessionStore.SetAsync"/> or <see cref="MongoDBAgentSessionStore.DeleteAsync"/> to
-    /// guard against a lost update.
+    /// guard against a lost update. It is opaque: no two saves of a session have the same one, even after a delete.
     /// </summary>
     public required string Version { get; init; }
 

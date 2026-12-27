@@ -99,11 +99,13 @@ public sealed class MongoDBPersistenceIndexUseTests : IAsyncLifetime
         var agent = new FakeSessionAgent();
         await own.CreateAsync(new("target", tenantId: "own"), new TestSession(), agent);
 
+        string? current = null;
         var operations = new (string Name, Func<Task> Run)[]
         {
             ("get", () => own.GetAsync(new("target", tenantId: "own"), agent)),
-            ("set (upsert)", () => own.SetAsync(new("target", tenantId: "own"), new TestSession(), agent)),
-            ("set (compare and swap)", () => own.SetAsync(new("target", tenantId: "own"), new TestSession(), agent, expectedVersion: "2")),
+            ("set (upsert)", async () =>
+                current = (await own.SetAsync(new("target", tenantId: "own"), new TestSession(), agent)).Version),
+            ("set (compare and swap)", () => own.SetAsync(new("target", tenantId: "own"), new TestSession(), agent, expectedVersion: current)),
             ("delete", () => own.DeleteAsync(new("target", tenantId: "own"))),
             ("create after delete", () => own.CreateAsync(new("target", tenantId: "own"), new TestSession(), agent)),
         };

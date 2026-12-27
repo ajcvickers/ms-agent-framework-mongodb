@@ -104,7 +104,7 @@ public sealed class StoredFormatTests : IAsyncLifetime
         MongoDBAgentSessionRecord? record = await store.GetAsync(Identity, new FakeSessionAgent());
 
         Assert.NotNull(record);
-        Assert.Equal("1", record!.Version);
+        Assert.StartsWith("1.", record!.Version, StringComparison.Ordinal);
         Assert.Equal(new Cart("lamp", 2, 1.50m), record.Session.StateBag.GetValue<Cart>("cart"));
 
         await store.SetAsync(Identity, record.Session, new FakeSessionAgent(), expectedVersion: record.Version);

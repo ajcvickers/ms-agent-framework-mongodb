@@ -20,6 +20,8 @@ establish a public API compatibility baseline in the SemVer sense -- see
 
 - `MongoDBAgentFrameworkTelemetry` names the `ActivitySource` and `Meter`. Span tags and metric dimensions are
   `mongodb.agentframework.*` and `error.type`; a completed operation is logged at `Debug`, a failed one at `Warning`.
+- A session's `Version` is an opaque token that no two saves share, so an `expectedVersion` from before a delete cannot
+  match the session created after it.
 - `MongoDBCheckpointStore.ForUser(userId, tenantId)` is the store as one user sees it: its checkpoints are kept apart from
   every other user's and from the store's own.
 - `MongoDBCheckpointStore.DeleteCheckpointsAsync(sessionId)` removes a session's checkpoints. The store's public API is

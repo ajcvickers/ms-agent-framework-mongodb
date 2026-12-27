@@ -86,6 +86,10 @@ turns a session into JSON and back (`AIAgent.SerializeSessionAsync` and
 - **`GetAsync`** returns `null` for a logically expired session (telemetry
   reports it as empty, like an absent one). A session of another
   `schema_version` throws, as described below, whether or not it has expired.
+- **Versions.** A `Version` is an opaque token of the document's version number and the `save_id` of the save that wrote
+  it. The number starts again when a session is deleted and created again; the token is never repeated, so a holder of an
+  old one cannot update or delete the new session (R-089). `expectedVersion` takes only such a token. The version
+  numbers below are the stored field.
 - **`CreateAsync`** inserts a new document at version `1`. If a compatible,
   logically expired document is in the way, it is replaced in one atomic
   `replaceOne` that is a compare-and-swap on the document read (its version,

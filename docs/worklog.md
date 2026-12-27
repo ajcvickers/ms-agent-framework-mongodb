@@ -1825,3 +1825,7 @@ Taken with the user. Those that change code are not built yet.
 
 - `RetrievalTimeout` and `PersistenceTimeout` of History, the Session Store and the Checkpoint Store, and Memory's `PersistenceTimeout`, default to 1 minute; `null` removes them.
 - A History clear is under the same deadline. A very large one can pass it, and running it again finishes it.
+
+### L-137 · 2026-12-27 · fix · An old session version cannot match a new session (R-089)
+
+- `Version` is the version number and the save id, `3.<id>`. `expectedVersion` compares both. A bare number, the old form, is an `ArgumentException`; nothing has been released.

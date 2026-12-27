@@ -53,13 +53,13 @@ internal static class SessionStoreFollowUpReads
                     "FindOneAndUpdateAsync",
                     typeof(MongoDBConcurrencyException),
                     (store, token) => store.SetAsync(
-                        new(SessionId), new TestSession(), new FakeSessionAgent(), expectedVersion: "99",
+                        new(SessionId), new TestSession(), new FakeSessionAgent(), expectedVersion: "99.a-save-nobody-made",
                         cancellationToken: token));
             case "delete":
                 return new FollowUpRead(
                     "DeleteOneAsync",
                     typeof(MongoDBConcurrencyException),
-                    (store, token) => store.DeleteAsync(new(SessionId), expectedVersion: "99", cancellationToken: token));
+                    (store, token) => store.DeleteAsync(new(SessionId), expectedVersion: "99.a-save-nobody-made", cancellationToken: token));
             default:
                 throw new ArgumentOutOfRangeException(nameof(trigger), trigger, "Unknown follow-up read trigger.");
         }

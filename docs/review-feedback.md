@@ -954,6 +954,8 @@ The framework hook always adds the `MaxResults` nearest memories, however far aw
 
 Found by the review of R-045. A session's version starts at 1 again when it is deleted and created again, so `SetAsync` and `DeleteAsync` with an old `expectedVersion` can hit the new session. Saves through the framework's contract compare the random `save_id` instead. **Suggested:** make `Version` an opaque value that contains it.
 
+**Resolved** (2026-12-27, L-137): `Version` includes the save ID.
+
 ### R-090: Index setup blames the deployment while the search service is starting
 
 **Severity:** minor
