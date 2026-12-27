@@ -1277,6 +1277,8 @@ _Not yet reviewed._
 
 The README says Python has no Session Store and no Checkpoint Store; it has both. It says agents inside a workflow can't be given an identity, just after saying how (L-134). It says RAG does not create its indexes and names a `Validate*` method that is not public. The threat model names `ClearUserAsync` and checkpoint page tokens, both gone, and lists too few pipeline stages. The least-privilege table omits `listSearchIndexes` for Memory. Some XML docs name internal exception types.
 
+**Resolved 2026-12-27 (L-153).**
+
 ### R-115: Small API questions to settle before release
 
 **Severity:** question

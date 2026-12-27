@@ -176,7 +176,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
     /// if any (the base contract has no expiry parameter), and applies this store's configured
     /// <see cref="MongoDBCheckpointStoreOptions.PersistenceTimeout"/> even though the base contract gives no
     /// <see cref="CancellationToken"/> to observe an external one -- a hung write still fails with a stable
-    /// <see cref="MongoDBTimeoutException"/> rather than blocking the caller indefinitely.
+    /// <see cref="MongoDBUnavailableException"/> rather than blocking the caller indefinitely.
     /// </remarks>
     public override async ValueTask<CheckpointInfo> CreateCheckpointAsync(
         string sessionId,

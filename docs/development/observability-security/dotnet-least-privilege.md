@@ -19,8 +19,8 @@ operation, never implicit at construction/agent-hook time) and
   `MongoDBChatHistoryProvider`, `MongoDBAgentSessionStore`, or `MongoDBCheckpointStore` instance is constructed
   with in production.
 - **Provisioner role**: a separately authorized, deployment-time-only identity used to create, update, drop, or
-  validate indexes (`EnsureIndexesAsync` and `ValidateIndexesAsync` of each provider and store). This identity is never embedded in application
-  configuration alongside the runtime role's credentials, and this project never creates or updates an index
+  validate indexes (`EnsureIndexesAsync` and `ValidateIndexesAsync` of each provider and store). Keep its credentials out of the running application's
+  configuration where you can; and this project never creates or updates an index
   implicitly from provider construction, an agent hook, or a direct search/read/write call -- provisioning is
   always an explicit, separately invoked operation.
 
@@ -35,7 +35,7 @@ unnoticed. Memory and RAG also list search indexes (`listSearchIndexes`) after a
 
 | Feature | Runtime privileges | Provisioning privileges | Detail |
 | --- | --- | --- | --- |
-| Memory | Collection read/write/delete | Index management (`createIndexes` for expiry and list, and create/update/drop of the vector index) via a separately authorized principal | [memory/dotnet-memory.md](../memory/dotnet-memory.md) |
+| Memory | Collection read/write/delete; `listIndexes`, and `listSearchIndexes` while `DiagnoseEmptySearch` is on | Index management (`createIndexes` for expiry and list, and create/update/drop of the vector index) via a separately authorized principal | [memory/dotnet-memory.md](../memory/dotnet-memory.md) |
 | RAG (Vector/FullText/Hybrid) | Collection read only (retrieval is read-only; RAG never inserts/updates/deletes) | Index management (create/update/drop, `createSearchIndexes`/`dropSearchIndexes`/`updateSearchIndexes`) via a separately authorized principal | [index-management/dotnet-index-management.md](../index-management/dotnet-index-management.md); [rag/dotnet-rag.md](../rag/dotnet-rag.md) |
 | Chat History | find, insert, update (the per-session sequence counter's `findAndModify` upsert), remove, plus transaction use against a replica set/sharded cluster/`mongos` deployment; on cancellation it also sends a best-effort `killSessions` for its own session to `admin`, which needs no extra privilege and is not available on Atlas M0/Flex or to Stable API strict clients | Index management, separate from runtime | [history/dotnet-history.md](../history/dotnet-history.md) |
 | Session Store | find, insert, update, scoped delete | Index management, separate from runtime | [persistence/dotnet-session-store.md](../persistence/dotnet-session-store.md) |

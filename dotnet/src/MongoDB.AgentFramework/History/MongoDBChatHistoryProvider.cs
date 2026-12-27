@@ -187,7 +187,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
     /// <exception cref="MongoDBCapabilityException">
     /// The deployment does not support multi-document transactions (a standalone <c>mongod</c>).
     /// </exception>
-    /// <exception cref="MongoDBPersistenceException">
+    /// <exception cref="MongoDBAgentFrameworkException">
     /// Nothing was written: for example a message would be stored as a document over MongoDB's 16 MiB document size limit
     /// (sizes are serialized document bytes, so escaped JSON characters count more than one byte), a stored message has
     /// other content than its identity says, or the server or network failed (the cause is the inner exception).

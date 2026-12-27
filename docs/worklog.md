@@ -1900,3 +1900,5 @@ Taken with the user. Those that change code are not built yet.
 ### L-152 · 2026-12-27 · change · Two windows answering one confirmation at once, tried (R-117)
 
 - One refund and a paired History, but the same call id twice. Not changed: that needs a decision.
+
+### L-153 · 2026-12-27 · fix · Stale and wrong documentation (R-114)

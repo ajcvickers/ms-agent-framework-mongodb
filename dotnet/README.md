@@ -92,9 +92,8 @@ A workflow creates and restores the sessions of the agents it hosts. To give the
 your application can write the stored sessions and checkpoints, you can instead set `TrustStoredIdentity` on the Chat
 History and Memory options, and set the identity only when a session is created.
 
-Agent Framework creates the sessions of agents that run inside a workflow. There is no place to set an identity on
-those, so Chat History can't be used there yet, and Memory only with a `StateFactory` that doesn't need one. The same
-goes for an agent used as a tool (`AsAIFunction`), unless you pass it a session that has an identity.
+An agent used as a tool (`AsAIFunction`) gets a session from Agent Framework too. Unless you pass it one that has an
+identity, Chat History can't be used there, and Memory only with a `StateFactory` that doesn't need one.
 
 ## Errors
 
@@ -450,9 +449,7 @@ Optional variables are `MONGODB_SESSION_COLLECTION`,
 `MONGODB_SESSION_ID`. Set `MONGODB_SESSION_CLEAR=true` only when the sample's
 authorized session should be removed. The MongoDB principal needs collection
 read/write privileges, plus index-management privileges to run
-`EnsureIndexesAsync`. No Python Session Store exists yet; see the
-[implementation map](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/spec/implementation-map.md) for cross-language
-sequencing. See the
+`EnsureIndexesAsync`. See the
 [.NET Session Store developer guide](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/development/persistence/dotnet-session-store.md),
 the
 [.NET Session Store contract verification](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/development/persistence/dotnet-contract-research.md),
@@ -539,10 +536,7 @@ the sample's checkpoints should be removed. The MongoDB principal needs
 collection read/write privileges (including `update`/`findAndModify` for the
 sequence-counter document), plus index-management privileges to run
 `EnsureIndexesAsync`, and the target deployment must support multi-document
-transactions (a replica set, sharded cluster, or `mongos`). No Python
-Workflow Checkpoint Store exists yet; see the
-[implementation map](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/spec/implementation-map.md) for cross-language
-sequencing. See the
+transactions (a replica set, sharded cluster, or `mongos`). See the
 [.NET Workflow Checkpoint Store developer guide](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/development/persistence/dotnet-checkpoint-store.md),
 the
 [.NET Workflow Checkpoint Store contract verification](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/development/persistence/dotnet-checkpoint-contract-research.md),
@@ -674,16 +668,15 @@ var agent = new ChatClientAgent(chatClient, new ChatClientAgentOptions
   kept in the session. `RecentMessageMemoryLimit` changes that. Of a very long text, such as a pasted log, only the last 4,000
   characters are searched for.
 - When a search before a model call fails, for any reason, the framework logs it to `loggerFactory` and the agent answers without
-  passages. To find a wrong option or index, call a `Validate*` method when the application starts. The log gets the whole
+  passages. To find a wrong option or index, call `ValidateIndexesAsync` when the application starts. The log gets the whole
   exception, which can name the server. A failed tool call is reported to the model instead; after a few in a row the run
   fails.
 - An agent with two of these needs a different `StateKey` for each, and with tools a different `FunctionToolName`.
 
 See `samples/CustomerSupport` for an agent that uses the tool.
 
-This slice does not provision Vector Search or Search indexes itself; the target index/indexes must already exist
-before `MongoDBRetriever` connects. See [Index Management](#index-management) below for the separate facade that
-provisions them.
+A search never creates an index. Create the indexes the search mode needs once, with `EnsureIndexesAsync` (see
+[Index Management](#index-management)) or yourself.
 
 Run the sample after setting `MONGODB_URI`, `MONGODB_DATABASE`, and a pre-provisioned Vector Search index
 (`MONGODB_RAG_VECTOR_INDEX`, optionally `MONGODB_RAG_COLLECTION`). Additionally set `MONGODB_RAG_SEARCH_INDEX` to a

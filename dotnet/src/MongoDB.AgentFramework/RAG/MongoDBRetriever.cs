@@ -527,27 +527,24 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
     /// text input), which never invokes an embedding generator on its own.
     /// </param>
     /// <param name="cancellationToken">A token used to cancel the search.</param>
-    /// <exception cref="MongoDBConfigurationException"><paramref name="query"/> is empty.</exception>
+    /// <exception cref="ArgumentException"><paramref name="query"/> is empty.</exception>
     /// <exception cref="MongoDBCapabilityException">
     /// The configured <see cref="MongoDBRetrieverOptions.SearchMode"/> is not implemented; for
     /// <see cref="MongoDBSearchMode.HybridRrf"/>, also the capability-matrix failures described on
     /// <see cref="ValidateHybridSearchCapabilityAsync"/>, or a recognized server response indicating
     /// <c>$rankFusion</c> is unsupported/disabled by the connected deployment.
     /// </exception>
-    /// <exception cref="MongoDBEmbeddingException">Embedding generation failed or returned invalid vectors.</exception>
-    /// <exception cref="MongoDBIndexMismatchException">
-    /// <see cref="MongoDBSearchMode.HybridRrf"/>'s Vector Search or Search index does not match its required
+    /// <exception cref="MongoDBIndexException">
+    /// An index of <see cref="MongoDBSearchMode.HybridRrf"/> is missing, is not queryable, or does not match its required
     /// definition, including any configured <see cref="MongoDBRetrieverOptions.MandatoryFilter"/> field.
     /// </exception>
-    /// <exception cref="MongoDBIndexMissingException">
-    /// <see cref="MongoDBSearchMode.HybridRrf"/>'s configured Vector Search or Search index does not exist.
+    /// <exception cref="MongoDBUnavailableException">
+    /// The deployment could not be reached, or <see cref="MongoDBRetrieverOptions.RetrievalTimeout"/> elapsed.
     /// </exception>
-    /// <exception cref="MongoDBIndexNotReadyException">
-    /// <see cref="MongoDBSearchMode.HybridRrf"/>'s Vector Search or Search index is not queryable.
+    /// <exception cref="MongoDBAgentFrameworkException">
+    /// Embedding generation failed or returned invalid vectors, a retrieved document could not be mapped to a result, or
+    /// the retrieval pipeline failed.
     /// </exception>
-    /// <exception cref="MongoDBMappingException">A retrieved document could not be mapped to a result.</exception>
-    /// <exception cref="MongoDBRetrievalException">The retrieval pipeline failed.</exception>
-    /// <exception cref="MongoDBTimeoutException"><see cref="MongoDBRetrieverOptions.RetrievalTimeout"/> elapsed.</exception>
     public Task<IReadOnlyList<MongoDBSearchResult>> SearchAsync(
         string query,
         CancellationToken cancellationToken = default) =>

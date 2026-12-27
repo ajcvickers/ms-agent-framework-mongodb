@@ -214,7 +214,8 @@ No constructor, direct runtime API, or framework hook provisions an index. `Ensu
 
 A provider that was never set up fails at its first use with `MongoDBIndexMissingException`.
 `ValidateIndexesAsync` is read-only and checks the ordinary indexes and the vector index's path, dimensions, similarity,
-filters, status and queryability. Runtime roles need normal collection read/write/delete privileges and `listIndexes`;
+filters, status and queryability. Runtime roles need normal collection read/write/delete privileges and `listIndexes`, and `listSearchIndexes` while
+`DiagnoseEmptySearch` is on;
 index setup should use a separately authorized principal.
 
 ## Verification

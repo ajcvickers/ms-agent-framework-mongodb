@@ -17,7 +17,7 @@ public sealed record MongoDBSessionIdentity
     /// </param>
     /// <param name="userId">The user the conversation belongs to, or <see langword="null"/>. Trimmed.</param>
     /// <param name="tenantId">The tenant the user belongs to, or <see langword="null"/>. Trimmed.</param>
-    /// <exception cref="MongoDBConfigurationException">
+    /// <exception cref="ArgumentException">
     /// A value is empty or only whitespace. A missing user or tenant is <see langword="null"/>, never blank.
     /// </exception>
     public MongoDBSessionIdentity(string sessionId, string? userId = null, string? tenantId = null)
