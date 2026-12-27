@@ -447,6 +447,11 @@ and the
 
 ## Workflow Checkpoint Store
 
+A workflow hosted as an agent keeps its checkpoints inside the agent's session unless you give it a store, and that
+session grows with every turn: a nested handoff can pass MongoDB's 16 MiB document limit within ten. Pass
+`executionEnvironment: InProcessExecution.OffThread.WithCheckpointing(CheckpointManager.CreateJson(store))`
+to `AsAIAgent`, and set `Retention` or delete finished sessions' checkpoints, which add up.
+
 `Microsoft.Agents.AI.Workflows` (tested at MAF 1.29; see
 [contract verification](https://github.com/mongodb/mongo-maf-provider/blob/main/docs/development/persistence/dotnet-checkpoint-contract-research.md))
 publishes a real public checkpoint-storage extension point,

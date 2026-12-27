@@ -1829,3 +1829,8 @@ Taken with the user. Those that change code are not built yet.
 ### L-137 · 2026-12-27 · fix · An old session version cannot match a new session (R-089)
 
 - `Version` is the version number and the save id, `3.<id>`. `expectedVersion` compares both. A bare number, the old form, is an `ArgumentException`; nothing has been released.
+
+### L-138 · 2026-12-27 · change · Step 9: measurements
+
+- A twelve-turn test with History, Memory and RAG and the pairs (ABX-113). `docs/development/dotnet-evidence.md` has the numbers for workflow session size, cost per turn, load, overlapping requests and the support app.
+- Found: R-102 to R-105. The README now says to give a hosted workflow a checkpoint store, and the review document's index diagram no longer shows the deleted managers. No code changed.

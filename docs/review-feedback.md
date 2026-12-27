@@ -128,6 +128,10 @@ Optional: a line or two, only if the title isn't enough.
 | [R-099](#r-099-a-confirmation-is-lost-for-good-when-its-session-is-not-saved) | A confirmation is lost for good when its session is not saved | major |
 | [R-100](#r-100-the-support-app-does-not-survive-failures-two-windows-or-a-new-embedding-model) | The support app does not survive failures, two windows or a new embedding model | major |
 | [R-101](#r-101-a-history-index-repeats-what-the-id-guarantees) | A History index repeats what the id guarantees | minor |
+| [R-102](#r-102-a-session-conflict-reaches-a-hosted-client-after-the-answer) | A session conflict reaches a hosted client after the answer | major |
+| [R-103](#r-103-a-hosted-workflows-session-outgrows-the-document-limit) | A hosted workflow's session outgrows the document limit | major |
+| [R-104](#r-104-a-rag-search-downloads-the-stored-vectors) | A RAG search downloads the stored vectors | minor |
+| [R-105](#r-105-the-support-apps-memory-walk-through-recalls-nothing) | The support app's memory walk-through recalls nothing | minor |
 
 ## Cross-cutting
 
@@ -499,6 +503,12 @@ The search before a model call embeds the whole text. A pasted log is too long f
 
 **Resolved 2026-12-25 (L-108):** the last 4,000 characters are searched for. `SearchAsync` takes any length.
 
+### R-104: A RAG search downloads the stored vectors
+
+**Severity:** minor
+
+The pipelines project nothing, so that `RawDocument` holds the whole document, embedding included. At 768 dimensions that is about 10 KB per result, around 50 KB for each search with the default five, several times the text. Leaving the vector field out would change what `RawDocument` holds.
+
 ## Session and checkpoint persistence
 
 ### R-018: Session GetAsync returns expired sessions
@@ -732,6 +742,18 @@ Found with the customer support app (2026-12-25), reproduced on Atlas Local with
 
 The app replaces the stored session when the turn asked for a confirmation. That does not help after a crash, or when both turns asked for one. Decide with the session conflict setting: users of a host cannot do what the app does. A related surprise, in the framework: a message sent while a request is pending silently declines it.
 
+### R-102: A session conflict reaches a hosted client after the answer
+
+**Severity:** major
+
+Found by the step 9 trial through a real AG-UI host. The host saves the session after streaming, so the second of two overlapping runs sends its whole answer and `RUN_FINISHED`, then the connection breaks with an unhandled `MongoDBConcurrencyException`. With history kept in the session, that turn is gone though its user saw it succeed. With `MongoDBChatHistoryProvider` both turns are stored and only the session save fails, so a client that retries stores its turn twice. `docs/development/dotnet-evidence.md` has the options.
+
+### R-103: A hosted workflow's session outgrows the document limit
+
+**Severity:** major
+
+A workflow hosted as an agent keeps its checkpoints inside the session by default. With a nested handoff the session passes 16 MiB on the tenth turn, and the Session Store refuses it from then on (upstream #9371). Giving the workflow a `MongoDBCheckpointStore` with `InProcessExecution.OffThread.WithCheckpointing` keeps the session at about 20 KB; the README now says so. A host has one `CheckpointManager` for every caller, so `ForUser` cannot separate these checkpoints by user.
+
 ## Index management
 
 ### R-017: Memory provider has an index-creation method
@@ -776,6 +798,12 @@ The Memory and RAG index managers and the RAG `Validate*` methods translate only
 **Resolved 2026-12-25 (L-108):** `Ensure*` creates or checks. A difference is an error that lists it and names the `Update*` method.
 
 ## Ingestion and samples
+
+### R-105: The support app's memory walk-through recalls nothing
+
+**Severity:** minor
+
+Step 4 of its README, run with the default embedding model: "My gravel bike has an 11-speed cassette" scores 0.744 against "Which chain should I buy?", under the app's `MinMemoryScore` of 0.77.
 
 Only the support app has been reviewed.
 
@@ -1296,14 +1324,11 @@ sequenceDiagram
 ```mermaid
 flowchart LR
   subgraph Provision["Provisioning: explicit, at deploy or startup, needs index-management privileges"]
-    MIM["MongoDBMemoryIndexManager"]
-    RIM["MongoDBRAGIndexManager"]
-    MEns["MongoDBMemoryProvider.EnsureVectorSearchIndexAsync"]
-    Ens["EnsureIndexesAsync on the History, Session and Checkpoint stores"]
+    Set["EnsureIndexesAsync on every store, the Memory provider and the retriever"]
   end
 
   subgraph Runtime["Runtime: read-only checks"]
-    Val["ValidateIndexesAsync and Validate...IndexAsync methods, explicit calls only"]
+    Val["ValidateIndexesAsync, explicit calls only"]
     Hyb["RAG hybrid search, checked before each search, cached for 30s"]
   end
 
@@ -1311,11 +1336,9 @@ flowchart LR
   TS["Atlas Search index"]
   BT["Regular indexes: unique scope keys, TTL on expires_at"]
 
-  MIM -->|"create, ensure, update, drop, then poll $listSearchIndexes until READY"| VS
-  MEns --> VS
-  RIM -->|"same operations"| VS
-  RIM --> TS
-  Ens -->|"createIndexes"| BT
+  Set -->|"create what is missing, then poll $listSearchIndexes until READY"| VS
+  Set --> TS
+  Set -->|"createIndexes"| BT
   Val -->|"$listSearchIndexes or listIndexes, then compare definitions"| VS
   Val --> TS
   Val --> BT
