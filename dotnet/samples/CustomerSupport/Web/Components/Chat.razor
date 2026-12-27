@@ -301,7 +301,7 @@
         }
 
         _answers.Clear();
-        _confirmations = SupportConversation.PendingConfirmations(transcript);
+        _confirmations = await _conversation.GetPendingConfirmationsAsync();
     }
 
     private static string NewId() => Guid.NewGuid().ToString("N");

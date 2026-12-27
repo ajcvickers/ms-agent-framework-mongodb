@@ -228,6 +228,44 @@ public sealed class ConversationTests(SupportDatabase database) : SupportStoreTe
         Assert.Empty(await later.GetPendingConfirmationsAsync());
     }
 
+    // The History is saved before the session, and without the session nobody can answer the question any more.
+    [Fact]
+    public async Task ARefundQuestionWhoseSessionWasLostIsDroppedAndTheConversationGoesOn()
+    {
+        string id = NewId();
+        var model = new ScriptedModel(RefundCall("call-1", "SW-1001"), new TextContent("Yes?"));
+        SupportConversation conversation = Open(Store, model, Ines, id);
+        await conversation.SendAsync("Please refund my chain").ToAgentResponseAsync();
+        DeleteResult lost = await Collection("agent_sessions").DeleteManyAsync(new BsonDocument("session_id", id));
+        Assert.Equal(1, lost.DeletedCount);
+
+        Assert.Empty(await conversation.GetPendingConfirmationsAsync());
+        await conversation.SendAsync("Are you there?").ToAgentResponseAsync();
+
+        Assert.Equal(2, model.Requests.Count);
+        Assert.Empty(await RefundedOrdersAsync());
+    }
+
+    [Fact]
+    public async Task OfTwoRefundQuestionsAskedAtOnceOnlyTheOneThatCanBeAnsweredWaits()
+    {
+        string id = NewId();
+        var release = new TaskCompletionSource();
+        SupportConversation slow = Open(Store, new ScriptedModel(new ScriptedReply([RefundCall("call-1", "SW-1001")], after: release.Task)), Ines, id);
+        SupportConversation quick = Open(Store, new ScriptedModel(RefundCall("call-2", "SW-1002")), Ines, id);
+        Task<AgentResponse> waiting = slow.SendAsync("one").ToAgentResponseAsync();
+        await quick.SendAsync("two").ToAgentResponseAsync();
+        release.SetResult();
+        await waiting;
+
+        SupportConversation later = Open(Store, new ScriptedModel(new TextContent("Done")), Ines, id);
+        ToolApprovalRequestContent request = Assert.Single(await later.GetPendingConfirmationsAsync());
+        Assert.Equal("call-1", request.ToolCall.CallId);
+        await later.ConfirmAsync(new Dictionary<string, bool> { [request.RequestId] = true }).ToAgentResponseAsync();
+
+        Assert.Equal(["SW-1001"], await RefundedOrdersAsync());
+    }
+
     [Fact]
     public async Task AMessageDoesNotDeclineARefundThatWaitsForConfirmation()
     {

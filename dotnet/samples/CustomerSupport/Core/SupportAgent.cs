@@ -66,16 +66,25 @@ public sealed class SupportConversation
     public Task<IReadOnlyList<ChatMessage>> GetTranscriptAsync(CancellationToken cancellationToken = default) =>
         _store.GetTranscriptAsync(_customerId, _key.SessionId, cancellationToken);
 
-    /// <summary>Refund confirmations the customer has not answered yet, including ones asked before a restart.</summary>
-    public async Task<IReadOnlyList<ToolApprovalRequestContent>> GetPendingConfirmationsAsync(CancellationToken cancellationToken = default) =>
-        PendingConfirmations(await GetTranscriptAsync(cancellationToken).ConfigureAwait(false));
-
-    /// <summary>The confirmations in a transcript that the customer has not answered yet.</summary>
-    public static IReadOnlyList<ToolApprovalRequestContent> PendingConfirmations(IReadOnlyList<ChatMessage> transcript)
+    /// <summary>
+    /// Refund confirmations the customer can still answer, including ones asked before a restart. One whose session was not
+    /// saved is left out: the framework takes no answer to it, and the model is not sent it again.
+    /// </summary>
+    public async Task<IReadOnlyList<ToolApprovalRequestContent>> GetPendingConfirmationsAsync(CancellationToken cancellationToken = default)
     {
-        List<AIContent> contents = [.. transcript.SelectMany(static message => message.Contents)];
+        List<AIContent> contents = [.. (await GetTranscriptAsync(cancellationToken).ConfigureAwait(false)).SelectMany(static message => message.Contents)];
         HashSet<string> answered = [.. contents.OfType<ToolApprovalResponseContent>().Select(static response => response.RequestId)];
-        return [.. contents.OfType<ToolApprovalRequestContent>().Where(request => !answered.Contains(request.RequestId))];
+        ToolApprovalRequestContent[] unanswered =
+            [.. contents.OfType<ToolApprovalRequestContent>().Where(request => !answered.Contains(request.RequestId))];
+        if (unanswered.Length == 0)
+        {
+            return unanswered;
+        }
+
+        // The framework accepts an answer only with a session that remembers the question, so that is where to look.
+        AgentSession session = await _store.Sessions.GetOrCreateSessionAsync(_agent, _key, cancellationToken).ConfigureAwait(false);
+        string remembered = session.StateBag.Serialize().GetRawText();
+        return [.. unanswered.Where(request => remembered.Contains($"\"{request.RequestId}\"", StringComparison.Ordinal))];
     }
 
     /// <exception cref="InvalidOperationException">
