@@ -49,6 +49,9 @@ described in [slice 8](dotnet-rag-vector-search.md#result-mapping) — that meth
 `MongoDBSearchResult` itself required **no** changes for `FullText`, since they only read fields from whatever
 `BsonDocument` the pipeline returns and are entirely agnostic to which retrieval mode produced it.
 
+**Since L-140** the retriever ends every pipeline with `{ $unset: <vector field> }`, so `RawDocument` is the stored document
+without its vector. It stays only when an option reads a result from that field.
+
 ## Mode-specific option validation
 
 `MongoDBRetrieverOptions.Validate()` already validated `FullText`'s `SearchIndexName`/`SearchTextFieldNames`

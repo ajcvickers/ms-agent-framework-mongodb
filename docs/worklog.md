@@ -1841,3 +1841,8 @@ Taken with the user. Those that change code are not built yet.
 - Checked first through a real AG-UI host: with History and Memory in MongoDB, two overlapping runs serialize identical sessions.
 - Accepted with it: a change both runs made in the same way (a counter each increased by one) is stored once.
 - Two equal new sessions no longer conflict either; a test asserted that they did.
+
+### L-140 · 2026-12-27 · change · Search results leave the vector field out (R-104)
+
+- Every search mode, reranked ones included, ends with `$unset` of `VectorFieldName`, so `RawDocument` no longer holds it. Chosen by the user; no option to include it.
+- It stays when `MetadataFieldNames` or another field option reads it or something inside it: asking for a field wins.

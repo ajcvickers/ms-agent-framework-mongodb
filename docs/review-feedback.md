@@ -509,6 +509,8 @@ The search before a model call embeds the whole text. A pasted log is too long f
 
 The pipelines project nothing, so that `RawDocument` holds the whole document, embedding included. At 768 dimensions that is about 10 KB per result, around 50 KB for each search with the default five, several times the text. Leaving the vector field out would change what `RawDocument` holds.
 
+**Resolved 2026-12-27 (L-140):** every search ends with `$unset` of the vector field; no option to include it.
+
 ## Session and checkpoint persistence
 
 ### R-018: Session GetAsync returns expired sessions

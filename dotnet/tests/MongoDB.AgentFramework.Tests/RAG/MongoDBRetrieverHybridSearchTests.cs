@@ -11,7 +11,7 @@ namespace MongoDB.AgentFramework.Tests.RAG;
 /// </summary>
 /// <remarks>
 /// Differences from the hand-written double these tests used before: the fused score is the real reciprocal-rank-fusion
-/// score (a small positive number, not a canned 0.031); <c>RawDocument</c> is the whole stored document including its
+/// score (a small positive number, not a canned 0.031); <c>RawDocument</c> is the stored document without its
 /// embedding, minus the score aliases; the server's real <c>scoreDetails</c> document replaces the canned one; and the
 /// first searches after the indexes are queryable can be empty, so results are read with
 /// <see cref="RAGSearchHelpers.SearchUntilCountAsync"/>.
@@ -193,8 +193,9 @@ public sealed class MongoDBRetrieverHybridSearchTests : RAGRealServerTestBase
     {
         (_, IReadOnlyList<BsonDocument> stages) = await SearchRecordedAsync(Options(), Chunk("chunk-1"));
 
-        Assert.Equal(3, stages.Count);
+        Assert.Equal(4, stages.Count);
         Assert.DoesNotContain(stages, stage => stage.Contains("$project"));
+        Assert.Equal(new BsonDocument("$unset", "embedding"), stages[^1]);
     }
 
     [Fact(Timeout = 90_000)]
@@ -212,6 +213,7 @@ public sealed class MongoDBRetrieverHybridSearchTests : RAGRealServerTestBase
         Assert.True(double.IsFinite(result.Score) && result.Score > 0, $"Unexpected score {result.Score}.");
         Assert.Equal("docs", result.RawDocument["category"].AsString);
         Assert.False(result.RawDocument.Contains("_ragScore"));
+        stored.Remove("embedding");
         Assert.Equal(stored, result.RawDocument);
         Assert.Null(result.ScoreDetails);
     }

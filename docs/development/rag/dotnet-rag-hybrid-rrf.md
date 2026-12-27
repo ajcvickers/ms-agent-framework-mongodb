@@ -74,6 +74,9 @@ for `combination.weights`. Empirically, the driver's typed builder **omits** the
 when unset/`false` rather than rendering `scoreDetails: false` — `RAGPipelineBuilderTests` assert on `Contains(...)`
 rather than indexing the key directly, to match this.
 
+**Since L-140** the retriever ends every pipeline with `{ $unset: <vector field> }`, so `RawDocument` is the stored document
+without its vector. It stays only when an option reads a result from that field.
+
 ## Fused score and `ScoreDetails`
 
 `$rankFusion`'s fused rank score is captured through the same `{ $meta: "score" }` mechanism the vector

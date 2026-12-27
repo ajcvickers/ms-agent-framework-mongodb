@@ -19,7 +19,7 @@ namespace MongoDB.AgentFramework.Internal;
 /// <see cref="BsonDocumentSearchDefinition{TDocument}"/>, and the trailing score stages, which the driver has no
 /// dedicated typed builder for in this context, are assembled directly as BSON -- as is the optional native
 /// <c>$rerank</c> stage (<see cref="RerankSpec"/>), which the minimum supported driver does not represent at all.
-/// No pipeline includes a narrowing
+/// The retriever adds one <c>$unset</c> of the vector field to what is built here. No pipeline includes a narrowing
 /// <c>$project</c> stage: <see cref="MongoDBSearchResult.RawDocument"/> must preserve the complete original document,
 /// so the only fields any pipeline adds beyond the original document are the reserved
 /// <see cref="FieldPath.ReservedScoreAlias"/> score alias and, for Hybrid RRF when explicitly requested or when

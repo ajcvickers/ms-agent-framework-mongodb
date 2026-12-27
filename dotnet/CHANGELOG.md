@@ -125,6 +125,7 @@ establish a public API compatibility baseline in the SemVer sense -- see
 
 ### Changed
 
+- `MongoDBSearchResult.RawDocument` no longer holds the vector field: searches leave it on the server.
 - The Session Store refuses a host's `AgentSessionStoreKey` that has no `isolation` partition, which would be a session
   with no user that everyone with its id shares. Set `AllowSessionsWithoutUser` for an application with one user, or
   `MapSessionKey` to read keys yourself.

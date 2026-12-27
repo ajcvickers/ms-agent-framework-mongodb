@@ -11,8 +11,8 @@ namespace MongoDB.AgentFramework.Tests.RAG;
 /// </summary>
 /// <remarks>
 /// Differences from the hand-written double these tests used before: the score is the real cosine score (1.0 for a
-/// stored vector equal to the query vector), not a canned number; <c>RawDocument</c> is the whole stored document
-/// including the embedding, minus the score alias; a missing id or text is a stored document that lacks the field (the
+/// stored vector equal to the query vector), not a canned number; <c>RawDocument</c> is the stored document
+/// without the embedding and without the score alias; a missing id or text is a stored document that lacks the field (the
 /// id field is pointed at a non-<c>_id</c> field because every stored document has an <c>_id</c>); and the first
 /// searches after the index is queryable can be empty, so results are read with
 /// <see cref="RAGSearchHelpers.SearchUntilCountAsync"/>.
@@ -80,9 +80,10 @@ public sealed class MongoDBRetrieverVectorSearchTests : RAGRealServerTestBase
         Assert.Equal("Doc", result.SourceName);
         Assert.Equal("https://example.test", result.SourceUrl);
         Assert.Equal("docs", result.Metadata["category"].AsString);
-        // The complete stored document survives mapping, not just the configured field mappings, and the internal
+        // Every stored field but the vector survives mapping, not just the configured field mappings, and the internal
         // reserved score alias never leaks into it.
         Assert.False(result.RawDocument.Contains("_ragScore"));
+        stored.Remove("embedding");
         Assert.Equal(stored, result.RawDocument);
     }
 
@@ -91,8 +92,9 @@ public sealed class MongoDBRetrieverVectorSearchTests : RAGRealServerTestBase
     {
         (_, IReadOnlyList<BsonDocument> stages) = await SearchRecordedAsync(Options(), Chunk("chunk-1"));
 
-        Assert.Equal(2, stages.Count);
+        Assert.Equal(3, stages.Count);
         Assert.DoesNotContain(stages, stage => stage.Contains("$project"));
+        Assert.Equal(new BsonDocument("$unset", "embedding"), stages[^1]);
     }
 
     [Fact(Timeout = 60_000)]

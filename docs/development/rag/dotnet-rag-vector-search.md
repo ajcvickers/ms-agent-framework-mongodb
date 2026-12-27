@@ -65,6 +65,9 @@ result, as MongoDB recommends, at least 100, and at most the 10,000 allowed for
 explicit configuration. `limit` is the one of the `$vectorSearch` stage: `MaxResults`, or `RerankCandidateCount` when
 reranking. It was 10 for each result until 2026-12-24 (L-107).
 
+**Since L-140** the retriever ends every pipeline with `{ $unset: <vector field> }`, so `RawDocument` is the stored document
+without its vector. It stays only when an option reads a result from that field.
+
 ## Result mapping
 
 `MongoDBRetriever.MapResult` resolves each configured field path against the (unnarrowed) document with

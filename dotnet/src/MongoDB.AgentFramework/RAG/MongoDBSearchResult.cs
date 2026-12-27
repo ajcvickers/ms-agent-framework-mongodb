@@ -103,8 +103,9 @@ public sealed record MongoDBSearchResult
     public IReadOnlyDictionary<string, BsonValue> Metadata { get; }
 
     /// <summary>
-    /// Gets a fresh deep-clone snapshot of the raw retrieved document, preserved for advanced callers. Each access
-    /// returns an independent copy, so mutating a previously returned document has no effect on this result or on
+    /// Gets a fresh deep-clone snapshot of the raw retrieved document, preserved for advanced callers. A search leaves
+    /// the vector field (<see cref="MongoDBRetrieverOptions.VectorFieldName"/>) out of it, unless an option asks a
+    /// result to be read from that field. Each access returns an independent copy, so mutating a previously returned document has no effect on this result or on
     /// any subsequently returned snapshot.
     /// </summary>
     public BsonDocument RawDocument => (BsonDocument)_rawDocument.DeepClone();

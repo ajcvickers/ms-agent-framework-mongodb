@@ -11,7 +11,7 @@ namespace MongoDB.AgentFramework.Tests.RAG;
 /// </summary>
 /// <remarks>
 /// Differences from the hand-written double these tests used before: the score is the real <c>searchScore</c> (a positive,
-/// finite number that depends on the index statistics), not a canned 4.2; <c>RawDocument</c> is the whole stored document
+/// finite number that depends on the index statistics), not a canned 4.2; <c>RawDocument</c> is the stored document without its vector
 /// including its embedding, minus the score alias; the default search index maps <c>tenant_id</c> as a token because the
 /// mandatory filter uses it; and the first searches after the index is queryable can be empty, so results are read with
 /// <see cref="RAGSearchHelpers.SearchUntilCountAsync"/>.
@@ -97,8 +97,9 @@ public sealed class MongoDBRetrieverFullTextSearchTests : RAGRealServerTestBase
     {
         (_, IReadOnlyList<BsonDocument> stages) = await SearchRecordedAsync(Options(), null, Chunk("chunk-1"));
 
-        Assert.Equal(3, stages.Count);
+        Assert.Equal(4, stages.Count);
         Assert.DoesNotContain(stages, stage => stage.Contains("$project"));
+        Assert.Equal(new BsonDocument("$unset", "embedding"), stages[^1]);
     }
 
     [Fact(Timeout = 60_000)]
@@ -134,7 +135,38 @@ public sealed class MongoDBRetrieverFullTextSearchTests : RAGRealServerTestBase
         Assert.True(double.IsFinite(result.Score) && result.Score > 0, $"Unexpected score {result.Score}.");
         Assert.Equal("docs", result.RawDocument["category"].AsString);
         Assert.False(result.RawDocument.Contains("_ragScore"));
+        stored.Remove("embedding");
         Assert.Equal(stored, result.RawDocument);
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task ANestedVectorFieldIsLeftOutAndItsNeighboursStay()
+    {
+        BsonDocument stored = Chunk("chunk-1", "Example chunk with blue widgets.", QueryEmbedding, "tenant-a");
+        stored.Remove("embedding");
+        stored["chunk"] = new BsonDocument { { "vector", new BsonArray { 1.0, 0.0 } }, { "page", 4 } };
+        MongoDBRetrieverOptions options = Options();
+        options.VectorFieldName = "chunk.vector";
+        options.MetadataFieldNames = ["chunk"];
+
+        (IReadOnlyList<MongoDBSearchResult> results, _) = await SearchRecordedAsync(options, null, stored);
+
+        MongoDBSearchResult result = Assert.Single(results);
+        var expected = new BsonDocument("page", 4);
+        Assert.Equal(expected, result.RawDocument["chunk"].AsBsonDocument);
+        Assert.Equal(expected, result.Metadata["chunk"].AsBsonDocument);
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task AVectorFieldTheResultIsAskedForIsKept()
+    {
+        BsonDocument stored = Chunk("chunk-1", "Example chunk with blue widgets.", QueryEmbedding, "tenant-a");
+        MongoDBRetrieverOptions options = Options();
+        options.MetadataFieldNames = ["embedding"];
+
+        (IReadOnlyList<MongoDBSearchResult> results, _) = await SearchRecordedAsync(options, null, stored);
+
+        Assert.Equal(stored, Assert.Single(results).RawDocument);
     }
 
     // ---- Read-only with respect to index management (Review Focus 1).

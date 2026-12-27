@@ -732,6 +732,12 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
             _ => await BuildVectorSearchStagesAsync(validQuery, cancellationToken).ConfigureAwait(false),
         };
 
+        // The vector is by far the largest part of a chunk and of no use to the reader, so it stays on the server.
+        if (!ResultReads(_options.VectorFieldName))
+        {
+            stages = [.. stages, new BsonDocument("$unset", _options.VectorFieldName)];
+        }
+
         List<MongoDBSearchResult> results;
         int unreadable = 0;
         MongoDBMappingException? firstUnreadable = null;
@@ -1226,6 +1232,15 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
             throw new MongoDBEmbeddingException("Embedding generation failed.", exception);
         }
     }
+
+    // Whether an option asks a result to be read from the field or from inside it.
+    private bool ResultReads(string field) =>
+        new[]
+        {
+            _options.IdFieldName, _options.ChunkTextFieldName, _options.SourceNameFieldName, _options.SourceUrlFieldName,
+        }
+        .Concat(_options.MetadataFieldNames ?? [])
+        .Any(read => read == field || read?.StartsWith(field + ".", StringComparison.Ordinal) == true);
 
     private (string Id, string Text) ReadChunk(BsonDocument document)
     {
