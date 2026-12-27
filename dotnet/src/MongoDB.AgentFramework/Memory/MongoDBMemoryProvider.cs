@@ -731,7 +731,7 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
     {
         if (_options.StateFactory is { } stateFactory)
         {
-            return stateFactory(session);
+            return stateFactory(session) ?? throw new InvalidOperationException("The StateFactory of the Memory options returned no state.");
         }
 
         MongoDBSessionIdentity identity = session.RequireMongoDBIdentity("Memory", _options.TrustStoredIdentity);
@@ -1071,8 +1071,11 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
         new()
         {
             MemoryId = document["_id"].ToString() ?? string.Empty,
-            Role = document["role"].AsString,
-            CreatedAt = new DateTimeOffset(document["created_at"].ToUniversalTime()),
+            // Another writer can put anything in the collection, and listing is how such a document is found and deleted.
+            Role = OptionalString(document, "role") ?? string.Empty,
+            CreatedAt = document.TryGetValue("created_at", out BsonValue? created) && created.IsValidDateTime
+                ? new DateTimeOffset(created.ToUniversalTime())
+                : default,
             ApplicationId = OptionalString(document, "application_id"),
             AgentId = OptionalString(document, "agent_id"),
             UserId = OptionalString(document, "user_id"),

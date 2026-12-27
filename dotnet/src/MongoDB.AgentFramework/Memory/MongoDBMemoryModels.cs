@@ -24,10 +24,10 @@ public sealed record MongoDBMemoryMetadata
     /// <summary>Gets the identifier of the memory.</summary>
     public required string MemoryId { get; init; }
 
-    /// <summary>Gets the role of the remembered message.</summary>
+    /// <summary>Gets the role of the remembered message, or an empty string for a document that has none.</summary>
     public required string Role { get; init; }
 
-    /// <summary>Gets when the memory was stored.</summary>
+    /// <summary>Gets when the memory was stored, or the earliest time for a document that does not say.</summary>
     public required DateTimeOffset CreatedAt { get; init; }
 
     /// <summary>Gets the application of the memory's scope, if any.</summary>

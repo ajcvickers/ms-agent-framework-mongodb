@@ -191,7 +191,7 @@ the server's error code, never a message.
 An embedding model whose own timeout passes also throws `OperationCanceledException`. Unless the caller's token is
 cancelled, that is an embedding failure (`MongoDBEmbeddingException`), not a cancellation.
 A stored memory that cannot be read (another `schema_version`, a role other than user or assistant, or no text) is left out of a
-search with a warning. `ListAsync` still lists one of another version, and the deletes delete it. If nothing else was found, a direct search throws `MongoDBMappingException`, and an agent run goes on without memories.
+search with a warning. `ListAsync` still lists one of another version, or without a role or a time, and the deletes delete it. If nothing else was found, a direct search throws `MongoDBMappingException`, and an agent run goes on without memories.
 A search also skips memories that have expired but are still there.
 A deployment that can't be reached counts as operational: the driver reports a failed server
 selection as a `TimeoutException`, which is translated like a `MongoException`. The driver waits up to

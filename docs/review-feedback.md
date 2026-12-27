@@ -344,6 +344,8 @@ The TTL monitor runs once a minute, and an application may not have created the 
 
 Recall skips a document it cannot read (R-093). `ListAsync` throws `KeyNotFoundException` or `InvalidCastException` instead. A `StateFactory` that returns null ends the run with a `NullReferenceException`.
 
+**Resolved 2026-12-27 (L-150):** `ListAsync` lists such a document with an empty role or the earliest time, so it can be deleted by its id, and the factory is named in an `InvalidOperationException`.
+
 ### R-116: Recall can be filled by the same words from different conversations
 
 **Severity:** minor

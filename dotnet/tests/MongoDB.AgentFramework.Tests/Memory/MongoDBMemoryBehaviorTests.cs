@@ -511,6 +511,25 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
         Assert.False(projection.Contains("embedding"));
     }
 
+    [Fact]
+    public async Task ListShowsAMemoryWithNoRoleOrTimeSoThatItCanBeDeleted()
+    {
+        // Another writer's document in the collection: recall skips it, and listing is how it is found.
+        await Collection.InsertOneAsync(new BsonDocument
+        {
+            { "_id", "foreign" }, { "role", 7 }, { "application_id", "app" }, { "user_id", "user" },
+        });
+        var scope = new MongoDBMemoryScope(applicationId: "app", userId: "user");
+        MongoDBMemoryProvider provider = CreateProvider(scope: scope);
+
+        MongoDBMemoryMetadata listed = Assert.Single((await provider.ListAsync(scope)).Items);
+
+        Assert.Equal("foreign", listed.MemoryId);
+        Assert.Equal(string.Empty, listed.Role);
+        Assert.Equal(default, listed.CreatedAt);
+        Assert.Equal(1, await provider.DeleteByIdAsync(listed.MemoryId, scope));
+    }
+
     // ---- Framework lifecycle ----
 
     [FreshDatabase("It creates and waits for a vector search index.")]
