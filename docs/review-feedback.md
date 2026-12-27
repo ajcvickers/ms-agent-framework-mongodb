@@ -1289,6 +1289,8 @@ The README says Python has no Session Store and no Checkpoint Store; it has both
 
 Session `ListAsync` takes two loose strings; `DeleteByIdAsync` returns a count of at most one; checkpoint fields are named `doc_type` and `sequence_value` where History says `_kind` and `sequence`; a failed operation is logged twice; History has no reducer; the checkpoint store cannot keep only the latest checkpoints; History and checkpoint loads follow the application's read preference.
 
+**Resolved 2026-12-27 (L-157):** `DeleteByIdAsync` returns `bool`; checkpoint fields are `_kind` and `sequence`; a failure is logged once. Declined: an owner type for session `ListAsync`, a History reducer (limit the conversation in the chat client), keeping only the latest checkpoints (`Retention`, or delete a session's), and pinning the read preference of loads (it is the application's to set).
+
 ## Upstream issues
 
 Problems in dependencies that we work around or document but can't fix here, to raise with the owning project. IDs

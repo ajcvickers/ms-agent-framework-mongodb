@@ -1919,3 +1919,5 @@ The user took every recommendation.
 ### L-155 · 2026-12-27 · change · Reranking sees more than will be returned (R-106)
 
 ### L-156 · 2026-12-27 · change · The checkpoint store takes an ApplicationId (R-107)
+
+### L-157 · 2026-12-27 · change · The small API questions (R-115)
