@@ -933,6 +933,8 @@ Recovery measures how long a refund has been stuck from when it was asked for. O
 
 Both pass the pending check and both run the tool; the unique index protects the money. Whether the two saves leave a History that a model service accepts has not been tried.
 
+**Tried 2026-12-27 (L-152), still open:** there is one refund, and each tool result follows its call. But both turns store the call and its result, so the History holds the same call id twice. Some model services are said to require these ids to be unique, which would fail every later turn; that has not been checked against one.
+
 ## Tests
 
 ### R-005: Test on every shipped TFM

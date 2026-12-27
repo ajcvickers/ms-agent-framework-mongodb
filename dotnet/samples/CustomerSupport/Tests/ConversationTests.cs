@@ -152,6 +152,54 @@ public sealed class ConversationTests(SupportDatabase database) : SupportStoreTe
     }
 
     [Fact]
+    public async Task AConfirmationAnsweredInTwoWindowsAtOnceLeavesAHistoryTheModelAccepts()
+    {
+        string id = NewId();
+        await Open(Store, new ScriptedModel(RefundCall("call-1", "SW-1001")), Ines, id).SendAsync("Please refund my chain").ToAgentResponseAsync();
+        var release = new TaskCompletionSource();
+        ScriptedReply done = new TextContent("Done");
+        var reply = new ScriptedReply(done.Contents, after: release.Task);
+        ScriptedModel one = new(reply), other = new(reply);
+        SupportConversation first = Open(Store, one, Ines, id), second = Open(Store, other, Ines, id);
+        var answer = new Dictionary<string, bool> { [Assert.Single(await first.GetPendingConfirmationsAsync()).RequestId] = true };
+        Task<AgentResponse> confirming = first.ConfirmAsync(answer).ToAgentResponseAsync();
+        Task<AgentResponse> alsoConfirming = second.ConfirmAsync(answer).ToAgentResponseAsync();
+        // Both are past the pending check and have run the tool once they wait for the model.
+        for (int i = 0; (one.Requests.Count == 0 || other.Requests.Count == 0) && i < 500; i++)
+        {
+            await Task.Delay(20);
+        }
+
+        release.SetResult();
+        await Task.WhenAll(confirming, alsoConfirming);
+
+        var model = new ScriptedModel(new TextContent("You're welcome"));
+        await Open(Store, model, Ines, id).SendAsync("Thanks").ToAgentResponseAsync();
+
+        Assert.Single(await RefundedOrdersAsync());
+        Assert.Single(one.Requests);
+        Assert.Single(other.Requests);
+        Assert.NotEmpty(model.Requests[^1].SelectMany(message => message.Contents).OfType<FunctionResultContent>());
+        HashSet<string> open = [];
+        foreach (ChatMessage message in model.Requests[^1])
+        {
+            foreach (FunctionResultContent result in message.Contents.OfType<FunctionResultContent>())
+            {
+                Assert.True(open.Remove(result.CallId), "A tool result without its call: " + Describe(model.Requests[^1]));
+            }
+
+            if (message.Role != ChatRole.Tool)
+            {
+                Assert.True(open.Count == 0, "A tool call without a result: " + Describe(model.Requests[^1]));
+                open.UnionWith(message.Contents.OfType<FunctionCallContent>().Select(call => call.CallId));
+            }
+        }
+
+        static string Describe(IEnumerable<ChatMessage> messages) => string.Join(" | ", messages.Select(message =>
+            message.Role + ": " + string.Join("+", message.Contents.Select(content => content.GetType().Name))));
+    }
+
+    [Fact]
     public async Task AConfirmationWhoseTurnFailedCanBeGivenAgain()
     {
         var model = new ScriptedModel(RefundCall("call-1", "SW-1002"), new HttpRequestException("The model server is gone."), new TextContent("Done"));

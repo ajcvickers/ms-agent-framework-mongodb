@@ -1896,3 +1896,7 @@ Taken with the user. Those that change code are not built yet.
 ### L-150 · 2026-12-27 · fix · Memory lists a document it cannot read, and names a StateFactory that returns nothing (R-109)
 
 ### L-151 · 2026-12-27 · fix · The support app's recovery leaves a just-approved refund alone (R-110)
+
+### L-152 · 2026-12-27 · change · Two windows answering one confirmation at once, tried (R-117)
+
+- One refund and a paired History, but the same call id twice. Not changed: that needs a decision.
