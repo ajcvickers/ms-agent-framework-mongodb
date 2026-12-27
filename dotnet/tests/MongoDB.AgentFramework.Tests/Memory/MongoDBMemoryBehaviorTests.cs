@@ -217,7 +217,7 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
 
         Assert.Equal("blue one", Assert.Single(found).Message.Text);
         Assert.Contains((await provider.ListAsync(UserScope)).Items, item => item.Role == "system");
-        Assert.Equal(1, await provider.DeleteByIdAsync(planted["_id"].AsString, UserScope));
+        Assert.True(await provider.DeleteByIdAsync(planted["_id"].AsString, UserScope));
     }
 
     [Fact]
@@ -312,7 +312,7 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
         Assert.Equal(idB, Assert.Single((await providerB.ListAsync(scopeB)).Items).MemoryId);
 
         // Delete by id under the other scope removes nothing; ClearUser removes only its own scope.
-        Assert.Equal(0, await providerA.DeleteByIdAsync(idB, scopeA));
+        Assert.False(await providerA.DeleteByIdAsync(idB, scopeA));
         Assert.Equal(2, (await AllDocumentsAsync()).Count);
         Assert.Equal(1, await providerA.ClearAsync(scopeA));
         Assert.Equal(idB, Assert.Single(await AllDocumentsAsync())["_id"].AsString);
@@ -429,12 +429,12 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
         recording.Recorder.Clear();
 
         // The right id under the wrong scope removes nothing...
-        Assert.Equal(0, await provider.DeleteByIdAsync(id, wrong));
+        Assert.False(await provider.DeleteByIdAsync(id, wrong));
         Assert.Equal(2, (await AllDocumentsAsync()).Count);
         // ...and under the right scope removes exactly one.
-        long deleted = await provider.DeleteByIdAsync(id, right);
+        bool deleted = await provider.DeleteByIdAsync(id, right);
 
-        Assert.Equal(1, deleted);
+        Assert.True(deleted);
         BsonDocument remaining = Assert.Single(await AllDocumentsAsync());
         Assert.Equal("other-app", remaining["application_id"]);
         // On the wire, every delete combines the id with the scope's fields (and nothing else).
@@ -527,7 +527,7 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
         Assert.Equal("foreign", listed.MemoryId);
         Assert.Equal(string.Empty, listed.Role);
         Assert.Equal(default, listed.CreatedAt);
-        Assert.Equal(1, await provider.DeleteByIdAsync(listed.MemoryId, scope));
+        Assert.True(await provider.DeleteByIdAsync(listed.MemoryId, scope));
     }
 
     // ---- Framework lifecycle ----

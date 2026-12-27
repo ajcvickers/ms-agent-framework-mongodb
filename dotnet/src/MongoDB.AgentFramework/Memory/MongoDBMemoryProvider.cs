@@ -516,17 +516,20 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
         }
     }
 
-    /// <summary>Deletes one ID only inside the mandatory authorization scope.</summary>
-    public Task<long> DeleteByIdAsync(
+    /// <summary>
+    /// Deletes one memory, only inside the mandatory authorization scope. Returns <see langword="false"/> when the scope
+    /// reaches no memory with that id.
+    /// </summary>
+    public async Task<bool> DeleteByIdAsync(
         string memoryId,
         MongoDBMemoryScope scope,
         CancellationToken cancellationToken = default) =>
-        DeleteAsync(
+        await DeleteAsync(
             Builders<BsonDocument>.Filter.And(
                 Builders<BsonDocument>.Filter.Eq("_id",
                     OptionChecks.RequireArgument(memoryId, nameof(memoryId))),
                 ScopeFilter(scope)),
-            cancellationToken);
+            cancellationToken).ConfigureAwait(false) > 0;
 
     /// <summary>
     /// Deletes what the scope reaches. A scope with a session clears that session alone. Without one it must name a user

@@ -199,7 +199,7 @@ its server selection timeout (30 seconds by default) first, so set `RetrievalTim
 default) and `PersistenceTimeout` (one minute) for another wait. A message whose document would be over 16 MiB is a persistence
 failure too: the whole batch is refused before anything is written.
 
-`DeleteByIdAsync` combines `_id` with scope. An application can delete across users with `AnyUser`. `ClearAsync` with a
+`DeleteByIdAsync` combines `_id` with scope and returns whether it deleted a memory. An application can delete across users with `AnyUser`. `ClearAsync` with a
 session in the scope clears that session alone; without one the scope must name a user
 and an application or agent. `ListAsync` returns content-free metadata with a maximum
 `limit` of 100 and `_id` keyset continuation tokens. MongoDB deletion does not remove independent

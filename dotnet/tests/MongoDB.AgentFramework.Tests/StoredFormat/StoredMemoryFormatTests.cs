@@ -93,14 +93,14 @@ public sealed class StoredMemoryFormatTests : MemoryRealServerTestBase
         Assert.Equal(readable["_id"], Assert.Single(found).MemoryId);
         Assert.Contains("another version of the package", Assert.Single(LeftOut(logger)), StringComparison.Ordinal);
 
-        Assert.Equal(1, await provider.DeleteByIdAsync(readable["_id"].AsString, Scope));
+        Assert.True(await provider.DeleteByIdAsync(readable["_id"].AsString, Scope));
         MongoDBMappingException exception = await UntilTheSearchFailsAsync(provider);
         Assert.Contains(
             "has schema_version 2, but this version of MongoDB.AgentFramework reads 1", exception.Message, StringComparison.Ordinal);
 
         MongoDBMemoryMetadata listed = Assert.Single((await provider.ListAsync(Scope)).Items);
         Assert.Equal(newer["_id"], listed.MemoryId);
-        Assert.Equal(1, await provider.DeleteByIdAsync(listed.MemoryId, Scope));
+        Assert.True(await provider.DeleteByIdAsync(listed.MemoryId, Scope));
         Assert.Empty(await AllDocumentsAsync());
     }
 
