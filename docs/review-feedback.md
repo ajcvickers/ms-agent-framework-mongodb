@@ -352,6 +352,8 @@ Recall skips a document it cannot read (R-093). `ListAsync` throws `KeyNotFoundE
 
 A memory's id includes the session, so a question asked in three conversations is three memories, and they can fill all of `MaxResults`.
 
+**Resolved 2026-12-27 (L-158):** the hook looks at four times `MaxResults`, at most 100, and keeps the closest of each role and text.
+
 ## Chat history
 
 ### R-015: Chat History ignores AgentSession

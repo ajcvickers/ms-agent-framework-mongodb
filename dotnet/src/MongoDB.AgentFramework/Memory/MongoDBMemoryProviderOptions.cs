@@ -63,7 +63,10 @@ public sealed class MongoDBMemoryProviderOptions
     /// </summary>
     public int? VectorDimensions { get; set; }
 
-    /// <summary>Gets or sets the maximum returned memories, from 1 through 100.</summary>
+    /// <summary>
+    /// Gets or sets the maximum returned memories, from 1 through 100. A run is given the same words only once, however
+    /// many conversations they were said in.
+    /// </summary>
     public int MaxResults { get; set; } = 3;
 
     /// <summary>

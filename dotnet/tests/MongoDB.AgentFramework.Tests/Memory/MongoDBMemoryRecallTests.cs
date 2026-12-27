@@ -86,6 +86,25 @@ public sealed class MongoDBMemoryRecallTests : MemoryRealServerTestBase
     }
 
     [Fact]
+    public async Task TheSameWordsFromSeveralConversationsAreRecalledOnce()
+    {
+        MongoDBMemoryProvider provider = await CreateSearchableProviderAsync(
+            new(Customer),
+            options => options.MaxResults = 2,
+            (Customer.WithSession("first"), [new ChatMessage(ChatRole.User, "blue question")]),
+            (Customer.WithSession("second"), [new ChatMessage(ChatRole.User, "blue question")]),
+            (Customer.WithSession("third"), [new ChatMessage(ChatRole.User, "blue question")]),
+            (Customer.WithSession("fourth"), [new ChatMessage(ChatRole.User, "green far")]));
+
+        // Repeats do not use up what a run is given, and the less close memory gets its place.
+        Assert.Equal(["blue question", "green far"], RecalledTexts(await InvokeAsync(provider, "blue now")));
+
+        // The direct search returns what is stored.
+        IReadOnlyList<MongoDBMemorySearchResult> direct = await provider.SearchAsync("blue", Customer);
+        Assert.Equal(["blue question", "blue question"], direct.Select(result => result.Message.Text));
+    }
+
+    [Fact]
     public async Task NothingIsAddedWhenNoMemoryHasTheMinimumScore()
     {
         MongoDBMemoryProvider provider = await CreateSearchableProviderAsync(

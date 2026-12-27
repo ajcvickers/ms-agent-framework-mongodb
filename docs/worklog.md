@@ -1921,3 +1921,5 @@ The user took every recommendation.
 ### L-156 · 2026-12-27 · change · The checkpoint store takes an ApplicationId (R-107)
 
 ### L-157 · 2026-12-27 · change · The small API questions (R-115)
+
+### L-158 · 2026-12-27 · change · Recall gives a run the same words once (R-116)

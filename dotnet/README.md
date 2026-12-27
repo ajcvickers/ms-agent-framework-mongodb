@@ -166,7 +166,7 @@ For other scopes, such as memories shared by a team, set `StateFactory` instead 
 scope and, if different, a search scope for each run.
 
 The model gets the recalled memories as one user message that starts with
-`ContextPrompt`; each entry has its date and original role. The closest `MaxResults` memories are recalled however far from
+`ContextPrompt`; each entry has its date and original role. The closest `MaxResults` memories, without repeats of the same words, are recalled however far from
 the question they are; set `MinScore` to leave out the rest. What a good value is depends on the embedding model.
 
 A memory can hold text that someone else wrote, such as an email the user pasted, and a model may follow instructions in

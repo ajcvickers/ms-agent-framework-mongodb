@@ -135,7 +135,9 @@ author, and the time it was stored in `CreatedAt`.
 
 ### Leaving out what is not close enough
 
-By default the hook recalls the `MaxResults` closest memories, however far from the question they are. `MinScore` (from 0
+By default the hook recalls the `MaxResults` closest memories, however far from the question they are. A memory with the
+same role and text as a closer one is left out: the hook looks at four times `MaxResults`, at most 100, so that repeats
+rarely cost a place. `SearchAsync` returns what is stored. `MinScore` (from 0
 to 1, L-107) leaves out the ones with a lower score. There is no value that fits every embedding model: with
 `nomic-embed-text-v1.5` and cosine similarity, unrelated sentences about bicycles scored up to 0.79 and related ones from
 0.71, so the two overlap. Look at the `_memory_score` of what is recalled in your application, and start low. `SearchAsync`

@@ -777,7 +777,8 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
                 query,
                 state.SearchScope,
                 excludedSessionId,
-                maxResults: null,
+                // More than are wanted, because the same words from several conversations count once.
+                maxResults: Math.Min(100, _options.MaxResults * 4),
                 exact: null,
                 cancellationToken).ConfigureAwait(false);
             if (_options.MinScore is { } minScore)
@@ -785,6 +786,12 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
                 results = [.. results.Where(result => result.Score >= minScore)];
             }
 
+            var seen = new HashSet<(string, string)>();
+            results =
+            [
+                .. results.Where(result => seen.Add((result.Message.Role.Value, result.Message.Text)))
+                    .Take(_options.MaxResults),
+            ];
             return results.Count == 0 ? [] : [MapContextMessage(results)];
         }
         catch (Exception exception) when (IsMemoryFailure(exception))
