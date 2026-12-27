@@ -1949,3 +1949,13 @@ The user took every recommendation.
 
 - An 8.0.40 leg. Tests that need Hybrid search skip on a server without `$rankFusion`; one size-limit test no longer asserts 9.x's wording.
 - The integration suite passed locally on 8.0.40. The workflow itself has not run.
+
+### L-166 · 2026-12-27 · decision · A run is reported through an ambient scope (ADR 0032)
+
+- Chosen over a callback on each provider's options and over documenting where the scores already are.
+
+### L-167 · 2026-12-27 · change · `MongoDBRunReport` lists what Memory recalled and RAG retrieved (ADR 0032)
+
+- Each search has its query and results; the automatic Memory recall lists what reached the model. A failed search is not listed.
+- Tool calls come from the response and written documents from command monitoring, so neither is in the report.
+- The support app still reads `_memory_score` from the sent messages; it changes with the sample apps.

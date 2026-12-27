@@ -127,6 +127,40 @@ index names. Each completed operation is logged at
 `Debug`, with its outcome. A failure reaches you once: as the exception, or, where an agent goes on without the result, as
 a `Warning`.
 
+## What a run recalled and retrieved
+
+To show what an answer came from, open a `MongoDBRunReport` around the run:
+
+```csharp
+using MongoDBRunReport report = MongoDBRunReport.Start();
+AgentResponse response = await agent.RunAsync(question, session);
+
+foreach (MongoDBMemoryRecall recall in report.MemoryRecalls)
+{
+    foreach (MongoDBMemorySearchResult memory in recall.Results)
+    {
+        Console.WriteLine($"remembered {memory.Score:0.00} {memory.Message.Text}");
+    }
+}
+
+foreach (MongoDBRetrieval retrieval in report.Retrievals)
+{
+    foreach (MongoDBSearchResult passage in retrieval.Results)
+    {
+        Console.WriteLine($"read {passage.Score:0.00} {passage.SourceName} from {retrieval.CollectionName}");
+    }
+}
+```
+
+Nothing needs setting up on the providers. A report follows the asynchronous flow of the code that started it, so with
+providers that serve every user each request sees only its own searches, including those the model asks for as tool calls.
+Start it in the method that runs the agent, or in one that calls that method.
+
+A search is listed once it completes, with its query and the results it returned. For the Memory search made before the
+model call, the results are the memories the model was given. A failed search is not listed, though
+[telemetry](#telemetry) counts it. The report holds what users said and what is stored, so handle it as you handle
+those. Tool calls are in the agent's response, not in the report.
+
 ## Semantic Memory
 
 `MongoDBMemoryProvider : MessageAIContextProvider` recalls scoped conversation

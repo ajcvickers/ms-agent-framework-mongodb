@@ -280,7 +280,8 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
         int? maxResults = null,
         bool? exact = null,
         CancellationToken cancellationToken = default) =>
-        SearchCoreAsync(query, scope, excludedSessionId: null, maxResults, exact, cancellationToken);
+        MongoDBRunReport.ReportMemoryAsync(
+            query, SearchCoreAsync(query, scope, excludedSessionId: null, maxResults, exact, cancellationToken));
 
     private Task<IReadOnlyList<MongoDBMemorySearchResult>> SearchCoreAsync(
         string query,
@@ -792,6 +793,7 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
                 .. results.Where(result => seen.Add((result.Message.Role.Value, result.Message.Text)))
                     .Take(_options.MaxResults),
             ];
+            MongoDBRunReport.AddMemoryRecall(query, results);
             return results.Count == 0 ? [] : [MapContextMessage(results)];
         }
         catch (Exception exception) when (IsMemoryFailure(exception))

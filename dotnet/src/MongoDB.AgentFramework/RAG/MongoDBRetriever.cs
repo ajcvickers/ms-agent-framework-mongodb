@@ -582,7 +582,11 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
     public Task<IReadOnlyList<MongoDBSearchResult>> SearchAsync(
         string query,
         CancellationToken cancellationToken = default) =>
-        SearchTrackedAsync(query, cancellationToken);
+        MongoDBRunReport.ReportRetrievalAsync(
+            _collection,
+            _options.SearchMode,
+            query,
+            SearchTrackedAsync(query, cancellationToken));
 
     /// <summary>
     /// Creates the Agent Framework's <see cref="TextSearchProvider"/> over this provider, for

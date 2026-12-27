@@ -457,3 +457,38 @@ virtual MongoDB.AgentFramework.MongoDBAgentFrameworkException.IsTransient.get ->
 MongoDB.AgentFramework.MongoDBAgentFrameworkTelemetry
 const MongoDB.AgentFramework.MongoDBAgentFrameworkTelemetry.ActivitySourceName = "MongoDB.AgentFramework" -> string!
 const MongoDB.AgentFramework.MongoDBAgentFrameworkTelemetry.MeterName = "MongoDB.AgentFramework" -> string!
+MongoDB.AgentFramework.MongoDBMemoryRecall
+MongoDB.AgentFramework.MongoDBMemoryRecall.<Clone>$() -> MongoDB.AgentFramework.MongoDBMemoryRecall!
+MongoDB.AgentFramework.MongoDBMemoryRecall.Equals(MongoDB.AgentFramework.MongoDBMemoryRecall? other) -> bool
+MongoDB.AgentFramework.MongoDBMemoryRecall.MongoDBMemoryRecall() -> void
+MongoDB.AgentFramework.MongoDBMemoryRecall.Query.get -> string!
+MongoDB.AgentFramework.MongoDBMemoryRecall.Query.init -> void
+MongoDB.AgentFramework.MongoDBMemoryRecall.Results.get -> System.Collections.Generic.IReadOnlyList<MongoDB.AgentFramework.MongoDBMemorySearchResult!>!
+MongoDB.AgentFramework.MongoDBMemoryRecall.Results.init -> void
+MongoDB.AgentFramework.MongoDBRetrieval
+MongoDB.AgentFramework.MongoDBRetrieval.<Clone>$() -> MongoDB.AgentFramework.MongoDBRetrieval!
+MongoDB.AgentFramework.MongoDBRetrieval.CollectionName.get -> string!
+MongoDB.AgentFramework.MongoDBRetrieval.CollectionName.init -> void
+MongoDB.AgentFramework.MongoDBRetrieval.Equals(MongoDB.AgentFramework.MongoDBRetrieval? other) -> bool
+MongoDB.AgentFramework.MongoDBRetrieval.MongoDBRetrieval() -> void
+MongoDB.AgentFramework.MongoDBRetrieval.Query.get -> string!
+MongoDB.AgentFramework.MongoDBRetrieval.Query.init -> void
+MongoDB.AgentFramework.MongoDBRetrieval.Results.get -> System.Collections.Generic.IReadOnlyList<MongoDB.AgentFramework.MongoDBSearchResult!>!
+MongoDB.AgentFramework.MongoDBRetrieval.Results.init -> void
+MongoDB.AgentFramework.MongoDBRetrieval.SearchMode.get -> MongoDB.AgentFramework.MongoDBSearchMode
+MongoDB.AgentFramework.MongoDBRetrieval.SearchMode.init -> void
+MongoDB.AgentFramework.MongoDBRunReport
+MongoDB.AgentFramework.MongoDBRunReport.Dispose() -> void
+MongoDB.AgentFramework.MongoDBRunReport.MemoryRecalls.get -> System.Collections.Generic.IReadOnlyList<MongoDB.AgentFramework.MongoDBMemoryRecall!>!
+MongoDB.AgentFramework.MongoDBRunReport.Retrievals.get -> System.Collections.Generic.IReadOnlyList<MongoDB.AgentFramework.MongoDBRetrieval!>!
+override MongoDB.AgentFramework.MongoDBMemoryRecall.Equals(object? obj) -> bool
+override MongoDB.AgentFramework.MongoDBMemoryRecall.GetHashCode() -> int
+override MongoDB.AgentFramework.MongoDBMemoryRecall.ToString() -> string!
+override MongoDB.AgentFramework.MongoDBRetrieval.Equals(object? obj) -> bool
+override MongoDB.AgentFramework.MongoDBRetrieval.GetHashCode() -> int
+override MongoDB.AgentFramework.MongoDBRetrieval.ToString() -> string!
+static MongoDB.AgentFramework.MongoDBMemoryRecall.operator !=(MongoDB.AgentFramework.MongoDBMemoryRecall? left, MongoDB.AgentFramework.MongoDBMemoryRecall? right) -> bool
+static MongoDB.AgentFramework.MongoDBMemoryRecall.operator ==(MongoDB.AgentFramework.MongoDBMemoryRecall? left, MongoDB.AgentFramework.MongoDBMemoryRecall? right) -> bool
+static MongoDB.AgentFramework.MongoDBRetrieval.operator !=(MongoDB.AgentFramework.MongoDBRetrieval? left, MongoDB.AgentFramework.MongoDBRetrieval? right) -> bool
+static MongoDB.AgentFramework.MongoDBRetrieval.operator ==(MongoDB.AgentFramework.MongoDBRetrieval? left, MongoDB.AgentFramework.MongoDBRetrieval? right) -> bool
+static MongoDB.AgentFramework.MongoDBRunReport.Start() -> MongoDB.AgentFramework.MongoDBRunReport!

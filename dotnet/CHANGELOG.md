@@ -18,6 +18,7 @@ establish a public API compatibility baseline in the SemVer sense -- see
 
 ### Added
 
+- `MongoDBRunReport` lists what Memory recalled and RAG retrieved while it is open: each query and its scored results.
 - `MongoDBAgentFrameworkTelemetry` names the `ActivitySource` and `Meter`. Span tags and metric dimensions are
   `mongodb.agentframework.*` and `error.type`; a completed operation is logged at `Debug`, and a failure is reported once.
 - A session's `Version` is an opaque token that no two saves share, so an `expectedVersion` from before a delete cannot
