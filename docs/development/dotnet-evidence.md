@@ -82,6 +82,10 @@ Options for the conflict setting, not built:
 
 Recommendation: 3, and do not add 2.
 
+**Built (option 3, L-139).** The same trial afterwards: with `MongoDBChatHistoryProvider` and Memory, both runs write the
+same session and both saves succeed, on a stored thread and on a new one. History kept in the session still differs, so
+there the second save still fails.
+
 ## The support app with a local model
 
 The web project against Atlas Local, the first four things its README says to try, driven in a browser.

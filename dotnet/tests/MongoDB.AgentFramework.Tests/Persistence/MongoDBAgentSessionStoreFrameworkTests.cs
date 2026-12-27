@@ -170,23 +170,78 @@ public sealed class MongoDBAgentSessionStoreFrameworkTests : IAsyncLifetime
         Assert.Equal("first", ValueOf(await store.GetSessionAsync(_agent, Key("thread-1"))));
     }
 
-    // Two turns can leave equal sessions behind: what was said is in the History.
-    [Theory]
-    [InlineData("second")]
-    [InlineData("first")]
-    public async Task OnlyOneOfTwoNewSessionsWithTheSameIdIsSaved(string value)
+    [Fact]
+    public async Task OnlyOneOfTwoNewSessionsWithTheSameIdIsSaved()
     {
         AgentSessionStore store = CreateStore();
         AgentSession first = await store.GetOrCreateSessionAsync(_agent, Key("thread-1"));
         AgentSession second = await store.GetOrCreateSessionAsync(_agent, Key("thread-1"));
         SetValue(first, "first");
-        SetValue(second, value);
+        SetValue(second, "second");
 
         await store.SaveSessionAsync(_agent, Key("thread-1"), first);
         await Assert.ThrowsAsync<MongoDBConcurrencyException>(
             async () => await store.SaveSessionAsync(_agent, Key("thread-1"), second));
 
         Assert.Equal("first", ValueOf(await store.GetSessionAsync(_agent, Key("thread-1"))));
+    }
+
+    // Two turns can leave equal sessions behind: what was said is in the History. A save that would change nothing is not a
+    // conflict.
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task ASaveThatChangesNothingSucceeds(bool stored, bool expiring)
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        AgentSessionStore store = CreateStore(
+            clock: () => now, defaultExpiration: expiring ? TimeSpan.FromMinutes(30) : null);
+        if (stored)
+        {
+            await store.SaveSessionAsync(_agent, Key("thread-1"), SessionWith("start"));
+        }
+
+        AgentSession first = await store.GetOrCreateSessionAsync(_agent, Key("thread-1"));
+        AgentSession second = await store.GetOrCreateSessionAsync(_agent, Key("thread-1"));
+        SetValue(first, "same");
+        SetValue(second, "same");
+
+        await store.SaveSessionAsync(_agent, Key("thread-1"), first);
+        BsonDocument written = Assert.Single(await _db.DocumentsAsync(CollectionName));
+        now += TimeSpan.FromMinutes(1);
+        await store.SaveSessionAsync(_agent, Key("thread-1"), second);
+
+        // Nothing was written, so neither the version nor the expiry moved.
+        Assert.Equal(written, Assert.Single(await _db.DocumentsAsync(CollectionName)));
+
+        // The second session goes on from what is stored.
+        SetValue(second, "second, continued");
+        await store.SaveSessionAsync(_agent, Key("thread-1"), second);
+        Assert.Equal("second, continued", ValueOf(await store.GetSessionAsync(_agent, Key("thread-1"))));
+        SetValue(first, "first, continued");
+        await Assert.ThrowsAsync<MongoDBConcurrencyException>(
+            async () => await store.SaveSessionAsync(_agent, Key("thread-1"), first));
+    }
+
+    [Fact]
+    public async Task ASaveEqualToAnExpiredSessionIsNotTakenForStored()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        AgentSessionStore store = CreateStore(clock: () => now, defaultExpiration: TimeSpan.FromMinutes(30));
+        await store.SaveSessionAsync(_agent, Key("thread-1"), SessionWith("start"));
+        AgentSession first = await store.GetOrCreateSessionAsync(_agent, Key("thread-1"));
+        AgentSession second = await store.GetOrCreateSessionAsync(_agent, Key("thread-1"));
+        SetValue(first, "same");
+        SetValue(second, "same");
+        await store.SaveSessionAsync(_agent, Key("thread-1"), first);
+
+        now += TimeSpan.FromMinutes(31);
+        await store.SaveSessionAsync(_agent, Key("thread-1"), second);
+
+        // It expired, so it is stored again and lives another half hour.
+        Assert.Equal("same", ValueOf(await store.GetSessionAsync(_agent, Key("thread-1"))));
     }
 
     [Theory]

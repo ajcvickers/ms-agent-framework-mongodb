@@ -376,9 +376,12 @@ builder.AddAIAgent("assistant", (services, name) => CreateAgent(name))
   see then.
 - **Tenant:** set `MapSessionKey` on the options to read a key differently, for example a tenant and a user from one
   isolation key. By default a partition that the store does not know is an error.
-- **Two requests at once:** when two requests continue the same session, the first save wins and the second fails with
-  `MongoDBConcurrencyException`. The hosts save after the answer, so the user who lost has already seen it; the AG-UI host
-  then drops the connection. Send one message at a time in each conversation.
+- **Two requests at once:** when two requests continue the same session, a save that would store exactly what the other
+  one stored succeeds and writes nothing. With History and Memory in MongoDB the session holds only the identity, so such
+  requests both succeed. When the sessions differ, as with history kept in the session, the first save wins and the second
+  fails with `MongoDBConcurrencyException`. The hosts save after the answer, so the user who lost has already seen it; the
+  AG-UI host then drops the connection. A change that both made in the same way, such as a counter that each increased by
+  one, is stored once.
 - **OpenAI Responses:** the host stores a session for each response, so set `Retention`. Responses that continue
   each other share one Chat History, and so do two that continue the same earlier one: each sees the other's messages.
 - **Foundry hosting** is not supported. It adds a partition of its own, and creates new sessions itself, without an identity.

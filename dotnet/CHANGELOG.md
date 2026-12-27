@@ -79,7 +79,8 @@ establish a public API compatibility baseline in the SemVer sense -- see
 - `MongoDBAgentSessionStore`, an Agent Framework `AgentSessionStore` that the framework's web hosts can use, with methods of its
   own for versions, expiration and listing. A host's isolation key becomes the session's user, so Chat History and Memory
   know it; `MongoDBAgentSessionStoreOptions.MapSessionKey` reads a key differently. When two requests continue the same
-  session, the second save fails with `MongoDBConcurrencyException`. See
+  session, the second save succeeds if it would store what is already there and otherwise fails with
+  `MongoDBConcurrencyException`. See
   [Session Store](../dotnet/README.md#session-store). On the store's main read
   and write paths a driver `TimeoutException` surfaces as
   `MongoDBUnavailableException`. An exception thrown by the

@@ -196,16 +196,12 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
         JsonSerializerOptions? serializerOptions = null,
         CancellationToken cancellationToken = default) =>
         CreateTrackedAsync(
-            identity, session, agent, NewSaveId(), acceptsEqual: true, expiresAt, serializerOptions, cancellationToken);
+            identity, session, agent, NewSaveId(), expiresAt, serializerOptions, cancellationToken);
 
     /// <param name="identity">Whose session.</param>
     /// <param name="session">The session to store.</param>
     /// <param name="agent">The agent that owns the session.</param>
     /// <param name="saveId">The id of this save.</param>
-    /// <param name="acceptsEqual">
-    /// Whether a stored session with the same content counts as an earlier attempt of this call. A caller that knows its
-    /// earlier saves by their ids says no: then it is somebody else's.
-    /// </param>
     /// <param name="expiresAt">When the session expires.</param>
     /// <param name="serializerOptions">Options for the agent's serializer.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
@@ -214,7 +210,6 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
         AgentSession session,
         AIAgent agent,
         string saveId,
-        bool acceptsEqual,
         DateTimeOffset? expiresAt,
         JsonSerializerOptions? serializerOptions,
         CancellationToken cancellationToken) =>
@@ -224,7 +219,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
             MongoDBTelemetryOperation.Persist,
             mode: null,
             () => CreateInnerAsync(
-                identity, session, agent, saveId, acceptsEqual, expiresAt, serializerOptions, cancellationToken),
+                identity, session, agent, saveId, expiresAt, serializerOptions, cancellationToken),
             static _ => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, 1, CandidateBucket: null),
             cancellationToken);
 
@@ -233,7 +228,6 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
         AgentSession session,
         AIAgent agent,
         string saveId,
-        bool acceptsEqual,
         DateTimeOffset? expiresAt,
         JsonSerializerOptions? serializerOptions,
         CancellationToken cancellationToken)
@@ -320,18 +314,10 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
                         ValidateSchemaVersion(existing);
                     }
 
-                    if (!acceptsEqual)
-                    {
-                        throw new MongoDBConcurrencyException(
-                            "Someone else stored this session after it was created here. Load it again.",
-                            exception);
-                    }
-
                     if (existing is not null &&
                         ContentEquals(existing, payload, effectiveExpiresAt, expiryIsDefaultDerived, now))
                     {
-                        // Converge on the persisted result unchanged: a retry never extends the expiry that the
-                        // original, successful attempt already wrote.
+                        // Converge on the persisted result unchanged: nothing is written, so the expiry it has stays.
                         return await ToRecordAsync(existing, identity, agent, serializerOptions, token).ConfigureAwait(false);
                     }
 
@@ -547,6 +533,13 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
 
                 if (expectedSaves is not null)
                 {
+                    // Someone else stored the session, but if it holds what this save would write, nothing is lost.
+                    if (existing is not null &&
+                        ContentEquals(existing, payload, effectiveExpiresAt, expiryIsDefaultDerived, now))
+                    {
+                        return await ToRecordAsync(existing, identity, agent, serializerOptions, token).ConfigureAwait(false);
+                    }
+
                     throw new MongoDBConcurrencyException(
                         "The session was stored again, deleted or has expired since it was loaded. Load it again.");
                 }

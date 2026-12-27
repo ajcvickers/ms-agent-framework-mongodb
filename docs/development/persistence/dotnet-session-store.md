@@ -28,7 +28,8 @@ contract over the store's own methods, so both work on the same documents:
   `save_id`, which is what is compared: a version starts again when a session is deleted and created again. An attempt's id
   is remembered before the write, so when its reply is lost the next save accepts what it stored. The ids are kept in a
   table beside the session object, not in its state. A session that the store did not hand out, or that is saved under
-  another key, is stored without a check.
+  another key, is stored without a check. When the stored session holds exactly what the save would write (the serialized
+  session, and an expiry that fits), the save succeeds, writes nothing and takes the stored save's id as its own (L-139).
 - **`DeleteSessionAsync`** is `DeleteAsync` without a version.
 
 A key becomes an identity in `IdentityOf`: the partition `isolation` is the user, `agentId` must be the store's `AgentId`, and

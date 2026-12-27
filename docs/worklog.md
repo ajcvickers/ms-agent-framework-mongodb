@@ -1834,3 +1834,10 @@ Taken with the user. Those that change code are not built yet.
 
 - A twelve-turn test with History, Memory and RAG and the pairs (ABX-113). `docs/development/dotnet-evidence.md` has the numbers for workflow session size, cost per turn, load, overlapping requests and the support app.
 - Found: R-102 to R-105. The README now says to give a hosted workflow a checkpoint store, and the review document's index diagram no longer shows the deleted managers. No code changed.
+
+### L-139 · 2026-12-27 · change · A session save that changes nothing is not a conflict (R-102)
+
+- `SaveSessionAsync` succeeds, writing nothing, when the stored session holds what it would write. Chosen by the user over a setting and over last-save-wins. `SetAsync` and `CreateAsync` are unchanged.
+- Checked first through a real AG-UI host: with History and Memory in MongoDB, two overlapping runs serialize identical sessions.
+- Accepted with it: a change both runs made in the same way (a counter each increased by one) is stored once.
+- Two equal new sessions no longer conflict either; a test asserted that they did.

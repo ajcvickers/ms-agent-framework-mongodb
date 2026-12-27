@@ -748,6 +748,8 @@ The app replaces the stored session when the turn asked for a confirmation. That
 
 Found by the step 9 trial through a real AG-UI host. The host saves the session after streaming, so the second of two overlapping runs sends its whole answer and `RUN_FINISHED`, then the connection breaks with an unhandled `MongoDBConcurrencyException`. With history kept in the session, that turn is gone though its user saw it succeed. With `MongoDBChatHistoryProvider` both turns are stored and only the session save fails, so a client that retries stores its turn twice. `docs/development/dotnet-evidence.md` has the options.
 
+**Resolved 2026-12-27 (L-139), in part:** a save that would change nothing now succeeds, so overlapping runs with History and Memory in MongoDB no longer conflict. Sessions that differ, such as with history kept in the session, still fail after the answer.
+
 ### R-103: A hosted workflow's session outgrows the document limit
 
 **Severity:** major
