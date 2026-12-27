@@ -341,6 +341,158 @@ public sealed class AgentRunTests : IAsyncLifetime
         Assert.Equal(["one", "first-reply", "three"], chatClient.Requests[2].Select(message => message.Text));
     }
 
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(true, true, false)]
+    [InlineData(false, true, true)]
+    [Trait("Category", "Integration")]
+    public async Task ALongConversationKeepsEachProvidersContentInItsPlace(bool useHistory, bool useMemory, bool useRag)
+    {
+        // ABX-113: twelve turns, some with a tool call, alternately streamed, the session saved and loaded between them.
+        // Without the MongoDB History the agent keeps the transcript in the session, so it is checked there instead.
+        const int Turns = 12;
+        const string RememberedText = "Remember that the customer prefers blue.";
+        const string ToolResult = "stock: 7 blue widgets";
+        static bool CallsTool(int turn) => turn is 4 or 9;
+        static string Question(int turn) => $"blue widgets, question {turn:00}";
+        static string Reply(int turn) => $"reply {turn:00}";
+
+        string? retrievedText = null;
+        var contextProviders = new List<AIContextProvider>();
+        MongoDBMemoryProvider? memory = null;
+        if (useMemory)
+        {
+            var scope = new MongoDBMemoryScope("end-to-end", userId: "user-a");
+            memory = new MongoDBMemoryProvider(
+                _client.GetDatabase(_databaseName).GetCollection<BsonDocument>("memories"),
+                new MemoryEmbeddings(),
+                new MongoDBMemoryProviderOptions { ApplicationId = "end-to-end", NumCandidates = 10 });
+            await memory.StoreAsync([new ChatMessage(ChatRole.User, RememberedText)], scope);
+            await memory.EnsureVectorSearchIndexAsync(waitUntilReady: true, timeout: IndexReadyTimeout);
+            await PollUntilAsync(
+                async () => (await memory.SearchAsync("blue", scope, maxResults: 5)).Count > 0,
+                "the stored memory to become searchable");
+            contextProviders.Add(memory);
+        }
+
+        if (useRag)
+        {
+            (MongoDBRetriever retriever, retrievedText, _) = await SeedAndProvisionRagAsync();
+            contextProviders.Add(retriever.CreateTextSearchProvider());
+        }
+
+        MongoDBChatHistoryProvider? history = useHistory ? await CreateHistoryProviderAsync() : null;
+
+        var script = new List<ChatResponse>();
+        for (int turn = 1; turn <= Turns; turn++)
+        {
+            if (CallsTool(turn))
+            {
+                script.Add(new ChatResponse(new ChatMessage(
+                    ChatRole.Assistant, [new FunctionCallContent($"call-{turn}", "check_stock")])));
+            }
+
+            script.Add(new ChatResponse(new ChatMessage(ChatRole.Assistant, Reply(turn))));
+        }
+
+        var chatClient = new ScriptedChatClient([.. script]);
+        var agent = new ChatClientAgent(
+            chatClient,
+            new ChatClientAgentOptions
+            {
+                // Without the MongoDB History, the framework's in-memory one needs the filter the README gives, or it
+                // stores what the providers add.
+                ChatHistoryProvider = (ChatHistoryProvider?)history ?? new InMemoryChatHistoryProvider(
+                    new InMemoryChatHistoryProviderOptions
+                    {
+                        StorageInputRequestMessageFilter = static messages => messages.Where(
+                            static message =>
+                                message.GetAgentRequestMessageSourceType() == AgentRequestMessageSourceType.External),
+                    }),
+                AIContextProviders = contextProviders,
+                ChatOptions = new ChatOptions
+                {
+                    Tools = [AIFunctionFactory.Create(() => ToolResult, "check_stock")],
+                },
+            });
+        var store = new MongoDBAgentSessionStore(
+            _client.GetDatabase(_databaseName).GetCollection<BsonDocument>("agent_sessions"),
+            new MongoDBAgentSessionStoreOptions { ApplicationId = "end-to-end", AgentId = "history-agent" });
+        await store.CreateAsync(Conversation, await agent.CreateSessionAsync(), agent);
+
+        // What the conversation is, apart from anything a provider adds to a request.
+        var transcript = new List<string>();
+        for (int turn = 1; turn <= Turns; turn++)
+        {
+            MongoDBAgentSessionRecord record = (await store.GetAsync(Conversation, agent))!;
+            int firstRequest = chatClient.Requests.Count;
+            await RunAsync(agent, Question(turn), record.Session, streaming: turn % 2 == 0);
+            await store.SetAsync(Conversation, record.Session, agent, record.Version);
+
+            var before = new List<string>(transcript) { "user:" + Question(turn) };
+            if (CallsTool(turn))
+            {
+                transcript.AddRange(["user:" + Question(turn), $"call:call-{turn}", $"result:call-{turn}"]);
+            }
+            else
+            {
+                transcript.Add("user:" + Question(turn));
+            }
+
+            transcript.Add("assistant:" + Reply(turn));
+
+            Assert.Equal(firstRequest + (CallsTool(turn) ? 2 : 1), chatClient.Requests.Count);
+            for (int request = firstRequest; request < chatClient.Requests.Count; request++)
+            {
+                IReadOnlyList<ChatMessage> sent = chatClient.Requests[request];
+                List<ChatMessage> context = sent.Where(IsContext).ToList();
+                Assert.Equal((useMemory ? 1 : 0) + (useRag ? 1 : 0), context.Count);
+                Assert.All(context, message => Assert.Equal(ChatRole.User, message.Role));
+                if (useMemory)
+                {
+                    Assert.Single(context, message => message.Text.Contains(RememberedText, StringComparison.Ordinal));
+                }
+
+                if (useRag)
+                {
+                    Assert.Single(context, message => message.Text.Contains(retrievedText!, StringComparison.Ordinal));
+                }
+
+                // The second request of a tool turn also carries the call and its result.
+                IEnumerable<string> expected = request == firstRequest
+                    ? before
+                    : [.. before, $"call:call-{turn}", $"result:call-{turn}"];
+                Assert.Equal(expected, sent.Where(message => !IsContext(message)).SelectMany(Lines));
+            }
+        }
+
+        if (history is not null)
+        {
+            Assert.Equal(transcript, (await history.GetMessagesAsync(Conversation)).SelectMany(Lines));
+        }
+
+        if (memory is not null)
+        {
+            // By default only what the user said is remembered: every question once, and nothing else.
+            List<BsonDocument> memories = await _client.GetDatabase(_databaseName)
+                .GetCollection<BsonDocument>("memories").Find(FilterDefinition<BsonDocument>.Empty).ToListAsync();
+            Assert.Equal(
+                Enumerable.Range(1, Turns).Select(Question).Append(RememberedText).Order(StringComparer.Ordinal),
+                memories.Select(document => document["content"].AsString).Order(StringComparer.Ordinal));
+        }
+
+        bool IsContext(ChatMessage message) =>
+            message.Text.Contains(RememberedText, StringComparison.Ordinal) ||
+            (retrievedText is not null && message.Text.Contains(retrievedText, StringComparison.Ordinal));
+
+        static IEnumerable<string> Lines(ChatMessage message) => message.Contents.Select(content => content switch
+        {
+            FunctionCallContent call => "call:" + call.CallId,
+            FunctionResultContent result => "result:" + result.CallId,
+            _ => message.Role.Value + ":" + content,
+        });
+    }
+
     private async Task<MongoDBChatHistoryProvider> CreateHistoryProviderAsync()
     {
         IMongoCollection<BsonDocument> collection =
