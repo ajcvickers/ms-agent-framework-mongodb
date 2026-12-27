@@ -1815,3 +1815,8 @@ Taken with the user. Those that change code are not built yet.
 
 - Chat History and Memory refuse an identity that was only read back with a session; `SetMongoDBIdentity` or the Session Store's load is needed, or the new `TrustStoredIdentity` option.
 - A hosted workflow resumed from a checkpoint works with a `DelegatingAIAgent` that sets the identity on create and on restore, or with the option. Without either the run fails.
+
+### L-135 · 2026-12-27 · change · A checkpoint view per user (ADR 0030)
+
+- `MongoDBCheckpointStore.ForUser(userId, tenantId)`: a view whose documents carry `user_id` and whose ids include the user. The store's own documents and ids are unchanged, and it cannot see a view's.
+- The support app's refund workflow keeps using the plain store.

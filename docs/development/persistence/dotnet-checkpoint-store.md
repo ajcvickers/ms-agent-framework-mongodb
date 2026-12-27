@@ -64,6 +64,13 @@ that scope) is applied to every query **before** any sort, limit, or delete
 is executed -- there is no code path that sorts, limits, or deletes across
 scopes and filters authorization afterward.
 
+A store belongs to no user. `store.ForUser(userId, tenantId)` returns the same store as one user sees it, to make the
+`CheckpointManager` of that user's runs with ([ADR 0030](../../decisions/0030-give-a-checkpoint-store-a-view-per-user.md)).
+A view's documents carry a `user_id`, and its ids come from a scope discriminator that includes the user. Its queries ask
+for that `user_id`, and the store's own for none, so neither reaches the other, and deleting a session's checkpoints
+deletes only the ones of the store or view it is called on. `tenantId` left out means the options' tenant; a store that has a
+tenant takes no other. A view shares the store's connection and first-use index check, and is cheap to make for each run.
+
 A checkpoint of another `schema_version` is not read: loading or listing it throws `MongoDBMappingException`, which names
 both versions. `DeleteCheckpointsAsync` removes it. See
 [the rule](../../decisions/0023-give-stored-ids-and-versions-one-rule.md) and

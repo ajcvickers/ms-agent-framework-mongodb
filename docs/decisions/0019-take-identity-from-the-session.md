@@ -35,7 +35,7 @@ Chosen option: "an identity that the application sets on the session", because i
 - The Session Store lists the most recently saved sessions first, for the user and tenant given in the call.
 - The old options are removed, not kept beside the new way: nothing has been released.
 
-Checkpoints are not included. The framework gives a checkpoint store only a session id, so its tenant and workflow stay in the options.
+Checkpoints are not included. The framework gives a checkpoint store only a session id, so its tenant and workflow stay in the options. ([ADR 0030](0030-give-a-checkpoint-store-a-view-per-user.md) adds a per-user view of the store.)
 
 ### Consequences
 

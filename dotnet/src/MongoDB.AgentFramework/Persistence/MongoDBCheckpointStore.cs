@@ -73,6 +73,9 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
     private readonly Func<DateTimeOffset> _clock;
     private readonly ILogger<MongoDBCheckpointStore> _logger;
 
+    // Set for a view that ForUser made. The store itself belongs to no user.
+    private readonly string? _userId;
+
     /// <summary>Creates the store. The caller keeps the database: nothing here is disposed.</summary>
     public MongoDBCheckpointStore(
         IMongoDatabase database,
@@ -103,6 +106,62 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
         _collection = collection ?? throw new ArgumentNullException(nameof(collection));
         _clock = clock ?? (static () => DateTimeOffset.UtcNow);
         _logger = logger ?? NullLogger<MongoDBCheckpointStore>.Instance;
+    }
+
+    /// <summary>
+    /// Returns this store as one user sees it, to give to the <see cref="CheckpointManager"/> of that user's runs:
+    /// <c>CheckpointManager.CreateJson(store.ForUser(userId))</c>. The view reads, writes and deletes only the checkpoints
+    /// saved through a view of the same tenant and user; neither this store nor another user's view sees them. It shares the
+    /// database, the workflow and every other option, and costs nothing to create for each run.
+    /// </summary>
+    /// <param name="userId">The authenticated caller's user. Trimmed.</param>
+    /// <param name="tenantId">
+    /// The user's tenant, or <see langword="null"/> for the tenant of this store's options. A store that has a tenant takes
+    /// no other.
+    /// </param>
+    /// <exception cref="ArgumentException">
+    /// A value is empty or only whitespace, or the tenant is not this store's.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">This store is already one user's view.</exception>
+    public MongoDBCheckpointStore ForUser(string userId, string? tenantId = null)
+    {
+        OptionChecks.RequireArgument(userId, nameof(userId));
+        if (tenantId is not null)
+        {
+            OptionChecks.RequireArgument(tenantId, nameof(tenantId));
+        }
+
+        if (_userId is not null)
+        {
+            throw new InvalidOperationException(
+                "This Workflow Checkpoint Store is already one user's view. Call ForUser on the store it came from.");
+        }
+
+        MongoDBCheckpointStoreOptions options = _options.Copy();
+        if (tenantId is not null)
+        {
+            if (options.TenantId is not null && options.TenantId != tenantId.Trim())
+            {
+                throw new ArgumentException(
+                    "The store belongs to another tenant than this one (see MongoDBCheckpointStoreOptions.TenantId).",
+                    nameof(tenantId));
+            }
+
+            options.TenantId = tenantId.Trim();
+        }
+
+        return new MongoDBCheckpointStore(this, options, userId.Trim());
+    }
+
+    private MongoDBCheckpointStore(MongoDBCheckpointStore store, MongoDBCheckpointStoreOptions options, string userId)
+    {
+        _options = options;
+        _userId = userId;
+        _collection = store._collection;
+        _indexCheck = store._indexCheck;
+        _clock = store._clock;
+        _logger = store._logger;
+        TimeProvider = store.TimeProvider;
     }
 
     // ---------------------------------------------------------------------------------------------------
@@ -563,6 +622,11 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
             .SetOnInsert("tenant_id", scope["tenant_id"])
             .SetOnInsert("workflow_id", scope["workflow_id"])
             .SetOnInsert("session_id", sessionId);
+        if (scope["user_id"] is BsonString user)
+        {
+            update = update.SetOnInsert("user_id", user);
+        }
+
         BsonDocument result = await _collection.FindOneAndUpdateAsync(
             session,
             filter,
@@ -586,8 +650,9 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
         long sequence,
         BsonValue storedPayload,
         DateTimeOffset now,
-        DateTimeOffset? effectiveExpiresAt) =>
-        new()
+        DateTimeOffset? effectiveExpiresAt)
+    {
+        var document = new BsonDocument
         {
             { "_id", CheckpointDocumentId(scope, sessionId, checkpointId) },
             { "doc_type", CheckpointDocType },
@@ -605,12 +670,20 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
             },
             { "checkpoint", storedPayload },
         };
+        if (scope["user_id"] is BsonString user)
+        {
+            document.Add("user_id", user);
+        }
+
+        return document;
+    }
 
     private BsonDocument IsolationScope() =>
         new()
         {
             { "tenant_id", _options.TenantId is null ? BsonNull.Value : _options.TenantId },
             { "workflow_id", _options.WorkflowId },
+            { "user_id", _userId is null ? BsonNull.Value : _userId },
         };
 
     private BsonDocument Scope(string sessionId)
@@ -620,15 +693,18 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
         BsonDocument dimensions = IsolationScope();
         return new BsonDocument
         {
-            { "scope_discriminator", CanonicalScopeDiscriminator(_options.TenantId, _options.WorkflowId!) },
+            { "scope_discriminator", CanonicalScopeDiscriminator(_options.TenantId, _options.WorkflowId!, _userId) },
             { "tenant_id", dimensions["tenant_id"] },
             { "workflow_id", dimensions["workflow_id"] },
+            { "user_id", dimensions["user_id"] },
         };
     }
 
     private static FilterDefinition<BsonDocument> ScopeFilter(BsonDocument scope) =>
         Builders<BsonDocument>.Filter.Eq("tenant_id", scope["tenant_id"]) &
-        Builders<BsonDocument>.Filter.Eq("workflow_id", scope["workflow_id"]);
+        Builders<BsonDocument>.Filter.Eq("workflow_id", scope["workflow_id"]) &
+        // Equality with null matches a missing field: the store's own documents have none.
+        Builders<BsonDocument>.Filter.Eq("user_id", scope["user_id"]);
 
     private static FilterDefinition<BsonDocument> ScopeSessionFilter(BsonDocument scope, string sessionId) =>
         ScopeFilter(scope) &
@@ -802,12 +878,18 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
         StoredId.Write(stream, value);
     }
 
-    private static string CanonicalScopeDiscriminator(string? tenantId, string workflowId)
+    private static string CanonicalScopeDiscriminator(string? tenantId, string workflowId, string? userId)
     {
         using var stream = new MemoryStream();
-        StoredId.Write(stream, "workflow-scope");
+        // A view has its own marker, so no user id gives a view the ids of the store's own documents.
+        StoredId.Write(stream, userId is null ? "workflow-scope" : "workflow-user-scope");
         WriteOptionalLengthPrefixed(stream, tenantId);
         StoredId.Write(stream, workflowId);
+        if (userId is not null)
+        {
+            StoredId.Write(stream, userId);
+        }
+
         return StoredId.Hash(stream.ToArray());
     }
 
