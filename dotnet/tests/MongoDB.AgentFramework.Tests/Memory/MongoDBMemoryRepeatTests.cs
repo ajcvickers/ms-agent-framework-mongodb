@@ -97,7 +97,7 @@ public sealed class MongoDBMemoryRepeatTests : MemoryRealServerTestBase
 
         Assert.Empty(provider.StateKeys);
         Assert.False(session.StateBag.Serialize().TryGetProperty("mongodb_memory_pending_batches", out _));
-        Assert.Equal(2, (await AllDocumentsAsync()).Count);
+        Assert.Single(await AllDocumentsAsync());
     }
 
     private async Task<DateTime> ExpiresAsync(string content) =>

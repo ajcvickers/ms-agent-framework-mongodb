@@ -535,11 +535,11 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
             default);
 
         Assert.Contains("earlier blue", supplied.Messages!.Last().Text, StringComparison.Ordinal);
-        // The earlier memory plus the two messages InvokedAsync stored, all in the real collection.
+        // The earlier memory plus what the user said, in the real collection. The reply is not stored by default.
         List<BsonDocument> stored = await AllDocumentsAsync();
-        Assert.Equal(3, stored.Count);
+        Assert.Equal(2, stored.Count);
         Assert.Equal(
-            ["earlier blue", "new input", "new response"],
+            ["earlier blue", "new input"],
             stored.Select(d => d["content"].AsString).Order());
     }
 
@@ -559,8 +559,27 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
 
         Assert.Contains(model.Requests[0], message => message.Text.Contains("earlier blue", StringComparison.Ordinal));
         Assert.Equal(
-            ["blue again", "earlier blue", "new response"],
+            ["blue again", "earlier blue"],
             (await AllDocumentsAsync()).Select(d => d["content"].AsString).Order());
+    }
+
+    [Fact]
+    public async Task AResponseFilterThatReturnsTheMessagesAlsoRemembersTheReplies()
+    {
+        MongoDBMemoryProvider provider = CreateProvider(scope: UserScope, options: new MongoDBMemoryProviderOptions
+        {
+            StorageInputResponseMessageFilter = static messages => messages,
+        });
+
+        await provider.InvokedAsync(
+            new AIContextProvider.InvokedContext(
+                new StubAgent(),
+                null,
+                [new ChatMessage(ChatRole.User, "my bike")],
+                [new ChatMessage(ChatRole.Assistant, "a nice bike")]),
+            default);
+
+        Assert.Equal(["a nice bike", "my bike"], (await AllDocumentsAsync()).Select(static d => d["content"].AsString).Order());
     }
 
     [Fact]

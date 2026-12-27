@@ -1806,3 +1806,7 @@ Taken with the user. Those that change code are not built yet.
 - The session conflict setting waits for the two-request trial. No minimum length for stored memories.
 - R-089 is fixed: the session `Version` includes the save ID.
 - The package stays one package (R-011).
+
+### L-133 · 2026-12-27 · change · Memory stores only what the user said
+
+- A null `StorageInputResponseMessageFilter` stores no reply; `static messages => messages` stores them all (L-132). The other two filters and `StoreAsync` are unchanged.

@@ -48,7 +48,8 @@ establish a public API compatibility baseline in the SemVer sense -- see
   date and original role, instead of as separate messages with their original roles. Memories of the current
   conversation (the session of the storage scope) are left out unless `MongoDBMemoryProviderOptions.IncludeCurrentSession`
   is set. `SearchInputMessageFilter`, `StorageInputRequestMessageFilter` and `StorageInputResponseMessageFilter` choose which
-  messages are searched for and stored, for example only what the user said.
+  messages are searched for and stored. The framework hooks store only what the user said, unless
+  `StorageInputResponseMessageFilter = static messages => messages` asks for the replies too.
   When MongoDB can't be reached, every operation reports `MongoDBUnavailableException` instead of the driver's
   `TimeoutException`, so an agent run goes on without recalled or retrieved context instead of failing. A message too
   big for one document is a `MongoDBAgentFrameworkException`.

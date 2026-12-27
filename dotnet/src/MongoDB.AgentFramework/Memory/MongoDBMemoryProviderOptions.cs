@@ -124,9 +124,10 @@ public sealed class MongoDBMemoryProviderOptions
 
     /// <summary>
     /// Gets or sets which of the run's response messages the framework hook stores as memories. The default,
-    /// <see langword="null"/>, stores them all. Return none to remember only what the user said: a recalled answer can
-    /// otherwise stand in for a fresh one, so the model may repeat it instead of calling a tool or searching again. The
-    /// direct <see cref="MongoDBMemoryProvider.StoreAsync"/> does not use it.
+    /// <see langword="null"/>, stores none, so only what the user said is remembered. To remember replies too, set
+    /// <c>static messages => messages</c>. Think first: a recalled answer can stand in for a fresh one, so the model may
+    /// repeat it instead of searching again, and a reply can carry text from a tool or a document that then comes back in
+    /// later sessions as part of a user message. The direct <see cref="MongoDBMemoryProvider.StoreAsync"/> does not use it.
     /// </summary>
     public Func<IEnumerable<ChatMessage>, IEnumerable<ChatMessage>>? StorageInputResponseMessageFilter { get; set; }
 

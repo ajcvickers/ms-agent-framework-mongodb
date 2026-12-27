@@ -116,7 +116,8 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
         : base(
             (options ?? throw new ArgumentNullException(nameof(options))).SearchInputMessageFilter,
             options.StorageInputRequestMessageFilter,
-            options.StorageInputResponseMessageFilter)
+            // The framework's own default passes every reply.
+            options.StorageInputResponseMessageFilter ?? (static _ => []))
     {
         _options = options.Copy();
         _collection = collection ?? throw new ArgumentNullException(nameof(collection));

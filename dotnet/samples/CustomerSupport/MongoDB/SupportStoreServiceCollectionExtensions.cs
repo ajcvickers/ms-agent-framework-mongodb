@@ -44,8 +44,6 @@ public static class SupportStoreServiceCollectionExtensions
                 memory.MinScore = options.MinMemoryScore;
                 memory.VectorIndexName = MongoSupportStore.MemoryVectorIndex;
                 memory.VectorFieldName = MongoSupportStore.MemoryVectorField;
-                // Only what the customer says: a model that recalls its own old answer repeats it instead of searching again.
-                memory.StorageInputResponseMessageFilter = static _ => [];
             })
             .AddSessionStore(sessions =>
             {

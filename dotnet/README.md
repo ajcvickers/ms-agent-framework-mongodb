@@ -123,8 +123,8 @@ index names. A completed operation is logged at `Debug`, a failed one at `Warnin
 ## Semantic Memory
 
 `MongoDBMemoryProvider : MessageAIContextProvider` recalls scoped conversation
-messages before an invocation and stores selected user and assistant
-text afterward. It is semantic recall, not exact chat-history replay or RAG.
+messages before an invocation and stores what the user said afterward
+(set `StorageInputResponseMessageFilter = static messages => messages` to keep replies too). It is semantic recall, not exact chat-history replay or RAG.
 Give it to a `ChatClientAgent` in `ChatClientAgentOptions.AIContextProviders`, or to any other agent with
 `agent.AsBuilder().UseAIContextProviders(memory).Build()`.
 

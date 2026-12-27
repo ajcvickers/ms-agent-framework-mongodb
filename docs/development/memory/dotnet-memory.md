@@ -142,19 +142,21 @@ ignores `MinScore`: it returns the scores.
 ### Choosing what is searched for and stored
 
 Three options on `MongoDBMemoryProviderOptions` filter the messages the framework hooks work with (since 2026-12-23,
-L-100). They have the names, type and defaults of Agent Framework's own `ChatHistoryMemoryProviderOptions`:
+L-100). They have the names and type of Agent Framework's own `ChatHistoryMemoryProviderOptions`:
 
 | Option | Default (`null`) |
 |---|---|
 | `SearchInputMessageFilter` | the caller's own messages make up the search text |
 | `StorageInputRequestMessageFilter` | the caller's own messages are stored |
-| `StorageInputResponseMessageFilter` | every response message is stored |
+| `StorageInputResponseMessageFilter` | no response message is stored |
 
-By default the assistant's answers are remembered too. A model that gets its own old answer back may repeat it instead of
-calling a tool or searching again, which goes wrong when the facts have changed since. To remember only what the user said:
+By default only what the user said is remembered (since 2026-12-27, L-133; Agent Framework's provider stores replies too).
+A model that gets its own old answer back may repeat it instead of calling a tool or searching again, which goes wrong when
+the facts have changed since. A reply can also carry text from a tool or a retrieved document, and a memory comes back in a
+later session inside a user message. To remember the replies anyway:
 
 ```csharp
-new MongoDBMemoryProviderOptions { StorageInputResponseMessageFilter = static _ => [] }
+new MongoDBMemoryProviderOptions { StorageInputResponseMessageFilter = static messages => messages }
 ```
 
 A filter replaces the default. The two request filters are then also given messages that came from chat history or another
