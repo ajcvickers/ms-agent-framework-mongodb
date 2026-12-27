@@ -167,6 +167,10 @@ scope and, if different, a search scope for each run.
 The model gets the recalled memories as one user message that starts with
 `ContextPrompt`; each entry has its date and original role. The closest `MaxResults` memories are recalled however far from
 the question they are; set `MinScore` to leave out the rest. What a good value is depends on the embedding model.
+
+A memory can hold text that someone else wrote, such as an email the user pasted, and a model may follow instructions in
+it even though `ContextPrompt` says not to. Require approval (`ApprovalRequiredAIFunction`) for every tool that does
+something, such as paying, sending or deleting, and keep a shared scope for memories that people you trust write.
 The scope's tenant, application, agent, user and session are placed inside
 `$vectorSearch.filter`. An identity without a tenant recalls only memories stored without one.
 

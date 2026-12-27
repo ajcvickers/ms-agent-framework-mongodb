@@ -1869,3 +1869,8 @@ Taken with the user. Those that change code are not built yet.
 ### L-145 · 2026-12-27 · change · The review list says which items are finished
 
 - Finished items without a mark were checked against the code and the worklog and marked. Left unmarked because they are open or no decision about them is recorded: R-016, R-022, R-023, R-024, R-036, R-038, R-041, R-055, R-069, R-070, R-071, R-073, R-076, R-079, R-099.
+
+### L-146 · 2026-12-27 · change · Planted instructions: the threat model says what Memory does, and a real model was tried (ABX-99)
+
+- The threat model has a row for planted text kept as a memory, and the README says to require approval for tools that act.
+- With the support app's local model, planted text in a memory or a passage made the model call a refund tool that needed no approval, despite the sentence that tells it not to follow such text. Numbers are in `docs/development/dotnet-evidence.md`. No behaviour changed.
