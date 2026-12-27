@@ -48,10 +48,26 @@ public sealed class MongoDBSearchFilterTests
         MongoDBSearchFilter.Equal("count", 1);
         MongoDBSearchFilter.Equal("count64", 1L);
         MongoDBSearchFilter.Equal("score", 1.5d);
-        MongoDBSearchFilter.Equal("amount", 1.5m);
+        MongoDBSearchFilter.Equal("owner", Guid.NewGuid());
         MongoDBSearchFilter.Equal("created", DateTime.UtcNow);
         MongoDBSearchFilter.Equal("createdOffset", DateTimeOffset.UtcNow);
         MongoDBSearchFilter.Equal("docId", ObjectId.GenerateNewId());
+    }
+
+    // The server stores 1.5 as decimal128 only where the application wrote one, and Search cannot index it: a filter
+    // with it would quietly match nothing.
+    [Fact]
+    public void EqualRejectsADecimal()
+    {
+        Assert.Throws<ArgumentException>(() => MongoDBSearchFilter.Equal("amount", 1.5m));
+    }
+
+    [Fact]
+    public void InRejectsValuesOfMoreThanOneKind()
+    {
+        Assert.Throws<ArgumentException>(() => MongoDBSearchFilter.In("id", ["acme", 42]));
+        // Every number is one kind.
+        MongoDBSearchFilter.NotIn("id", [1, 2L, 3.5]);
     }
 
     [Fact]

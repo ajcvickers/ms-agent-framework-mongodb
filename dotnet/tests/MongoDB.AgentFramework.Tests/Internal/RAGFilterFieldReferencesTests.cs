@@ -18,7 +18,7 @@ public sealed class RAGFilterFieldReferencesTests
 
         Assert.Equal("tenant_id", reference.FieldPath);
         Assert.Equal(FilterOperatorCategory.Equality, reference.Category);
-        Assert.Equal(FilterValueCategory.String, reference.ValueCategories);
+        Assert.Equal(FilterValueCategory.String, reference.ValueCategory);
     }
 
     [Fact]
@@ -38,7 +38,7 @@ public sealed class RAGFilterFieldReferencesTests
 
         Assert.Equal("category", reference.FieldPath);
         Assert.Equal(FilterOperatorCategory.Membership, reference.Category);
-        Assert.Equal(FilterValueCategory.String, reference.ValueCategories);
+        Assert.Equal(FilterValueCategory.String, reference.ValueCategory);
     }
 
     [Fact]
@@ -58,16 +58,7 @@ public sealed class RAGFilterFieldReferencesTests
 
         Assert.Equal("published_at", reference.FieldPath);
         Assert.Equal(FilterOperatorCategory.Range, reference.Category);
-        Assert.Equal(FilterValueCategory.Number, reference.ValueCategories);
-    }
-
-    [Fact]
-    public void Enumerate_unions_heterogeneous_membership_value_categories()
-    {
-        FilterFieldReference reference = Assert.Single(
-            RAGFilterFieldReferences.Enumerate(MongoDBSearchFilter.In("mixed_id", ["tenant-a", 42])));
-
-        Assert.Equal(FilterValueCategory.String | FilterValueCategory.Number, reference.ValueCategories);
+        Assert.Equal(FilterValueCategory.Number, reference.ValueCategory);
     }
 
     [Fact]
@@ -77,7 +68,7 @@ public sealed class RAGFilterFieldReferencesTests
         FilterFieldReference reference = Assert.Single(
             RAGFilterFieldReferences.Enumerate(MongoDBSearchFilter.Range("created", now.AddDays(-7), now)));
 
-        Assert.Equal(FilterValueCategory.Date, reference.ValueCategories);
+        Assert.Equal(FilterValueCategory.Date, reference.ValueCategory);
     }
 
     [Fact]

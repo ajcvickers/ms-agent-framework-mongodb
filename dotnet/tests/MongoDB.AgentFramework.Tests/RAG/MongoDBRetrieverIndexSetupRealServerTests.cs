@@ -44,6 +44,31 @@ public sealed class MongoDBRetrieverIndexSetupRealServerTests : RAGRealServerTes
         Assert.Equal("mine", Assert.Single(results).Id);
     }
 
+    [Theory]
+    [InlineData(MongoDBSearchMode.VectorAnn)]
+    [InlineData(MongoDBSearchMode.FullText)]
+    [InlineData(MongoDBSearchMode.HybridRrf)]
+    public async Task AGuidFilterWorks(MongoDBSearchMode mode)
+    {
+        Guid mine = Guid.NewGuid();
+        BsonDocument Owned(string id, Guid owner)
+        {
+            BsonDocument chunk = RAGChunkDocuments.Chunk(id, "tenant-a");
+            chunk["owner"] = new BsonBinaryData(owner, GuidRepresentation.Standard);
+            return chunk;
+        }
+
+        await SeedAsync(Owned("mine", mine), Owned("theirs", Guid.NewGuid()));
+        MongoDBRetriever provider = Provider(new() { SearchMode = mode, MandatoryFilter = MongoDBSearchFilter.Equal("owner", mine) });
+
+        await provider.EnsureIndexesAsync(cancellationToken: Token);
+        await provider.ValidateIndexesAsync(Token);
+
+        IReadOnlyList<MongoDBSearchResult> results =
+            await RAGSearchHelpers.SearchUntilCountAsync(provider, "widgets", 1, Deadline);
+        Assert.Equal("mine", Assert.Single(results).Id);
+    }
+
     [Fact]
     public async Task ASimilarityThatIsSetIsCreatedAndRequired()
     {

@@ -583,6 +583,8 @@ Full-text and vector search leave a wrong index to the server or to `ValidateInd
 
 Read in the code. A `Guid` is refused. A `decimal` is accepted and may match nothing. `In` with mixed types works in vector search and fails in full-text. `In` takes at most 200 values. Range bounds are `double`, so a large `long` is rounded.
 
+**Resolved 2026-12-27 (L-159):** a `Guid` is accepted; a `decimal` and an `In` that mixes kinds are refused. Left as they are: at most 200 values in one `In` (join several with `Or`), and `double` range bounds.
+
 ## Session and checkpoint persistence
 
 ### R-018: Session GetAsync returns expired sessions

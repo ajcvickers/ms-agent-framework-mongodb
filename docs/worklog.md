@@ -1923,3 +1923,5 @@ The user took every recommendation.
 ### L-157 · 2026-12-27 · change · The small API questions (R-115)
 
 ### L-158 · 2026-12-27 · change · Recall gives a run the same words once (R-116)
+
+### L-159 · 2026-12-27 · change · What a filter value may be (R-113)

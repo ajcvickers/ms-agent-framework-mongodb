@@ -555,7 +555,8 @@ the immutable `MongoDBSearchResult`, and `MongoDBRetrieverOptions` are available
 `dotnet/src/MongoDB.AgentFramework/RAG/`. `MongoDBSearchFilter` is created only through static factories
 (`Equal`, `NotEqual`, `In`, `NotIn`, `Range`, `And`, `Or`) with bounded nesting depth and value counts, and is
 completely translatable into a `$vectorSearch` match filter or a `$search` compound filter through the internal
-`RAGFilterTranslator`.
+`RAGFilterTranslator`. A value is a string, a Boolean, a whole or floating-point number, a date, an `ObjectId` or a
+`Guid` (stored in the standard UUID representation). A `decimal` is refused, and so is an `In` list that mixes kinds.
 
 `MongoDBRetriever` executes live `VectorAnn`/`VectorEnn`/`FullText`/`HybridRrf` retrieval through `SearchAsync`,
 and `CreateTextSearchProvider` gives it to an agent (see [RAG in an agent](#rag-in-an-agent)). `HybridRrf` uses MongoDB's native `$rankFusion` stage to combine a

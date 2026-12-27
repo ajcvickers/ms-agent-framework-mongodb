@@ -79,16 +79,13 @@ internal static class SearchIndexEquivalence
                     continue;
                 }
 
-                foreach (FilterValueCategory valueCategory in BsonValueCategories.Flags(reference.ValueCategories))
+                if (!definitions.Any(d => IsFilterValueCategoryCompatible(d, reference.Category, reference.ValueCategory)))
                 {
-                    if (!definitions.Any(d => IsFilterValueCategoryCompatible(d, reference.Category, valueCategory)))
-                    {
-                        string types = string.Join(", ", definitions.Select(d => d.GetValue("type", "").AsString));
-                        mismatches.Add(
-                            $"Search index '{expected.IndexName}' maps mandatory-filter field " +
-                            $"'{reference.FieldPath}' to '{types}', which is not compatible with a " +
-                            $"{reference.Category} filter over a {valueCategory} value.");
-                    }
+                    string types = string.Join(", ", definitions.Select(d => d.GetValue("type", "").AsString));
+                    mismatches.Add(
+                        $"Search index '{expected.IndexName}' maps mandatory-filter field " +
+                        $"'{reference.FieldPath}' to '{types}', which is not compatible with a " +
+                        $"{reference.Category} filter over a {reference.ValueCategory} value.");
                 }
             }
         }
@@ -182,11 +179,8 @@ internal static class SearchIndexEquivalence
 
         foreach (FilterFieldReference reference in RAGFilterFieldReferences.Enumerate(definition.MandatoryFilter))
         {
-            foreach (FilterValueCategory valueCategory in BsonValueCategories.Flags(reference.ValueCategories))
-            {
-                AddRequiredType(
-                    requiredTypesByPath, reference.FieldPath, FilterValueSearchType(reference.Category, valueCategory));
-            }
+            AddRequiredType(
+                requiredTypesByPath, reference.FieldPath, FilterValueSearchType(reference.Category, reference.ValueCategory));
         }
 
         var fields = new BsonDocument();

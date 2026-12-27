@@ -33,7 +33,11 @@ public abstract class MongoDBSearchFilter
     /// <summary>Gets the nesting depth of this filter, where a leaf comparison has depth 1.</summary>
     internal int Depth { get; }
 
-    /// <summary>Creates an equality filter.</summary>
+    /// <summary>
+    /// Creates an equality filter. The value is a string, a <see cref="bool"/>, an <see cref="int"/>, <see cref="long"/> or
+    /// <see cref="double"/>, a <see cref="DateTime"/> or <see cref="DateTimeOffset"/>, an <see cref="ObjectId"/>, or a
+    /// <see cref="Guid"/>, which matches a UUID stored in the standard representation.
+    /// </summary>
     public static MongoDBSearchFilter Equal(string fieldPath, object value) =>
         new EqualityFilter(fieldPath, value, negate: false);
 
@@ -127,6 +131,12 @@ public abstract class MongoDBSearchFilter
             {
                 throw new ArgumentException(
                     $"values must not exceed {MaxMembershipValues} entries.");
+            }
+
+            if (materialized.Select(BsonValueCategories.Of).Distinct().Skip(1).Any())
+            {
+                throw new ArgumentException(
+                    "values must all be of one kind: all strings, or all numbers, and so on. A field is indexed as one.");
             }
 
             Values = materialized;

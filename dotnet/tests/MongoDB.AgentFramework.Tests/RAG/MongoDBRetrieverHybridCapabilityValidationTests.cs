@@ -471,7 +471,6 @@ public sealed class MongoDBRetrieverHybridCapabilityValidationTests : RAGRealSer
     [InlineData("RangeFieldMappedToAnIncompatibleSearchType")]
     [InlineData("StringEqualityValueMappedAsSearchStringRatherThanToken")]
     [InlineData("NumericEqualityValueMappedOnlyAsSearchToken")]
-    [InlineData("HeterogeneousMembershipFilterAgainstASingleTypeSearchMapping")]
     [InlineData("MismatchedValueCategoriesAcrossNestedAndOrOperands")]
     [InlineData("EveryFieldReferencedAcrossNestedAndOrOperandsIsChecked")]
     public async Task ValidateRejectsAMandatoryFilterTheSearchMappingCannotServe(string scenario)
@@ -489,7 +488,6 @@ public sealed class MongoDBRetrieverHybridCapabilityValidationTests : RAGRealSer
     [InlineData("IndexedAsAVectorSearchFilterField")]
     [InlineData("RangeFieldMappedToANumberSearchType")]
     [InlineData("StringEqualityValueMappedAsSearchToken")]
-    [InlineData("HeterogeneousMembershipFilterAgainstAMultiTypeSearchMappingArray")]
     public async Task ValidateAcceptsAMandatoryFilterTheIndexesCanServe(string scenario)
     {
         FilterCase filterCase = Accepted(scenario);
@@ -523,11 +521,6 @@ public sealed class MongoDBRetrieverHybridCapabilityValidationTests : RAGRealSer
             new(MongoDBSearchFilter.Equal("tenant_id", "acme"), ["tenant_id"], [Field("tenant_id", "string")], "tenant_id"),
         "NumericEqualityValueMappedOnlyAsSearchToken" =>
             new(MongoDBSearchFilter.Equal("priority", 1), ["priority"], [Field("priority", "token")], "priority"),
-        // The "in" list mixes a string and a numeric value; a field mapped only to "token" satisfies the string
-        // category but not the numeric one, so this must be rejected rather than accepted because at least one value
-        // category matched.
-        "HeterogeneousMembershipFilterAgainstASingleTypeSearchMapping" =>
-            new(MongoDBSearchFilter.In("mixed_id", ["acme", 42]), ["mixed_id"], [Field("mixed_id", "token")], "mixed_id"),
         // "priority" is mapped only as "token", which is not compatible with its numeric equality value even though
         // the field itself is mapped: only reachable through the nested Or operand, exercising nested recursion and
         // value-category checking together.
@@ -564,13 +557,6 @@ public sealed class MongoDBRetrieverHybridCapabilityValidationTests : RAGRealSer
             new(MongoDBSearchFilter.Range("published_at", minimum: 0, maximum: null), ["published_at"], [Field("published_at", "number")]),
         "StringEqualityValueMappedAsSearchToken" =>
             new(MongoDBSearchFilter.Equal("tenant_id", "acme"), ["tenant_id"], [Field("tenant_id", "token")]),
-        // A single field path may have multiple Atlas Search mapping definitions (one per type); the union of
-        // definitions must cover every referenced value category, even though no single definition covers both.
-        "HeterogeneousMembershipFilterAgainstAMultiTypeSearchMappingArray" =>
-            new(
-                MongoDBSearchFilter.In("mixed_id", ["acme", 42]),
-                ["mixed_id"],
-                [("mixed_id", new BsonArray { new BsonDocument("type", "token"), new BsonDocument("type", "number") })]),
         _ => throw new ArgumentOutOfRangeException(nameof(scenario), scenario, null),
     };
 
