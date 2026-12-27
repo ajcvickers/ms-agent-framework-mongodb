@@ -73,8 +73,8 @@ public sealed class MongoDBCheckpointStoreDocumentSizeTests : IAsyncLifetime
 
         Assert.Equal(["FindOneAndUpdateAsync", "InsertOneAsync"], injector.Calls);
         BsonDocument counter = Assert.Single(
-            await SessionDocumentsAsync(LimitSession), document => document["doc_type"] == "sequence_counter");
-        Assert.Equal(1L, counter["sequence_value"].ToInt64());   // the rejected save moved no counter
+            await SessionDocumentsAsync(LimitSession), document => document["_kind"] == "sequence");
+        Assert.Equal(1L, counter["sequence"].ToInt64());   // the rejected save moved no counter
         Assert.Equal(Limit, await StoredSizeAsync(LimitSession));
     }
 
@@ -134,7 +134,7 @@ public sealed class MongoDBCheckpointStoreDocumentSizeTests : IAsyncLifetime
     private async Task<long> StoredSizeAsync(string sessionId) =>
         (await _db.Collection(CollectionName).Aggregate()
             .Match(
-                Builders<BsonDocument>.Filter.Eq("doc_type", "checkpoint") &
+                Builders<BsonDocument>.Filter.Eq("_kind", "checkpoint") &
                 Builders<BsonDocument>.Filter.Eq("session_id", sessionId))
             .Project(new BsonDocument { { "_id", 0 }, { "size", new BsonDocument("$bsonSize", "$$ROOT") } })
             .SingleAsync())["size"].ToInt64();

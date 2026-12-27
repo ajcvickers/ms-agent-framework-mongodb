@@ -81,7 +81,7 @@ public sealed class MongoDBCheckpointStoreIntegrationTests : IAsyncLifetime
         JsonElement reloaded = await store.RetrieveCheckpointAsync("run-a", root);
         Assert.Equal("running", reloaded.GetProperty("resume_state").GetString());
         Assert.All(
-            (await _db.DocumentsAsync(CollectionName)).Where(document => document["doc_type"] == "checkpoint"),
+            (await _db.DocumentsAsync(CollectionName)).Where(document => document["_kind"] == "checkpoint"),
             document => Assert.True(document["expires_at"].IsValidDateTime));
 
         Assert.Equal(2, await store.DeleteCheckpointsAsync("run-a"));
@@ -115,7 +115,7 @@ public sealed class MongoDBCheckpointStoreIntegrationTests : IAsyncLifetime
                 .Select(_ => store.CreateCheckpointAsync("run-concurrent", payload).AsTask()));
 
         Dictionary<string, long> sequences = (await _db.DocumentsAsync(CollectionName))
-            .Where(document => document["doc_type"] == "checkpoint")
+            .Where(document => document["_kind"] == "checkpoint")
             .ToDictionary(document => document["checkpoint_id"].AsString, document => document["sequence"].ToInt64());
         Assert.Equal(Enumerable.Range(1, writerCount).Select(i => (long)i), sequences.Values.Order());
         Assert.Equal(

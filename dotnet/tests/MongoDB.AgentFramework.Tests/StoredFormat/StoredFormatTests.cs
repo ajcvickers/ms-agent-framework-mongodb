@@ -120,9 +120,9 @@ public sealed class StoredFormatTests : IAsyncLifetime
         List<BsonDocument> stored = await _db.DocumentsAsync(CollectionName);
         Assert.Equal(2, stored.Count);
         StoredFixture.AssertStoredAs(
-            "checkpoint", stored.Single(static d => d["doc_type"] == "checkpoint"),
+            "checkpoint", stored.Single(static d => d["_kind"] == "checkpoint"),
             "_id", "checkpoint_id", "created_at", "expires_at");
-        StoredFixture.AssertStoredAs("checkpoint-counter", stored.Single(static d => d["doc_type"] != "checkpoint"));
+        StoredFixture.AssertStoredAs("checkpoint-counter", stored.Single(static d => d["_kind"] != "checkpoint"));
     }
 
     [Fact]

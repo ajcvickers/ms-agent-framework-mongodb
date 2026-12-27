@@ -65,7 +65,7 @@ public sealed class MongoDBCheckpointStoreDeletionTests : IAsyncLifetime
         MongoDBCheckpointStore store = CreateStore();
         await store.CreateCheckpointAsync("session", Payload);
         await _db.Collection(CollectionName).UpdateOneAsync(
-            Builders<BsonDocument>.Filter.Eq("doc_type", "checkpoint"),
+            Builders<BsonDocument>.Filter.Eq("_kind", "checkpoint"),
             Builders<BsonDocument>.Update.Set("schema_version", 999));
 
         Assert.Equal(1, await store.DeleteCheckpointsAsync("session"));
@@ -83,5 +83,5 @@ public sealed class MongoDBCheckpointStoreDeletionTests : IAsyncLifetime
             new MongoDBCheckpointStoreOptions { TenantId = tenantId, WorkflowId = "workflow" });
 
     private async Task<List<BsonDocument>> CheckpointDocumentsAsync() =>
-        (await _db.DocumentsAsync(CollectionName)).Where(document => document["doc_type"] == "checkpoint").ToList();
+        (await _db.DocumentsAsync(CollectionName)).Where(document => document["_kind"] == "checkpoint").ToList();
 }

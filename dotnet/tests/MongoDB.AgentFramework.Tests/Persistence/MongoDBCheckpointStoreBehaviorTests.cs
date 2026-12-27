@@ -481,7 +481,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
 
         List<BsonDocument> documents = await _db.DocumentsAsync(CollectionName);
         Assert.Equal(4, documents.Select(document => document["_id"].AsString).Distinct().Count());
-        Assert.All(documents.Where(document => document["doc_type"] == "checkpoint"),
+        Assert.All(documents.Where(document => document["_kind"] == "checkpoint"),
             document => Assert.Equal(1L, document["sequence"].ToInt64()));
         Assert.NotEqual(first.CheckpointId, second.CheckpointId);
     }
@@ -503,10 +503,10 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
         BsonDocument sequence = indexes.Single(index => index["name"] == "checkpoint_sequence_lookup");
         BsonDocument ttl = indexes.Single(index => index["name"] == "checkpoint_expiration_ttl");
 
-        Assert.Equal(new BsonDocument("doc_type", "checkpoint"), identity["partialFilterExpression"]);
-        Assert.Equal(new BsonDocument("doc_type", "checkpoint"), sequence["partialFilterExpression"]);
+        Assert.Equal(new BsonDocument("_kind", "checkpoint"), identity["partialFilterExpression"]);
+        Assert.Equal(new BsonDocument("_kind", "checkpoint"), sequence["partialFilterExpression"]);
         Assert.Equal(
-            new BsonDocument { { "doc_type", "checkpoint" }, { "expires_at", new BsonDocument("$type", "date") } },
+            new BsonDocument { { "_kind", "checkpoint" }, { "expires_at", new BsonDocument("$type", "date") } },
             ttl["partialFilterExpression"]);
         Assert.Equal(0, ttl["expireAfterSeconds"].ToInt32());
     }
@@ -519,7 +519,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
         await store.EnsureIndexesAsync();
 
         // Simulate a legacy/hand-created TTL index that only checks expires_at's type, without isolating
-        // checkpoint documents from any other doc_type sharing this collection (e.g. sequence_counter) --
+        // checkpoint documents from any other _kind sharing this collection (e.g. sequence counter) --
         // must be rejected rather than silently accepted, since it could TTL-reap unrelated documents.
         await _db.ReplaceIndexAsync(CollectionName, new CreateIndexModel<BsonDocument>(
             Builders<BsonDocument>.IndexKeys.Ascending("expires_at"),
@@ -581,8 +581,8 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
         // A non-numeric sequence counter makes the next allocation's $inc fail on the server with a command error
         // (TypeMismatch) that has nothing to do with transaction support.
         UpdateResult corrupted = await _db.Collection(CollectionName).UpdateOneAsync(
-            Builders<BsonDocument>.Filter.Eq("doc_type", "sequence_counter"),
-            Builders<BsonDocument>.Update.Set("sequence_value", "not-a-number"));
+            Builders<BsonDocument>.Filter.Eq("_kind", "sequence"),
+            Builders<BsonDocument>.Update.Set("sequence", "not-a-number"));
         Assert.Equal(1, corrupted.ModifiedCount);
 
         MongoDBPersistenceException exception = await Assert.ThrowsAsync<MongoDBPersistenceException>(() =>
@@ -954,7 +954,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
             new CreateIndexOptions<BsonDocument>
             {
                 Name = "checkpoint_identity_lookup",
-                PartialFilterExpression = new BsonDocument("doc_type", "checkpoint"),
+                PartialFilterExpression = new BsonDocument("_kind", "checkpoint"),
             }));
         await Assert.ThrowsAsync<MongoDBIndexMismatchException>(() => store.ValidateIndexesAsync());
 
@@ -965,7 +965,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
             {
                 Name = "checkpoint_identity_lookup",
                 Unique = true,
-                PartialFilterExpression = new BsonDocument("doc_type", "checkpoint"),
+                PartialFilterExpression = new BsonDocument("_kind", "checkpoint"),
             }));
         await store.ValidateIndexesAsync();
     }
@@ -979,7 +979,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
         var options = new CreateIndexOptions<BsonDocument>
         {
             Name = "checkpoint_sequence_lookup",
-            PartialFilterExpression = new BsonDocument("doc_type", "checkpoint"),
+            PartialFilterExpression = new BsonDocument("_kind", "checkpoint"),
         };
 
         await _db.ReplaceIndexAsync(CollectionName, new CreateIndexModel<BsonDocument>(
@@ -1003,7 +1003,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
         await store.EnsureIndexesAsync();
         var partial = new BsonDocument
         {
-            { "doc_type", "checkpoint" },
+            { "_kind", "checkpoint" },
             { "expires_at", new BsonDocument("$type", "date") },
         };
         IndexKeysDefinition<BsonDocument> keys = Builders<BsonDocument>.IndexKeys.Ascending("expires_at");
@@ -1129,7 +1129,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
         // Another kind of document in the same collection with an expired date: outside the index's checkpoint-only
         // partial filter, so never reaped.
         await _db.Collection(CollectionName).InsertOneAsync(
-            new BsonDocument { { "doc_type", "other" }, { "expires_at", past.UtcDateTime } });
+            new BsonDocument { { "_kind", "other" }, { "expires_at", past.UtcDateTime } });
         FilterDefinition<BsonDocument> expired = Builders<BsonDocument>.Filter.Eq("checkpoint_id", gone.CheckpointId);
 
         // Counted before the TTL index exists, so no monitor pass (the other TTL test may be running it fast) can have
@@ -1141,10 +1141,10 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
         List<BsonDocument> remaining = await _db.DocumentsAsync(CollectionName);
         Assert.Equal(
             new[] { noExpiry.CheckpointId, unexpired.CheckpointId }.Order(StringComparer.Ordinal),
-            remaining.Where(d => d["doc_type"] == "checkpoint").Select(d => d["checkpoint_id"].AsString)
+            remaining.Where(d => d["_kind"] == "checkpoint").Select(d => d["checkpoint_id"].AsString)
                 .Order(StringComparer.Ordinal));
-        Assert.Single(remaining, d => d["doc_type"] == "sequence_counter");
-        Assert.Single(remaining, d => d["doc_type"] == "other");
+        Assert.Single(remaining, d => d["_kind"] == "sequence");
+        Assert.Single(remaining, d => d["_kind"] == "other");
     }
 
     private MongoDBCheckpointStore CreateStore(
@@ -1177,13 +1177,13 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
     }
 
     private async Task<List<BsonDocument>> CheckpointDocumentsAsync() =>
-        (await _db.DocumentsAsync(CollectionName)).Where(document => document["doc_type"] == "checkpoint").ToList();
+        (await _db.DocumentsAsync(CollectionName)).Where(document => document["_kind"] == "checkpoint").ToList();
 
     /// <summary>Rewrites one field of the single stored checkpoint in the real collection.</summary>
     private async Task SetCheckpointFieldAsync(string field, BsonValue value)
     {
         UpdateResult result = await _db.Collection(CollectionName).UpdateOneAsync(
-            Builders<BsonDocument>.Filter.Eq("doc_type", "checkpoint"),
+            Builders<BsonDocument>.Filter.Eq("_kind", "checkpoint"),
             Builders<BsonDocument>.Update.Set(field, value));
         Assert.Equal(1, result.ModifiedCount);
     }

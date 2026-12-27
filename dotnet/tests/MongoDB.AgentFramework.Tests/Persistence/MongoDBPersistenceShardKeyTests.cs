@@ -73,7 +73,7 @@ public sealed class MongoDBPersistenceShardKeyTests : IAsyncLifetime
         // The store works: the counter written through the longer filter still counts.
         await store.CreateCheckpointAsync("s", payload);
         BsonDocument third = await client.GetDatabase(_db.Name).GetCollection<BsonDocument>("checkpoints")
-            .Find(new BsonDocument("doc_type", "checkpoint")).SingleAsync();
+            .Find(new BsonDocument("_kind", "checkpoint")).SingleAsync();
         Assert.Equal(3L, third["sequence"].ToInt64());
     }
 

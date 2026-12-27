@@ -3,6 +3,6 @@
   "tenant_id" : "tenant",
   "session_id" : "session",
   "workflow_id" : "workflow",
-  "doc_type" : "sequence_counter",
-  "sequence_value" : { "$numberLong" : "1" }
+  "_kind" : "sequence",
+  "sequence" : { "$numberLong" : "1" }
 }

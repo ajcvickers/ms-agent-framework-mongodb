@@ -35,7 +35,7 @@ namespace MongoDB.AgentFramework;
 public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexSetup
 {
     /// <summary>The stored MongoDB envelope schema version.</summary>
-    internal const int SchemaVersion = 2;
+    internal const int SchemaVersion = 3;
 
     /// <summary>
     /// Test-only seam for the clock that bounds operation deadlines; defaults to <see cref="TimeProvider.System"/>
@@ -44,17 +44,17 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
     internal TimeProvider TimeProvider { get; set; } = TimeProvider.System;
 
     private const string CheckpointDocType = "checkpoint";
-    private const string SequenceCounterDocType = "sequence_counter";
+    private const string SequenceCounterDocType = "sequence";
 
     /// <summary>Bounds each query <see cref="RetrieveIndexAsync"/> issues for a session's index.</summary>
     private const int RetrieveIndexPageSize = 1_000;
 
     /// <summary>
     /// Partial filter shared by both regular lookup indexes: scopes each to checkpoint documents only, so
-    /// neither index ever includes the <c>sequence_counter</c> pseudo-documents that intentionally share this
+    /// neither index ever includes the sequence counter documents that intentionally share this
     /// collection.
     /// </summary>
-    private static readonly BsonDocument CheckpointOnlyPartialFilter = new("doc_type", CheckpointDocType);
+    private static readonly BsonDocument CheckpointOnlyPartialFilter = new("_kind", CheckpointDocType);
 
     /// <summary>
     /// Partial filter for the TTL index: both checkpoint-document isolation (never a sequence counter, which
@@ -63,7 +63,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
     /// </summary>
     private static readonly BsonDocument CheckpointExpirationTtlPartialFilter = new()
     {
-        { "doc_type", CheckpointDocType },
+        { "_kind", CheckpointDocType },
         { "expires_at", new BsonDocument("$type", "date") },
     };
 
@@ -617,8 +617,8 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
             Builders<BsonDocument>.Filter.Eq("workflow_id", scope["workflow_id"]) &
             Builders<BsonDocument>.Filter.Eq("session_id", sessionId);
         UpdateDefinition<BsonDocument> update = Builders<BsonDocument>.Update
-            .Inc("sequence_value", 1L)
-            .SetOnInsert("doc_type", SequenceCounterDocType)
+            .Inc("sequence", 1L)
+            .SetOnInsert("_kind", SequenceCounterDocType)
             .SetOnInsert("tenant_id", scope["tenant_id"])
             .SetOnInsert("workflow_id", scope["workflow_id"])
             .SetOnInsert("session_id", sessionId);
@@ -637,7 +637,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
                 ReturnDocument = ReturnDocument.After,
             },
             cancellationToken).ConfigureAwait(false);
-        return result["sequence_value"].ToInt64();
+        return result["sequence"].ToInt64();
     }
 
     private const string OversizedCheckpoint = "The checkpoint";
@@ -655,7 +655,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
         var document = new BsonDocument
         {
             { "_id", CheckpointDocumentId(scope, sessionId, checkpointId) },
-            { "doc_type", CheckpointDocType },
+            { "_kind", CheckpointDocType },
             { "schema_version", SchemaVersion },
             { "tenant_id", scope["tenant_id"] },
             { "workflow_id", scope["workflow_id"] },
@@ -709,14 +709,14 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
     private static FilterDefinition<BsonDocument> ScopeSessionFilter(BsonDocument scope, string sessionId) =>
         ScopeFilter(scope) &
         Builders<BsonDocument>.Filter.Eq("session_id", sessionId) &
-        Builders<BsonDocument>.Filter.Eq("doc_type", CheckpointDocType);
+        Builders<BsonDocument>.Filter.Eq("_kind", CheckpointDocType);
 
     private static FilterDefinition<BsonDocument> IdentityFilter(BsonDocument scope, string sessionId, string checkpointId) =>
         Builders<BsonDocument>.Filter.Eq("_id", CheckpointDocumentId(scope, sessionId, checkpointId)) &
         ScopeFilter(scope) &
         Builders<BsonDocument>.Filter.Eq("session_id", sessionId) &
         Builders<BsonDocument>.Filter.Eq("checkpoint_id", checkpointId) &
-        Builders<BsonDocument>.Filter.Eq("doc_type", CheckpointDocType);
+        Builders<BsonDocument>.Filter.Eq("_kind", CheckpointDocType);
 
     private DateTimeOffset? DefaultExpiresAt(DateTimeOffset now) =>
         _options.Retention is { } retention ? now + retention : null;

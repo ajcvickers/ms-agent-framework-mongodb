@@ -31,13 +31,13 @@ configured timeouts are what bounds them. A passed deadline or unreachable serve
 driver failures are wrapped with the driver exception as `InnerException` (ADR 0027).
 
 Workflow checkpoints are stored in a **separate collection and document
-`doc_type` from Session Store's session documents** -- distinct persistence
+`_kind` from Session Store's session documents** -- distinct persistence
 concerns per the product-boundary requirement in
 [ADR 0012](../../decisions/0012-include-session-and-checkpoint-stores.md);
 this store never reads or writes a session document, and
 `MongoDBAgentSessionStore` never reads or writes a checkpoint document, even
 if a caller points both at the same underlying MongoDB collection (not
-recommended, but not actively prevented -- the `doc_type` discriminator
+recommended, but not actively prevented -- the `_kind` discriminator
 namespaces documents so this is at least self-consistent if it happens).
 
 ## Lifecycle and data flow
@@ -93,8 +93,8 @@ Representative checkpoint document:
 ```json
 {
   "_id": "SHA-256 hash of the length-prefixed binary framing of (\"checkpoint\", scope discriminator, session id, checkpoint id)",
-  "doc_type": "checkpoint",
-  "schema_version": 2,
+  "_kind": "checkpoint",
+  "schema_version": 3,
   "tenant_id": null,
   "workflow_id": "workflow-42",
   "session_id": "run-7",
@@ -108,16 +108,16 @@ Representative checkpoint document:
 ```
 
 A second, internal document shape backs atomic sequence allocation and is
-excluded from every checkpoint query via the `doc_type` discriminator:
+excluded from every checkpoint query via the `_kind` discriminator:
 
 ```json
 {
   "_id": "SHA-256 hash of the length-prefixed binary framing of (\"sequence_counter\", scope discriminator, session id)",
-  "doc_type": "sequence_counter",
+  "_kind": "sequence",
   "tenant_id": null,
   "workflow_id": "workflow-42",
   "session_id": "run-7",
-  "sequence_value": 4
+  "sequence": 4
 }
 ```
 
@@ -136,16 +136,16 @@ can never collide onto the same document ID or scope discriminator the way delim
 
 - `checkpoint_identity_lookup`: unique index on
   `tenant_id, workflow_id, session_id, checkpoint_id`, partial-filtered to
-  `doc_type: "checkpoint"` so the sequence-counter pseudo-documents are never
+  `_kind: "checkpoint"` so the sequence-counter pseudo-documents are never
   indexed by it.
 - `checkpoint_sequence_lookup`: non-unique index on
   `tenant_id, workflow_id, session_id, sequence`, backing
   `RetrieveIndexAsync`, partial-filtered
-  the same way (`doc_type: "checkpoint"`).
+  the same way (`_kind: "checkpoint"`).
 - `checkpoint_expiration_ttl`: TTL index on `expires_at`
   (`expireAfter = TimeSpan.Zero`), partial-filtered to documents that satisfy
-  **both** `doc_type: "checkpoint"` **and** `expires_at: {$type: "date"}`
-  together -- the `doc_type` condition ensures this TTL index can never reap a
+  **both** `_kind: "checkpoint"` **and** `expires_at: {$type: "date"}`
+  together -- the `_kind` condition ensures this TTL index can never reap a
   sequence-counter pseudo-document (which has no `expires_at` field at all,
   even if it shared this collection with unrelated document types in the
   future), and the `$type: "date"` condition ensures a checkpoint written
@@ -155,7 +155,7 @@ can never collide onto the same document ID or scope discriminator the way delim
 `ValidateIndexesAsync` checks exact key order, unique flags, **and** an exact
 `partialFilterExpression` match (both conditions on the TTL index, not just
 one), and TTL expiry, without mutating MongoDB -- an index that lacks the
-required `doc_type` isolation (for example a hand-created or legacy index)
+required `_kind` isolation (for example a hand-created or legacy index)
 fails validation with `MongoDBIndexMismatchException` rather than being
 silently accepted. Neither index is ever created implicitly by construction,
 saves, or retrieval; provisioning is always an explicit, separate call.

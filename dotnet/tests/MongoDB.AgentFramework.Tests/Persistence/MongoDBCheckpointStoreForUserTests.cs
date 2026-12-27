@@ -90,7 +90,7 @@ public sealed class MongoDBCheckpointStoreForUserTests : IAsyncLifetime
         await plain.CreateCheckpointAsync("plain", Payload);
         await plain.ForUser(" alice ").CreateCheckpointAsync("viewed", Payload);
 
-        foreach (BsonDocument document in (await DocumentsAsync("checkpoint")).Concat(await DocumentsAsync("sequence_counter")))
+        foreach (BsonDocument document in (await DocumentsAsync("checkpoint")).Concat(await DocumentsAsync("sequence")))
         {
             if (document["session_id"] == "viewed")
             {
@@ -150,6 +150,6 @@ public sealed class MongoDBCheckpointStoreForUserTests : IAsyncLifetime
 
     private async Task<List<BsonDocument>> DocumentsAsync(string type) =>
         await _db.Collection(CollectionName)
-            .Find(Builders<BsonDocument>.Filter.Eq("doc_type", type))
+            .Find(Builders<BsonDocument>.Filter.Eq("_kind", type))
             .ToListAsync();
 }

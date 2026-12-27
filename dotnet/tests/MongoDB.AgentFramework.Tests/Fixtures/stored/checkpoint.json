@@ -1,7 +1,7 @@
 {
   "_id" : "f87121d554c3561923d41b87329c2a27646eff6650ca97a3c893392803aa18f3",
-  "doc_type" : "checkpoint",
-  "schema_version" : { "$numberInt" : "2" },
+  "_kind" : "checkpoint",
+  "schema_version" : { "$numberInt" : "3" },
   "tenant_id" : "tenant",
   "workflow_id" : "workflow",
   "session_id" : "session",
