@@ -174,7 +174,7 @@ public sealed class ConstructorTests
         });
         AllCopied(static o => o.Copy(), new MongoDBCheckpointStoreOptions
         {
-            CollectionName = "c", TenantId = "tenant", WorkflowId = "workflow",
+            CollectionName = "c", TenantId = "tenant", ApplicationId = "app", WorkflowId = "workflow",
             Retention = first, RetrievalTimeout = second, PersistenceTimeout = third,
         });
         // StateFactory and the ids exclude each other, so it takes two to set everything.
