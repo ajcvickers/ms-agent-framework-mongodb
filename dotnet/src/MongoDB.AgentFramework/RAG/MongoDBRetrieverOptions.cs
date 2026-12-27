@@ -81,6 +81,12 @@ public sealed class MongoDBRetrieverOptions
     /// <summary>Gets or sets the chunk text field path mapped to <see cref="MongoDBSearchResult.Text"/>.</summary>
     public string ChunkTextFieldName { get; set; } = "text";
 
+    /// <summary>
+    /// Gets or sets the field path of the id of the document a chunk is part of, which
+    /// <see cref="MongoDBRetriever.AddChunksAsync"/> writes and <see cref="MongoDBRetriever.DeleteSourceAsync"/> deletes by.
+    /// </summary>
+    public string SourceIdFieldName { get; set; } = "source.id";
+
     /// <summary>Gets or sets the optional source title/name field path.</summary>
     public string? SourceNameFieldName { get; set; } = "source.name";
 
@@ -239,6 +245,7 @@ public sealed class MongoDBRetrieverOptions
     {
         Internal.FieldPath.Validate(IdFieldName, nameof(IdFieldName));
         Internal.FieldPath.Validate(ChunkTextFieldName, nameof(ChunkTextFieldName));
+        Internal.FieldPath.Validate(SourceIdFieldName, nameof(SourceIdFieldName));
         if (SourceNameFieldName is not null)
         {
             Internal.FieldPath.Validate(SourceNameFieldName, nameof(SourceNameFieldName));
@@ -337,6 +344,7 @@ public sealed class MongoDBRetrieverOptions
             SearchTextFieldNames = [.. SearchTextFieldNames ?? [ChunkTextFieldName]],
             IdFieldName = IdFieldName,
             ChunkTextFieldName = ChunkTextFieldName,
+            SourceIdFieldName = SourceIdFieldName,
             SourceNameFieldName = SourceNameFieldName,
             SourceUrlFieldName = SourceUrlFieldName,
             MetadataFieldNames = MetadataFieldNames is null ? null : [.. MetadataFieldNames],

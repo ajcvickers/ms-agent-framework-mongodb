@@ -1,0 +1,101 @@
+using MongoDB.AgentFramework.Tests.Infrastructure;
+using MongoDB.Bson;
+
+namespace MongoDB.AgentFramework.Tests.RAG;
+
+/// <summary>
+/// What <see cref="MongoDBRetriever.AddChunksAsync"/> and <see cref="MongoDBRetriever.DeleteSourceAsync"/> refuse before
+/// anything is sent. These run over a collection with no server behind it: a call that got that far would fail with
+/// <see cref="MongoDBUnavailableException"/>.
+/// </summary>
+public sealed class MongoDBRetrieverChunkArgumentTests
+{
+    public static TheoryData<string, object[]> Refused => new()
+    {
+        { "no chunk", [null!] },
+        { "no id", [Chunk(id: " ")] },
+        { "no source", [Chunk(source: " ")] },
+        { "no text", [Chunk(text: " ")] },
+        { "the same id twice", [Chunk(), Chunk(text: "other")] },
+        { "metadata over the text", [Chunk(metadata: "text")] },
+        { "metadata over the vector", [Chunk(metadata: "embedding")] },
+        { "metadata over the source", [Chunk(metadata: "source")] },
+        { "metadata over the source id", [Chunk(metadata: "source.id")] },
+        { "metadata inside the text", [Chunk(metadata: "text.first")] },
+        { "metadata over the tenant", [Chunk(metadata: "tenant_id")] },
+        { "metadata that is no field path", [Chunk(metadata: "$set")] },
+    };
+
+    [Theory]
+    [MemberData(nameof(Refused))]
+    public async Task ChunksThatCannotBeStoredAsDescribedAreRefused(string what, object[] chunks)
+    {
+        _ = what;
+        var embeddings = new RecordingEmbeddingGenerator();
+        MongoDBRetriever rag = Retriever(embeddings, tenantField: "tenant_id");
+
+        await Assert.ThrowsAnyAsync<ArgumentException>(
+            () => rag.AddChunksAsync(chunks.Cast<MongoDBChunk>(), tenantId: "tenant-a"));
+
+        Assert.Equal(0, embeddings.Started);
+    }
+
+    [Fact]
+    public async Task ATenantIsGivenExactlyWhenTheRetrieverIsLimitedToOne()
+    {
+        MongoDBRetriever limited = Retriever(tenantField: "tenant_id");
+        MongoDBRetriever open = Retriever();
+
+        await Assert.ThrowsAsync<ArgumentException>(() => limited.AddChunksAsync([Chunk()]));
+        await Assert.ThrowsAsync<ArgumentException>(() => limited.DeleteSourceAsync("manual"));
+        await Assert.ThrowsAsync<ArgumentException>(() => limited.DeleteSourceAsync("manual", tenantId: " "));
+        await Assert.ThrowsAsync<ArgumentException>(() => open.AddChunksAsync([Chunk()], tenantId: "tenant-a"));
+        await Assert.ThrowsAsync<ArgumentException>(() => open.DeleteSourceAsync("manual", tenantId: "tenant-a"));
+        await Assert.ThrowsAsync<ArgumentException>(() => open.DeleteSourceAsync(" "));
+    }
+
+    [Fact]
+    public async Task ASourceNameIsRefusedWhenThereIsNoFieldForIt()
+    {
+        var rag = new MongoDBRetriever(
+            LazyCollection.Create(),
+            new RecordingEmbeddingGenerator(),
+            new MongoDBRetrieverOptions { SourceNameFieldName = null });
+
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => rag.AddChunksAsync([new MongoDBChunk { Id = "a", SourceId = "manual", Text = "text", SourceName = "Manual" }]));
+    }
+
+    [Fact]
+    public async Task NothingIsDoneForNoChunks()
+    {
+        var embeddings = new RecordingEmbeddingGenerator();
+
+        await Retriever(embeddings).AddChunksAsync([]);
+
+        Assert.Equal(0, embeddings.Started);
+    }
+
+    [Fact]
+    public async Task AnUnreachableServerIsReportedAsUnavailable()
+    {
+        await Assert.ThrowsAsync<MongoDBUnavailableException>(() => Retriever().AddChunksAsync([Chunk()]));
+        await Assert.ThrowsAsync<MongoDBUnavailableException>(() => Retriever().DeleteSourceAsync("manual"));
+    }
+
+    private static MongoDBChunk Chunk(
+        string id = "a", string source = "manual", string text = "text", string? metadata = null) =>
+        new()
+        {
+            Id = id,
+            SourceId = source,
+            Text = text,
+            Metadata = metadata is null ? null : new Dictionary<string, BsonValue> { [metadata] = "value" },
+        };
+
+    private static MongoDBRetriever Retriever(RecordingEmbeddingGenerator? embeddings = null, string? tenantField = null) =>
+        new(
+            LazyCollection.Create(),
+            embeddings ?? new RecordingEmbeddingGenerator(),
+            new MongoDBRetrieverOptions { TenantFieldName = tenantField });
+}

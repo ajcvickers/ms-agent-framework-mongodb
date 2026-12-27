@@ -16,7 +16,8 @@ namespace MongoDB.AgentFramework;
 /// Executes direct MongoDB RAG retrieval (<see cref="MongoDBSearchMode.VectorAnn"/>,
 /// <see cref="MongoDBSearchMode.VectorEnn"/>, <see cref="MongoDBSearchMode.FullText"/>, and
 /// <see cref="MongoDBSearchMode.HybridRrf"/>) through the public
-/// <see cref="SearchAsync(string, CancellationToken)"/> seam. A collection is shared by everyone who searches it unless
+/// <see cref="SearchAsync(string, CancellationToken)"/> seam, and stores chunks with <see cref="AddChunksAsync"/>, which
+/// <see cref="DeleteSourceAsync"/> deletes by source. A collection is shared by everyone who searches it unless
 /// it is filtered: by <see cref="MongoDBRetrieverOptions.TenantFieldName"/>,
 /// <see cref="MongoDBRetrieverOptions.MandatoryFilter"/>, <see cref="MongoDBRetrieverOptions.FilterFactory"/> or the
 /// filter of one search. Filters are translated into every active retrieval branch, independently for each of
@@ -60,6 +61,11 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
     /// Project Settings).
     /// </summary>
     private const int MinimumRerankServerMajorVersion = 9;
+
+    // Few enough for the request limits of the usual embedding services.
+    private const int EmbeddingBatchSize = 100;
+
+    private static readonly IReadOnlyDictionary<string, BsonValue> EmptyMetadata = new Dictionary<string, BsonValue>();
 
     private const int ProblemNone = 0;
     private const int ProblemMissing = 1;
@@ -634,6 +640,92 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
             query,
             SearchTrackedAsync(query, session, filter, cancellationToken));
 #pragma warning restore RS0026
+
+    /// <summary>
+    /// Embeds chunks and stores them, in the fields that the options name. A chunk with an id that is stored replaces it.
+    /// Splitting documents into chunks is the application's part. All chunks are embedded before any is written, so a
+    /// failing embedding model leaves the collection as it was; a failing write can leave some chunks written, and adding
+    /// them again is safe. A search index follows a write after a moment.
+    /// </summary>
+    /// <param name="chunks">The chunks, each with its own id.</param>
+    /// <param name="tenantId">
+    /// The tenant the chunks belong to: required when <see cref="MongoDBRetrieverOptions.TenantFieldName"/> is set, and
+    /// otherwise <see langword="null"/>. Take it from a source you trust.
+    /// </param>
+    /// <param name="cancellationToken">A token used to cancel the call.</param>
+    /// <exception cref="ArgumentException">
+    /// A chunk lacks an id, source id or text, two have one id, or a chunk's metadata would overwrite a field that the
+    /// retriever writes.
+    /// </exception>
+    /// <exception cref="MongoDBUnavailableException">The deployment could not be reached.</exception>
+    /// <exception cref="MongoDBAgentFrameworkException">
+    /// Embedding generation failed, or the write did: among other things, when a chunk's id is taken by a chunk outside
+    /// this retriever's tenant or <see cref="MongoDBRetrieverOptions.MandatoryFilter"/>.
+    /// </exception>
+    public Task AddChunksAsync(
+        IEnumerable<MongoDBChunk> chunks,
+        string? tenantId = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(chunks);
+        string? tenant = WriteTenant(tenantId);
+        MongoDBChunk[] all = [.. chunks];
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        var documents = new BsonDocument[all.Length];
+        for (int index = 0; index < all.Length; index++)
+        {
+            documents[index] = ToDocument(all[index], tenant);
+            if (!ids.Add(all[index].Id))
+            {
+                throw new ArgumentException($"Two chunks have the id '{all[index].Id}'.", nameof(chunks));
+            }
+        }
+
+        return all.Length == 0
+            ? Task.CompletedTask
+            : MongoDBTelemetry.TrackAsync(
+                _logger,
+                MongoDBTelemetryFeature.Rag,
+                MongoDBTelemetryOperation.Persist,
+                mode: null,
+                () => StoreAsync(all, documents, tenant, cancellationToken),
+                () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, all.Length, null),
+                cancellationToken);
+    }
+
+    /// <summary>
+    /// Deletes a source's chunks: those this retriever can reach, within its tenant and
+    /// <see cref="MongoDBRetrieverOptions.MandatoryFilter"/>.
+    /// </summary>
+    /// <param name="sourceId">The <see cref="MongoDBChunk.SourceId"/> of the chunks.</param>
+    /// <param name="tenantId">
+    /// The tenant whose chunks to delete: required when <see cref="MongoDBRetrieverOptions.TenantFieldName"/> is set, and
+    /// otherwise <see langword="null"/>.
+    /// </param>
+    /// <param name="cancellationToken">A token used to cancel the call.</param>
+    /// <returns>How many chunks were deleted.</returns>
+    /// <exception cref="MongoDBUnavailableException">The deployment could not be reached.</exception>
+    /// <exception cref="MongoDBAgentFrameworkException">The delete failed.</exception>
+    public Task<long> DeleteSourceAsync(
+        string sourceId,
+        string? tenantId = null,
+        CancellationToken cancellationToken = default)
+    {
+        string source = OptionChecks.RequireArgument(sourceId, nameof(sourceId));
+        BsonDocument filter = Reachable(
+            MongoDBSearchFilter.Equal(_options.SourceIdFieldName, source), WriteTenant(tenantId));
+        return MongoDBTelemetry.TrackAsync(
+            _logger,
+            MongoDBTelemetryFeature.Rag,
+            MongoDBTelemetryOperation.Delete,
+            mode: null,
+            () => DeleteAsync(filter, cancellationToken),
+            static deleted => new MongoDBTelemetryResult(
+                deleted > 0 ? MongoDBTelemetryOutcome.Success : MongoDBTelemetryOutcome.Empty,
+                (int)Math.Min(deleted, int.MaxValue),
+                null),
+            cancellationToken);
+    }
 
     /// <summary>
     /// Creates the Agent Framework's <see cref="TextSearchProvider"/> over this provider, for
@@ -1360,6 +1452,181 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
                 $"Unable to inspect Search index '{_options.SearchIndexName}'; the deployment type or driver/" +
                 "server version may not support $listSearchIndexes.",
                 exception);
+
+    // The tenant a write or delete is for. There is no session to take it from, so the caller says.
+    private string? WriteTenant(string? tenantId)
+    {
+        if (_options.TenantFieldName is null)
+        {
+            return tenantId is null
+                ? null
+                : throw new ArgumentException(
+                    $"tenantId is only used when {nameof(MongoDBRetrieverOptions.TenantFieldName)} is set.",
+                    nameof(tenantId));
+        }
+
+        // Trimmed as a session's identity is, so that both name the same tenant.
+        return MongoDBSessionIdentity.OptionalText(tenantId, nameof(tenantId)) ?? throw new ArgumentException(
+            $"tenantId is required when {nameof(MongoDBRetrieverOptions.TenantFieldName)} is set.", nameof(tenantId));
+    }
+
+    // Writes and deletes stay within what searches can read: the tenant and the mandatory filter.
+    private BsonDocument Reachable(MongoDBSearchFilter match, string? tenant)
+    {
+        var filters = new List<MongoDBSearchFilter>(3) { match };
+        if (tenant is not null)
+        {
+            filters.Add(MongoDBSearchFilter.Equal(_options.TenantFieldName!, tenant));
+        }
+
+        if (_options.MandatoryFilter is { } mandatory)
+        {
+            filters.Add(mandatory);
+        }
+
+        return RAGFilterTranslator.TranslateVectorFilters(filters)!;
+    }
+
+    // Everything of a chunk but its vector, which gets its place here so that metadata cannot take it.
+    private BsonDocument ToDocument(MongoDBChunk? chunk, string? tenant)
+    {
+        const string parameter = "chunks";
+        if (chunk is null)
+        {
+            throw new ArgumentException("chunks must not contain a null chunk.", parameter);
+        }
+
+        var document = new BsonDocument();
+        Set(document, _options.IdFieldName, OptionChecks.RequireArgument(chunk.Id, nameof(MongoDBChunk.Id)));
+        Set(document, _options.ChunkTextFieldName, OptionChecks.RequireArgument(chunk.Text, nameof(MongoDBChunk.Text)));
+        if (_embeddingGenerator is not null)
+        {
+            Set(document, _options.VectorFieldName, BsonNull.Value);
+        }
+
+        Set(
+            document,
+            _options.SourceIdFieldName,
+            OptionChecks.RequireArgument(chunk.SourceId, nameof(MongoDBChunk.SourceId)));
+        SetSource(document, _options.SourceNameFieldName, chunk.SourceName, nameof(MongoDBChunk.SourceName));
+        SetSource(document, _options.SourceUrlFieldName, chunk.SourceUrl, nameof(MongoDBChunk.SourceUrl));
+        if (tenant is not null)
+        {
+            Set(document, _options.TenantFieldName!, tenant);
+        }
+
+        foreach ((string path, BsonValue value) in chunk.Metadata ?? EmptyMetadata)
+        {
+            Set(document, FieldPath.ValidateArgument(path, parameter), value ?? BsonNull.Value);
+        }
+
+        return document;
+
+        static void SetSource(BsonDocument document, string? fieldPath, string? value, string property)
+        {
+            if (value is not null)
+            {
+                Set(
+                    document,
+                    fieldPath ?? throw new ArgumentException(
+                        $"A chunk has a {property}, and the retriever has no field for it.", parameter),
+                    value);
+            }
+        }
+
+        static void Set(BsonDocument document, string path, BsonValue value)
+        {
+            string[] segments = path.Split('.');
+            BsonDocument current = document;
+            for (int index = 0; index < segments.Length - 1; index++)
+            {
+                if (!current.TryGetValue(segments[index], out BsonValue? next))
+                {
+                    next = new BsonDocument();
+                    current.Add(segments[index], next);
+                }
+
+                current = next as BsonDocument ?? throw Overwrites(path);
+            }
+
+            if (current.Contains(segments[^1]))
+            {
+                throw Overwrites(path);
+            }
+
+            current.Add(segments[^1], value);
+        }
+
+        static ArgumentException Overwrites(string path) =>
+            new($"The field '{path}' of a chunk would overwrite another field of it.", parameter);
+    }
+
+    private async Task StoreAsync(
+        MongoDBChunk[] chunks, BsonDocument[] documents, string? tenant, CancellationToken cancellationToken)
+    {
+        // All embeddings before any write: a model that fails part way through leaves the collection as it was.
+        if (_embeddingGenerator is not null)
+        {
+            string[] path = _options.VectorFieldName.Split('.');
+            for (int start = 0; start < chunks.Length; start += EmbeddingBatchSize)
+            {
+                float[][] vectors = await EmbedAsync(
+                    chunks.Skip(start).Take(EmbeddingBatchSize).Select(static chunk => chunk.Text),
+                    cancellationToken).ConfigureAwait(false);
+                for (int index = 0; index < vectors.Length; index++)
+                {
+                    BsonDocument parent = path.Take(path.Length - 1)
+                        .Aggregate(documents[start + index], static (current, segment) => current[segment].AsBsonDocument);
+                    parent[path[^1]] = new BsonArray(vectors[index]);
+                }
+            }
+        }
+
+        WriteModel<BsonDocument>[] writes =
+        [
+            .. documents.Select((document, index) => new ReplaceOneModel<BsonDocument>(
+                Reachable(MongoDBSearchFilter.Equal(_options.IdFieldName, chunks[index].Id), tenant), document)
+            {
+                IsUpsert = true,
+            }),
+        ];
+        try
+        {
+            BulkWriteResult<BsonDocument> result = await _collection
+                .BulkWriteAsync(writes, cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+            if (!result.IsAcknowledged)
+            {
+                throw new MongoDBPersistenceException("MongoDB RAG chunks were not acknowledged as stored.");
+            }
+        }
+        catch (Exception exception) when (exception is MongoException or TimeoutException)
+        {
+            bool taken = exception is MongoBulkWriteException bulk &&
+                bulk.WriteErrors.Any(static error => error.Category == ServerErrorCategory.DuplicateKey);
+            throw DriverFailure.Persistence(
+                taken
+                    ? "MongoDB RAG could not store the chunks: an id is taken by a chunk outside this retriever's tenant " +
+                        "or mandatory filter."
+                    : "MongoDB RAG could not store the chunks.",
+                exception);
+        }
+    }
+
+    private async Task<long> DeleteAsync(BsonDocument filter, CancellationToken cancellationToken)
+    {
+        try
+        {
+            DeleteResult result = await _collection.DeleteManyAsync(filter, cancellationToken).ConfigureAwait(false);
+            return result.IsAcknowledged
+                ? result.DeletedCount
+                : throw new MongoDBPersistenceException("MongoDB RAG delete was not acknowledged.");
+        }
+        catch (Exception exception) when (exception is MongoException or TimeoutException)
+        {
+            throw DriverFailure.Persistence("MongoDB RAG could not delete the source's chunks.", exception);
+        }
+    }
 
     private async Task<float[][]> EmbedAsync(
         IEnumerable<string> values,

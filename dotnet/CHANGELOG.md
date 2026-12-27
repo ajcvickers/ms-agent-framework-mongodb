@@ -19,6 +19,12 @@ establish a public API compatibility baseline in the SemVer sense -- see
 ### Added
 
 - `MongoDBRunReport` lists what Memory recalled and RAG retrieved while it is open: each query and its scored results.
+- A retriever filters each search by its request: `TenantFieldName` (the tenant of the session's identity), `FilterFactory`
+  and a `SearchAsync` overload that takes a session and a filter, over the fields in `FilterFieldNames`. `MinScore` leaves
+  out low results.
+- `MongoDBRetriever.AddChunksAsync` embeds and stores chunks, and `DeleteSourceAsync` deletes a source's chunks.
+- Full-text and hybrid searches apply an excluding filter (`NotEqual`, `NotIn`) even where the Search index does not map
+  its field.
 - `MongoDBAgentFrameworkTelemetry` names the `ActivitySource` and `Meter`. Span tags and metric dimensions are
   `mongodb.agentframework.*` and `error.type`; a completed operation is logged at `Debug`, and a failure is reported once.
 - A session's `Version` is an opaque token that no two saves share, so an `expectedVersion` from before a delete cannot

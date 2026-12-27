@@ -1,0 +1,47 @@
+---
+status: proposed
+contact: ajcvickers
+date: 2026-12-27
+deciders: [ajcvickers]
+consulted: []
+informed: [Contributors]
+---
+
+# Write chunks through the retriever
+
+Applies to the .NET package. Changes the boundary that left ingestion to samples.
+
+## Context and Problem Statement
+
+The retriever only read. To try it, or to keep its collection up to date, an application had to know the document shape,
+embed the text itself and write with the driver, with the same field names and the same embedding model as the options.
+A mistake showed up as an empty search.
+
+## Considered Options
+
+- Methods on `MongoDBRetriever` that add whole chunks and delete a source's chunks.
+- A separate ingestion component, with reading and splitting.
+- Keep ingestion in samples.
+
+## Decision Outcome
+
+Chosen option: "methods on the retriever", because it already has the field names and the embedding model. Reading and
+splitting depend on the documents, and stay the application's.
+
+- `AddChunksAsync` embeds and stores chunks. A chunk with an id that exists replaces it. All are embedded before any is
+  written.
+- Every chunk has a source id, and `DeleteSourceAsync` deletes a source's chunks. A source's name is a title, which can
+  change or be shared, so it does not identify it.
+- With `TenantFieldName`, the tenant is given to each call: an ingestion job has no session.
+- Writes and deletes stay within the tenant and `MandatoryFilter`, so one retriever cannot replace or delete what it
+  cannot read. `FilterFactory` is not applied: it needs a session.
+
+### Consequences
+
+- Good, because a first working search is a few lines.
+- Neutral: replacing a source is a delete and an add, which are not one operation.
+- Bad, because the library now writes to the RAG collection, and its document shape is something applications rely on.
+
+## Validation
+
+`MongoDBRetrieverChunkTests` and `MongoDBRetrieverChunkArgumentTests`.

@@ -631,6 +631,98 @@ throw.
 
 ## RAG contracts, typed filters, Vector Search (ANN/ENN), FullText, and HybridRrf
 
+### Quickstart
+
+A retriever searches one collection. Give it a database, an embedding generator and the collection's name, and it can set
+up the index, store your text and answer an agent:
+
+```csharp
+var rag = new MongoDBRetriever(database, embeddingGenerator, new MongoDBRetrieverOptions { CollectionName = "help_articles" });
+await rag.EnsureIndexesAsync();   // once
+
+await rag.AddChunksAsync(
+[
+    new MongoDBChunk
+    {
+        Id = "returns#1",
+        SourceId = "returns",
+        SourceName = "Returns policy",
+        SourceUrl = "https://example.com/returns",
+        Text = "You can return anything within 30 days.",
+    },
+]);
+
+var agent = new ChatClientAgent(chatClient, new ChatClientAgentOptions
+{
+    AIContextProviders = [rag.CreateTextSearchProvider()],
+});
+Console.WriteLine(await agent.RunAsync("How long do I have to return something?"));
+```
+
+The search index follows a write after a moment, so what was just added is not found at once.
+
+**A collection is shared by everyone who searches it unless you filter it.** A retriever has no users or tenants of its
+own: without one of the filters below, every run can read every chunk.
+
+### Who can find what
+
+| Option | What it limits a search to |
+| --- | --- |
+| `TenantFieldName` | The tenant of the session's identity. A search without one fails. |
+| `MandatoryFilter` | What is always true of this retriever, such as published articles. |
+| `FilterFactory` | What depends on the session: it is given the session of each search. |
+| `filter` of `SearchAsync` | What one search asks for. |
+
+All that apply have to hold, so none can widen what another leaves.
+
+```csharp
+var rag = new MongoDBRetriever(database, embeddingGenerator, new MongoDBRetrieverOptions
+{
+    CollectionName = "help_articles",
+    TenantFieldName = "tenant_id",
+    FilterFieldNames = ["product"],   // the fields of the two filters below: index setup declares them
+    FilterFactory = session => session?.StateBag.TryGetValue("product", out string? product) == true
+        ? MongoDBSearchFilter.Equal("product", product!)
+        : null,
+});
+
+// In an agent run the session is the run's. Outside one, pass it.
+session.SetMongoDBIdentity(new MongoDBSessionIdentity(conversationId, userId, tenantId));
+IReadOnlyList<MongoDBSearchResult> found = await rag.SearchAsync(
+    "How do I return it?", session, MongoDBSearchFilter.Equal("product", "helmet"));
+```
+
+- The tenant follows the rule of [Whose conversation is it?](#whose-conversation-is-it): a restored session's identity is
+  not used unless `TrustStoredIdentity` is set.
+- A filter of the factory or of one search can use only declared fields. Any other is a `MongoDBConfigurationException`.
+- Never let the model write a filter. Let it choose values that your code checks.
+- A search before a model call that fails, for want of a tenant too, leaves the model without passages and is only logged
+  (see [RAG in an agent](#rag-in-an-agent)).
+- An agent inside a hosted workflow has its own sessions: set the identity on those.
+
+### Adding and deleting chunks
+
+`AddChunksAsync` embeds and stores chunks. Splitting documents into chunks is your part.
+
+- A chunk with an `Id` that exists replaces it. `Metadata` adds fields, such as the ones you filter on.
+- Every chunk has a `SourceId`, and `DeleteSourceAsync(sourceId)` deletes that source's chunks. To replace a document whose
+  chunks changed, delete its source and add it again; a search between the two finds neither.
+- With `TenantFieldName`, pass the `tenantId` to both.
+- Both stay within the tenant and `MandatoryFilter`: a chunk outside them is neither replaced nor deleted.
+  `FilterFactory` does not apply, since there is no session.
+
+### Minimum score
+
+`MinScore` leaves out results that score less. It has no default, because a score depends on the search mode, the
+embedding model and your data: look at the scores of questions that should and should not find something before you set it.
+Do not expect much of it. In a check with one small embedding model (nomic-embed-text v1.5) over twenty short help
+articles, cosine scores all fell between 0.69 and 0.92. Messages that had nothing to do with the shop scored at most 0.75,
+and the right article of a real question at least 0.80, so a minimum between the two dropped the former. A related question
+that no article answered scored as high as a real one: a minimum does not tell you whether the answer is there. Other
+models and other texts give other numbers.
+
+### Search modes and filters
+
 `MongoDBSearchMode` (`VectorAnn`, `VectorEnn`, `FullText`, `HybridRrf`), the bounded typed `MongoDBSearchFilter` AST,
 the immutable `MongoDBSearchResult`, and `MongoDBRetrieverOptions` are available under
 `dotnet/src/MongoDB.AgentFramework/RAG/`. `MongoDBSearchFilter` is created only through static factories
@@ -820,7 +912,8 @@ See the
 `IsPackable=false`) demonstrating deterministic, incremental, tenant-scoped knowledge ingestion and the
 parent-document RAG pattern, per docs/spec/features/ingestion.md's "Knowledge ingestion and bootstrap boundary". It
 adds **no public type to `MongoDB.AgentFramework`**; `dotnet pack` on the runtime project never includes any
-ingestion sample type. It calls the same public `IEmbeddingGenerator<string, Embedding<float>>` abstraction and the
+ingestion sample type. For adding chunks and deleting a source's chunks without any of this, see
+[Adding and deleting chunks](#adding-and-deleting-chunks). It calls the same public `IEmbeddingGenerator<string, Embedding<float>>` abstraction and the
 existing `MongoDBRetriever` for querying and index setup, rather than duplicating them.
 
 `IncrementalIngestionPipeline` (flat chunk schema) and `ParentDocumentIngestionPipeline` (parent + embedded child

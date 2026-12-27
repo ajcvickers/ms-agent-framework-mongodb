@@ -1971,3 +1971,16 @@ The user took every recommendation.
 
 - A `$match` after `$search` when a filter has a `NotEqual` or `NotIn`, in FullText and in Hybrid's text input.
 - Predates this work: `MandatoryFilter` had the same hole.
+
+### L-170 · 2026-12-27 · change · A retriever adds chunks and deletes a source's chunks (ADR 0034)
+
+- `AddChunksAsync` and `DeleteSourceAsync`, both within the tenant and `MandatoryFilter`. A chunk has a required
+  `SourceId` (`SourceIdFieldName`, default `source.id`): a source's name is a title, which can change or be shared.
+- Splitting stays the application's.
+
+### L-171 · 2026-12-27 · decision · No default and no recommended number for `MinScore`
+
+- nomic-embed-text v1.5 over 20 help articles: off-topic top scores ≤ 0.75, right articles ≥ 0.80, related but
+  unanswered questions 0.73 to 0.85. With the model's prefixes every range moved up.
+- The README says it can drop off-topic messages and cannot say whether an answer is there.
+- Full-text and rerank scores are not measured (rerank needs real Atlas).

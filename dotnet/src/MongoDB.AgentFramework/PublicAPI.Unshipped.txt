@@ -309,6 +309,27 @@ MongoDB.AgentFramework.MongoDBMemorySearchResult.SessionId.init -> void
 override MongoDB.AgentFramework.MongoDBMemorySearchResult.ToString() -> string!
 static MongoDB.AgentFramework.MongoDBMemorySearchResult.operator !=(MongoDB.AgentFramework.MongoDBMemorySearchResult? left, MongoDB.AgentFramework.MongoDBMemorySearchResult? right) -> bool
 static MongoDB.AgentFramework.MongoDBMemorySearchResult.operator ==(MongoDB.AgentFramework.MongoDBMemorySearchResult? left, MongoDB.AgentFramework.MongoDBMemorySearchResult? right) -> bool
+MongoDB.AgentFramework.MongoDBChunk
+MongoDB.AgentFramework.MongoDBChunk.<Clone>$() -> MongoDB.AgentFramework.MongoDBChunk!
+MongoDB.AgentFramework.MongoDBChunk.Equals(MongoDB.AgentFramework.MongoDBChunk? other) -> bool
+MongoDB.AgentFramework.MongoDBChunk.Id.get -> string!
+MongoDB.AgentFramework.MongoDBChunk.Id.init -> void
+MongoDB.AgentFramework.MongoDBChunk.Metadata.get -> System.Collections.Generic.IReadOnlyDictionary<string!, MongoDB.Bson.BsonValue!>?
+MongoDB.AgentFramework.MongoDBChunk.Metadata.init -> void
+MongoDB.AgentFramework.MongoDBChunk.MongoDBChunk() -> void
+MongoDB.AgentFramework.MongoDBChunk.SourceId.get -> string!
+MongoDB.AgentFramework.MongoDBChunk.SourceId.init -> void
+MongoDB.AgentFramework.MongoDBChunk.SourceName.get -> string?
+MongoDB.AgentFramework.MongoDBChunk.SourceName.init -> void
+MongoDB.AgentFramework.MongoDBChunk.SourceUrl.get -> string?
+MongoDB.AgentFramework.MongoDBChunk.SourceUrl.init -> void
+MongoDB.AgentFramework.MongoDBChunk.Text.get -> string!
+MongoDB.AgentFramework.MongoDBChunk.Text.init -> void
+override MongoDB.AgentFramework.MongoDBChunk.Equals(object? obj) -> bool
+override MongoDB.AgentFramework.MongoDBChunk.GetHashCode() -> int
+override MongoDB.AgentFramework.MongoDBChunk.ToString() -> string!
+static MongoDB.AgentFramework.MongoDBChunk.operator !=(MongoDB.AgentFramework.MongoDBChunk? left, MongoDB.AgentFramework.MongoDBChunk? right) -> bool
+static MongoDB.AgentFramework.MongoDBChunk.operator ==(MongoDB.AgentFramework.MongoDBChunk? left, MongoDB.AgentFramework.MongoDBChunk? right) -> bool
 MongoDB.AgentFramework.MongoDBRetriever.SearchAsync(string! query, Microsoft.Agents.AI.AgentSession? session, MongoDB.AgentFramework.MongoDBSearchFilter? filter, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<MongoDB.AgentFramework.MongoDBSearchResult!>!>!
 MongoDB.AgentFramework.MongoDBSearchFilter
 static MongoDB.AgentFramework.MongoDBSearchFilter.And(params MongoDB.AgentFramework.MongoDBSearchFilter![]! operands) -> MongoDB.AgentFramework.MongoDBSearchFilter!
@@ -320,7 +341,9 @@ static MongoDB.AgentFramework.MongoDBSearchFilter.Or(params MongoDB.AgentFramewo
 static MongoDB.AgentFramework.MongoDBSearchFilter.Range(string! fieldPath, System.DateTimeOffset? minimum, System.DateTimeOffset? maximum, bool minimumInclusive = true, bool maximumInclusive = true) -> MongoDB.AgentFramework.MongoDBSearchFilter!
 static MongoDB.AgentFramework.MongoDBSearchFilter.Range(string! fieldPath, double? minimum, double? maximum, bool minimumInclusive = true, bool maximumInclusive = true) -> MongoDB.AgentFramework.MongoDBSearchFilter!
 MongoDB.AgentFramework.MongoDBRetriever
+MongoDB.AgentFramework.MongoDBRetriever.AddChunksAsync(System.Collections.Generic.IEnumerable<MongoDB.AgentFramework.MongoDBChunk!>! chunks, string? tenantId = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 MongoDB.AgentFramework.MongoDBRetriever.CreateTextSearchProvider(System.Action<Microsoft.Agents.AI.TextSearchProviderOptions!>? configure = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null) -> Microsoft.Agents.AI.TextSearchProvider!
+MongoDB.AgentFramework.MongoDBRetriever.DeleteSourceAsync(string! sourceId, string? tenantId = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<long>!
 MongoDB.AgentFramework.MongoDBRetriever.EnsureIndexesAsync(MongoDB.AgentFramework.MongoDBIndexSetupOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 MongoDB.AgentFramework.MongoDBRetriever.MongoDBRetriever(MongoDB.Driver.IMongoDatabase! database, Microsoft.Extensions.AI.IEmbeddingGenerator<string!, Microsoft.Extensions.AI.Embedding<float>!>? embeddingGenerator, MongoDB.AgentFramework.MongoDBRetrieverOptions! options, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null) -> void
 MongoDB.AgentFramework.MongoDBRetriever.SearchAsync(string! query, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<MongoDB.AgentFramework.MongoDBSearchResult!>!>!
@@ -369,6 +392,8 @@ MongoDB.AgentFramework.MongoDBRetrieverOptions.SearchTextFieldNames.get -> Syste
 MongoDB.AgentFramework.MongoDBRetrieverOptions.SearchTextFieldNames.set -> void
 MongoDB.AgentFramework.MongoDBRetrieverOptions.Similarity.get -> MongoDB.AgentFramework.MongoDBVectorSimilarity?
 MongoDB.AgentFramework.MongoDBRetrieverOptions.Similarity.set -> void
+MongoDB.AgentFramework.MongoDBRetrieverOptions.SourceIdFieldName.set -> void
+MongoDB.AgentFramework.MongoDBRetrieverOptions.SourceIdFieldName.get -> string!
 MongoDB.AgentFramework.MongoDBRetrieverOptions.SourceNameFieldName.get -> string?
 MongoDB.AgentFramework.MongoDBRetrieverOptions.SourceNameFieldName.set -> void
 MongoDB.AgentFramework.MongoDBRetrieverOptions.SourceUrlFieldName.get -> string?

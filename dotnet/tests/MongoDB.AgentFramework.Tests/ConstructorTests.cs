@@ -195,7 +195,7 @@ public sealed class ConstructorTests
         {
             CollectionName = "c", SearchMode = MongoDBSearchMode.HybridRrf, VectorIndexName = "v", SearchIndexName = "s",
             VectorFieldName = "f", VectorDimensions = 4, SearchTextFieldNames = ["t"], IdFieldName = "id",
-            ChunkTextFieldName = "chunk", SourceNameFieldName = "name", SourceUrlFieldName = "url", MetadataFieldNames = ["m"],
+            ChunkTextFieldName = "chunk", SourceIdFieldName = "sid", SourceNameFieldName = "name", SourceUrlFieldName = "url", MetadataFieldNames = ["m"],
             MaxResults = 7, NumCandidates = 80, VectorWeight = 2, TextWeight = 3, VectorCandidateLimit = 60,
             TextCandidateLimit = 61, EnableReranking = true, RerankModel = "rerank-3", RerankCandidateCount = 50,
             IncludeScoreDetails = true, MandatoryFilter = MongoDBSearchFilter.Equal("tenant", "t"), RetrievalTimeout = second,
