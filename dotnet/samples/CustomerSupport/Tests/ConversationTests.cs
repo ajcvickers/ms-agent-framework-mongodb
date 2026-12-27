@@ -152,14 +152,14 @@ public sealed class ConversationTests(SupportDatabase database) : SupportStoreTe
     }
 
     [Fact]
-    public async Task AConfirmationAnsweredInTwoWindowsAtOnceLeavesAHistoryTheModelAccepts()
+    public async Task AConfirmationAnsweredInTwoWindowsAtOnceIsKeptOnce()
     {
         string id = NewId();
         await Open(Store, new ScriptedModel(RefundCall("call-1", "SW-1001")), Ines, id).SendAsync("Please refund my chain").ToAgentResponseAsync();
-        var release = new TaskCompletionSource();
+        TaskCompletionSource release = new(), releaseOther = new();
         ScriptedReply done = new TextContent("Done");
-        var reply = new ScriptedReply(done.Contents, after: release.Task);
-        ScriptedModel one = new(reply), other = new(reply);
+        ScriptedModel one = new(new ScriptedReply(done.Contents, after: release.Task)),
+            other = new(new ScriptedReply(done.Contents, after: releaseOther.Task));
         SupportConversation first = Open(Store, one, Ines, id), second = Open(Store, other, Ines, id);
         var answer = new Dictionary<string, bool> { [Assert.Single(await first.GetPendingConfirmationsAsync()).RequestId] = true };
         Task<AgentResponse> confirming = first.ConfirmAsync(answer).ToAgentResponseAsync();
@@ -170,8 +170,11 @@ public sealed class ConversationTests(SupportDatabase database) : SupportStoreTe
             await Task.Delay(20);
         }
 
+        // Both asked the model before either stored anything; one answer arrives after the other.
         release.SetResult();
-        await Task.WhenAll(confirming, alsoConfirming);
+        await confirming;
+        releaseOther.SetResult();
+        await alsoConfirming;
 
         var model = new ScriptedModel(new TextContent("You're welcome"));
         await Open(Store, model, Ines, id).SendAsync("Thanks").ToAgentResponseAsync();
@@ -179,7 +182,8 @@ public sealed class ConversationTests(SupportDatabase database) : SupportStoreTe
         Assert.Single(await RefundedOrdersAsync());
         Assert.Single(one.Requests);
         Assert.Single(other.Requests);
-        Assert.NotEmpty(model.Requests[^1].SelectMany(message => message.Contents).OfType<FunctionResultContent>());
+        Assert.Single(model.Requests[^1].SelectMany(message => message.Contents).OfType<FunctionCallContent>());
+        Assert.Single(model.Requests[^1].SelectMany(message => message.Contents).OfType<FunctionResultContent>());
         HashSet<string> open = [];
         foreach (ChatMessage message in model.Requests[^1])
         {

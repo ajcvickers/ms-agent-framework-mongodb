@@ -36,6 +36,10 @@ silently overwrites the other turn.
 - When it loads history for a run, a request that nothing answers and the session does not remember is left out, and saved
   per service call, so is such a call. The transcript keeps it.
 - An answer to a request the session does not remember is ignored by the framework, and History does not store it.
+- A call the session still records as waiting can already have a result in the History: two windows, each with the session
+  as it was when the question was asked, both answer it and both run the tool. The later save leaves its copy of the call
+  and its result out, so the History does not hold one call id twice (added 2026-12-27). Two saves at the very same moment
+  can still both be stored. Saved per service call, a turn that brings a waiting call's result reads the History once more.
 - Only function calls count. A service that runs a tool itself, such as a hosted MCP tool, takes its answer without the
   session.
 - Nothing is left out when `DisableApprovalResponseBinding` is on, because an answer then needs no session, or for an agent

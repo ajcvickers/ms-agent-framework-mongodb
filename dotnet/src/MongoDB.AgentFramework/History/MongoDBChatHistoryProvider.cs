@@ -595,7 +595,17 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
     {
         ChatMessage[] messages = UnansweredCalls.ToStore(
             context.Agent, context.Session!, context.RequestMessages.Concat(context.ResponseMessages ?? []));
-        await SaveMessagesAsync(Identity(context.Session), messages, cancellationToken).ConfigureAwait(false);
+        MongoDBSessionIdentity identity = Identity(context.Session);
+        ChatMessage[] unstored = messages;
+        List<string> resolving = UnansweredCalls.Resolving(context.Agent, context.Session!, messages);
+        if (resolving.Count > 0)
+        {
+            // Another window, with the session as it was when the question was asked, may have answered first.
+            IReadOnlyList<ChatMessage> history = await GetMessagesAsync(identity, cancellationToken).ConfigureAwait(false);
+            unstored = UnansweredCalls.WithoutAnswered(messages, history, resolving);
+        }
+
+        await SaveMessagesAsync(identity, unstored, cancellationToken).ConfigureAwait(false);
         UnansweredCalls.Remember(context.Agent, context.Session!, messages);
     }
 

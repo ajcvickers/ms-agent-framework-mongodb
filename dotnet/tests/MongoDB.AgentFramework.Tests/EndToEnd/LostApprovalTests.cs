@@ -135,6 +135,33 @@ public sealed class LostApprovalTests : IAsyncLifetime
         Assert.Contains((await _history.GetMessagesAsync(Conversation)).SelectMany(m => m.Contents), c => c is ToolApprovalResponseContent);
     }
 
+    // Two windows, each with the session as it was when the question was asked, answer it one after the other. Both run the
+    // tool, but a model service may refuse a history with the same call id twice.
+    [Theory]
+    [Trait("Category", "Integration")]
+    [Trait("Category", "integration-history")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ACallApprovedTwiceIsStoredOnce(bool perServiceCall)
+    {
+        var client = new ScriptedChatClient(Calls("msg-1"), Says("msg-2"), Says("msg-3"), Says("msg-4"));
+        ChatClientAgent agent = Agent(client, perServiceCall);
+        AgentSession asked = await NewSessionAsync(agent);
+        ToolApprovalRequestContent request = Request(await agent.RunAsync("please look it up", asked));
+        JsonElement state = await StateAsync(agent, asked);
+
+        AgentSession last = await RestoreAsync(agent, state);
+        await agent.RunAsync(new ChatMessage(ChatRole.User, [request.CreateResponse(true)]), await RestoreAsync(agent, state));
+        await agent.RunAsync(new ChatMessage(ChatRole.User, [request.CreateResponse(true)]), last);
+        await agent.RunAsync("thanks", last);
+
+        AIContent[] sent = [.. client.Requests[^1].SelectMany(m => m.Contents)];
+        Assert.Single(sent.OfType<FunctionCallContent>());
+        Assert.Single(sent.OfType<FunctionResultContent>());
+        // What the second window was told stays in the conversation.
+        Assert.Contains(client.Requests[^1], m => m.Text == "answer msg-3");
+    }
+
     // A tool that only the caller can run: its result is the next turn's message, whether or not the session was kept.
     [Fact]
     [Trait("Category", "Integration")]

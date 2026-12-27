@@ -129,7 +129,8 @@ sharded cluster or `mongos`; a single-node replica set such as Atlas Local is en
   run leaves out an approval request (and, saved per service call, a function call) that no later message answers and the
   session does not hold, then a message with nothing but reasoning left. The latest call with an ID takes the answer,
   because some services use an ID again. Only function calls: a service that runs a tool itself takes its answer without
-  the session. `GetMessagesAsync` leaves nothing out.
+  the session. `GetMessagesAsync` leaves nothing out. A save that brings the result of a waiting call which already has one
+  in the History, stored by another window, leaves its own copy of the call out (L-154).
 - **Concurrent writers.** Two writers saving the same ID with different content both commit, in commit order (before,
   one of them conflicted). If another writer stores some of the messages first, the insert fails with a duplicate key and
   writes nothing; the provider looks the batch up again and inserts the rest. A duplicate key on

@@ -41,6 +41,69 @@ internal static class UnansweredCalls
         return [.. Without(turn, late)];
     }
 
+    /// <summary>The waiting calls whose results a turn brings.</summary>
+    internal static List<string> Resolving(AIAgent agent, AgentSession session, IEnumerable<ChatMessage> turn)
+    {
+        if (CheckedAgent(agent) is null)
+        {
+            return [];
+        }
+
+        var results = new HashSet<string>(
+            turn.SelectMany(static message => message.Contents).OfType<FunctionResultContent>().Select(static r => r.CallId),
+            StringComparer.Ordinal);
+        return [.. Read(session).Where(key => results.Contains(CallIdOf(key)))];
+    }
+
+    /// <summary>
+    /// The turn without a call that the History already holds a result for, and without what goes with it. Two windows that
+    /// answer one request both run the tool, and a model service may refuse a history with the same call id twice.
+    /// </summary>
+    internal static ChatMessage[] WithoutAnswered(
+        ChatMessage[] turn, IReadOnlyList<ChatMessage> history, IReadOnlyList<string> resolving)
+    {
+        var answered = new HashSet<string>(StringComparer.Ordinal);
+        foreach (string key in resolving)
+        {
+            string callId = CallIdOf(key);
+            // Only a result after the message that asked counts: some model services use the same call id again.
+            for (int i = history.Count - 1; i >= 0; i--)
+            {
+                if (Asked(history[i], key, callId))
+                {
+                    if (history.Skip(i + 1).SelectMany(static message => message.Contents)
+                        .Any(content => content is FunctionResultContent result && result.CallId == callId))
+                    {
+                        answered.Add(callId);
+                    }
+
+                    break;
+                }
+            }
+        }
+
+        if (answered.Count == 0)
+        {
+            return turn;
+        }
+
+        var copies = new HashSet<AIContent>(turn.SelectMany(static message => message.Contents).Where(content => content switch
+        {
+            FunctionCallContent call => answered.Contains(call.CallId),
+            FunctionResultContent result => answered.Contains(result.CallId),
+            ToolApprovalResponseContent { ToolCall: FunctionCallContent call } => answered.Contains(call.CallId),
+            _ => false,
+        }));
+        return [.. Without(turn, copies)];
+    }
+
+    // Whether this is the message the key was made from. Without a message id, the latest one with the call.
+    private static bool Asked(ChatMessage message, string key, string callId) =>
+        message.Contents.Any(content =>
+            content is FunctionCallContent call && call.CallId == callId ||
+            content is ToolApprovalRequestContent request && request.ToolCall.CallId == callId) &&
+        (key.Length == callId.Length + 1 || key == Key(message, callId));
+
     /// <summary>Records in the session which calls of a stored turn still wait, and forgets those that got a result.</summary>
     internal static void Remember(AIAgent agent, AgentSession session, IEnumerable<ChatMessage> stored)
     {
@@ -174,6 +237,8 @@ internal static class UnansweredCalls
 
     // The message id tells apart two calls that have the same call id.
     private static string Key(ChatMessage message, string callId) => $"{callId}\n{message.MessageId}";
+
+    private static string CallIdOf(string key) => key.Substring(0, key.LastIndexOf('\n'));
 
     private static bool IsOf(string key, string callId) =>
         key.StartsWith(callId + "\n", StringComparison.Ordinal);

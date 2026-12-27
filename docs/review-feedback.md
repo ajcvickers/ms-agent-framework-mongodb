@@ -947,6 +947,8 @@ Both pass the pending check and both run the tool; the unique index protects the
 
 **Tried 2026-12-27 (L-152), still open:** there is one refund, and each tool result follows its call. But both turns store the call and its result, so the History holds the same call id twice. Some model services are said to require these ids to be unique, which would fail every later turn; that has not been checked against one.
 
+**Resolved 2026-12-27 (L-162):** the later save leaves out a call the History already holds a result for, so one refund and one call. Two saves at the very same moment can still both be stored. The second window's own run may still send a model service both, and fail; nothing is stored for a failed run.
+
 ## Tests
 
 ### R-005: Test on every shipped TFM

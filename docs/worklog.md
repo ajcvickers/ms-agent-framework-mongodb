@@ -1929,3 +1929,5 @@ The user took every recommendation.
 ### L-160 · 2026-12-27 · change · Hybrid search checks only what a search needs (R-112)
 
 ### L-161 · 2026-12-27 · change · History's sequence counters expire with the messages (R-108)
+
+### L-162 · 2026-12-27 · change · A call answered in two windows is stored once (R-117)
