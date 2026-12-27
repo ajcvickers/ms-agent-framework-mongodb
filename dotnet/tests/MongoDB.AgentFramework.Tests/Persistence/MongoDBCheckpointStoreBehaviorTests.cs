@@ -397,13 +397,17 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
             client.GetDatabase(databaseName).GetCollection<BsonDocument>(CollectionName);
         try
         {
+            // The driver has talked to the server, as when another client of this process has.
+            await client.GetDatabase("admin").RunCommandAsync<BsonDocument>(new BsonDocument("ping", 1));
+
             var store = CreateStore(collection: collection);
 
             MongoDBCapabilityException exception = await Assert.ThrowsAsync<MongoDBCapabilityException>(() =>
                 SaveAsync(store, "session-standalone", JsonSerializer.SerializeToElement("value")));
 
-            // The save's first command is inside its transaction, so the refusal is the server's own reply.
-            Assert.Equal(20, Assert.IsType<MongoCommandException>(exception.InnerException).Code);
+            // The driver knows the server is standalone, so it refuses the transaction itself. The server's own reply
+            // is injected below.
+            Assert.IsType<NotSupportedException>(exception.InnerException);
             Assert.Empty(await collection.Find(FilterDefinition<BsonDocument>.Empty).ToListAsync());
         }
         finally
