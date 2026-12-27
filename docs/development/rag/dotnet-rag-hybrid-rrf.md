@@ -145,17 +145,12 @@ CancellationToken)` seam, mirroring `ValidateSearchIndexAsync`'s
 - The check before a search asks only that both indexes report `queryable: true`, whatever their status, except FAILED (R-067). An
   index that was changed keeps answering from its old version while the new one is built. The explicit check still says it is
   not ready, and does not accept the search's cached result.
-- `SearchAsync` now calls this method itself before every `HybridRrf` aggregation (first call validates; a
-  successful, fully-field-verified result is cached for `HybridCapabilityValidationCacheDuration` (30 seconds), so a
-  query does not pay the extra round trips on every call). It remains additionally callable directly as an
-  opt-in health-check/startup gate, consistent with `ValidateSearchIndexAsync`. A cached lenient
-  (`requireReady: false`) result never silently satisfies a later strict call. Critically, a successful validation is
-  **not cached** when the Search-index mapping is dynamic and `MandatoryFilter` references at least one field —
-  since that combination cannot be statically verified, every call re-validates rather than risk caching an
-  unverified authorization filter as "safe". Conversely, if a *prior* call had cached success and a later call
-  (typically `refresh: true`) discovers the mapping has since become dynamic/unverifiable, the stale cached success
-  is **explicitly cleared** rather than left in place (see
-  [Explicit cache invalidation on refresh](#explicit-cache-invalidation-on-refresh-review-fix) below).
+- `SearchAsync` runs a lighter check before a `HybridRrf` aggregation (L-154): both indexes exist, are of the right type,
+  are queryable and index the fields of `MandatoryFilter`. An analyzer, a similarity, a dimension or a text field that
+  differs from the options does not stop a search; `ValidateIndexesAsync` reports it. The result is cached for
+  `HybridCapabilityValidationCacheDuration` (30 seconds). A search's cached result does not count for the full check.
+  A dynamic Search mapping is cached like any other: a filter on a field it does not index for filtering is refused by
+  the server (`Path '...' needs to be indexed as token`), so it cannot return documents the filter excludes.
 - Calling this method against a mode other than `HybridRrf` throws `MongoDBCapabilityException` without any network
   call (`injector.CallCount("Database.RunCommandAsync")` and `injector.CallCount("SearchIndexes.ListAsync")` both remain `0`).
 - `OperationCanceledException` always propagates unchanged, never wrapped.
@@ -221,23 +216,6 @@ time.
   filter rejected against a single-type mapping and accepted against a multi-type mapping array (extending
   `RAGIndexDocuments.ValidSearchIndex` with a new `multiTypeFilterFieldTypes` parameter); and nested AND/OR filters
   carrying different value categories per branch.
-
-### Explicit cache invalidation on refresh (review fix)
-
-The original "do not cache an unverified dynamic-mapping result" logic only *skipped* updating
-`_hybridCapabilityValidation` when the Search mapping was dynamic — it never cleared a *prior* cached success. If an
-index's mapping later changed from static to dynamic (for example an operator edited it in Atlas), a `refresh: true`
-call correctly re-validated and correctly detected the mapping as now-unverifiable, but the stale cached success
-from before the change remained in place, so the very next plain (non-refresh) call could still short-circuit on it
-and skip re-validating an authorization surface that was no longer statically verifiable.
-
-`ValidateHybridSearchCapabilityAsync` now explicitly sets `_hybridCapabilityValidation = null` whenever
-`searchFilterFieldsVerified` is `false`, regardless of whether a prior cache entry existed, guaranteeing every
-subsequent call re-validates from scratch until the mapping becomes statically verifiable again. A new regression
-test, `ValidateClearsAPriorCachedSuccessWhenRefreshFindsAnUnverifiableDynamicMapping`, proves this: it caches a
-success, mutates the Search index to a dynamic mapping, calls with `refresh: true` (asserting the round trip still
-happens), then calls again *without* `refresh` and asserts a third round trip occurs rather than the stale cache
-being reused.
 
 ## Vector candidate relationship validation
 

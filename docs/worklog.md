@@ -1925,3 +1925,5 @@ The user took every recommendation.
 ### L-158 · 2026-12-27 · change · Recall gives a run the same words once (R-116)
 
 ### L-159 · 2026-12-27 · change · What a filter value may be (R-113)
+
+### L-160 · 2026-12-27 · change · Hybrid search checks only what a search needs (R-112)

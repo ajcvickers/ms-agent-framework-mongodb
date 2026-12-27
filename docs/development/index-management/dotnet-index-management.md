@@ -95,10 +95,9 @@ A Search index with `mappings.dynamic == true` (or an object form of
 no per-field enumeration to validate against. `SearchIndexEquivalence`
 **never** invents an automatic mapping change or silently assumes
 compatibility to work around this: it treats a dynamic mapping's *declared*
-field coverage as satisfied (there is nothing to statically disprove), but
-surfaces `SearchIndexComparisonResult.DynamicMappingFieldsUnverified = true`
-whenever `MandatoryFilter` references at least one field, so callers know
-per-field operator/value-type compatibility could not be confirmed. Explicit,
+field coverage as satisfied (there is nothing to statically disprove). A filter
+on a field such a mapping does not index for filtering is refused by the server
+at search time. Explicit,
 non-dynamic application mapping configuration (`BuildDefinition`, used by
 `EnsureIndexesAsync`) is required wherever exact
 per-field mapping validation matters.

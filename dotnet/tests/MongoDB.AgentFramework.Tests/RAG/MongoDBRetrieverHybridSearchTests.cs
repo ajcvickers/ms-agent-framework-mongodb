@@ -50,6 +50,33 @@ public sealed class MongoDBRetrieverHybridSearchTests : RAGRealServerTestBase
         return (results, RAGSearchHelpers.AggregateStages(recorder));
     }
 
+    // What an index does differently from the options is for ValidateIndexesAsync to say: a search only needs the indexes
+    // to answer, and to index the fields the mandatory filter uses.
+    [Fact(Timeout = 90_000)]
+    public async Task ASearchIsNotRefusedForAnIndexThatOnlyDiffersFromTheOptions()
+    {
+        await SeedAsync(Chunk("chunk-1"));
+        await ProvisionAsync(vector: true, search: true);
+        MongoDBRetrieverOptions options = Options();
+        options.SearchAnalyzer = "lucene.english";
+        options.Similarity = MongoDBVectorSimilarity.Euclidean;
+        MongoDBRetriever provider = CreateProvider(options);
+
+        Assert.Single(await RAGSearchHelpers.SearchUntilCountAsync(provider, "blue widgets", 1, Deadline));
+        await Assert.ThrowsAsync<MongoDBIndexMismatchException>(
+            () => provider.ValidateIndexesAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact(Timeout = 90_000)]
+    public async Task ASearchIsRefusedForAFilterFieldAnIndexDoesNotHave()
+    {
+        await SeedAsync(Chunk("chunk-1"));
+        await ProvisionAsync(VectorDefinition(filterFieldPaths: "source"), SearchDefinition());
+
+        await Assert.ThrowsAsync<MongoDBIndexMismatchException>(
+            () => CreateProvider(Options()).SearchAsync("blue widgets"));
+    }
+
     // The server keeps answering from the old version of an index while it builds the new one (about 3 s on Atlas Local
     // 9.0.9, longer for real data), so a changed index must not stop every search until it is ready.
     [Theory(Timeout = 90_000)]

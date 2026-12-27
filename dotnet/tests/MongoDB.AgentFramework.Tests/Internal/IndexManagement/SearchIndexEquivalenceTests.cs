@@ -53,12 +53,13 @@ public sealed class SearchIndexEquivalenceTests
     [Fact]
     public void BuildDefinition_emits_a_mapping_array_satisfying_every_heterogeneous_filter_value_category()
     {
-        // A single membership filter over mixed string/number values requires both "token" and "number" mapped
-        // simultaneously at the same path (Atlas Search's multi-type mapping array).
+        // A field compared with a string in one filter and a number in another needs both "token" and "number" mapped at the
+        // same path (Atlas Search's multi-type mapping array).
         var definition = new MongoDBSearchIndexDefinition(
             "facade_search",
             ["content"],
-            MongoDBSearchFilter.In("mixed_id", ["acme", 42]));
+            MongoDBSearchFilter.Or(
+                MongoDBSearchFilter.Equal("mixed_id", "acme"), MongoDBSearchFilter.Equal("mixed_id", 42)));
 
         BsonDocument built = SearchIndexEquivalence.BuildDefinition(definition);
 
@@ -103,12 +104,12 @@ public sealed class SearchIndexEquivalenceTests
                 { "fields", new BsonDocument("content", new BsonDocument("type", mappedType)) },
             });
 
-        SearchIndexComparisonResult result = SearchIndexEquivalence.Compare(indexDefinition, definition);
+        MongoDBIndexComparison result = SearchIndexEquivalence.Compare(indexDefinition, definition);
 
-        Assert.Equal(expectCompatible, result.Comparison.IsCompatible);
+        Assert.Equal(expectCompatible, result.IsCompatible);
         if (!expectCompatible)
         {
-            Assert.Contains(result.Comparison.Mismatches, m => m.Contains("text-searchable", StringComparison.OrdinalIgnoreCase));
+            Assert.Contains(result.Mismatches, m => m.Contains("text-searchable", StringComparison.OrdinalIgnoreCase));
         }
     }
 
@@ -124,8 +125,8 @@ public sealed class SearchIndexEquivalenceTests
             { "latestDefinition", built },
         };
 
-        SearchIndexComparisonResult result = SearchIndexEquivalence.Validate(index, definition, requireReady: true);
-        Assert.True(result.Comparison.IsCompatible);
-        Assert.Empty(result.Comparison.Mismatches);
+        MongoDBIndexComparison result = SearchIndexEquivalence.Validate(index, definition, requireReady: true);
+        Assert.True(result.IsCompatible);
+        Assert.Empty(result.Mismatches);
     }
 }

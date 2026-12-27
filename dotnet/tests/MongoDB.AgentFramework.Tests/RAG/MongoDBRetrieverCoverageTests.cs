@@ -74,8 +74,8 @@ public sealed class MongoDBRetrieverCoverageTests
         BsonDocument built = SearchIndexEquivalence.BuildDefinition(definition);
 
         Assert.Equal(expectedType, built["mappings"]["fields"]["f"]["type"].AsString);
-        SearchIndexComparisonResult result = SearchIndexEquivalence.Compare(built, definition);
-        Assert.True(result.Comparison.IsCompatible, name + ": " + string.Join("; ", result.Comparison.Mismatches));
+        MongoDBIndexComparison result = SearchIndexEquivalence.Compare(built, definition);
+        Assert.True(result.IsCompatible, name + ": " + string.Join("; ", result.Mismatches));
     }
 
     [Theory]
@@ -97,9 +97,9 @@ public sealed class MongoDBRetrieverCoverageTests
             { "fields", new BsonDocument { { "text", new BsonDocument("type", "string") }, { "f", new BsonDocument("type", wrongType) } } },
         });
 
-        SearchIndexComparisonResult result = SearchIndexEquivalence.Compare(existing, definition);
+        MongoDBIndexComparison result = SearchIndexEquivalence.Compare(existing, definition);
 
-        string mismatch = Assert.Single(result.Comparison.Mismatches);
+        string mismatch = Assert.Single(result.Mismatches);
         Assert.Contains("'f'", mismatch);
         Assert.Contains("not compatible", mismatch);
     }
@@ -115,13 +115,13 @@ public sealed class MongoDBRetrieverCoverageTests
         }));
 
         Assert.True(SearchIndexEquivalence.Compare(
-            existing, new MongoDBSearchIndexDefinition("coverage_search", ["text"], MongoDBSearchFilter.Range("n", 1.0, 2.0))).Comparison.IsCompatible);
+            existing, new MongoDBSearchIndexDefinition("coverage_search", ["text"], MongoDBSearchFilter.Range("n", 1.0, 2.0))).IsCompatible);
         Assert.True(SearchIndexEquivalence.Compare(
             existing,
             new MongoDBSearchIndexDefinition(
-                "coverage_search", ["text"], MongoDBSearchFilter.Range("d", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddDays(1)))).Comparison.IsCompatible);
+                "coverage_search", ["text"], MongoDBSearchFilter.Range("d", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddDays(1)))).IsCompatible);
         Assert.False(SearchIndexEquivalence.Compare(
-            existing, new MongoDBSearchIndexDefinition("coverage_search", ["text"], MongoDBSearchFilter.Equal("n", 1))).Comparison.IsCompatible);
+            existing, new MongoDBSearchIndexDefinition("coverage_search", ["text"], MongoDBSearchFilter.Equal("n", 1))).IsCompatible);
     }
 
     [Theory]
@@ -138,23 +138,16 @@ public sealed class MongoDBRetrieverCoverageTests
     }
 
     [Fact]
-    public void ADynamicMappingIsCompatibleButFlagsUnverifiedFilterFields()
+    public void ADynamicMappingIsCompatible()
     {
         var withFilter = SearchWithFilter(MongoDBSearchFilter.Equal("f", "a"));
         var withoutFilter = new MongoDBSearchIndexDefinition("coverage_search", ["text"]);
         BsonDocument dynamicTrue = new("mappings", new BsonDocument("dynamic", true));
         BsonDocument dynamicObject = new("mappings", new BsonDocument("dynamic", new BsonDocument("typeSet", "all")));
 
-        SearchIndexComparisonResult boolean = SearchIndexEquivalence.Compare(dynamicTrue, withFilter);
-        SearchIndexComparisonResult document = SearchIndexEquivalence.Compare(dynamicObject, withFilter);
-        SearchIndexComparisonResult none = SearchIndexEquivalence.Compare(dynamicTrue, withoutFilter);
-
-        Assert.True(boolean.Comparison.IsCompatible);
-        Assert.True(boolean.DynamicMappingFieldsUnverified);
-        Assert.True(document.Comparison.IsCompatible);
-        Assert.True(document.DynamicMappingFieldsUnverified);
-        Assert.True(none.Comparison.IsCompatible);
-        Assert.False(none.DynamicMappingFieldsUnverified);
+        Assert.True(SearchIndexEquivalence.Compare(dynamicTrue, withFilter).IsCompatible);
+        Assert.True(SearchIndexEquivalence.Compare(dynamicObject, withFilter).IsCompatible);
+        Assert.True(SearchIndexEquivalence.Compare(dynamicTrue, withoutFilter).IsCompatible);
     }
 
     [Fact]
@@ -164,12 +157,12 @@ public sealed class MongoDBRetrieverCoverageTests
         BsonDocument dynamicFalse = new("mappings", new BsonDocument("dynamic", false));
         BsonDocument dynamicString = new("mappings", new BsonDocument("dynamic", "yes"));
 
-        SearchIndexComparisonResult off = SearchIndexEquivalence.Compare(dynamicFalse, definition);
-        SearchIndexComparisonResult odd = SearchIndexEquivalence.Compare(dynamicString, definition);
+        MongoDBIndexComparison off = SearchIndexEquivalence.Compare(dynamicFalse, definition);
+        MongoDBIndexComparison odd = SearchIndexEquivalence.Compare(dynamicString, definition);
 
-        Assert.Contains(off.Comparison.Mismatches, m => m.Contains("does not map configured field 'text'"));
-        Assert.Contains(odd.Comparison.Mismatches, m => m.Contains("unrecognized 'mappings.dynamic' shape"));
-        Assert.Contains(odd.Comparison.Mismatches, m => m.Contains("does not map configured field 'text'"));
+        Assert.Contains(off.Mismatches, m => m.Contains("does not map configured field 'text'"));
+        Assert.Contains(odd.Mismatches, m => m.Contains("unrecognized 'mappings.dynamic' shape"));
+        Assert.Contains(odd.Mismatches, m => m.Contains("does not map configured field 'text'"));
     }
 
     [Fact]
@@ -178,17 +171,17 @@ public sealed class MongoDBRetrieverCoverageTests
         var scalar = new MongoDBSearchIndexDefinition("coverage_search", ["text"]);
         var mixedArray = new MongoDBSearchIndexDefinition("coverage_search", ["title"]);
 
-        SearchIndexComparisonResult scalarResult = SearchIndexEquivalence.Compare(
+        MongoDBIndexComparison scalarResult = SearchIndexEquivalence.Compare(
             new BsonDocument("mappings", new BsonDocument("fields", new BsonDocument("text", 5))), scalar);
-        SearchIndexComparisonResult arrayResult = SearchIndexEquivalence.Compare(
+        MongoDBIndexComparison arrayResult = SearchIndexEquivalence.Compare(
             new BsonDocument("mappings", new BsonDocument("fields", new BsonDocument(
                 "title", new BsonArray { new BsonDocument("type", "string"), 7 }))),
             mixedArray);
 
-        Assert.Contains(scalarResult.Comparison.Mismatches, m => m.Contains("unrecognized mapping shape for field 'text'"));
-        Assert.Contains(arrayResult.Comparison.Mismatches, m => m.Contains("non-object entry"));
+        Assert.Contains(scalarResult.Mismatches, m => m.Contains("unrecognized mapping shape for field 'text'"));
+        Assert.Contains(arrayResult.Mismatches, m => m.Contains("non-object entry"));
         // The valid entry of the mixed array still counts: only the malformed entry is reported.
-        Assert.DoesNotContain(arrayResult.Comparison.Mismatches, m => m.Contains("does not map"));
+        Assert.DoesNotContain(arrayResult.Mismatches, m => m.Contains("does not map"));
     }
 
     [Fact]
@@ -198,9 +191,9 @@ public sealed class MongoDBRetrieverCoverageTests
         BsonDocument existing = new("mappings", new BsonDocument("fields", new BsonDocument(
             "meta", new BsonDocument("type", "string"))));
 
-        SearchIndexComparisonResult result = SearchIndexEquivalence.Compare(existing, definition);
+        MongoDBIndexComparison result = SearchIndexEquivalence.Compare(existing, definition);
 
-        Assert.Contains(result.Comparison.Mismatches, m => m.Contains("does not map configured field 'meta.title'"));
+        Assert.Contains(result.Mismatches, m => m.Contains("does not map configured field 'meta.title'"));
     }
 
     [Fact]
@@ -214,7 +207,7 @@ public sealed class MongoDBRetrieverCoverageTests
                 new BsonDocument { { "type", "document" }, { "fields", new BsonDocument("title", new BsonDocument("type", "string")) } },
             })));
 
-        Assert.True(SearchIndexEquivalence.Compare(existing, definition).Comparison.IsCompatible);
+        Assert.True(SearchIndexEquivalence.Compare(existing, definition).IsCompatible);
     }
 
     // ---- Vector index comparer ----

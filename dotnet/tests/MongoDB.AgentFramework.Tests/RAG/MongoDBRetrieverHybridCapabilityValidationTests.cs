@@ -368,37 +368,10 @@ public sealed class MongoDBRetrieverHybridCapabilityValidationTests : RAGRealSer
         Assert.Equal(4, injector.CallCount(List));
     }
 
+    // A filter on a field a dynamic mapping does not index for filtering is refused by the server, so there is nothing to
+    // look at again before every search.
     [Fact]
-    public async Task ValidateClearsAPriorCachedSuccessWhenRefreshFindsAnUnverifiableDynamicMapping()
-    {
-        await CreateIndexesAsync(
-            vectorFilterFields: ["tenant_id"], searchFields: [("tenant_id", new BsonDocument("type", "token"))]);
-        var injector = FaultInjector.Over(Collection);
-        var clock = new FakeTimeProvider();
-        MongoDBRetriever provider = CreateHybridProvider(
-            injector.Collection, MongoDBSearchFilter.Equal("tenant_id", "acme"), clock);
-
-        // First call: the mapping is statically verified, so the result is cached.
-        await provider.ValidateHybridSearchCapabilityAsync();
-        Assert.Equal(1, injector.CallCount(BuildInfo));
-        await provider.ValidateHybridSearchCapabilityAsync();
-        Assert.Equal(1, injector.CallCount(BuildInfo));
-
-        // The Search index's mapping later becomes dynamic (unverifiable), for real: the search index is updated and
-        // the listing is polled until it reports the new definition and the index is READY again.
-        await Collection.SearchIndexes.UpdateAsync(SearchName, new BsonDocument("mappings", new BsonDocument("dynamic", true)));
-        await WaitForDynamicSearchIndexAsync();
-        await provider.ValidateHybridSearchCapabilityAsync(refresh: true);
-        Assert.Equal(2, injector.CallCount(BuildInfo));
-
-        // The stale cached success from before the mapping became dynamic must have been explicitly cleared: the
-        // very next plain (non-refresh) call must re-validate rather than short-circuiting on it.
-        await provider.ValidateHybridSearchCapabilityAsync();
-        Assert.Equal(3, injector.CallCount(BuildInfo));
-    }
-
-    [Fact]
-    public async Task ValidateDoesNotCacheSuccessWhenTheSearchMappingIsDynamicAndFilterFieldsAreUnverified()
+    public async Task ADynamicMappingWithAFilterIsCheckedOnceForEachInterval()
     {
         await CreateIndexesAsync(vectorFilterFields: ["tenant_id"], searchMappings: new BsonDocument("dynamic", true));
         var injector = FaultInjector.Over(Collection);
@@ -406,11 +379,9 @@ public sealed class MongoDBRetrieverHybridCapabilityValidationTests : RAGRealSer
             injector.Collection, MongoDBSearchFilter.Equal("tenant_id", "acme"), new FakeTimeProvider());
 
         await provider.ValidateHybridSearchCapabilityAsync();
-        Assert.Equal(1, injector.CallCount(BuildInfo));
-
         await provider.ValidateHybridSearchCapabilityAsync();
 
-        Assert.Equal(2, injector.CallCount(BuildInfo));
+        Assert.Equal(1, injector.CallCount(BuildInfo));
     }
 
     [Fact]
@@ -635,31 +606,6 @@ public sealed class MongoDBRetrieverHybridCapabilityValidationTests : RAGRealSer
         foreach (string name in created)
         {
             await RAGSearchHelpers.WaitForIndexAsync(Collection, name, queryable: true, IndexDeadline);
-        }
-    }
-
-    /// <summary>Polls the real listing until the search index reports a dynamic mapping and is queryable.</summary>
-    private async Task WaitForDynamicSearchIndexAsync()
-    {
-        DateTime stop = DateTime.UtcNow + IndexDeadline;
-        while (true)
-        {
-            BsonDocument index = await RAGSearchHelpers.WaitForIndexAsync(Collection, SearchName, queryable: true, IndexDeadline);
-            // Observed on Atlas Local 9.0.9 (mongot 1.80.0): an updated index is BUILDING with queryable: true for about 3 s,
-            // and the provider requires READY, so the wait is for READY too (8.3.2 went straight to READY).
-            if (index.TryGetValue("latestDefinition", out BsonValue definition) &&
-                definition["mappings"]["dynamic"] == BsonBoolean.True &&
-                index.GetValue("status", BsonNull.Value) == "READY")
-            {
-                return;
-            }
-
-            if (DateTime.UtcNow >= stop)
-            {
-                throw new TimeoutException("The search index did not report the updated dynamic mapping in time.");
-            }
-
-            await Task.Delay(250);
         }
     }
 

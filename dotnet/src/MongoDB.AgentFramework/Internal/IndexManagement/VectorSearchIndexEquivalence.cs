@@ -18,8 +18,10 @@ internal static class VectorSearchIndexEquivalence
     /// document) against <paramref name="expected"/>. <paramref name="expected"/>'s <see cref="MongoDBVectorSearchIndexDefinition.Similarity"/>
     /// being <see langword="null"/> skips the similarity comparison entirely, matching callers (Hybrid's vector
     /// branch) that intentionally do not require a specific similarity metric.
+    /// With <paramref name="filterFieldsOnly"/>, which is what a search asks, only the filter fields are looked at.
     /// </summary>
-    public static MongoDBIndexComparison Compare(BsonDocument definition, MongoDBVectorSearchIndexDefinition expected)
+    public static MongoDBIndexComparison Compare(
+        BsonDocument definition, MongoDBVectorSearchIndexDefinition expected, bool filterFieldsOnly = false)
     {
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentNullException.ThrowIfNull(expected);
@@ -32,13 +34,13 @@ internal static class VectorSearchIndexEquivalence
                      field.GetValue("path", "").AsString == expected.VectorFieldName);
 
         var mismatches = new List<string>();
-        if (vectorField is null)
+        if (!filterFieldsOnly && vectorField is null)
         {
             mismatches.Add(
                 $"Vector Search index '{expected.IndexName}' does not map configured field " +
                 $"'{expected.VectorFieldName}' as type 'vector'.");
         }
-        else
+        else if (!filterFieldsOnly && vectorField is not null)
         {
             int dimensions = vectorField.GetValue("numDimensions", 0).ToInt32();
             if (dimensions != expected.VectorDimensions)
@@ -102,7 +104,7 @@ internal static class VectorSearchIndexEquivalence
     /// by <see cref="MongoDBMemoryProvider"/> and <see cref="MongoDBRetriever"/> so this throw-shape is implemented exactly once.
     /// </summary>
     public static MongoDBIndexComparison Validate(
-        BsonDocument index, MongoDBVectorSearchIndexDefinition expected, bool requireReady)
+        BsonDocument index, MongoDBVectorSearchIndexDefinition expected, bool requireReady, bool filterFieldsOnly = false)
     {
         if (CheckIndexType(index) is { } actualType)
         {
@@ -121,7 +123,7 @@ internal static class VectorSearchIndexEquivalence
                 "or recreate); it will never become ready on its own.");
         }
 
-        MongoDBIndexComparison comparison = Compare(MongoDBSearchIndexes.GetDefinition(index), expected);
+        MongoDBIndexComparison comparison = Compare(MongoDBSearchIndexes.GetDefinition(index), expected, filterFieldsOnly);
         if (!comparison.IsCompatible)
         {
             throw new MongoDBIndexMismatchException(

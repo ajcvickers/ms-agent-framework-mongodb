@@ -577,6 +577,8 @@ Read in the code; `$rerank` has not run on a real server. The rerank score is re
 
 Full-text and vector search leave a wrong index to the server or to `ValidateIndexesAsync`. Hybrid refuses to search when an analyzer or similarity differs from the options, and repeats the check on every search when the mapping is dynamic and there is a filter. A filter on a field that is not indexed for filtering does not need this check to be safe: Atlas Local refuses `Equal`, `NotEqual` and `NotIn` on one (tried 2026-12-27).
 
+**Resolved 2026-12-27 (L-160):** before a search, only that both indexes exist, are queryable and index the filter fields; the rest is for `ValidateIndexesAsync`.
+
 ### R-113: Some filter values are refused, and others may never match
 
 **Severity:** minor

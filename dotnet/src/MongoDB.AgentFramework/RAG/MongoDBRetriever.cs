@@ -350,10 +350,8 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
     /// generic retrieval failure), but a successful result is cached for a bounded interval (see
     /// <see cref="HybridCapabilityValidationCacheDuration"/>) so a query does not pay for the extra round trips on
     /// every call; pass <paramref name="refresh"/><c>: true</c> to force a fresh check regardless of the cache.
-    /// A result is only cached when every mandatory-filter field could be statically verified -- a dynamic Search
-    /// mapping (see <see cref="SearchIndexComparisonResult.DynamicMappingFieldsUnverified"/>) cannot be checked per
-    /// field, so in that case (only when the filter actually references fields) this method re-validates on every
-    /// call rather than caching an unverifiable authorization surface.
+    /// The check before a search looks only at what a search needs: that both indexes exist, are queryable and index the
+    /// fields of the mandatory filter.
     /// </summary>
     /// <param name="requireReady">
     /// When <c>true</c> (the default), also requires both indexes to report <c>READY</c>/queryable status. A
@@ -403,9 +401,13 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
     {
         RequireHybridCapabilityMode();
 
+        // Before a search, only that the indexes answer and index the fields the mandatory filter uses: what else differs
+        // from the options is for ValidateIndexesAsync to say. A search's result counts for searches alone, and a full
+        // check that found both indexes ready counts for any.
+        bool searching = readiness == IndexReadiness.Queryable;
         if (!refresh &&
             _hybridCapabilityValidation is { } cached &&
-            cached.Readiness >= readiness &&
+            (cached.Readiness == readiness || cached.Readiness == IndexReadiness.Ready) &&
             TimeProvider.GetUtcNow() - cached.ValidatedAt < HybridCapabilityValidationCacheDuration)
         {
             return;
@@ -424,7 +426,7 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
             throw new MongoDBIndexMissingException(
                 $"Vector Search index '{_options.VectorIndexName}' does not exist; create it explicitly.");
         VectorSearchIndexEquivalence.Validate(
-            vectorIndex, VectorIndexDefinition, requireReady: readiness == IndexReadiness.Ready);
+            vectorIndex, VectorIndexDefinition, requireReady: readiness == IndexReadiness.Ready, filterFieldsOnly: searching);
         RequireQueryable(vectorIndex, "Vector Search", _options.VectorIndexName);
 
         BsonDocument searchIndex = await MongoDBSearchIndexes.FindAsync(
@@ -434,20 +436,11 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
             cancellationToken).ConfigureAwait(false) ??
             throw new MongoDBIndexMissingException(
                 $"Search index '{_options.SearchIndexName}' does not exist; create it explicitly.");
-        SearchIndexComparisonResult searchResult = SearchIndexEquivalence.Validate(
-            searchIndex, SearchIndexDefinition, requireReady: readiness == IndexReadiness.Ready);
+        SearchIndexEquivalence.Validate(
+            searchIndex, SearchIndexDefinition, requireReady: readiness == IndexReadiness.Ready, filterFieldsOnly: searching);
         RequireQueryable(searchIndex, "Search", _options.SearchIndexName);
 
-        // A dynamic Search mapping cannot be statically checked per referenced field (see
-        // SearchIndexEquivalence.Compare), so a result covering unverified mandatory-filter fields is never
-        // cached: every call re-validates rather than silently trusting an unverifiable authorization surface. If
-        // a prior call had cached success (for example before the Search index's mapping became dynamic), that
-        // stale cache entry must be explicitly cleared here rather than left in place, or a later plain
-        // (non-refresh) call could still short-circuit on it and skip re-validating an authorization surface
-        // that is no longer statically verifiable.
-        _hybridCapabilityValidation = searchResult.DynamicMappingFieldsUnverified
-            ? null
-            : new(TimeProvider.GetUtcNow(), readiness);
+        _hybridCapabilityValidation = new(TimeProvider.GetUtcNow(), readiness);
 
         void RequireQueryable(BsonDocument index, string kind, string name)
         {
