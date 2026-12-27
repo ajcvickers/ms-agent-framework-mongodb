@@ -846,7 +846,7 @@ Found by the step 9 trial through a real AG-UI host. The host saves the session 
 
 A workflow hosted as an agent keeps its checkpoints inside the session by default. With a nested handoff the session passes 16 MiB on the tenth turn, and the Session Store refuses it from then on (upstream #9371). Giving the workflow a `MongoDBCheckpointStore` with `InProcessExecution.OffThread.WithCheckpointing` keeps the session at about 20 KB; the README now says so. A host has one `CheckpointManager` for every caller, so `ForUser` cannot separate these checkpoints by user.
 
-**Partly resolved (L-138):** the README says to give a hosted workflow a `MongoDBCheckpointStore`. Keeping those checkpoints apart by user is still open.
+**Resolved (L-138, L-163):** the README says to give a hosted workflow a `MongoDBCheckpointStore`, and shows a `DelegatingAIAgent` that gives each session the current user's `ForUser` view.
 
 ### R-107: Checkpoints are not kept apart by application
 

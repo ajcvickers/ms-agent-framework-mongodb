@@ -548,6 +548,53 @@ and the
 
 
 
+### A hosted workflow with many users
+
+A host has one agent for every caller, but a hosted workflow binds its checkpoint manager to each session when it
+creates or restores it. Wrap the agent so that each of those uses the current user's view:
+
+```csharp
+sealed class PerUserWorkflowAgent(Workflow workflow, MongoDBCheckpointStore store, Func<string> currentUser)
+    : DelegatingAIAgent(Host(workflow, store))
+{
+    private static AIAgent Host(Workflow workflow, MongoDBCheckpointStore store) =>
+        workflow.AsAIAgent("support", "support",
+            executionEnvironment: InProcessExecution.OffThread.WithCheckpointing(CheckpointManager.CreateJson(store)));
+
+    private AIAgent ForCurrentUser() => Host(workflow, store.ForUser(currentUser()));
+
+    protected override ValueTask<AgentSession> CreateSessionCoreAsync(CancellationToken cancellationToken = default) =>
+        ForCurrentUser().CreateSessionAsync(cancellationToken);
+
+    protected override ValueTask<AgentSession> DeserializeSessionCoreAsync(
+        JsonElement state, JsonSerializerOptions? options = null, CancellationToken cancellationToken = default) =>
+        ForCurrentUser().DeserializeSessionAsync(state, options, cancellationToken);
+
+    // Without a session the hosted agent would make one with the store that belongs to no user.
+    protected override async Task<AgentResponse> RunCoreAsync(
+        IEnumerable<ChatMessage> messages, AgentSession? session = null, AgentRunOptions? options = null,
+        CancellationToken cancellationToken = default) =>
+        await base.RunCoreAsync(
+            messages, session ?? await CreateSessionAsync(cancellationToken), options, cancellationToken);
+
+    protected override async IAsyncEnumerable<AgentResponseUpdate> RunCoreStreamingAsync(
+        IEnumerable<ChatMessage> messages, AgentSession? session = null, AgentRunOptions? options = null,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        session ??= await CreateSessionAsync(cancellationToken);
+        await foreach (var update in base.RunCoreStreamingAsync(messages, session, options, cancellationToken))
+        {
+            yield return update;
+        }
+    }
+}
+```
+
+`currentUser` must come from the host's authentication, such as `IHttpContextAccessor`, never from the request body or
+the stored session. A session restored for another user fails to resume with a `KeyNotFoundException`. A hosted workflow
+reports other failures, such as a checkpoint collection without its indexes, as an error in the response and does not
+throw.
+
 ## RAG contracts, typed filters, Vector Search (ANN/ENN), FullText, and HybridRrf
 
 `MongoDBSearchMode` (`VectorAnn`, `VectorEnn`, `FullText`, `HybridRrf`), the bounded typed `MongoDBSearchFilter` AST,

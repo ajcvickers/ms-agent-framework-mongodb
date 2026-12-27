@@ -1931,3 +1931,9 @@ The user took every recommendation.
 ### L-161 · 2026-12-27 · change · History's sequence counters expire with the messages (R-108)
 
 ### L-162 · 2026-12-27 · change · A call answered in two windows is stored once (R-117)
+
+### L-163 · 2026-12-27 · change · Per-user checkpoints in a hosted workflow are a README recipe (R-103)
+
+- A hosted workflow binds its checkpoint manager to a session when it creates or restores it, so a `DelegatingAIAgent` can give each the current user's `ForUser` view. No new public API.
+- A test runs the wrapper the README shows: two users, a resume from a new wrapper, another user restoring the session (`KeyNotFoundException`), and runs without a session.
+- Already true without it: each hosted session has its own random checkpoint session id. The view adds separation in the stored data, which deleting one user's data will need.
