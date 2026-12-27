@@ -1,3 +1,4 @@
+using Microsoft.Agents.AI;
 using MongoDB.AgentFramework.Internal;
 
 namespace MongoDB.AgentFramework;
@@ -16,6 +17,9 @@ public sealed class MongoDBRetrieverOptions
 
     /// <summary>The maximum number of metadata field paths.</summary>
     internal const int MaxMetadataFieldNames = 50;
+
+    /// <summary>The maximum number of filter field paths.</summary>
+    internal const int MaxFilterFieldNames = 50;
 
     /// <summary>
     /// The maximum number of documents MongoDB's native <c>$rerank</c> stage accepts per query
@@ -162,11 +166,52 @@ public sealed class MongoDBRetrieverOptions
     public bool IncludeScoreDetails { get; set; }
 
     /// <summary>
-    /// Gets or sets the caller-configured mandatory filter translated into every active retrieval branch. This is
-    /// the sole supported mechanism for tenant and authorization constraints; it must never be derived from raw
-    /// BSON or model output.
+    /// Gets or sets a filter that every search has, in every retrieval branch. It is for what is always true of this
+    /// retriever; for what depends on the request, see <see cref="TenantFieldName"/> and <see cref="FilterFactory"/>. It
+    /// must never be derived from raw BSON or model output.
     /// </summary>
     public MongoDBSearchFilter? MandatoryFilter { get; set; }
+
+    /// <summary>
+    /// Gets or sets a filter that depends on the session, asked for on every search. It is given the session of the run
+    /// that searches, or the one passed to <see cref="MongoDBRetriever.SearchAsync(string, AgentSession?, MongoDBSearchFilter?, CancellationToken)"/>,
+    /// or <see langword="null"/> outside a run; return <see langword="null"/> for no filter. What it returns is added to
+    /// <see cref="MandatoryFilter"/> and the tenant, never instead of them. The fields it uses must be in
+    /// <see cref="FilterFieldNames"/>. A session's state is stored data: decide who may see what from a source you trust,
+    /// and never let the model choose.
+    /// </summary>
+    public Func<AgentSession?, MongoDBSearchFilter?>? FilterFactory { get; set; }
+
+    /// <summary>
+    /// Gets or sets the field paths that a filter of <see cref="FilterFactory"/> or of a single search can use. Index setup
+    /// indexes them for filtering, for values of any kind, and validation requires them. The fields of
+    /// <see cref="MandatoryFilter"/> and <see cref="TenantFieldName"/> need not be named again. A search whose filter uses
+    /// any other field fails with a <see cref="MongoDBConfigurationException"/>.
+    /// </summary>
+    public IReadOnlyList<string>? FilterFieldNames { get; set; }
+
+    /// <summary>
+    /// Gets or sets the field that holds the tenant of a chunk. When set, every search is limited to the tenant of the
+    /// identity of its session (see <see cref="MongoDBAgentSessionExtensions.SetMongoDBIdentity"/>), and a search without
+    /// one fails. A search before a model call that fails leaves the model without passages; the failure is in the log that
+    /// <see cref="MongoDBRetriever.CreateTextSearchProvider"/> was given.
+    /// </summary>
+    public string? TenantFieldName { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether <see cref="TenantFieldName"/> accepts the tenant of a session that was restored, which came with
+    /// the stored state rather than from your application. Set it only where nothing but your application can write that
+    /// state. <see cref="MongoDBAgentSessionStore"/> sets the identity on every load, so its sessions need no trust.
+    /// </summary>
+    public bool TrustStoredIdentity { get; set; }
+
+    /// <summary>
+    /// Gets or sets the lowest <see cref="MongoDBSearchResult.Score"/> a result can have; lower ones are left out. There is no
+    /// default, because what a score means depends on the search mode, the embedding model and the data: measure yours.
+    /// With reranking it is the rerank score. It cannot be used with <see cref="MongoDBSearchMode.HybridRrf"/> without
+    /// reranking, whose scores only say how results rank.
+    /// </summary>
+    public double? MinScore { get; set; }
 
     /// <summary>
     /// Gets or sets the deadline of a whole search, five seconds by default: it runs inside an agent's turn. Set it to
@@ -218,6 +263,8 @@ public sealed class MongoDBRetrieverOptions
         }
 
         ValidateRerankConfiguration();
+        ValidateFilterFieldNames();
+        ValidateMinScore();
 
         // Only validate the vector/search configuration a mode actually reads, per the search-mode option contract
         // in docs/spec/features/rag.md: vector-only modes must not require search index/field configuration, and
@@ -304,6 +351,11 @@ public sealed class MongoDBRetrieverOptions
             RerankCandidateCount = RerankCandidateCount,
             IncludeScoreDetails = IncludeScoreDetails,
             MandatoryFilter = MandatoryFilter,
+            FilterFactory = FilterFactory,
+            FilterFieldNames = FilterFieldNames is null ? null : [.. FilterFieldNames],
+            TenantFieldName = TenantFieldName,
+            TrustStoredIdentity = TrustStoredIdentity,
+            MinScore = MinScore,
             RetrievalTimeout = RetrievalTimeout,
             DiagnoseEmptySearch = DiagnoseEmptySearch,
         };
@@ -522,6 +574,50 @@ public sealed class MongoDBRetrieverOptions
         foreach (string field in SearchTextFieldNames)
         {
             Internal.FieldPath.Validate(field, nameof(SearchTextFieldNames));
+        }
+    }
+
+    private void ValidateFilterFieldNames()
+    {
+        if (TenantFieldName is not null)
+        {
+            Internal.FieldPath.Validate(TenantFieldName, nameof(TenantFieldName));
+        }
+
+        if (FilterFieldNames is null)
+        {
+            return;
+        }
+
+        if (FilterFieldNames.Count > MaxFilterFieldNames)
+        {
+            throw new MongoDBConfigurationException(
+                $"{nameof(FilterFieldNames)} must not exceed {MaxFilterFieldNames} entries.");
+        }
+
+        foreach (string field in FilterFieldNames)
+        {
+            Internal.FieldPath.Validate(field, nameof(FilterFieldNames));
+        }
+    }
+
+    private void ValidateMinScore()
+    {
+        if (MinScore is not { } minimum)
+        {
+            return;
+        }
+
+        if (!double.IsFinite(minimum))
+        {
+            throw new MongoDBConfigurationException($"{nameof(MinScore)} must be finite.");
+        }
+
+        if (SearchMode == MongoDBSearchMode.HybridRrf && !EnableReranking)
+        {
+            throw new MongoDBConfigurationException(
+                $"{nameof(MinScore)} cannot be used with {MongoDBSearchMode.HybridRrf} without reranking: a fused score " +
+                "only says how results rank.");
         }
     }
 

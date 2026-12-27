@@ -16,11 +16,11 @@ namespace MongoDB.AgentFramework;
 /// Executes direct MongoDB RAG retrieval (<see cref="MongoDBSearchMode.VectorAnn"/>,
 /// <see cref="MongoDBSearchMode.VectorEnn"/>, <see cref="MongoDBSearchMode.FullText"/>, and
 /// <see cref="MongoDBSearchMode.HybridRrf"/>) through the public
-/// <see cref="SearchAsync(string, CancellationToken)"/> seam. Authorization and multitenancy are expressed entirely
-/// through the immutable <see cref="MongoDBRetrieverOptions.MandatoryFilter"/>, translated into every active
-/// retrieval branch, independently for each of <see cref="MongoDBSearchMode.HybridRrf"/>'s two input branches;
-/// there is no separate scope/state concept as in <see cref="MongoDBMemoryProvider"/> because RAG retrieval is
-/// read-only and stateless per call.
+/// <see cref="SearchAsync(string, CancellationToken)"/> seam. A collection is shared by everyone who searches it unless
+/// it is filtered: by <see cref="MongoDBRetrieverOptions.TenantFieldName"/>,
+/// <see cref="MongoDBRetrieverOptions.MandatoryFilter"/>, <see cref="MongoDBRetrieverOptions.FilterFactory"/> or the
+/// filter of one search. Filters are translated into every active retrieval branch, independently for each of
+/// <see cref="MongoDBSearchMode.HybridRrf"/>'s two input branches.
 /// </summary>
 public sealed class MongoDBRetriever : IMongoDBIndexSetup
 {
@@ -74,6 +74,7 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
     private readonly IEmbeddingGenerator<string, Embedding<float>>? _embeddingGenerator;
     private readonly MongoDBRetrieverOptions _options;
     private readonly int _vectorDimensions;
+    private readonly string[] _filterFieldPaths;
     private readonly ILogger<MongoDBRetriever> _logger;
     private (DateTimeOffset ValidatedAt, bool RequireReady)? _searchIndexValidation;
     private HybridValidation? _hybridCapabilityValidation;
@@ -141,6 +142,14 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
         }
 
         _logger = logger ?? NullLogger<MongoDBRetriever>.Instance;
+        _filterFieldPaths =
+        [
+            .. RAGFilterFieldReferences.Enumerate(_options.MandatoryFilter)
+                .Select(static reference => reference.FieldPath)
+                .Concat(_options.TenantFieldName is { } tenant ? [tenant] : [])
+                .Concat(_options.FilterFieldNames ?? [])
+                .Distinct(StringComparer.Ordinal),
+        ];
     }
 
     /// <summary>
@@ -157,8 +166,7 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
             _options.VectorFieldName,
             _vectorDimensions,
             _options.Similarity?.ToIndexValue(),
-            filterFieldPaths: [.. RAGFilterFieldReferences.Enumerate(_options.MandatoryFilter)
-                .Select(static reference => reference.FieldPath)]);
+            filterFieldPaths: _filterFieldPaths);
 
     /// <summary>
     /// The Search index definition <see cref="ValidateSearchIndexAsync"/> and Hybrid's text branch/
@@ -168,12 +176,16 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
         new(_options.SearchIndexName, _options.SearchTextFieldNames!, _options.MandatoryFilter)
         {
             Analyzer = _options.SearchAnalyzer,
+            TenantFieldName = _options.TenantFieldName,
+            FilterFieldNames = _options.FilterFieldNames ?? [],
         };
 
     /// <summary>
     /// Creates what is missing of the search indexes the configured <see cref="MongoDBRetrieverOptions.SearchMode"/>
     /// queries, and the collection if that is missing too: the Vector Search index, the Search index or both, with the
-    /// fields of <see cref="MongoDBRetrieverOptions.MandatoryFilter"/> indexed for filtering. By default it waits
+    /// fields of <see cref="MongoDBRetrieverOptions.MandatoryFilter"/>,
+    /// <see cref="MongoDBRetrieverOptions.TenantFieldName"/> and <see cref="MongoDBRetrieverOptions.FilterFieldNames"/>
+    /// indexed for filtering. By default it waits
     /// until they answer queries. An index that exists is never changed.
     /// </summary>
     /// <inheritdoc cref="IMongoDBIndexSetup.EnsureIndexesAsync" />
@@ -282,7 +294,7 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
     /// <summary>
     /// Validates the <see cref="MongoDBSearchMode.FullText"/> Search index (rag.md's capability matrix, 291-314)
     /// without ever mutating MongoDB: existence, index type, configured field mappings where the definition is
-    /// available, and (when <paramref name="requireReady"/>) readiness/queryability. <see cref="SearchAsync"/>
+    /// available, and (when <paramref name="requireReady"/>) readiness/queryability. <see cref="SearchAsync(string, CancellationToken)"/>
     /// never calls this method, so a query never pays for the extra round trip this performs; a caller that wants
     /// a startup or health-check gate should invoke it explicitly instead. A successful result is cached for a
     /// bounded interval (see <see cref="SearchIndexValidationCacheDuration"/>) so repeated caller-side checks
@@ -548,10 +560,10 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
     }
 
     /// <summary>
-    /// Searches with the configured retrieval strategy. The configured
-    /// <see cref="MongoDBRetrieverOptions.MandatoryFilter"/> is always translated and placed inside the active
-    /// retrieval stage(s) -- independently for each input branch of <see cref="MongoDBSearchMode.HybridRrf"/> --
-    /// this is the sole supported authorization mechanism.
+    /// Searches with the configured retrieval strategy, within <see cref="MongoDBRetrieverOptions.MandatoryFilter"/>,
+    /// the tenant of the current run's session when <see cref="MongoDBRetrieverOptions.TenantFieldName"/> is set, and
+    /// what <see cref="MongoDBRetrieverOptions.FilterFactory"/> returns. Results below
+    /// <see cref="MongoDBRetrieverOptions.MinScore"/> are left out.
     /// </summary>
     /// <param name="query">
     /// The natural-language query. Embedded through the caller-provided generator for
@@ -562,6 +574,11 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
     /// </param>
     /// <param name="cancellationToken">A token used to cancel the search.</param>
     /// <exception cref="ArgumentException"><paramref name="query"/> is empty.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// <see cref="MongoDBRetrieverOptions.TenantFieldName"/> is set and there is no tenant to search for: no session, a
+    /// session without an identity or tenant, or one that was restored and
+    /// <see cref="MongoDBRetrieverOptions.TrustStoredIdentity"/> is not set.
+    /// </exception>
     /// <exception cref="MongoDBCapabilityException">
     /// The configured <see cref="MongoDBRetrieverOptions.SearchMode"/> is not implemented; for
     /// <see cref="MongoDBSearchMode.HybridRrf"/>, also the capability-matrix failures described on
@@ -579,6 +596,7 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
     /// Embedding generation failed or returned invalid vectors, a retrieved document could not be mapped to a result, or
     /// the retrieval pipeline failed.
     /// </exception>
+#pragma warning disable RS0026 // The two overloads differ in their required parameters, so a call always means one of them.
     public Task<IReadOnlyList<MongoDBSearchResult>> SearchAsync(
         string query,
         CancellationToken cancellationToken = default) =>
@@ -586,7 +604,36 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
             _collection,
             _options.SearchMode,
             query,
-            SearchTrackedAsync(query, cancellationToken));
+            SearchTrackedAsync(query, session: null, filter: null, cancellationToken));
+
+    /// <summary>
+    /// Searches as <see cref="SearchAsync(string, CancellationToken)"/> does, for a session of your choosing and with a
+    /// filter for this search alone.
+    /// </summary>
+    /// <param name="query">What to search for.</param>
+    /// <param name="session">
+    /// Whose tenant <see cref="MongoDBRetrieverOptions.TenantFieldName"/> limits the search to, and what
+    /// <see cref="MongoDBRetrieverOptions.FilterFactory"/> is given. <see langword="null"/> means the session of the current
+    /// run, when there is one.
+    /// </param>
+    /// <param name="filter">
+    /// Narrows this search further: it is added to the mandatory filter, the tenant and the factory's filter, never instead
+    /// of them. Its fields must be in <see cref="MongoDBRetrieverOptions.FilterFieldNames"/>. <see langword="null"/> adds
+    /// nothing.
+    /// </param>
+    /// <param name="cancellationToken">A token used to cancel the search.</param>
+    /// <inheritdoc cref="SearchAsync(string, CancellationToken)" path="/exception" />
+    public Task<IReadOnlyList<MongoDBSearchResult>> SearchAsync(
+        string query,
+        AgentSession? session,
+        MongoDBSearchFilter? filter,
+        CancellationToken cancellationToken = default) =>
+        MongoDBRunReport.ReportRetrievalAsync(
+            _collection,
+            _options.SearchMode,
+            query,
+            SearchTrackedAsync(query, session, filter, cancellationToken));
+#pragma warning restore RS0026
 
     /// <summary>
     /// Creates the Agent Framework's <see cref="TextSearchProvider"/> over this provider, for
@@ -667,6 +714,8 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
     /// </summary>
     private Task<IReadOnlyList<MongoDBSearchResult>> SearchTrackedAsync(
         string query,
+        AgentSession? session,
+        MongoDBSearchFilter? filter,
         CancellationToken cancellationToken)
     {
         string mode = _options.SearchMode switch
@@ -691,7 +740,7 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
             MongoDBTelemetryOperation.Retrieve,
             mode,
             () => WithDeadlineAsync(
-                token => SearchOrReportOutageAsync(query, token),
+                token => SearchOrReportOutageAsync(query, session, filter, token),
                 _options.RetrievalTimeout,
                 "MongoDB RAG retrieval deadline exceeded.",
                 cancellationToken),
@@ -718,11 +767,13 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
     /// </summary>
     private async Task<IReadOnlyList<MongoDBSearchResult>> SearchOrReportOutageAsync(
         string query,
+        AgentSession? session,
+        MongoDBSearchFilter? filter,
         CancellationToken cancellationToken)
     {
         try
         {
-            return await SearchCoreAsync(query, cancellationToken).ConfigureAwait(false);
+            return await SearchCoreAsync(query, session, filter, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is TimeoutException or MongoDBUnavailableException)
         {
@@ -734,10 +785,14 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
 
     private async Task<IReadOnlyList<MongoDBSearchResult>> SearchCoreAsync(
         string query,
+        AgentSession? session,
+        MongoDBSearchFilter? requested,
         CancellationToken cancellationToken)
     {
         string validQuery = OptionChecks.RequireArgument(query, nameof(query));
         RequireSupportedMode();
+        // Before anything is sent: a search that has no tenant to limit itself to must not happen.
+        IReadOnlyList<MongoDBSearchFilter> filters = FiltersFor(session, requested);
 
         // Unlike the analogous FullText ValidateSearchIndexAsync seam (which a caller must invoke explicitly),
         // Hybrid's $rankFusion capability/field validation runs before every aggregation: an unsupported
@@ -761,10 +816,10 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
 
         BsonDocument[] stages = _options.SearchMode switch
         {
-            MongoDBSearchMode.FullText => BuildFullTextSearchStages(validQuery),
+            MongoDBSearchMode.FullText => BuildFullTextSearchStages(validQuery, filters),
             MongoDBSearchMode.HybridRrf =>
-                await BuildHybridSearchStagesAsync(validQuery, cancellationToken).ConfigureAwait(false),
-            _ => await BuildVectorSearchStagesAsync(validQuery, cancellationToken).ConfigureAwait(false),
+                await BuildHybridSearchStagesAsync(validQuery, filters, cancellationToken).ConfigureAwait(false),
+            _ => await BuildVectorSearchStagesAsync(validQuery, filters, cancellationToken).ConfigureAwait(false),
         };
 
         // The vector is by far the largest part of a chunk and of no use to the reader, so it stays on the server.
@@ -857,7 +912,72 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
             }
         }
 
+        // After the diagnosis: an index that found something is not the problem when the minimum leaves nothing of it.
+        if (_options.MinScore is { } minimum)
+        {
+            results.RemoveAll(result => result.Score < minimum);
+        }
+
         return results;
+    }
+
+    // Everything a search is filtered by. All of them have to hold, so none can widen what another leaves.
+    private List<MongoDBSearchFilter> FiltersFor(AgentSession? session, MongoDBSearchFilter? requested)
+    {
+        session ??= AIAgent.CurrentRunContext?.Session;
+        var filters = new List<MongoDBSearchFilter>(4);
+        if (_options.MandatoryFilter is { } mandatory)
+        {
+            filters.Add(mandatory);
+        }
+
+        if (_options.TenantFieldName is { } tenantField)
+        {
+            filters.Add(MongoDBSearchFilter.Equal(tenantField, TenantOf(session)));
+        }
+
+        if (_options.FilterFactory?.Invoke(session) is { } made)
+        {
+            filters.Add(Declared(made));
+        }
+
+        if (requested is not null)
+        {
+            filters.Add(Declared(requested));
+        }
+
+        return filters;
+    }
+
+    // Full-text search would answer a filter over a field it has not indexed with nothing, which looks like an answer.
+    private MongoDBSearchFilter Declared(MongoDBSearchFilter filter)
+    {
+        foreach (FilterFieldReference reference in RAGFilterFieldReferences.Enumerate(filter))
+        {
+            if (!_filterFieldPaths.Contains(reference.FieldPath, StringComparer.Ordinal))
+            {
+                throw new MongoDBConfigurationException(
+                    $"A filter uses the field '{reference.FieldPath}', which this retriever does not index for filtering: " +
+                    $"add it to {nameof(MongoDBRetrieverOptions.FilterFieldNames)}.");
+            }
+        }
+
+        return filter;
+    }
+
+    private string TenantOf(AgentSession? session)
+    {
+        if (session is null)
+        {
+            throw new InvalidOperationException(
+                $"MongoDB RAG limits every search to a tenant ({nameof(MongoDBRetrieverOptions.TenantFieldName)}), and " +
+                "there is no session to take it from: search inside an agent run, or pass a session to SearchAsync.");
+        }
+
+        return session.RequireMongoDBIdentity("RAG", _options.TrustStoredIdentity).TenantId ??
+            throw new InvalidOperationException(
+                $"MongoDB RAG limits every search to a tenant ({nameof(MongoDBRetrieverOptions.TenantFieldName)}), and " +
+                "the session's identity has none: give SetMongoDBIdentity an identity with a tenantId.");
     }
 
     /// <summary>
@@ -1003,7 +1123,10 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
     private static bool IsUnsupportedRerankError(MongoCommandException exception) =>
         exception.Code is 40324 or 115 || IsUnsupportedRerankMessage(exception);
 
-    private async Task<BsonDocument[]> BuildVectorSearchStagesAsync(string query, CancellationToken cancellationToken)
+    private async Task<BsonDocument[]> BuildVectorSearchStagesAsync(
+        string query,
+        IReadOnlyList<MongoDBSearchFilter> filters,
+        CancellationToken cancellationToken)
     {
         float[] vector = (await EmbedAsync([query], cancellationToken).ConfigureAwait(false))[0];
         bool exact = _options.SearchMode == MongoDBSearchMode.VectorEnn;
@@ -1011,7 +1134,7 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
         int? numCandidates = exact
             ? null
             : _options.NumCandidates ?? AnnCandidates.Default(rerankSpec?.CandidateCount ?? _options.MaxResults);
-        BsonDocument? filter = RAGFilterTranslator.TranslateVectorFilter(_options.MandatoryFilter);
+        BsonDocument? filter = RAGFilterTranslator.TranslateVectorFilters(filters);
         if (rerankSpec is { } rerank)
         {
             // The rerank candidate count, not MaxResults, becomes $vectorSearch.limit so the reranker re-sorts a real
@@ -1038,9 +1161,10 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
             filter);
     }
 
-    private BsonDocument[] BuildFullTextSearchStages(string query)
+    private BsonDocument[] BuildFullTextSearchStages(string query, IReadOnlyList<MongoDBSearchFilter> filters)
     {
-        BsonArray? filter = RAGFilterTranslator.TranslateSearchFilter(_options.MandatoryFilter);
+        BsonArray? filter = RAGFilterTranslator.TranslateSearchFilters(filters);
+        BsonDocument? guard = RAGFilterTranslator.TranslateExclusionGuard(filters);
         if (CreateRerankSpec(query) is { } rerank)
         {
             return RAGPipelineBuilder.BuildFullTextSearchPipeline(
@@ -1049,7 +1173,8 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
                 query,
                 _options.MaxResults,
                 filter,
-                rerank);
+                rerank,
+                guard);
         }
 
         return RAGPipelineBuilder.BuildFullTextSearchPipeline(
@@ -1057,22 +1182,27 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
             _options.SearchTextFieldNames!,
             query,
             _options.MaxResults,
-            filter);
+            filter,
+            guard);
     }
 
     /// <summary>
     /// Builds the <see cref="MongoDBSearchMode.HybridRrf"/> pipeline: the vector input always runs ANN (never ENN)
-    /// per rag.md's hybrid pipeline rules, and each input's mandatory filter is translated and placed
+    /// per rag.md's hybrid pipeline rules, and each input's filters are translated and placed
     /// independently, matching the ordinary ANN/FullText translation used by their own single-mode pipelines.
     /// </summary>
-    private async Task<BsonDocument[]> BuildHybridSearchStagesAsync(string query, CancellationToken cancellationToken)
+    private async Task<BsonDocument[]> BuildHybridSearchStagesAsync(
+        string query,
+        IReadOnlyList<MongoDBSearchFilter> filters,
+        CancellationToken cancellationToken)
     {
         float[] vector = (await EmbedAsync([query], cancellationToken).ConfigureAwait(false))[0];
         int vectorCandidateLimit = _options.EffectiveVectorCandidateLimit();
         int vectorNumCandidates = _options.NumCandidates ?? AnnCandidates.Default(vectorCandidateLimit);
         int textCandidateLimit = _options.EffectiveTextCandidateLimit();
-        BsonDocument? vectorFilter = RAGFilterTranslator.TranslateVectorFilter(_options.MandatoryFilter);
-        BsonArray? searchFilter = RAGFilterTranslator.TranslateSearchFilter(_options.MandatoryFilter);
+        BsonDocument? vectorFilter = RAGFilterTranslator.TranslateVectorFilters(filters);
+        BsonArray? searchFilter = RAGFilterTranslator.TranslateSearchFilters(filters);
+        BsonDocument? guard = RAGFilterTranslator.TranslateExclusionGuard(filters);
         if (CreateRerankSpec(query) is { } rerank)
         {
             return RAGPipelineBuilder.BuildHybridRankFusionPipeline(
@@ -1091,7 +1221,8 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
                 _options.TextWeight,
                 _options.IncludeScoreDetails,
                 _options.MaxResults,
-                rerank);
+                rerank,
+                guard);
         }
 
         return RAGPipelineBuilder.BuildHybridRankFusionPipeline(
@@ -1109,7 +1240,8 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
             _options.VectorWeight,
             _options.TextWeight,
             _options.IncludeScoreDetails,
-            _options.MaxResults);
+            _options.MaxResults,
+            guard);
     }
 
     /// <summary>

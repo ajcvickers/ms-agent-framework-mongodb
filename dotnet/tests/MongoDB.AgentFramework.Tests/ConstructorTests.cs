@@ -200,6 +200,8 @@ public sealed class ConstructorTests
             TextCandidateLimit = 61, EnableReranking = true, RerankModel = "rerank-3", RerankCandidateCount = 50,
             IncludeScoreDetails = true, MandatoryFilter = MongoDBSearchFilter.Equal("tenant", "t"), RetrievalTimeout = second,
             DiagnoseEmptySearch = false, Similarity = MongoDBVectorSimilarity.Euclidean, SearchAnalyzer = "lucene.english",
+            FilterFactory = static _ => null, FilterFieldNames = ["category"], TenantFieldName = "tenant_id",
+            TrustStoredIdentity = true, MinScore = 0.5,
         });
 
         static void AllCopied<T>(Func<T, T> copy, params T[] examples)

@@ -1959,3 +1959,15 @@ The user took every recommendation.
 - Each search has its query and results; the automatic Memory recall lists what reached the model. A failed search is not listed.
 - Tool calls come from the response and written documents from command monitoring, so neither is in the report.
 - The support app still reads `_memory_score` from the sent messages; it changes with the sample apps.
+
+### L-168 · 2026-12-27 · change · RAG filters each search by its request (R-036, ADR 0033)
+
+- `TenantFieldName` (with `TrustStoredIdentity`, as ADR 0029 asks), `FilterFactory`, `FilterFieldNames`, a `SearchAsync`
+  overload with a session and a filter, and `MinScore` (refused for HybridRrf without reranking).
+- A per-request filter over a field that is not declared is refused before anything is sent.
+- Index setup maps a declared field as every filterable type, because its values' type is not known then.
+
+### L-169 · 2026-12-27 · change · An excluding filter holds in full-text search whatever the index maps (R-118)
+
+- A `$match` after `$search` when a filter has a `NotEqual` or `NotIn`, in FullText and in Hybrid's text input.
+- Predates this work: `MandatoryFilter` had the same hole.

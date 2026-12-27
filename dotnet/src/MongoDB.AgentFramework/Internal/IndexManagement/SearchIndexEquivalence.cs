@@ -12,6 +12,9 @@ namespace MongoDB.AgentFramework.Internal.IndexManagement;
 /// </summary>
 internal static class SearchIndexEquivalence
 {
+    // Every mapping a filter can use. A value is indexed by the mapping of its own type and ignored by the others.
+    private static readonly string[] FilterTypes = ["token", "number", "date", "boolean", "objectId", "uuid"];
+
     /// <summary>
     /// Compares <paramref name="definition"/> (an inspected index's <c>latestDefinition</c>/<c>definition</c>
     /// document) against <paramref name="expected"/>. With <paramref name="filterFieldsOnly"/>, which is what a search
@@ -62,7 +65,18 @@ internal static class SearchIndexEquivalence
                 }
             }
 
-            foreach (FilterFieldReference reference in RAGFilterFieldReferences.Enumerate(expected.MandatoryFilter))
+            foreach (string filterField in expected.FilterFieldNames)
+            {
+                IReadOnlyList<BsonDocument> definitions = ResolveFieldMappingDefinitions(
+                    fields, filterField, expected.IndexName, mismatches);
+                if (!definitions.Any(static d => FilterTypes.Contains(d.GetValue("type", "").AsString)))
+                {
+                    mismatches.Add(
+                        $"Search index '{expected.IndexName}' does not map filter field '{filterField}' for filtering.");
+                }
+            }
+
+            foreach (FilterFieldReference reference in expected.FilterReferences)
             {
                 IReadOnlyList<BsonDocument> definitions = ResolveFieldMappingDefinitions(
                     fields, reference.FieldPath, expected.IndexName, mismatches);
@@ -149,8 +163,7 @@ internal static class SearchIndexEquivalence
 
     /// <summary>
     /// Builds a non-dynamic Search index definition document (the <c>mappings</c> object only) satisfying every
-    /// <see cref="MongoDBSearchIndexDefinition.TextFieldNames"/> and <see cref="MongoDBSearchIndexDefinition.MandatoryFilter"/>-referenced
-    /// field. A dotted field path (for example <c>"metadata.tenant_id"</c>) is expressed through nested
+    /// <see cref="MongoDBSearchIndexDefinition.TextFieldNames"/> and every field that is filtered on. A dotted field path (for example <c>"metadata.tenant_id"</c>) is expressed through nested
     /// <c>type: "document"</c>/<c>fields</c> mapping objects rather than a literal dotted key -- Atlas Search has
     /// no dotted-key mapping shape, only nested <c>document</c> fields, matching exactly what
     /// <see cref="ResolveFieldMappingDefinitions"/> resolves back on the read side. When the same terminal field
@@ -170,10 +183,18 @@ internal static class SearchIndexEquivalence
             AddRequiredType(requiredTypesByPath, textField, "string");
         }
 
-        foreach (FilterFieldReference reference in RAGFilterFieldReferences.Enumerate(definition.MandatoryFilter))
+        foreach (FilterFieldReference reference in definition.FilterReferences)
         {
             AddRequiredType(
                 requiredTypesByPath, reference.FieldPath, FilterValueSearchType(reference.Category, reference.ValueCategory));
+        }
+
+        foreach (string filterField in definition.FilterFieldNames)
+        {
+            foreach (string type in FilterTypes)
+            {
+                AddRequiredType(requiredTypesByPath, filterField, type);
+            }
         }
 
         var fields = new BsonDocument();

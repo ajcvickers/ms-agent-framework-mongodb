@@ -1,3 +1,4 @@
+using Microsoft.Agents.AI;
 using MongoDB.AgentFramework.Internal;
 using MongoDB.AgentFramework.Tests.RAG;
 using MongoDB.Bson;
@@ -156,7 +157,7 @@ public sealed class RAGSecurityTests
     // -----------------------------------------------------------------------------------------------------
 
     [Fact]
-    public void SearchAsync_public_overloads_accept_only_a_plain_query_string_and_cancellation_token()
+    public void SearchAsync_public_overloads_accept_nothing_that_could_carry_raw_MongoDB_syntax()
     {
         MethodInfo[] searchOverloads = typeof(MongoDBRetriever)
             .GetMethods(BindingFlags.Public | BindingFlags.Instance)
@@ -168,13 +169,14 @@ public sealed class RAGSecurityTests
         {
             ParameterInfo[] parameters = overload.GetParameters();
 
-            // Every parameter must be either the free-text query (string) or a CancellationToken -- never a
-            // BsonDocument/BsonArray/pipeline/filter type a caller (or a model driving a tool call) could use
-            // to inject arbitrary MongoDB operators, field names, or stages.
+            // Every parameter must be the free-text query, the session, the typed filter (whose factories take only
+            // field paths and values) or a CancellationToken -- never a BsonDocument, BsonArray or pipeline type a
+            // caller could use to inject arbitrary MongoDB operators, field names, or stages.
             Assert.All(
                 parameters,
                 p => Assert.True(
-                    p.ParameterType == typeof(string) || p.ParameterType == typeof(CancellationToken),
+                    p.ParameterType == typeof(string) || p.ParameterType == typeof(CancellationToken) ||
+                        p.ParameterType == typeof(AgentSession) || p.ParameterType == typeof(MongoDBSearchFilter),
                     $"Unexpected SearchAsync parameter '{p.Name}' of type {p.ParameterType}."));
         }
     }

@@ -70,6 +70,89 @@ public sealed class MongoDBRetrieverOfflineTests
         await Assert.ThrowsAsync<MongoDBEmbeddingException>(() => provider.SearchAsync("query"));
     }
 
+    // Full-text search answers such a filter with nothing, or, for an exclusion, with everything: so it is refused here,
+    // before anything is sent.
+    [Theory]
+    [InlineData(MongoDBSearchMode.VectorAnn)]
+    [InlineData(MongoDBSearchMode.VectorEnn)]
+    [InlineData(MongoDBSearchMode.FullText)]
+    [InlineData(MongoDBSearchMode.HybridRrf)]
+    public async Task APerRequestFilterOverAFieldThatWasNotDeclaredIsRefused(MongoDBSearchMode mode)
+    {
+        var fromFactory = MongoDBSearchFilter.Equal("colour", "red");
+        MongoDBSearchFilter? made = null;
+        var rag = new MongoDBRetriever(
+            LazyCollection.Create(),
+            new RecordingEmbeddingGenerator(),
+            new MongoDBRetrieverOptions
+            {
+                SearchMode = mode,
+                MandatoryFilter = MongoDBSearchFilter.Equal("status", "published"),
+                TenantFieldName = null,
+                FilterFieldNames = ["category"],
+                FilterFactory = _ => made,
+            });
+
+        foreach (MongoDBSearchFilter filter in new[]
+        {
+            MongoDBSearchFilter.Equal("colour", "red"),
+            MongoDBSearchFilter.Or(MongoDBSearchFilter.Equal("category", "a"), MongoDBSearchFilter.NotEqual("colour", "red")),
+        })
+        {
+            MongoDBConfigurationException refused = await Assert.ThrowsAsync<MongoDBConfigurationException>(
+                () => rag.SearchAsync("query", session: null, filter));
+            Assert.Contains("'colour'", refused.Message, StringComparison.Ordinal);
+            Assert.Contains("FilterFieldNames", refused.Message, StringComparison.Ordinal);
+        }
+
+        made = fromFactory;
+        await Assert.ThrowsAsync<MongoDBConfigurationException>(() => rag.SearchAsync("query"));
+    }
+
+    [Fact]
+    public async Task ASearchLimitedToATenantNeedsOne()
+    {
+        var factoryCalls = 0;
+        var rag = new MongoDBRetriever(
+            LazyCollection.Create(),
+            new RecordingEmbeddingGenerator(),
+            new MongoDBRetrieverOptions
+            {
+                TenantFieldName = "tenant_id",
+                FilterFactory = _ =>
+                {
+                    factoryCalls++;
+                    return null;
+                },
+            });
+        ChatClientAgent agent = new(new RecordingChatClient("unused"));
+        AgentSession anonymous = await agent.CreateSessionAsync();
+        AgentSession withoutTenant = await agent.CreateSessionAsync();
+        withoutTenant.SetMongoDBIdentity(new("session", userId: "user"));
+        AgentSession original = await agent.CreateSessionAsync();
+        original.SetMongoDBIdentity(new("session", tenantId: "tenant-a"));
+        AgentSession restored = await agent.DeserializeSessionAsync(await agent.SerializeSessionAsync(original));
+
+        async Task<string> RefusalAsync(Func<Task> search) =>
+            (await Assert.ThrowsAsync<InvalidOperationException>(search)).Message;
+
+        Assert.Contains("TenantFieldName", await RefusalAsync(() => rag.SearchAsync("query")), StringComparison.Ordinal);
+        Assert.Contains(
+            "SetMongoDBIdentity",
+            await RefusalAsync(() => rag.SearchAsync("query", anonymous, filter: null)),
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "tenantId",
+            await RefusalAsync(() => rag.SearchAsync("query", withoutTenant, filter: null)),
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "TrustStoredIdentity",
+            await RefusalAsync(() => rag.SearchAsync("query", restored, filter: null)),
+            StringComparison.Ordinal);
+        // Nothing of the application's runs for a search that is not going to happen.
+        Assert.Equal(0, factoryCalls);
+    }
+
     private const string Aggregate = "AggregateAsync";
 
     // The embedding phase runs before any collection call: a search that ends there must leave the injector untouched.

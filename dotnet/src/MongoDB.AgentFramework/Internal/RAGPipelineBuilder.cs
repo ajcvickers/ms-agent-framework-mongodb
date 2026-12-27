@@ -124,20 +124,25 @@ internal static class RAGPipelineBuilder
     /// The translated <c>compound.filter</c> array, or <see langword="null"/> to omit the property entirely when
     /// there is no effective mandatory filter.
     /// </param>
+    /// <param name="guard">
+    /// The <c>$match</c> that enforces the filter's exclusions on what <c>$search</c> found, or <see langword="null"/> when
+    /// it has none (see <see cref="RAGFilterTranslator.TranslateExclusionGuard"/>).
+    /// </param>
     public static BsonDocument[] BuildFullTextSearchPipeline(
         string indexName,
         IReadOnlyList<string> textFieldNames,
         string queryText,
         int limit,
-        BsonArray? filter) =>
+        BsonArray? filter,
+        BsonDocument? guard = null) =>
         [
-            BuildFullTextSearchStage(indexName, textFieldNames, queryText, filter),
+            .. TextSearch(indexName, textFieldNames, queryText, filter, guard),
             new BsonDocument("$limit", limit),
             ScoreAliasStage("searchScore"),
         ];
 
     /// <summary>
-    /// The <see cref="BuildFullTextSearchPipeline(string, IReadOnlyList{string}, string, int, BsonArray?)"/>
+    /// The <see cref="BuildFullTextSearchPipeline(string, IReadOnlyList{string}, string, int, BsonArray?, BsonDocument?)"/>
     /// variant with native reranking: the trailing <c>$limit</c> over-fetches to
     /// <see cref="RerankSpec.CandidateCount"/> instead of <paramref name="limit"/>, then the same rerank tail as
     /// the vector variant reorders the candidates and narrows to <see cref="RerankSpec.TopK"/> (see
@@ -149,9 +154,10 @@ internal static class RAGPipelineBuilder
         string queryText,
         int limit,
         BsonArray? filter,
-        RerankSpec rerank) =>
+        RerankSpec rerank,
+        BsonDocument? guard = null) =>
         [
-            BuildFullTextSearchStage(indexName, textFieldNames, queryText, filter),
+            .. TextSearch(indexName, textFieldNames, queryText, filter, guard),
             new BsonDocument("$limit", rerank.CandidateCount),
             .. RerankStages(ScoreAliasStage("searchScore"), rerank),
         ];
@@ -200,6 +206,7 @@ internal static class RAGPipelineBuilder
     /// Whether to request and capture <c>$rankFusion</c>'s <c>scoreDetails</c> diagnostic metadata.
     /// </param>
     /// <param name="limit">The final result limit (<c>topK</c>).</param>
+    /// <param name="guard">The <c>$match</c> of the text input, as in the full-text pipeline.</param>
     public static BsonDocument[] BuildHybridRankFusionPipeline(
         string vectorIndexName,
         string vectorFieldName,
@@ -215,7 +222,8 @@ internal static class RAGPipelineBuilder
         double vectorWeight,
         double textWeight,
         bool includeScoreDetails,
-        int limit)
+        int limit,
+        BsonDocument? guard = null)
     {
         BsonDocument vectorSearchStage = BuildVectorSearchStage(
             vectorIndexName,
@@ -225,12 +233,16 @@ internal static class RAGPipelineBuilder
             exact: false,
             vectorNumCandidates,
             vectorFilter);
-        BsonDocument textSearchStage = BuildFullTextSearchStage(searchIndexName, textFieldNames, queryText, searchFilter);
+        BsonDocument[] textStages =
+        [
+            .. TextSearch(searchIndexName, textFieldNames, queryText, searchFilter, guard),
+            new BsonDocument("$limit", textCandidateLimit),
+        ];
 
         Dictionary<string, PipelineDefinition<BsonDocument, BsonDocument>> pipelines = new()
         {
             ["vector"] = new BsonDocument[] { vectorSearchStage },
-            ["text"] = new BsonDocument[] { textSearchStage, new BsonDocument("$limit", textCandidateLimit) },
+            ["text"] = textStages,
         };
         Dictionary<string, double> weights = new() { ["vector"] = vectorWeight, ["text"] = textWeight };
         var rankFusionOptions = new RankFusionOptions<BsonDocument> { ScoreDetails = includeScoreDetails };
@@ -254,7 +266,7 @@ internal static class RAGPipelineBuilder
     }
 
     /// <summary>
-    /// The <see cref="BuildHybridRankFusionPipeline(string, string, float[], int, int, BsonDocument?, string, IReadOnlyList{string}, string, int, BsonArray?, double, double, bool, int)"/> variant with native reranking. Per rag.md's hybrid rules
+    /// The <see cref="BuildHybridRankFusionPipeline(string, string, float[], int, int, BsonDocument?, string, IReadOnlyList{string}, string, int, BsonArray?, double, double, bool, int, BsonDocument?)"/> variant with native reranking. Per rag.md's hybrid rules
     /// the retrieval input branches are unchanged (they already over-fetch to their own candidate limits, so
     /// <c>$rankFusion</c>'s fused output pool is at least <see cref="RerankSpec.CandidateCount"/> deep); the
     /// trailing <c>$limit</c> widens to that candidate count, <c>$rankFusion</c>'s score is preserved under
@@ -280,7 +292,8 @@ internal static class RAGPipelineBuilder
         double textWeight,
         bool includeScoreDetails,
         int limit,
-        RerankSpec rerank)
+        RerankSpec rerank,
+        BsonDocument? guard = null)
     {
         BsonDocument vectorSearchStage = BuildVectorSearchStage(
             vectorIndexName,
@@ -290,12 +303,16 @@ internal static class RAGPipelineBuilder
             exact: false,
             vectorNumCandidates,
             vectorFilter);
-        BsonDocument textSearchStage = BuildFullTextSearchStage(searchIndexName, textFieldNames, queryText, searchFilter);
+        BsonDocument[] textStages =
+        [
+            .. TextSearch(searchIndexName, textFieldNames, queryText, searchFilter, guard),
+            new BsonDocument("$limit", textCandidateLimit),
+        ];
 
         Dictionary<string, PipelineDefinition<BsonDocument, BsonDocument>> pipelines = new()
         {
             ["vector"] = new BsonDocument[] { vectorSearchStage },
-            ["text"] = new BsonDocument[] { textSearchStage, new BsonDocument("$limit", textCandidateLimit) },
+            ["text"] = textStages,
         };
         Dictionary<string, double> weights = new() { ["vector"] = vectorWeight, ["text"] = textWeight };
         var rankFusionOptions = new RankFusionOptions<BsonDocument> { ScoreDetails = includeScoreDetails };
@@ -365,6 +382,18 @@ internal static class RAGPipelineBuilder
                 options);
 
         return vectorSearchStage.Render(RenderArgs).Document;
+    }
+
+    /// <summary><c>$search</c>, followed by the <c>$match</c> that enforces what it cannot be relied on to.</summary>
+    private static BsonDocument[] TextSearch(
+        string indexName,
+        IReadOnlyList<string> textFieldNames,
+        string queryText,
+        BsonArray? filter,
+        BsonDocument? guard)
+    {
+        BsonDocument search = BuildFullTextSearchStage(indexName, textFieldNames, queryText, filter);
+        return guard is null ? [search] : [search, new BsonDocument("$match", guard)];
     }
 
     private static BsonDocument BuildFullTextSearchStage(

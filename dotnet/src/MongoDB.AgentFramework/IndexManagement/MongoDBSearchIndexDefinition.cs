@@ -57,4 +57,20 @@ internal sealed record MongoDBSearchIndexDefinition
 
     /// <summary>The analyzer of the text fields; null creates none and accepts any.</summary>
     internal string? Analyzer { get; init; }
+
+    /// <summary>The field every search is filtered on by its session's tenant; null when there is none.</summary>
+    internal string? TenantFieldName { get; init; }
+
+    /// <summary>The fields a filter of one request can use, whatever kind of value it has.</summary>
+    internal IReadOnlyList<string> FilterFieldNames { get; init; } = [];
+
+    /// <summary>The fields filtered on in a way that is known when the index is set up.</summary>
+    internal IReadOnlyList<FilterFieldReference> FilterReferences =>
+        TenantFieldName is null
+            ? RAGFilterFieldReferences.Enumerate(MandatoryFilter)
+            :
+            [
+                .. RAGFilterFieldReferences.Enumerate(MandatoryFilter),
+                new(TenantFieldName, FilterOperatorCategory.Equality, FilterValueCategory.String),
+            ];
 }

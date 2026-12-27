@@ -144,6 +144,7 @@ Optional: a line or two, only if the title isn't enough.
 | [R-115](#r-115-small-api-questions-to-settle-before-release) | Small API questions to settle before release | question |
 | [R-116](#r-116-recall-can-be-filled-by-the-same-words-from-different-conversations) | Recall can be filled by the same words from different conversations | minor |
 | [R-117](#r-117-two-windows-answering-one-confirmation-at-once-is-not-tested) | Two windows answering one confirmation at once is not tested | question |
+| [R-118](#r-118-full-text-search-excludes-nothing-over-a-field-its-index-does-not-map) | Full-text search excludes nothing over a field its index does not map | major |
 
 ## Cross-cutting
 
@@ -510,6 +511,8 @@ requires.
 
 Only the construction-time `MandatoryFilter` exists, so multi-tenant apps need a provider per tenant or user.
 
+**Resolved 2026-12-27 (L-168, ADR 0033).**
+
 ### R-066: A HybridRrf `$rerank` rejection is reported as a `$rankFusion` rejection
 
 **Severity:** minor
@@ -577,7 +580,7 @@ Read in the code; `$rerank` has not run on a real server. The rerank score is re
 
 **Severity:** minor
 
-Full-text and vector search leave a wrong index to the server or to `ValidateIndexesAsync`. Hybrid refuses to search when an analyzer or similarity differs from the options, and repeats the check on every search when the mapping is dynamic and there is a filter. A filter on a field that is not indexed for filtering does not need this check to be safe: Atlas Local refuses `Equal`, `NotEqual` and `NotIn` on one (tried 2026-12-27).
+Full-text and vector search leave a wrong index to the server or to `ValidateIndexesAsync`. Hybrid refuses to search when an analyzer or similarity differs from the options, and repeats the check on every search when the mapping is dynamic and there is a filter. A filter on a field that is not indexed for filtering does not need this check to be safe: Atlas Local refuses `Equal`, `NotEqual` and `NotIn` on one (tried 2026-12-27). (True of `$vectorSearch` only: see R-118.)
 
 **Resolved 2026-12-27 (L-160):** before a search, only that both indexes exist, are queryable and index the filter fields; the rest is for `ValidateIndexesAsync`.
 
@@ -588,6 +591,18 @@ Full-text and vector search leave a wrong index to the server or to `ValidateInd
 Read in the code. A `Guid` is refused. A `decimal` is accepted and may match nothing. `In` with mixed types works in vector search and fails in full-text. `In` takes at most 200 values. Range bounds are `double`, so a large `long` is rounded.
 
 **Resolved 2026-12-27 (L-159):** a `Guid` is accepted; a `decimal` and an `In` that mixes kinds are refused. Left as they are: at most 200 values in one `In` (join several with `Or`), and `double` range bounds.
+
+### R-118: Full-text search excludes nothing over a field its index does not map
+
+**Severity:** major
+
+A `NotEqual` or `NotIn` filter is a `compound.mustNot` in `$search`. Over a field that the Search index does not map for
+filtering (not mapped, or a string under a dynamic mapping) the clause matches nothing, so nothing is excluded and no error
+is raised: a `FullText` search returns what `MandatoryFilter` was meant to hide, and so does `HybridRrf`'s text input with a
+dynamic mapping. `Equal` and `In` find nothing there, which is safe. `$vectorSearch` refuses such a field. Seen on Atlas
+Local 9.0.9, 2026-12-27.
+
+**Resolved 2026-12-27 (L-169):** a filter with an exclusion is also applied by a `$match` after `$search`.
 
 ## Session and checkpoint persistence
 

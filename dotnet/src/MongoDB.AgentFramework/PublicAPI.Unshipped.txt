@@ -309,6 +309,7 @@ MongoDB.AgentFramework.MongoDBMemorySearchResult.SessionId.init -> void
 override MongoDB.AgentFramework.MongoDBMemorySearchResult.ToString() -> string!
 static MongoDB.AgentFramework.MongoDBMemorySearchResult.operator !=(MongoDB.AgentFramework.MongoDBMemorySearchResult? left, MongoDB.AgentFramework.MongoDBMemorySearchResult? right) -> bool
 static MongoDB.AgentFramework.MongoDBMemorySearchResult.operator ==(MongoDB.AgentFramework.MongoDBMemorySearchResult? left, MongoDB.AgentFramework.MongoDBMemorySearchResult? right) -> bool
+MongoDB.AgentFramework.MongoDBRetriever.SearchAsync(string! query, Microsoft.Agents.AI.AgentSession? session, MongoDB.AgentFramework.MongoDBSearchFilter? filter, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<MongoDB.AgentFramework.MongoDBSearchResult!>!>!
 MongoDB.AgentFramework.MongoDBSearchFilter
 static MongoDB.AgentFramework.MongoDBSearchFilter.And(params MongoDB.AgentFramework.MongoDBSearchFilter![]! operands) -> MongoDB.AgentFramework.MongoDBSearchFilter!
 static MongoDB.AgentFramework.MongoDBSearchFilter.Equal(string! fieldPath, object! value) -> MongoDB.AgentFramework.MongoDBSearchFilter!
@@ -333,6 +334,10 @@ MongoDB.AgentFramework.MongoDBRetrieverOptions.DiagnoseEmptySearch.get -> bool
 MongoDB.AgentFramework.MongoDBRetrieverOptions.DiagnoseEmptySearch.set -> void
 MongoDB.AgentFramework.MongoDBRetrieverOptions.EnableReranking.get -> bool
 MongoDB.AgentFramework.MongoDBRetrieverOptions.EnableReranking.set -> void
+MongoDB.AgentFramework.MongoDBRetrieverOptions.FilterFactory.get -> System.Func<Microsoft.Agents.AI.AgentSession?, MongoDB.AgentFramework.MongoDBSearchFilter?>?
+MongoDB.AgentFramework.MongoDBRetrieverOptions.FilterFactory.set -> void
+MongoDB.AgentFramework.MongoDBRetrieverOptions.FilterFieldNames.get -> System.Collections.Generic.IReadOnlyList<string!>?
+MongoDB.AgentFramework.MongoDBRetrieverOptions.FilterFieldNames.set -> void
 MongoDB.AgentFramework.MongoDBRetrieverOptions.IdFieldName.get -> string!
 MongoDB.AgentFramework.MongoDBRetrieverOptions.IdFieldName.set -> void
 MongoDB.AgentFramework.MongoDBRetrieverOptions.IncludeScoreDetails.get -> bool
@@ -343,6 +348,8 @@ MongoDB.AgentFramework.MongoDBRetrieverOptions.MaxResults.get -> int
 MongoDB.AgentFramework.MongoDBRetrieverOptions.MaxResults.set -> void
 MongoDB.AgentFramework.MongoDBRetrieverOptions.MetadataFieldNames.get -> System.Collections.Generic.IReadOnlyList<string!>?
 MongoDB.AgentFramework.MongoDBRetrieverOptions.MetadataFieldNames.set -> void
+MongoDB.AgentFramework.MongoDBRetrieverOptions.MinScore.get -> double?
+MongoDB.AgentFramework.MongoDBRetrieverOptions.MinScore.set -> void
 MongoDB.AgentFramework.MongoDBRetrieverOptions.MongoDBRetrieverOptions() -> void
 MongoDB.AgentFramework.MongoDBRetrieverOptions.NumCandidates.get -> int?
 MongoDB.AgentFramework.MongoDBRetrieverOptions.NumCandidates.set -> void
@@ -366,10 +373,14 @@ MongoDB.AgentFramework.MongoDBRetrieverOptions.SourceNameFieldName.get -> string
 MongoDB.AgentFramework.MongoDBRetrieverOptions.SourceNameFieldName.set -> void
 MongoDB.AgentFramework.MongoDBRetrieverOptions.SourceUrlFieldName.get -> string?
 MongoDB.AgentFramework.MongoDBRetrieverOptions.SourceUrlFieldName.set -> void
+MongoDB.AgentFramework.MongoDBRetrieverOptions.TenantFieldName.get -> string?
+MongoDB.AgentFramework.MongoDBRetrieverOptions.TenantFieldName.set -> void
 MongoDB.AgentFramework.MongoDBRetrieverOptions.TextCandidateLimit.get -> int?
 MongoDB.AgentFramework.MongoDBRetrieverOptions.TextCandidateLimit.set -> void
 MongoDB.AgentFramework.MongoDBRetrieverOptions.TextWeight.get -> double
 MongoDB.AgentFramework.MongoDBRetrieverOptions.TextWeight.set -> void
+MongoDB.AgentFramework.MongoDBRetrieverOptions.TrustStoredIdentity.get -> bool
+MongoDB.AgentFramework.MongoDBRetrieverOptions.TrustStoredIdentity.set -> void
 MongoDB.AgentFramework.MongoDBRetrieverOptions.VectorCandidateLimit.get -> int?
 MongoDB.AgentFramework.MongoDBRetrieverOptions.VectorCandidateLimit.set -> void
 MongoDB.AgentFramework.MongoDBRetrieverOptions.VectorDimensions.get -> int?

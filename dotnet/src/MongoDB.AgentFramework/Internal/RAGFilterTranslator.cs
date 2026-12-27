@@ -37,6 +37,37 @@ internal static class RAGFilterTranslator
         return [TranslateSearchClause(filter)];
     }
 
+    /// <summary>
+    /// Translates filters that all have to hold, or returns <see langword="null"/> when there are none. They are translated
+    /// side by side rather than combined into one filter, so that the nesting limit applies to each as it was made.
+    /// </summary>
+    public static BsonDocument? TranslateVectorFilters(IReadOnlyList<MongoDBSearchFilter> filters) => filters.Count switch
+    {
+        0 => null,
+        1 => TranslateVectorClause(filters[0]),
+        _ => new BsonDocument("$and", new BsonArray(filters.Select(TranslateVectorClause))),
+    };
+
+    /// <inheritdoc cref="TranslateVectorFilters" />
+    public static BsonArray? TranslateSearchFilters(IReadOnlyList<MongoDBSearchFilter> filters) =>
+        filters.Count == 0 ? null : [.. filters.SelectMany(static filter => TranslateSearchFilter(filter)!)];
+
+    /// <summary>
+    /// The filters as an aggregation <c>$match</c>, to apply to what <c>$search</c> found, or <see langword="null"/> when
+    /// none of them excludes anything. <c>$search</c> excludes nothing for a filter over a field that the index does not
+    /// map for filtering, so an exclusion cannot be left to it. (A filter that only includes finds nothing then.)
+    /// </summary>
+    public static BsonDocument? TranslateExclusionGuard(IReadOnlyList<MongoDBSearchFilter> filters) =>
+        filters.Any(Excludes) ? TranslateVectorFilters(filters) : null;
+
+    private static bool Excludes(MongoDBSearchFilter filter) => filter switch
+    {
+        MongoDBSearchFilter.EqualityFilter equality => equality.Negate,
+        MongoDBSearchFilter.MembershipFilter membership => membership.Negate,
+        MongoDBSearchFilter.LogicalFilter logical => logical.Operands.Any(Excludes),
+        _ => false,
+    };
+
     private static BsonDocument TranslateVectorClause(MongoDBSearchFilter filter) => filter switch
     {
         MongoDBSearchFilter.EqualityFilter equality => new BsonDocument(
