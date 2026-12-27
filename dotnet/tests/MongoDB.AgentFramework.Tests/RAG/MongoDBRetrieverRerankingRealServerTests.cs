@@ -155,6 +155,32 @@ public sealed class MongoDBRetrieverRerankingRealServerTests : RAGRealServerTest
             stages, MongoDBSearchMode.HybridRrf, expectedLimit: 5, expectedCandidates: 40, "rerank-3");
     }
 
+    [Theory(Timeout = 90_000)]
+    [InlineData(null, 500)]
+    // Not past what the application lets the vector search consider.
+    [InlineData(150, 150)]
+    [Trait("Category", "integration-rag-hybrid")]
+    [FreshDatabase("It creates and waits for vector and search indexes.")]
+    public async Task HybridBranchesHandOverAsManyAsTheRerankerIsToSee(int? numCandidates, int expectedVectorLimit)
+    {
+        IReadOnlyList<BsonDocument>? stages = await HybridRerankStagesAsync(new MongoDBRetrieverOptions
+        {
+            SearchMode = MongoDBSearchMode.HybridRrf,
+            NumCandidates = numCandidates,
+            EnableReranking = true,
+            RerankCandidateCount = 500,
+            MandatoryFilter = MongoDBSearchFilter.Equal("tenant_id", "tenant-a"),
+        });
+        if (stages is null)
+        {
+            return;
+        }
+
+        BsonDocument pipelines = stages[0]["$rankFusion"]["input"]["pipelines"].AsBsonDocument;
+        Assert.Equal(expectedVectorLimit, pipelines["vector"][0]["$vectorSearch"]["limit"].AsInt32);
+        Assert.Equal(500, pipelines["text"].AsBsonArray[^1]["$limit"].AsInt32);
+    }
+
     [Fact(Timeout = 90_000)]
     [Trait("Category", "integration-rag-hybrid")]
     [FreshDatabase("It creates and waits for vector and search indexes.")]

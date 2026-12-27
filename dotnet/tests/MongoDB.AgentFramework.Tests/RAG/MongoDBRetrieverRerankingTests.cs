@@ -102,7 +102,7 @@ public sealed class MongoDBRetrieverRerankingTests
     }
 
     [Fact]
-    public async Task RerankCandidateCountDefaultsToTopKWhileRetrievalInputsStillOverFetch()
+    public async Task RerankingSeesTenTimesTheResultsByDefault()
     {
         var state = new RerankServerState { BuildInfoResult = new BsonDocument("version", "9.0.0") };
         var options = new MongoDBRetrieverOptions
@@ -116,11 +116,11 @@ public sealed class MongoDBRetrieverRerankingTests
         await provider.SearchAsync("blue widgets");
 
         BsonDocument vectorSearch = state.AggregateStages[0]["$vectorSearch"].AsBsonDocument;
-        // $vectorSearch.limit is TopK (the effective rerank candidate count), but numCandidates keeps the
-        // over-fetch heuristic default so the ANN pool feeding the reranker is 10x wider.
-        Assert.Equal(5, vectorSearch["limit"].AsInt32);
-        Assert.Equal(100, vectorSearch["numCandidates"].AsInt32);
-        Assert.Equal(5, state.AggregateStages[2]["$rerank"]["numDocsToRerank"].AsInt32);
+        // A reranker can only improve on the retrieval order if it is shown more than will be returned.
+        Assert.Equal(50, vectorSearch["limit"].AsInt32);
+        Assert.Equal(1000, vectorSearch["numCandidates"].AsInt32);
+        Assert.Equal(50, state.AggregateStages[2]["$rerank"]["numDocsToRerank"].AsInt32);
+        Assert.Equal(5, state.AggregateStages[3]["$limit"].AsInt32);
         // The default model is rerank-2.5, available on every Native Reranking tier.
         Assert.Equal("rerank-2.5", state.AggregateStages[2]["$rerank"]["model"].AsString);
     }

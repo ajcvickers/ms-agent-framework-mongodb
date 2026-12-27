@@ -597,16 +597,23 @@ public sealed class MongoDBRetrieverOptionsTests
         Assert.Equal(200, copy.EffectiveRerankCandidateCount());
     }
 
-    [Fact]
-    public void EffectiveRerankCandidateCountDefaultsToTopK()
+    [Theory]
+    [InlineData(1, null, 50)]
+    [InlineData(7, null, 70)]
+    [InlineData(200, null, 1000)]
+    // An application that limits the candidates of the vector search is not asked for more than they can give.
+    [InlineData(5, 20, 20)]
+    public void TheRerankerIsShownMoreThanWillBeReturnedByDefault(int maxResults, int? numCandidates, int expected)
     {
         var options = new MongoDBRetrieverOptions
         {
             SearchMode = MongoDBSearchMode.VectorAnn,
-            MaxResults = 7,
+            MaxResults = maxResults,
+            NumCandidates = numCandidates,
             EnableReranking = true,
         };
 
-        Assert.Equal(7, options.EffectiveRerankCandidateCount());
+        options.Validate();
+        Assert.Equal(expected, options.EffectiveRerankCandidateCount());
     }
 }

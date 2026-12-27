@@ -1915,3 +1915,5 @@ The user took every recommendation.
 6. Hybrid search checks only that its indexes exist, are queryable and index the filter fields (R-112).
 7. Filters accept a `Guid` and refuse a `decimal` and an `In` of mixed types (R-113).
 8. `DeleteByIdAsync` returns `bool`, checkpoint fields are named as History's, and a failure is logged once. The rest of R-115 is declined.
+
+### L-155 · 2026-12-27 · change · Reranking sees more than will be returned (R-106)

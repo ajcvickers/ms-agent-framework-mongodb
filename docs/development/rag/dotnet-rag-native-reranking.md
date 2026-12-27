@@ -29,8 +29,8 @@ Verified against MongoDB's public documentation before implementation:
 - `EnableReranking` (default `false`) — the single opt-in switch.
 - `RerankModel` (default `rerank-2.5`) — the Voyage AI model name passed to
   `$rerank`. Chosen over `rerank-3` because it does not require a dedicated M10+ cluster.
-- `RerankCandidateCount` (default `MaxResults`, at most 1,000) — the pre-rerank candidate count,
-  mapped to `numDocsToRerank`. Validation requires it to be at least `MaxResults` (`$rerank` never expands its input,
+- `RerankCandidateCount` (at most 1,000) — the pre-rerank candidate count, mapped to `numDocsToRerank`. The default is
+  ten for each result wanted, at least 50 and at most 1,000, and no more than a `NumCandidates` that is set (L-154). Validation requires it to be at least `MaxResults` (`$rerank` never expands its input,
   so a smaller value would silently cap results below the configured `MaxResults`).
 - `EnableReranking: true` is rejected for `VectorEnn`: exact search is a full scan whose contract returns exactly
   `limit` results, so the pipeline cannot over-fetch the candidate pool a reranker needs. Setting
@@ -56,8 +56,8 @@ widens the retrieval output limit and appends stages:
       _ragScore: { $meta: "score" } } } ]
 ```
 
-For `HybridRrf` the input branches are unchanged (their per-branch candidate limits already over-fetch, so the
-fused pool is at least `RerankCandidateCount` deep); only the post-fusion `$limit` widens. Because `$rankFusion`'s
+For `HybridRrf` the post-fusion `$limit` widens, and a branch limit that is not set grows to the candidate count (the
+vector branch no further than a `NumCandidates` that is set). Because `$rankFusion`'s
 score also lives in `$meta: "score"`, the hybrid rerank pipeline first preserves it under a transient
 `_ragRetrievalScore` alias (registered with `FieldPath.Validate`'s reserved-alias collision guard), and — when
 `IncludeScoreDetails` is set — captures `$meta: "scoreDetails"` at the same point, since after `$rerank` that

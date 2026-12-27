@@ -143,13 +143,10 @@ public sealed class MongoDBRetrieverOptions
     public string? RerankModel { get; set; }
 
     /// <summary>
-    /// Gets or sets the number of retrieved candidates handed to <c>$rerank</c> (<c>numDocsToRerank</c>): the
-    /// candidate count before reranking, which the retrieval stage over-fetches to before <c>$rerank</c> returns
-    /// them re-sorted, after which the pipeline narrows to <see cref="MaxResults"/>. Defaults to
-    /// <see cref="MaxResults"/> (over-fetch retrieval inputs instead so the reranker still sees
-    /// <see cref="DefaultHybridLimit"/>-scale candidate pools in Hybrid RRF); when set explicitly it must be
-    /// between <see cref="MaxResults"/> and <see cref="MaxRerankCandidates"/>. Must be null when
-    /// <see cref="EnableReranking"/> is <see langword="false"/>.
+    /// Gets or sets how many of the best retrieved candidates <c>$rerank</c> reorders (<c>numDocsToRerank</c>), of which the
+    /// <see cref="MaxResults"/> best are returned. The default is ten for each result wanted, at least 50 and at most
+    /// 1,000, and no more than a <see cref="NumCandidates"/> that you set. Between <see cref="MaxResults"/> and 1,000. Must
+    /// be null when <see cref="EnableReranking"/> is <see langword="false"/>.
     /// </summary>
     public int? RerankCandidateCount { get; set; }
 
@@ -453,7 +450,7 @@ public sealed class MongoDBRetrieverOptions
     /// </summary>
     private void ValidateVectorCandidateRelationship()
     {
-        int effectiveVectorCandidateLimit = VectorCandidateLimit ?? DefaultHybridLimit(MaxResults);
+        int effectiveVectorCandidateLimit = EffectiveVectorCandidateLimit();
         int effectiveNumCandidates = NumCandidates ?? AnnCandidates.Default(effectiveVectorCandidateLimit);
         if (effectiveNumCandidates < effectiveVectorCandidateLimit)
         {
@@ -471,13 +468,37 @@ public sealed class MongoDBRetrieverOptions
         Math.Min(MaxNumCandidates, Math.Max(topK * 10, 100));
 
     /// <summary>
-    /// The effective candidate count handed to <c>$rerank</c> (<c>numDocsToRerank</c>): the configured
-    /// <see cref="RerankCandidateCount"/>, or <see cref="MaxResults"/> when unset. <see cref="MaxResults"/> suffices without
-    /// an explicit value because the retrieval stage still over-fetches its own inputs (Hybrid's per-branch
-    /// candidate limits), so the reranker re-sorts a pool at least this large even though the retrieval
-    /// stage's own output limit stays <see cref="MaxResults"/>.
+    /// How many candidates <c>$rerank</c> is given. Reranking only improves on the retrieval order if it sees more than will
+    /// be returned, so the default is wider than <see cref="MaxResults"/>, but never wider than the candidates the
+    /// application lets a vector search consider.
     /// </summary>
-    internal int EffectiveRerankCandidateCount() => RerankCandidateCount ?? MaxResults;
+    internal int EffectiveRerankCandidateCount()
+    {
+        if (RerankCandidateCount is { } configured)
+        {
+            return configured;
+        }
+
+        int wanted = Math.Min(MaxRerankCandidates, Math.Max(MaxResults * 10, 50));
+        return NumCandidates is { } candidates ? Math.Max(MaxResults, Math.Min(wanted, candidates)) : wanted;
+    }
+
+    /// <summary>How many documents Hybrid's vector input hands to fusion: enough for the reranker, if there is one.</summary>
+    internal int EffectiveVectorCandidateLimit()
+    {
+        if (VectorCandidateLimit is { } configured)
+        {
+            return configured;
+        }
+
+        int reranked = EnableReranking ? EffectiveRerankCandidateCount() : 0;
+        return Math.Max(DefaultHybridLimit(MaxResults), Math.Min(reranked, NumCandidates ?? reranked));
+    }
+
+    /// <summary>How many documents Hybrid's text input hands to fusion: enough for the reranker, if there is one.</summary>
+    internal int EffectiveTextCandidateLimit() =>
+        TextCandidateLimit ??
+        Math.Max(DefaultHybridLimit(MaxResults), EnableReranking ? EffectiveRerankCandidateCount() : 0);
 
     private void ValidateSearchTextFieldNames()
     {

@@ -561,6 +561,8 @@ The pipelines project nothing, so that `RawDocument` holds the whole document, e
 
 `RerankCandidateCount` defaults to `MaxResults`, so `$rerank` gets the results that would have been returned anyway. Hybrid's branch limits do not grow with a larger candidate count either, so it reranks at most what the two branches fetched. The comments on the options say the reranker sees a larger pool.
 
+**Resolved 2026-12-27 (L-155):** ten candidates for each result by default, at least 50 and at most 1,000, and Hybrid's branches grow to match. Never run on a real server.
+
 ### R-111: Rerank and hybrid failures are handled loosely
 
 **Severity:** minor

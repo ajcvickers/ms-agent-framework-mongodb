@@ -626,7 +626,7 @@ var rerankOptions = new MongoDBRetrieverOptions
     MaxResults = 5,
     EnableReranking = true,
     RerankModel = "rerank-2.5",       // default
-    RerankCandidateCount = 50,        // candidates reranked before narrowing to MaxResults (max 1000)
+    RerankCandidateCount = 100,       // reranked before narrowing to MaxResults; default 10 per result, at least 50
     MandatoryFilter = filter,
 };
 

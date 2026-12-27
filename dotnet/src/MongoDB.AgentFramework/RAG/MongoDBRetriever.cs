@@ -1030,15 +1030,13 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
     private async Task<BsonDocument[]> BuildHybridSearchStagesAsync(string query, CancellationToken cancellationToken)
     {
         float[] vector = (await EmbedAsync([query], cancellationToken).ConfigureAwait(false))[0];
-        int vectorCandidateLimit = _options.VectorCandidateLimit ?? MongoDBRetrieverOptions.DefaultHybridLimit(_options.MaxResults);
+        int vectorCandidateLimit = _options.EffectiveVectorCandidateLimit();
         int vectorNumCandidates = _options.NumCandidates ?? AnnCandidates.Default(vectorCandidateLimit);
-        int textCandidateLimit = _options.TextCandidateLimit ?? MongoDBRetrieverOptions.DefaultHybridLimit(_options.MaxResults);
+        int textCandidateLimit = _options.EffectiveTextCandidateLimit();
         BsonDocument? vectorFilter = RAGFilterTranslator.TranslateVectorFilter(_options.MandatoryFilter);
         BsonArray? searchFilter = RAGFilterTranslator.TranslateSearchFilter(_options.MandatoryFilter);
         if (CreateRerankSpec(query) is { } rerank)
         {
-            // Hybrid's per-branch candidate limits (defaulted above with the 10x over-fetch heuristic) already
-            // hand $rankFusion a pool at least rerank.CandidateCount deep, so only the post-fusion limit widens.
             return RAGPipelineBuilder.BuildHybridRankFusionPipeline(
                 _options.VectorIndexName,
                 _options.VectorFieldName,
