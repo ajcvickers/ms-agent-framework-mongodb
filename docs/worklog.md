@@ -1850,3 +1850,7 @@ Taken with the user. Those that change code are not built yet.
 ### L-141 · 2026-12-27 · fix · The support app's memory step asks a question that recalls (R-105)
 
 - The README asks "What chain fits my bike?" (0.794 with the default embedding model; unrelated memories scored up to 0.737). `MinMemoryScore` stays 0.77. Chosen by the user.
+
+### L-142 · 2026-12-27 · fix · The support app notices a second window from the History (L-139)
+
+- A save that changes nothing now succeeds, so the app no longer learns of another window from a conflict. After a turn it looks in the History for a user message that is neither this turn's nor there before it. Its two two-window tests failed until then.

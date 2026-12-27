@@ -381,7 +381,8 @@ builder.AddAIAgent("assistant", (services, name) => CreateAgent(name))
   requests both succeed. When the sessions differ, as with history kept in the session, the first save wins and the second
   fails with `MongoDBConcurrencyException`. The hosts save after the answer, so the user who lost has already seen it; the
   AG-UI host then drops the connection. A change that both made in the same way, such as a counter that each increased by
-  one, is stored once.
+  one, is stored once. So a successful save does not mean that nobody else continued the session: look at the History for
+  that.
 - **OpenAI Responses:** the host stores a session for each response, so set `Retention`. Responses that continue
   each other share one Chat History, and so do two that continue the same earlier one: each sees the other's messages.
 - **Foundry hosting** is not supported. It adds a partition of its own, and creates new sessions itself, without an identity.

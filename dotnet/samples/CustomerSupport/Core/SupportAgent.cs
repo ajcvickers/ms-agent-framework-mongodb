@@ -130,6 +130,8 @@ public sealed class SupportConversation
         ContinuedElsewhere = Stored = false;
         // Loaded for each turn, as a web host does: another window may have continued the conversation since the last one.
         AgentSession session = await _store.Sessions.GetOrCreateSessionAsync(_agent, _key, cancellationToken).ConfigureAwait(false);
+        HashSet<string?> before = [.. (await GetTranscriptAsync(cancellationToken).ConfigureAwait(false)).Select(static m => m.MessageId)];
+        message.MessageId ??= Guid.NewGuid().ToString("N");
         bool asked = false;
         await foreach (AgentResponseUpdate update in _agent
             .RunStreamingAsync([message], session, cancellationToken: cancellationToken).ConfigureAwait(false))
@@ -139,9 +141,13 @@ public sealed class SupportConversation
         }
 
         Stored = true;
-        // Not cancelled, because the messages are stored by now. When another window saved first, its session stays, unless
-        // this turn asked for a confirmation: the framework accepts an answer only with the session that remembers the question.
-        ContinuedElsewhere = !await _store.TrySaveSessionAsync(_agent, _key, session, replace: asked, CancellationToken.None).ConfigureAwait(false);
+        // Not cancelled, because the messages are stored by now. When another window saved another session first, that one
+        // stays, unless this turn asked for a confirmation: the framework accepts an answer only with the session that
+        // remembers the question.
+        bool saved = await _store.TrySaveSessionAsync(_agent, _key, session, replace: asked, CancellationToken.None).ConfigureAwait(false);
+        // Two windows usually save the same session, which is no conflict, so the History is what tells of another one.
+        ContinuedElsewhere = !saved || (await GetTranscriptAsync(CancellationToken.None).ConfigureAwait(false))
+            .Any(m => m.Role == ChatRole.User && m.MessageId != message.MessageId && !before.Contains(m.MessageId));
     }
 
     // The customer id is captured here and is never a tool argument, so the model cannot reach another customer's data.
