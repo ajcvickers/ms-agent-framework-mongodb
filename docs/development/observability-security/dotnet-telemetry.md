@@ -28,8 +28,8 @@ arbitrary tag dictionary.
 - **`System.Diagnostics.Metrics.Meter`** sharing the same name, exposing one histogram instrument,
   `mongodb.agentframework.operation.duration` (milliseconds), tagged `mongodb.agentframework.feature`, `.operation`,
   `.mode`, `.outcome` and `error.type`.
-- **`Microsoft.Extensions.Logging.ILogger`**, one structured `Debug` (or `Warning` on `Failed`) completion
-  log per operation, with the short field names of the table below plus `duration_ms`.
+- **`Microsoft.Extensions.Logging.ILogger`**, one structured `Debug` completion log per operation (a failure
+  is reported once, by the exception or by the `Warning` of whoever goes on without the result), with the short field names of the table below plus `duration_ms`.
 
 The source and meter names are public: `MongoDBAgentFrameworkTelemetry`. In spans and metrics the fields below are
 `mongodb.agentframework.<field>`, except `error_category`, which is `error.type`.

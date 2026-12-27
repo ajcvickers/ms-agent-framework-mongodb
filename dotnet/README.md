@@ -123,7 +123,9 @@ builder.Services.AddOpenTelemetry()
 ```
 
 Tags are `mongodb.agentframework.*`, and `error.type` for a failure's category. They never carry content, identifiers or
-index names. A completed operation is logged at `Debug`, a failed one at `Warning`.
+index names. Each completed operation is logged at
+`Debug`, with its outcome. A failure reaches you once: as the exception, or, where an agent goes on without the result, as
+a `Warning`.
 
 ## Semantic Memory
 

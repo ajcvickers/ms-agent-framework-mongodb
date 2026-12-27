@@ -153,8 +153,9 @@ public sealed class MongoDBTelemetryTests
         Assert.Equal(ActivityStatusCode.Error, activity.Status);
         AssertNoSecret(activity);
 
+        // Whoever gets the exception, or swallows it, says so at Warning: the completion line would say it twice.
         RecordedLogEntry log = Assert.Single(logger.Entries);
-        Assert.Equal(LogLevel.Warning, log.Level);
+        Assert.Equal(LogLevel.Debug, log.Level);
         Dictionary<string, object?> state = log.State.ToDictionary(pair => pair.Key, pair => pair.Value);
         Assert.Equal(MongoDBTelemetryOutcome.Failed, state["outcome"]);
         Assert.Equal(expectedCategory, state["error_category"]);

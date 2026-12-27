@@ -195,8 +195,9 @@ internal static class MongoDBTelemetry
 
         Duration.Record(elapsedMilliseconds, metricTags);
 
-        // A run makes several operations, so one that did not fail is Debug: not in an application's log by default.
-        LogLevel level = result.Outcome == MongoDBTelemetryOutcome.Failed ? LogLevel.Warning : LogLevel.Debug;
+        // A run makes several operations, so this is Debug: not in an application's log by default. A failure is said at
+        // Warning once, by whoever gets the exception or goes on without the result.
+        const LogLevel level = LogLevel.Debug;
         if (!logger.IsEnabled(level))
         {
             return;
