@@ -73,21 +73,6 @@ public sealed class MongoDBSearchIndexesTests
     }
 
     [Theory]
-    [InlineData(999, "IndexNotFound", "x")]
-    [InlineData(999, "NamespaceNotFound", "x")]
-    [InlineData(999, "Other", "Index NOT FOUND")]
-    [InlineData(999, "Other", "the index does not exist")]
-    public void IsNotFoundRecognisesTheCodeNameOrTheMessage(int code, string? codeName, string message) =>
-        Assert.True(MongoDBSearchIndexes.IsNotFound(Command(code, codeName, message)));
-
-    [Fact]
-    public void IsNotFoundIsFalseForOtherServerErrorsAndForNonCommandFailures()
-    {
-        Assert.False(MongoDBSearchIndexes.IsNotFound(Command(999, "InternalError", "boom")));
-        Assert.False(MongoDBSearchIndexes.IsNotFound(Offline()));
-    }
-
-    [Theory]
     [InlineData(26, null, "x")]
     [InlineData(999, "NamespaceNotFound", "x")]
     [InlineData(999, "Other", "caused by :: Collection 'db.memories' does not exist.")]
@@ -212,83 +197,6 @@ public sealed class MongoDBSearchIndexesTests
             () => MongoDBSearchIndexes.CreateAsync(collection, Model, MapNeverCalled, default));
     }
 
-    [Theory]
-    [InlineData(999, "IndexNotFound", "x")]
-    [InlineData(999, "Other", "index not found")]
-    [InlineData(999, "Other", "index does not exist")]
-    public async Task DropTreatsANotFoundFailureAsSuccess(int code, string? codeName, string message)
-    {
-        FaultInjector injector = InjectorFailing("DropOneAsync", Command(code, codeName, message));
-
-        await MongoDBSearchIndexes.DropAsync(injector.Collection.SearchIndexes, "idx", MapNeverCalled, default);
-
-        // The failure was swallowed because the driver call was made (once) and failed, not because it never ran.
-        Assert.Equal(1, injector.CallCount("SearchIndexes.DropOneAsync"));
-    }
-
-    [Fact]
-    public async Task DropMapsAnyOtherServerFailure()
-    {
-        MongoCommandException failure = Command(999, "InternalError", "boom");
-        IMongoSearchIndexManager manager = ManagerFailing("DropOneAsync", failure);
-
-        InvalidOperationException mapped = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => MongoDBSearchIndexes.DropAsync(manager, "idx", Map, default));
-
-        Assert.Same(failure, mapped.InnerException);
-    }
-
-    [Fact]
-    public async Task DropLetsCancellationThroughWithoutMapping()
-    {
-        IMongoSearchIndexManager manager = ManagerFailing("DropOneAsync", new OperationCanceledException());
-
-        await Assert.ThrowsAsync<OperationCanceledException>(
-            () => MongoDBSearchIndexes.DropAsync(manager, "idx", MapNeverCalled, default));
-    }
-
-    [Fact]
-    public async Task UpdateMapsAServerFailureEvenWhenItLooksLikeNotFoundBecauseAMissingIndexIsAnError()
-    {
-        MongoCommandException failure = Command(999, "IndexNotFound", "index not found");
-        IMongoSearchIndexManager manager = ManagerFailing("UpdateAsync", failure);
-
-        InvalidOperationException mapped = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => MongoDBSearchIndexes.UpdateAsync(manager, "idx", new BsonDocument(), Map, default));
-
-        Assert.Same(failure, mapped.InnerException);
-    }
-
-    [Fact]
-    public async Task UpdateLetsCancellationThroughWithoutMapping()
-    {
-        IMongoSearchIndexManager manager = ManagerFailing("UpdateAsync", new OperationCanceledException());
-
-        await Assert.ThrowsAsync<OperationCanceledException>(
-            () => MongoDBSearchIndexes.UpdateAsync(manager, "idx", new BsonDocument(), MapNeverCalled, default));
-    }
-
-    [Fact]
-    public async Task ListAllMapsAServerFailure()
-    {
-        MongoCommandException failure = Command(999, "InternalError", "boom");
-        IMongoSearchIndexManager manager = ManagerFailing("ListAsync", failure);
-
-        InvalidOperationException mapped = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => MongoDBSearchIndexes.ListAllAsync(manager, Map, default));
-
-        Assert.Same(failure, mapped.InnerException);
-    }
-
-    [Fact]
-    public async Task ListAllLetsCancellationThroughWithoutMapping()
-    {
-        IMongoSearchIndexManager manager = ManagerFailing("ListAsync", new OperationCanceledException());
-
-        await Assert.ThrowsAsync<OperationCanceledException>(
-            () => MongoDBSearchIndexes.ListAllAsync(manager, MapNeverCalled, default));
-    }
-
     [Fact]
     public async Task FindMapsAServerFailure()
     {
@@ -325,18 +233,9 @@ public sealed class MongoDBSearchIndexesTests
             "SearchIndexes.ListAsync" =>
             [
                 () => MongoDBSearchIndexes.FindAsync(manager, "idx", MapNeverCalled, default),
-                () => MongoDBSearchIndexes.ListAllAsync(manager, MapNeverCalled, default),
             ],
-            "SearchIndexes.DropOneAsync" => [() => MongoDBSearchIndexes.DropAsync(manager, "idx", MapNeverCalled, default)],
-            "SearchIndexes.UpdateAsync" =>
-                [() => MongoDBSearchIndexes.UpdateAsync(manager, "idx", new BsonDocument(), MapNeverCalled, default)],
             _ => [() => MongoDBSearchIndexes.CreateAsync(injector.Collection, Model, MapNeverCalled, default)],
         };
-        if (calls.Length == 2)
-        {
-            injector.FailBefore(method, 2, outage);
-        }
-
         foreach (Func<Task> call in calls)
         {
             MongoDBUnavailableException failure = await Assert.ThrowsAsync<MongoDBUnavailableException>(call);
@@ -352,8 +251,6 @@ public sealed class MongoDBSearchIndexesTests
             data.Add("SearchIndexes.ListAsync", kind);
             data.Add("SearchIndexes.CreateOneAsync", kind);
             data.Add("Database.CreateCollectionAsync", kind);
-            data.Add("SearchIndexes.UpdateAsync", kind);
-            data.Add("SearchIndexes.DropOneAsync", kind);
         }
 
         return data;

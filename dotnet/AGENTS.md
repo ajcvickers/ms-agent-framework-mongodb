@@ -151,14 +151,6 @@ about a second (use the `MemoryRealServerTestBase` helpers; RAG's equivalents ar
 `RAGSearchHelpers`). Behaviour that differs between 8.3.2 and 9.0.9, and what the tests do about it
 (`TestServerVersion` in `Infrastructure/` reads the version once per process):
 
-- `updateSearchIndex` on a vector index: rejected on 8.3.2 (code 2, '"mappings" is required'), accepted on 9.0.9 (the
-  definition is replaced, the index is BUILDING with `queryable: true` for about 3 s, then READY; the same holds for a
-  search index update on 9.0.9). Two tests branch on `TestServerVersion.AcceptsVectorSearchIndexUpdate` (R-063): Memory
-  `UpdateReplacesDefinitionOfAnExistingIndexOnlyWhenExplicitlyCalled` and RAG
-  `UpdateVectorReplacesDefinitionOfAnExistingIndexOnly`. On 8.3.2 they assert the rejection; on 9.x the success path. The
-  tests choose the branch from the server version read from `buildInfo`; a `MONGODB_URI` deployment is assumed to accept
-  vector updates (real Atlas does), so an Atlas Local older than 9 reached through `MONGODB_URI` would take the success
-  branch and fail.
 - A search against a vector or search index that is still PENDING fails on 8.3.2 (code 8, "Index ... not initialized" or
   "cannot query search index ... while in state UNKNOWN") and returns nothing on 9.0.9; a search against a MISSING index
   returns nothing on both.
@@ -178,8 +170,7 @@ the version gate throws first and they assert that) and would fail on a real Atl
 weekly real-Atlas job (which runs `integration-rag` and `integration-rag-hybrid`) is expected to fail on them:
 `ARealRerankRejectionFromAtlasLocalIsACapabilityErrorNotAGenericRetrievalFailure`,
 `HybridRerankingAppendsRerankAfterRetrievalAndNarrowsToTopK` and
-`HybridRerankingPreservesTheFusedScoreAndRawScoreDetailsBeforeRerank`. The R-063 tests are expected to pass on a real Atlas deployment: with `MONGODB_URI` set they run the
-success branch, which has not been run on real Atlas. The tests' 30 s waits for index states are not verified against real
+`HybridRerankingPreservesTheFusedScoreAndRawScoreDetailsBeforeRerank`. The tests' 30 s waits for index states are not verified against real
 Atlas, where they may need to be longer.
 
 `net472` runtime tests, Windows only and manual: `scripts/run-net472-tests.ps1` runs the `net472` tests. CI's Windows job

@@ -105,7 +105,7 @@ public abstract class RAGRealServerTestBase : IAsyncLifetime
     protected Task SeedAsync(params BsonDocument[] chunks) => Collection.InsertManyAsync(chunks);
 
     /// <summary>
-    /// Creates the requested index or indexes through <see cref="MongoDBRetrieverIndexManager"/> with the default
+    /// Creates the requested index or indexes with the default
     /// definitions and waits until each is queryable. Seed first.
     /// </summary>
     protected Task ProvisionAsync(bool vector, bool search, IMongoCollection<BsonDocument>? collection = null) =>
@@ -118,38 +118,14 @@ public abstract class RAGRealServerTestBase : IAsyncLifetime
     /// Like <see cref="ProvisionAsync(bool, bool, IMongoCollection{BsonDocument})"/> with explicit definitions (other
     /// index names, text fields or filter fields); a null definition creates no index of that kind.
     /// </summary>
-    private protected async Task ProvisionAsync(
+    private protected Task ProvisionAsync(
         MongoDBVectorSearchIndexDefinition? vectorDefinition,
         MongoDBSearchIndexDefinition? searchDefinition,
         IMongoCollection<BsonDocument>? collection = null)
     {
-        bool vector = vectorDefinition is not null;
-        bool search = searchDefinition is not null;
-        Assert.True(vector || search, "Provision at least one index.");
-        var indexManager = new MongoDBRetrieverIndexManager(collection ?? Collection, vectorDefinition, searchDefinition);
-
-        if (vector && search)
-        {
-            await indexManager.EnsureHybridAsync();
-        }
-        else if (vector)
-        {
-            await indexManager.EnsureVectorSearchIndexAsync();
-        }
-        else
-        {
-            await indexManager.EnsureSearchIndexAsync();
-        }
-
-        if (vector)
-        {
-            await indexManager.WaitUntilVectorSearchIndexReadyAsync(IndexReadyTimeout);
-        }
-
-        if (search)
-        {
-            await indexManager.WaitUntilSearchIndexReadyAsync(IndexReadyTimeout);
-        }
+        Assert.True(vectorDefinition is not null || searchDefinition is not null, "Provision at least one index.");
+        return RAGSearchHelpers.ProvisionAsync(
+            collection ?? Collection, vectorDefinition, searchDefinition, IndexReadyTimeout);
     }
 
     /// <summary>A full-text provider, which needs no embedding generator.</summary>

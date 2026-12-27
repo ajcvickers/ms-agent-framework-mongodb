@@ -11,7 +11,7 @@ namespace MongoDB.AgentFramework.Tests.RAG;
 /// <remarks>
 /// <para>
 /// By default each test provisions its own database, collection and indexes: it creates the collection, inserts its
-/// documents, creates the Vector Search and/or Search index through <see cref="MongoDBRetrieverIndexManager"/>, and waits
+/// documents, creates the Vector Search and/or Search index and waits
 /// for each index to be ready before querying. Building the index over documents that are already present means the
 /// documents are searchable as soon as the index is queryable.
 /// </para>
@@ -103,32 +103,22 @@ public sealed class MongoDBRetrieverIntegrationTests : IAsyncLifetime
                 ["text"],
                 MongoDBSearchFilter.Equal("tenant_id", "tenant-a"))
             : null;
-        var indexManager = new MongoDBRetrieverIndexManager(target.Collection, vectorDefinition, searchDefinition);
-
         if (!target.PreProvisioned)
         {
-            if (vector && search)
-            {
-                await indexManager.EnsureHybridAsync();
-            }
-            else if (vector)
-            {
-                await indexManager.EnsureVectorSearchIndexAsync();
-            }
-            else
-            {
-                await indexManager.EnsureSearchIndexAsync();
-            }
+            await RAGSearchHelpers.ProvisionAsync(target.Collection, vectorDefinition, searchDefinition, IndexReadyTimeout);
+            return;
         }
 
-        if (vector)
+        if (vectorDefinition is not null)
         {
-            await indexManager.WaitUntilVectorSearchIndexReadyAsync(IndexReadyTimeout);
+            await RAGSearchHelpers.WaitForIndexAsync(
+                target.Collection, vectorDefinition.IndexName, queryable: true, IndexReadyTimeout);
         }
 
-        if (search)
+        if (searchDefinition is not null)
         {
-            await indexManager.WaitUntilSearchIndexReadyAsync(IndexReadyTimeout);
+            await RAGSearchHelpers.WaitForIndexAsync(
+                target.Collection, searchDefinition.IndexName, queryable: true, IndexReadyTimeout);
         }
     }
 

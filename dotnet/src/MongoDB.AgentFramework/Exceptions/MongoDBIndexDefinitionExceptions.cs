@@ -28,16 +28,3 @@ internal sealed class MongoDBIndexPrivilegeException : MongoDBIndexException
     }
 }
 
-// A create-only operation found an index of that name. Only the internal index managers create that way.
-internal sealed class MongoDBIndexAlreadyExistsException : MongoDBIndexException
-{
-    public MongoDBIndexAlreadyExistsException(string message)
-        : base(MongoDBIndexErrorReason.Mismatch, message)
-    {
-    }
-
-    public MongoDBIndexAlreadyExistsException(string message, Exception innerException)
-        : base(MongoDBIndexErrorReason.Mismatch, message, innerException)
-    {
-    }
-}

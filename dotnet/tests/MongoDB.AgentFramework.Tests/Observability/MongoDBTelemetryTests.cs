@@ -116,7 +116,6 @@ public sealed class MongoDBTelemetryTests
         { () => new MongoDBIndexMismatchException(SentinelSecret), "index_mismatch" },
         { () => new MongoDBIndexNotReadyException(SentinelSecret), "index_not_ready" },
         { () => new MongoDBIndexFailedException(SentinelSecret), "index_failed" },
-        { () => new MongoDBIndexAlreadyExistsException(SentinelSecret), "index_already_exists" },
         { () => new MongoDBIndexPrivilegeException(SentinelSecret), "index_privilege" },
         { () => new MongoDBIndexException(MongoDBIndexErrorReason.Missing, SentinelSecret), "index_other" },
         { () => new MongoDBUnavailableException(SentinelSecret), "unavailable" },

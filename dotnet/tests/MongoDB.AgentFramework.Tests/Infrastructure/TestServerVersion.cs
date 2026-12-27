@@ -27,13 +27,6 @@ public sealed class TestServerVersion
 
     public int Minor { get; }
 
-    /// <summary>
-    /// Whether <c>updateSearchIndex</c> replaces the definition of a <c>vectorSearch</c> index. Atlas Local 8.3.2 (mongot
-    /// 1.69.0) rejects it every time (code 2, '"mappings" is required': it validates the new definition as a
-    /// <c>search</c> index); Atlas Local 9.0.9 (mongot 1.80.0) accepts it; real Atlas accepts it.
-    /// </summary>
-    public bool AcceptsVectorSearchIndexUpdate => MongoTestEnvironment.IsExternalDeployment || Major >= 9;
-
     public static Task<TestServerVersion> GetAsync() => s_current.Value;
 
     private static async Task<TestServerVersion> ReadAsync()

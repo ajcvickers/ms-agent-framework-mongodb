@@ -8,9 +8,9 @@ namespace MongoDB.AgentFramework;
 /// compatibly with the operator/value-type they are used with wherever the mapping is statically deterministic. A
 /// dynamic Search mapping (<c>mappings.dynamic == true</c>) indexes every field automatically and provides no
 /// per-field enumeration to validate against; per docs/spec/features/index-management.md, this is a documented
-/// validation limitation rather than something an index manager should silently paper over by inventing an
-/// automatic mapping change -- see <see cref="MongoDBIndexComparison"/> and the validating methods on
-/// <see cref="MongoDBRetrieverIndexManager"/> for how a dynamic mapping is surfaced.
+/// validation limitation rather than something setup should silently paper over by inventing an automatic
+/// mapping change -- see <see cref="Internal.IndexManagement.SearchIndexEquivalence"/> for how a dynamic
+/// mapping is surfaced.
 /// </summary>
 internal sealed record MongoDBSearchIndexDefinition
 {

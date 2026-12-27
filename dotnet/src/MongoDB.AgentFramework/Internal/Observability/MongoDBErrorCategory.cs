@@ -17,7 +17,6 @@ internal static class MongoDBErrorCategory
     public const string IndexMismatch = "index_mismatch";
     public const string IndexNotReady = "index_not_ready";
     public const string IndexFailed = "index_failed";
-    public const string IndexAlreadyExists = "index_already_exists";
     public const string IndexPrivilege = "index_privilege";
     public const string IndexOther = "index_other";
     public const string Mapping = "mapping";
@@ -37,7 +36,6 @@ internal static class MongoDBErrorCategory
         MongoDBIndexMismatchException => IndexMismatch,
         MongoDBIndexNotReadyException => IndexNotReady,
         MongoDBIndexFailedException => IndexFailed,
-        MongoDBIndexAlreadyExistsException => IndexAlreadyExists,
         MongoDBIndexPrivilegeException => IndexPrivilege,
         MongoDBIndexException => IndexOther,
         MongoDBEmbeddingException => Embedding,

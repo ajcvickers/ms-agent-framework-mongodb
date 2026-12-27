@@ -125,8 +125,8 @@ public sealed class MongoDBRetrieverSearchFaultTests : RAGRealServerTestBase
     [FreshDatabase("It creates a vector search index and lists the indexes before and after a search.")]
     public async Task SearchNeverCreatesAnIndex(MongoDBSearchMode mode)
     {
-        // Retrieval is read-only with respect to index management: only the explicit MongoDBRetrieverIndexManager
-        // provisioning methods create indexes.
+        // Retrieval is read-only with respect to index management: only an explicit setup call
+        // creates indexes.
         await SeedAsync(Chunk("chunk-1"));
         await ProvisionAsync(vector: true, search: false);
         List<BsonDocument> before = await RAGSearchHelpers.ListIndexesAsync(Collection);

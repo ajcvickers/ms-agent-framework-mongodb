@@ -1,3 +1,4 @@
+using MongoDB.AgentFramework.Internal.IndexManagement;
 using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -148,6 +149,39 @@ internal static class RAGSearchHelpers
             }
 
             await Task.Delay(PollInterval);
+        }
+    }
+
+    /// <summary>
+    /// Creates the indexes these definitions describe, for a test that needs other names, fields or filters than a
+    /// component's options give, and waits until each is queryable. A null definition creates no index of that kind.
+    /// </summary>
+    internal static async Task ProvisionAsync(
+        IMongoCollection<BsonDocument> collection,
+        MongoDBVectorSearchIndexDefinition? vector,
+        MongoDBSearchIndexDefinition? search,
+        TimeSpan deadline)
+    {
+        var models = new List<CreateSearchIndexModel>(2);
+        if (vector is not null)
+        {
+            models.Add(new(
+                vector.IndexName, SearchIndexType.VectorSearch, VectorSearchIndexEquivalence.BuildDefinition(vector)));
+        }
+
+        if (search is not null)
+        {
+            models.Add(new(search.IndexName, SearchIndexType.Search, SearchIndexEquivalence.BuildDefinition(search)));
+        }
+
+        foreach (CreateSearchIndexModel model in models)
+        {
+            await MongoDBSearchIndexes.CreateAsync(collection, model, static exception => exception, default);
+        }
+
+        foreach (CreateSearchIndexModel model in models)
+        {
+            await WaitForIndexAsync(collection, model.Name, queryable: true, deadline);
         }
     }
 

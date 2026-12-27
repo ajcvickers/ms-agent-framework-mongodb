@@ -16,34 +16,12 @@ public sealed class UnreachableServerTests
 
     private static readonly Dictionary<string, Func<IMongoCollection<BsonDocument>, Task>> Calls = new()
     {
-        ["memory manager: list"] = c => Memory(c).ListIndexesAsync(),
-        ["memory manager: get"] = c => Memory(c).GetIndexAsync(),
-        ["memory manager: validate"] = c => Memory(c).ValidateIndexAsync(),
-        ["memory manager: create"] = c => Memory(c).CreateIndexAsync(),
-        ["memory manager: ensure"] = c => Memory(c).EnsureIndexAsync(),
-        ["memory manager: update"] = c => Memory(c).UpdateIndexAsync(),
-        ["memory manager: drop"] = c => Memory(c).DropIndexAsync(),
-        ["memory manager: wait"] = c => Memory(c).WaitUntilReadyAsync(),
-        ["memory provider: ensure"] = c => MemoryProvider(c).EnsureVectorSearchIndexAsync(),
-        ["memory provider: validate"] = c => MemoryProvider(c).ValidateVectorSearchIndexAsync(),
-        ["rag manager: list"] = c => Rag(c).ListIndexesAsync(),
-        ["rag manager: get vector"] = c => Rag(c).GetVectorSearchIndexAsync(),
-        ["rag manager: get search"] = c => Rag(c).GetSearchIndexAsync(),
-        ["rag manager: validate vector"] = c => Rag(c).ValidateVectorSearchIndexAsync(),
-        ["rag manager: validate search"] = c => Rag(c).ValidateSearchIndexAsync(),
-        ["rag manager: validate hybrid"] = c => Rag(c).ValidateHybridAsync(),
-        ["rag manager: create vector"] = c => Rag(c).CreateVectorSearchIndexAsync(),
-        ["rag manager: create search"] = c => Rag(c).CreateSearchIndexAsync(),
-        ["rag manager: create hybrid"] = c => Rag(c).CreateHybridAsync(),
-        ["rag manager: ensure vector"] = c => Rag(c).EnsureVectorSearchIndexAsync(),
-        ["rag manager: ensure search"] = c => Rag(c).EnsureSearchIndexAsync(),
-        ["rag manager: ensure hybrid"] = c => Rag(c).EnsureHybridAsync(),
-        ["rag manager: update vector"] = c => Rag(c).UpdateVectorSearchIndexAsync(),
-        ["rag manager: update search"] = c => Rag(c).UpdateSearchIndexAsync(),
-        ["rag manager: drop vector"] = c => Rag(c).DropVectorSearchIndexAsync(),
-        ["rag manager: drop search"] = c => Rag(c).DropSearchIndexAsync(),
-        ["rag manager: wait vector"] = c => Rag(c).WaitUntilVectorSearchIndexReadyAsync(),
-        ["rag manager: wait search"] = c => Rag(c).WaitUntilSearchIndexReadyAsync(),
+        ["memory provider: ensure vector"] = c => MemoryProvider(c).EnsureVectorSearchIndexAsync(),
+        ["memory provider: validate vector"] = c => MemoryProvider(c).ValidateVectorSearchIndexAsync(),
+        ["memory provider: ensure"] = c => MemoryProvider(c).EnsureIndexesAsync(),
+        ["memory provider: validate"] = c => MemoryProvider(c).ValidateIndexesAsync(),
+        ["rag provider: ensure"] = c => RagProvider(c, MongoDBSearchMode.HybridRrf).EnsureIndexesAsync(),
+        ["rag provider: validate"] = c => RagProvider(c, MongoDBSearchMode.HybridRrf).ValidateIndexesAsync(),
         ["rag provider: validate search"] = c => RagProvider(c, MongoDBSearchMode.FullText).ValidateSearchIndexAsync(),
         ["rag provider: validate hybrid"] =
             c => RagProvider(c, MongoDBSearchMode.HybridRrf).ValidateHybridSearchCapabilityAsync(),
@@ -64,12 +42,8 @@ public sealed class UnreachableServerTests
         Assert.All(wrong, static outcome => Assert.Equal("", outcome));
     }
 
-    private static MongoDBMemoryIndexManager Memory(IMongoCollection<BsonDocument> collection) => new(collection, Vector);
-
     private static MongoDBMemoryProvider MemoryProvider(IMongoCollection<BsonDocument> collection) =>
         new(collection, new RecordingEmbeddingGenerator(), new MongoDBMemoryProviderOptions { ApplicationId = "app" });
-
-    private static MongoDBRetrieverIndexManager Rag(IMongoCollection<BsonDocument> collection) => new(collection, Vector, Search);
 
     private static MongoDBRetriever RagProvider(IMongoCollection<BsonDocument> collection, MongoDBSearchMode mode) =>
         new(collection, new RecordingEmbeddingGenerator(), new MongoDBRetrieverOptions { SearchMode = mode });

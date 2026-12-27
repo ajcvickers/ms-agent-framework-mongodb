@@ -136,7 +136,7 @@ public sealed class MongoDBRetrieverHybridSearchFaultTests : RAGRealServerTestBa
     public async Task SearchNeverCreatesAnIndex()
     {
         // Retrieval is read-only with respect to index management: validating the configured indexes must never create
-        // one. Only the explicit MongoDBRetrieverIndexManager provisioning methods create indexes.
+        // one. Only an explicit setup call creates indexes.
         await SeedAsync(Chunk("chunk-1"));
         await ProvisionAsync(vector: true, search: true);
         List<BsonDocument> before = await RAGSearchHelpers.ListIndexesAsync(Collection);

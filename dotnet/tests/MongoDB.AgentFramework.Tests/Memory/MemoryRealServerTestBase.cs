@@ -26,9 +26,6 @@ public abstract class MemoryRealServerTestBase : IAsyncLifetime
     /// <summary>The provider's own default index name (<see cref="MongoDBMemoryProviderOptions.VectorIndexName"/>).</summary>
     protected static readonly string IndexName = new MongoDBMemoryProviderOptions().VectorIndexName;
 
-    /// <summary>The index name the index manager tests use.</summary>
-    protected const string FacadeIndex = "facade_vector";
-
     private static readonly TimeSpan PollDeadline = TimeSpan.FromSeconds(30);
 
     protected RealDatabase Db { get; private set; } = null!;
@@ -125,7 +122,7 @@ public abstract class MemoryRealServerTestBase : IAsyncLifetime
 
     /// <summary>Creates a vectorSearch index directly through the driver and waits until it is LISTED.</summary>
     protected async Task CreateRealIndexAsync(
-        string name = FacadeIndex, int dimensions = 3, params string[] filterFieldPaths)
+        string name, int dimensions = 3, params string[] filterFieldPaths)
     {
         var fields = new BsonArray
         {

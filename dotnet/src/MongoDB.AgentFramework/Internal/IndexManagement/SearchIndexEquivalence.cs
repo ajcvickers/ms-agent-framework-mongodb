@@ -5,7 +5,7 @@ namespace MongoDB.AgentFramework.Internal.IndexManagement;
 /// <summary>
 /// Pure, non-throwing semantic comparison between an inspected Atlas Search (full-text) index definition and an
 /// expected <see cref="MongoDBSearchIndexDefinition"/>. Shared by <see cref="MongoDBRetriever"/>'s FullText and
-/// Hybrid text-branch validation and by <see cref="MongoDBRetrieverIndexManager"/>'s explicit facade, so this mapping
+/// Hybrid text-branch validation and by its setup, so this mapping
 /// resolution is implemented exactly once. A dynamic Search mapping (<c>mappings.dynamic == true</c>) indexes
 /// every field automatically and provides no per-field enumeration to validate against; this is a documented
 /// limitation (see <see cref="SearchIndexComparisonResult.DynamicMappingFieldsUnverified"/>), not something this
@@ -119,8 +119,7 @@ internal static class SearchIndexEquivalence
     /// Checks index type, compares an already-found <paramref name="index"/> against <paramref name="expected"/>,
     /// and (when <paramref name="requireReady"/>) requires <c>READY</c>/queryable status -- throwing
     /// <see cref="MongoDBIndexMismatchException"/>/<see cref="MongoDBIndexNotReadyException"/> on failure. Shared
-    /// by <see cref="MongoDBRetriever"/> and <see cref="MongoDBRetrieverIndexManager"/> so this throw-shape is
-    /// implemented exactly once.
+    /// by <see cref="MongoDBRetriever"/>'s setup and validation so this throw-shape is implemented exactly once.
     /// </summary>
     public static SearchIndexComparisonResult Validate(
         BsonDocument index, MongoDBSearchIndexDefinition expected, bool requireReady)

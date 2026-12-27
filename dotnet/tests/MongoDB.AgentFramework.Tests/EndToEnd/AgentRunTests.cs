@@ -420,7 +420,7 @@ public sealed class AgentRunTests : IAsyncLifetime
 
     /// <summary>
     /// Creates the test's collection, seeds one tenant-A chunk, provisions and waits for the vector
-    /// index with <see cref="MongoDBRetrieverIndexManager"/>, and returns a provider already proven to retrieve that
+    /// index, and returns a provider already proven to retrieve that
     /// chunk. Atlas Search indexes newly written documents asynchronously, so the caller is handed a provider that
     /// is known to return the chunk before an agent run, keeping the run itself deterministic.
     /// </summary>
@@ -447,11 +447,7 @@ public sealed class AgentRunTests : IAsyncLifetime
             vectorDimensions: 3,
             similarity: "cosine",
             filterFieldPaths: ["tenant_id"]);
-        {
-            var indexManager = new MongoDBRetrieverIndexManager(collection, vectorDefinition, searchDefinition: null);
-            await indexManager.EnsureVectorSearchIndexAsync();
-            await indexManager.WaitUntilVectorSearchIndexReadyAsync(IndexReadyTimeout);
-        }
+        await RAGSearchHelpers.ProvisionAsync(collection, vectorDefinition, search: null, IndexReadyTimeout);
 
         var options = new MongoDBRetrieverOptions
         {

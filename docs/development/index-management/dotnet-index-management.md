@@ -22,31 +22,26 @@ ADRs remain proposed and do not override the specification.
 History, Memory, Sessions and Checkpoints also look once, at first use, for their ordinary indexes by name, and throw
 `MongoDBIndexMissingException` naming `EnsureIndexesAsync`. A missing search index only warns (`DiagnoseEmptySearch`).
 
-`MongoDBMemoryIndexManager`, `MongoDBRetrieverIndexManager` and the definition and status types are internal since 2026-12-26.
-Only tests use them.
+The index definition and status types are internal. The separate index managers were deleted on 2026-12-27 (L-131):
+there is one setup path.
 
 ## Shared internal mechanics (no duplication)
 
-The providers and the internal managers share one implementation under
+Memory and RAG share one implementation under
 `dotnet/src/MongoDB.AgentFramework/Internal/IndexManagement/`:
 
-- `MongoDBSearchIndexes` -- the only code that calls
-  `IMongoSearchIndexManager` (`FindAsync`, `ListAllAsync`, `CreateAsync`,
-  `DropAsync`, `UpdateAsync`, `Classify`, `GetDefinition`) plus the
-  `IsAlreadyExists`/`IsNotFound`/`IsUnauthorized` server-error classifiers
-  (MongoDB command error codes 68/"AlreadyExists", "NotFound", and
-  13/"Unauthorized" respectively, each also matched against the error
-  message text as a fallback). Every method takes a `mapException` delegate
-  so each caller preserves its own established exception type for a given
-  failure category (Memory maps an inspection failure to
-  `MongoDBRetrievalException`; RAG maps the same failure to
-  `MongoDBCapabilityException`, since an unsupported `$listSearchIndexes` is
-  itself a deployment-capability gap for RAG). A privilege failure is always
-  raised as `MongoDBIndexPrivilegeException`, tightly, regardless of caller. So
-  is a connection failure as `MongoDBUnavailableException` (L-097, ADR 0027).
+- `SearchIndexSetup` -- creates the missing search indexes of one component, checks them all and waits for them,
+  under one deadline.
+- `MongoDBSearchIndexes` -- the only code that creates a search index (`FindAsync`, `CreateAsync`, `Classify`,
+  `GetDefinition`) plus the `IsAlreadyExists`/`IsCollectionMissing`/`IsUnauthorized` server-error classifiers. Every
+  call that can fail takes a `mapException` delegate, so each caller keeps its own exception type for a failure
+  (Memory maps an inspection failure to `MongoDBRetrievalException`; RAG maps the same failure to
+  `MongoDBCapabilityException`, since an unsupported `$listSearchIndexes` is a deployment gap for RAG). A privilege
+  failure is always `MongoDBIndexPrivilegeException`, and a connection failure `MongoDBUnavailableException`
+  (L-097, ADR 0027).
 - `VectorSearchIndexEquivalence` / `SearchIndexEquivalence` -- pure,
   non-throwing semantic `Compare` functions plus a throwing `Validate`
-  wrapper and a `BuildDefinition` function that derives the create/update
+  wrapper and a `BuildDefinition` function that derives the create
   BSON shape from the definition record exactly once.
 - `BoundedExponentialPolling` -- the one bounded exponential-backoff retry
   loop every readiness-polling path uses.
@@ -105,7 +100,7 @@ surfaces `SearchIndexComparisonResult.DynamicMappingFieldsUnverified = true`
 whenever `MandatoryFilter` references at least one field, so callers know
 per-field operator/value-type compatibility could not be confirmed. Explicit,
 non-dynamic application mapping configuration (`BuildDefinition`, used by
-`EnsureSearchIndexAsync`/`UpdateSearchIndexAsync`) is required wherever exact
+`EnsureIndexesAsync`) is required wherever exact
 per-field mapping validation matters.
 
 ## Index state machine, polling, and errors
@@ -117,8 +112,8 @@ and `queryable == true` actually becoming true. `MongoDBSearchIndexes.Classify`
 is the single place that derives this from an inspected index document (or
 `Missing` for a `null` document).
 
-`BoundedExponentialPolling.RunAsync` is the one polling loop every
-`WaitUntilReadyAsync`/`Ensure*(waitUntilReady: true)` path uses: a monotonic
+`BoundedExponentialPolling.RunAsync` is the one polling loop
+`EnsureIndexesAsync` uses when it waits: a monotonic
 `Stopwatch`-based deadline, a delay that doubles from an initial interval up
 to a capped maximum (and is never allowed to overshoot the remaining
 deadline), and a caller-supplied `isTransient` predicate that decides which
@@ -140,18 +135,16 @@ example the last `MongoDBIndexNotReadyException`) as `MongoDBTimeoutException`'s
 inner exception rather than replacing it with a generic, less useful
 `TimeoutException`.
 
-`Ensure*` is idempotent under concurrent callers: `MongoDBSearchIndexes.CreateAsync`
-treats a concurrent creator having already created the identically named
-index (server error 68) as a successful no-op rather than surfacing an
-"already exists" failure, and `Drop*` treats the index already being absent
-as a successful no-op.
+`EnsureIndexesAsync` is idempotent under concurrent callers: `MongoDBSearchIndexes.CreateAsync` treats another
+caller having created the identically named index first (server error 68) as success, and whatever is there is then
+checked.
 
-The server accepts a search index only on a collection that exists. When it
-rejects the index because the collection is missing (server error 26),
-`Ensure*` creates the collection with default options and tries once more. It
-never attempts that when the collection exists, so a provisioner without the
-`createCollection` privilege only needs it for a missing collection. Create the
-collection first if it needs its own options. `Create*` does not create it.
+The server accepts a search index only on a collection that exists. When it rejects the index because the collection
+is missing (server error 26), setup creates the collection with default options and tries once more. It never
+attempts that when the collection exists, so a provisioner without the `createCollection` privilege only needs it for
+a missing collection. Create the collection first if it needs its own options.
+
+Without waiting, a new index that the listing does not show yet is not an error.
 
 ## Errors, privileges, and observability
 
@@ -174,41 +167,11 @@ verified against the target deployment before package publication; this has not 
 
 ## Verification
 
-Public-seam tests are under
-`dotnet/tests/MongoDB.AgentFramework.Tests/Memory/` and
-`dotnet/tests/MongoDB.AgentFramework.Tests/RAG/` (`MongoDBRetrieverIndexManagerRealServerTests.cs`,
-`MongoDBRetrieverIndexManagerFaultTests.cs` and `MongoDBRetrieverIndexManagerLifecycleTests.cs`).
-The Memory index-manager tests (updated 2026-12-14) run against Atlas Local with
-no server double: `MongoDBMemoryIndexManagerRealServerTests.cs` and
-`MongoDBMemoryIndexAndReadinessRealServerTests.cs` use the real server, and
-`MongoDBMemoryIndexManagerFaultTests.cs` wraps `collection.SearchIndexes` in a
-`FaultInjector` for what the server can't be made to produce (a rival creator, a
-FAILED or BUILDING index, privilege errors, a hung poll); only an index listing
-is ever replaced. `MongoDBMemoryIndexManagerTests.cs` keeps the Docker-free
-constructor tests. Atlas Local 8.3.2 rejects `updateSearchIndex` for
-a vector index and 9.0.9 accepts it, so the Memory update tests branch on the
-server version: on 8.3.2 they assert the manager's request and the server's
-rejection, on 9.x the request, the replaced definition in the listing and a
-READY index. Concurrent `Ensure` has a test
-(`ConcurrentEnsureCallsAllSucceedWithExactlyOneWinningCreate`): on Atlas Local
-the loser of overlapping creates of the same index gets "duplicate index names
-for the same collection", which the helper now recognises as already-exists
-(updated 2026-12-15). The RAG tests now also run on Atlas Local, with
-`FaultInjector` (over the collection, `collection.SearchIndexes` and
-`collection.Database`) for call counts and injected failures; the only RAG
-server double left is `RAG/RerankDoubles.cs`, for `$rerank`, which Atlas Local
-rejects. They cover every operation's missing/present/mismatch/compatible-difference/
-not-ready/failed paths, `Create*`'s non-idempotent already-exists behavior
-(both pre-check and create-race), `Ensure*` leaving an existing index alone,
-matching or not, and catching a rival concurrent creator that wins with an
-*incompatible* definition, `Update*` (Atlas Local 8.3.2 rejects a vector-index
-update and 9.0.9 accepts it, R-063, so the vector update tests branch on the
-server version: the request and the server's rejection on 8.3.2, the request,
-the replaced definition and a READY index on 9.x), a terminal `Failed` index never
-being polled/retried (asserted via the attempt counters equaling one),
-privilege-vs-capability error distinction, idempotent concurrent
-`Ensure`/`Drop` under real `Task.WhenAll` races, and `WaitUntilReadyAsync`
-timeout/cancellation.
+Tests are under `dotnet/tests/MongoDB.AgentFramework.Tests/` and run on Atlas Local:
+`IndexManagement/IndexSetupRealServerTests.cs` (every component), `RAG/MongoDBRetrieverIndexSetupRealServerTests.cs`
+(each search mode), `IndexManagement/SearchIndexSetupFaultTests.cs` (rival creators, BUILDING and FAILED listings,
+deadlines, cancellation, server errors and a missing collection, through `FaultInjector`; only an index listing is
+ever replaced), `IndexManagement/UnreachableServerTests.cs` and `Observability/SearchIndexSetupTelemetryTests.cs`.
 
 `dotnet/tests/MongoDB.AgentFramework.Tests/Internal/IndexManagement/SearchIndexEquivalenceTests.cs`
 adds build-then-validate roundtrip coverage for nested dotted-path mappings,
@@ -219,19 +182,7 @@ loop directly: transient retry/backoff, non-transient fail-fast, the stable
 last-transient-exception preserved as timeout context, caller-cancellation-
 vs-timeout distinction, and a per-attempt deadline bounding a hung attempt
 that never itself observes cancellation. `ConstructorTests.cs` covers the
-constructors, and `RAG/MongoDBRetrieverIndexManagerLifecycleTests.cs` what the RAG
-facade refuses when a definition is missing.
-
-The provisioner-then-runtime integration tests
-(`Memory/MongoDBMemoryIndexManagerIntegrationTests.cs`,
-`RAG/MongoDBRetrieverIndexManagerIntegrationTests.cs`) exercise the full
-provisioner-then-runtime sequence (`EnsureIndexAsync`/`EnsureHybridAsync` with
-`waitUntilReady: true`, then `ValidateIndexAsync`/`ValidateHybridAsync`,
-`ListIndexesAsync`, idempotent re-`Ensure`, and `Drop*`) with a uniquely named
-database per test and cleanup afterwards. They do not skip: they run against
-the per-process Atlas Local container, or the deployment `MONGODB_URI` names
-when it is set. They have not been validated against a real MongoDB Atlas
-deployment in this change; that remains deferred.
+constructors. Setup has not been validated against a real MongoDB Atlas deployment.
 
 The runnable sample is `dotnet/samples/IndexManagementQuickstart`: setup, then validation, for a Memory provider and a
 hybrid RAG provider.

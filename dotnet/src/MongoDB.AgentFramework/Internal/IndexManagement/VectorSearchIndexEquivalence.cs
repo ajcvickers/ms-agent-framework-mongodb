@@ -5,8 +5,8 @@ namespace MongoDB.AgentFramework.Internal.IndexManagement;
 /// <summary>
 /// Pure, non-throwing semantic comparison between an inspected Vector Search index definition and an expected
 /// <see cref="MongoDBVectorSearchIndexDefinition"/>. Shared by <see cref="MongoDBMemoryProvider"/>'s existing
-/// validate/ensure methods, <see cref="MongoDBRetriever"/>'s Vector Search and Hybrid vector-branch validation,
-/// and <see cref="MongoDBMemoryIndexManager"/>/<see cref="MongoDBRetrieverIndexManager"/>'s explicit facades, so this
+/// validate/ensure methods and <see cref="MongoDBRetriever"/>'s Vector Search and Hybrid vector-branch
+/// validation, so this
 /// comparison is implemented exactly once (docs/spec/features/index-management.md's shared internal index manager
 /// requirement). Comparison is order-insensitive over the <c>fields</c> array and tolerates unrelated extra
 /// fields/keys the server may add.
@@ -99,8 +99,7 @@ internal static class VectorSearchIndexEquivalence
     /// Checks index type, compares an already-found <paramref name="index"/> against <paramref name="expected"/>,
     /// and (when <paramref name="requireReady"/>) requires <c>READY</c>/queryable status -- throwing
     /// <see cref="MongoDBIndexMismatchException"/>/<see cref="MongoDBIndexNotReadyException"/> on failure. Shared
-    /// by <see cref="MongoDBMemoryProvider"/>, <see cref="MongoDBRetriever"/>, <see cref="MongoDBMemoryIndexManager"/>,
-    /// and <see cref="MongoDBRetrieverIndexManager"/> so this throw-shape is implemented exactly once.
+    /// by <see cref="MongoDBMemoryProvider"/> and <see cref="MongoDBRetriever"/> so this throw-shape is implemented exactly once.
     /// </summary>
     public static MongoDBIndexComparison Validate(
         BsonDocument index, MongoDBVectorSearchIndexDefinition expected, bool requireReady)

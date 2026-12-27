@@ -16,7 +16,7 @@ internal sealed record MongoDBIndexComparison
 
     /// <summary>Initializes a comparison result.</summary>
     /// <param name="mismatches">
-    /// Actionable differences the caller must explicitly resolve (for example through <c>UpdateIndexAsync</c>).
+    /// Actionable differences the caller must explicitly resolve.
     /// Empty when the index is fully compatible with the expected definition.
     /// </param>
     /// <param name="compatibleDifferences">

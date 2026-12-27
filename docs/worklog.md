@@ -1787,3 +1787,22 @@ with `FakeTimeProvider`. Choices, made with the user:
 
 - `RetrievalTimeout` of Memory and the retriever defaults to 5 s; `null` removes it. History and the stores are unchanged.
 
+
+### L-131 · 2026-12-27 · change · The internal index managers are deleted (ADR 0025)
+
+- `MongoDBMemoryIndexManager`, `MongoDBRetrieverIndexManager`, `MongoDBIndexInfo`, `MongoDBIndexAlreadyExistsException` (with the `index_already_exists` error category) and the helpers only they used (create-only, update, drop, list all) are gone. Nothing but tests used them (L-119).
+- Their tests of what a user can still reach now go through `IMongoDBIndexSetup` (`SearchIndexSetupFaultTests`, `SearchIndexSetupTelemetryTests`, `UnreachableServerTests`), each checked by breaking the code it covers. Tests of create, update, drop, list and get went with those operations.
+- One difference from the managers: without waiting, a new index that the listing does not show yet is not an error.
+
+### L-132 · 2026-12-27 · decision · Step 7 and what it leaves alone
+
+Taken with the user. Those that change code are not built yet.
+
+- One search-index listing for each empty search is accepted (L-118); time it on real Atlas.
+- Memory stores only what the user said by default; an app opts into replies with `StorageInputResponseMessageFilter = m => m`.
+- An identity that was only deserialized is refused unless the app opts in. Test a workflow resumed from a checkpoint.
+- Checkpoints get an optional per-caller view that adds tenant and user to the scope; the plain store stays.
+- One minute is the default deadline of every read and write that has none (History, Sessions, Checkpoints, Memory writes). Memory and RAG search stay at 5 s.
+- The session conflict setting waits for the two-request trial. No minimum length for stored memories.
+- R-089 is fixed: the session `Version` includes the save ID.
+- The package stays one package (R-011).

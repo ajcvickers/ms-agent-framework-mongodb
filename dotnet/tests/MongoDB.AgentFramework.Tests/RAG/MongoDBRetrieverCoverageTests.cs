@@ -25,14 +25,6 @@ public sealed class MongoDBRetrieverCoverageTests
         Assert.Equal(expected, MongoDBSearchIndexes.IsAlreadyExists(ServerErrors.CommandFailed(code, codeName, message)));
 
     [Theory]
-    [InlineData(1, "IndexNotFound", "x", true)]
-    [InlineData(1, "", "Index not found", true)]
-    [InlineData(1, "", "index does not exist", true)]
-    [InlineData(1, "", "something else", false)]
-    public void IsNotFoundRecognisesCodeNameAndMessage(int code, string codeName, string message, bool expected) =>
-        Assert.Equal(expected, MongoDBSearchIndexes.IsNotFound(ServerErrors.CommandFailed(code, codeName, message)));
-
-    [Theory]
     [InlineData(13, "", "x", true)]
     [InlineData(1, "Unauthorized", "x", true)]
     [InlineData(1, "", "user is Not Authorized on admin", true)]
@@ -43,10 +35,9 @@ public sealed class MongoDBRetrieverCoverageTests
     [Fact]
     public void TheClassifiersIgnoreAnythingThatIsNotACommandFailure()
     {
-        var other = new TimeoutException("not authorized, already exists, not found");
+        var other = new TimeoutException("not authorized, already exists");
 
         Assert.False(MongoDBSearchIndexes.IsAlreadyExists(other));
-        Assert.False(MongoDBSearchIndexes.IsNotFound(other));
         Assert.False(MongoDBSearchIndexes.IsUnauthorized(other));
     }
 

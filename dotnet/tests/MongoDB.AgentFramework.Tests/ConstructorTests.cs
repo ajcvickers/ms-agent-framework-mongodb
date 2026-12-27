@@ -36,8 +36,6 @@ public sealed class ConstructorTests
     [InlineData(typeof(MongoDBCheckpointStore))]
     [InlineData(typeof(MongoDBMemoryProvider))]
     [InlineData(typeof(MongoDBRetriever))]
-    [InlineData(typeof(MongoDBMemoryIndexManager))]
-    [InlineData(typeof(MongoDBRetrieverIndexManager))]
     public void ThereIsOneConstructorAndNothingToDispose(Type type)
     {
         ParameterInfo[] parameters = Assert.Single(type.GetConstructors()).GetParameters();
@@ -93,7 +91,6 @@ public sealed class ConstructorTests
         Assert.Contains("MaxResults", Invalid(() => new MongoDBRetriever(Database, model, Rag.With(static o => o.MaxResults = 0))));
         Assert.Contains("similarity", Invalid(
             () => new MongoDBMemoryProvider(Database, model, Memory.With(static o => o.Similarity = (MongoDBVectorSimilarity)9))));
-        Assert.Contains("vectorDefinition", Invalid(() => new MongoDBRetrieverIndexManager(Database, "articles")));
     }
 
     [Fact]
