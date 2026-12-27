@@ -81,6 +81,7 @@ public sealed class MongoSupportStore : ISupportStore
             map.AutoMap();
             map.MapMember(refund => refund.Amount).SetSerializer(money);
             map.MapMember(refund => refund.RequestedAt).SetSerializer(date);
+            map.MapMember(refund => refund.DecidedAt).SetSerializer(new NullableSerializer<DateTimeOffset>(date));
             map.MapMember(refund => refund.Status).SetSerializer(new EnumSerializer<RefundStatus>(BsonType.String));
         });
     }
@@ -221,14 +222,15 @@ public sealed class MongoSupportStore : ISupportStore
             cancellationToken: cancellationToken);
 
     public async Task<bool> TryDecideRefundAsync(
-        string refundId, bool approved, string decidedBy, CancellationToken cancellationToken = default)
+        string refundId, bool approved, string decidedBy, DateTimeOffset decidedAt, CancellationToken cancellationToken = default)
     {
         UpdateResult result = await _refunds.UpdateOneAsync(
             Builders<Refund>.Filter.Eq(refund => refund.Id, refundId) &
             Builders<Refund>.Filter.In(refund => refund.Status, [RefundStatus.Requested, RefundStatus.AwaitingApproval]),
             Builders<Refund>.Update
                 .Set(refund => refund.Status, approved ? RefundStatus.Approved : RefundStatus.Rejected)
-                .Set(refund => refund.DecidedBy, decidedBy),
+                .Set(refund => refund.DecidedBy, decidedBy)
+                .Set(refund => refund.DecidedAt, decidedAt),
             cancellationToken: cancellationToken).ConfigureAwait(false);
         return result.ModifiedCount == 1;
     }

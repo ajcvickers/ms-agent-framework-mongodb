@@ -45,7 +45,7 @@ public interface ISupportStore
     /// an approval may pay.
     /// </summary>
     Task<bool> TryDecideRefundAsync(
-        string refundId, bool approved, string decidedBy, CancellationToken cancellationToken = default);
+        string refundId, bool approved, string decidedBy, DateTimeOffset decidedAt, CancellationToken cancellationToken = default);
 
     /// <summary>Records that an approved refund has been paid.</summary>
     Task CompleteRefundAsync(string refundId, CancellationToken cancellationToken = default);

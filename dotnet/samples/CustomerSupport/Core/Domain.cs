@@ -38,4 +38,5 @@ public sealed record Refund(
     DateTimeOffset RequestedAt,
     string? DecidedBy = null,
     string? WorkflowSessionId = null,
-    string? CheckpointId = null);
+    string? CheckpointId = null,
+    DateTimeOffset? DecidedAt = null);

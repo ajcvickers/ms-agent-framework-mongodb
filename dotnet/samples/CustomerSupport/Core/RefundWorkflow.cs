@@ -111,7 +111,8 @@ public sealed class RefundService(
         {
             foreach (Refund refund in await store.GetRefundsAsync(status, cancellationToken).ConfigureAwait(false))
             {
-                if (_clock.GetUtcNow() - refund.RequestedAt < StuckAfter)
+                // An approved refund has waited since its decision, which can be days after it was asked for.
+                if (_clock.GetUtcNow() - (refund.DecidedAt ?? refund.RequestedAt) < StuckAfter)
                 {
                     continue;
                 }
@@ -137,7 +138,7 @@ public sealed class RefundService(
     {
         // The decision is stored before any money moves. When two managers decide at once only one of them gets true here, so a
         // refund that reads as rejected was never paid.
-        if (await store.TryDecideRefundAsync(decision.RefundId, decision.Approved, decision.DecidedBy, cancellationToken).ConfigureAwait(false) &&
+        if (await store.TryDecideRefundAsync(decision.RefundId, decision.Approved, decision.DecidedBy, _clock.GetUtcNow(), cancellationToken).ConfigureAwait(false) &&
             decision.Approved)
         {
             await PayAsync((await store.GetRefundAsync(decision.RefundId, cancellationToken).ConfigureAwait(false))!, cancellationToken)

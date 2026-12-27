@@ -57,7 +57,7 @@ public sealed class RefundTests(SupportDatabase database) : SupportStoreTest(dat
             Refund decided = (await Store.GetRefundAsync(id))!;
             Assert.Equal(decided.Status == RefundStatus.Refunded ? "maja" : "piotr", decided.DecidedBy);
             Assert.Equal(decided.Status == RefundStatus.Refunded ? [id] : [], paid);
-            Assert.False(await Store.TryDecideRefundAsync(id, approved: true, "late"));
+            Assert.False(await Store.TryDecideRefundAsync(id, approved: true, "late", DateTimeOffset.UtcNow));
             await Collection("refunds").DeleteManyAsync(new BsonDocument());
         }
     }
@@ -99,6 +99,25 @@ public sealed class RefundTests(SupportDatabase database) : SupportStoreTest(dat
         Assert.Null(again.Refund);
         Assert.Contains("already has a refund", again.Message, StringComparison.Ordinal);
         Assert.Contains("is approved", again.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ARefundApprovedLateIsNotTakenForAStuckOneWhileItIsBeingPaid()
+    {
+        string id = (await new RefundService(Store).RequestAsync(Ines.Id, "SW-1002", "spokes keep breaking")).Refund!.Id;
+        var paid = new ConcurrentQueue<string>();
+        var approving = new RefundService(Store, Later(), async (refund, _) =>
+        {
+            paid.Enqueue(refund.Id);
+            if (paid.Count == 1)
+            {
+                await Service(paid, Later()).RecoverAsync();
+            }
+        });
+
+        await approving.DecideAsync(id, approved: true, "maja");
+
+        Assert.Equal([id], paid);
     }
 
     [Fact]

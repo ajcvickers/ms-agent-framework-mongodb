@@ -1894,3 +1894,5 @@ Taken with the user. Those that change code are not built yet.
 - One suspicion was tried and is wrong: a `NotEqual` or `NotIn` filter on a field that is not indexed for filtering does not let documents through. Atlas Local refuses the search (`needs to be indexed as token`), for a static mapping without the field and for a dynamic one.
 
 ### L-150 · 2026-12-27 · fix · Memory lists a document it cannot read, and names a StateFactory that returns nothing (R-109)
+
+### L-151 · 2026-12-27 · fix · The support app's recovery leaves a just-approved refund alone (R-110)

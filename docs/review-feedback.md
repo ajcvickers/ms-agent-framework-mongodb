@@ -925,6 +925,8 @@ From the deep review of 2026-12-24. Two refunds in one answer: confirming one si
 
 Recovery measures how long a refund has been stuck from when it was asked for. One approved later than that is at once due for recovery, which can call the payment while the approval is still calling it. The idempotency key protects the money.
 
+**Resolved 2026-12-27 (L-151):** reproduced (the payment was called twice). The time of the decision is stored and an approved refund is measured from it.
+
 ### R-117: Two windows answering one confirmation at once is not tested
 
 **Severity:** question
