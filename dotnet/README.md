@@ -708,8 +708,12 @@ IReadOnlyList<MongoDBSearchResult> found = await rag.SearchAsync(
 - Every chunk has a `SourceId`, and `DeleteSourceAsync(sourceId)` deletes that source's chunks. To replace a document whose
   chunks changed, delete its source and add it again; a search between the two finds neither.
 - With `TenantFieldName`, pass the `tenantId` to both.
-- Both stay within the tenant and `MandatoryFilter`: a chunk outside them is neither replaced nor deleted.
-  `FilterFactory` does not apply, since there is no session.
+- Both stay within the tenant and `MandatoryFilter`. A chunk that the filter would not find is refused, and one outside
+  them is neither replaced nor deleted. `FilterFactory` does not apply, since there is no session.
+- An id names one chunk in the collection, whichever tenant has it: two tenants with a document of the same name need
+  different ids. With an `IdFieldName` other than `_id`, give it a unique index.
+- A retriever in `FullText` mode has no embedding generator and writes no vector. Where vector or hybrid search reads the
+  same collection, add chunks with that retriever.
 
 ### Minimum score
 

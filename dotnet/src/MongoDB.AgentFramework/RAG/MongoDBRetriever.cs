@@ -642,7 +642,10 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
 #pragma warning restore RS0026
 
     /// <summary>
-    /// Embeds chunks and stores them, in the fields that the options name. A chunk with an id that is stored replaces it.
+    /// Embeds chunks and stores them, in the fields that the options name. A chunk with an id that is stored replaces it,
+    /// whole. A retriever without an embedding generator (<see cref="MongoDBSearchMode.FullText"/>) writes no vector, so
+    /// vector searches do not find what it adds. An id names one chunk in the collection, whichever tenant has it. With an
+    /// <see cref="MongoDBRetrieverOptions.IdFieldName"/> other than <c>_id</c> that holds only if it has a unique index.
     /// Splitting documents into chunks is the application's part. All chunks are embedded before any is written, so a
     /// failing embedding model leaves the collection as it was; a failing write can leave some chunks written, and adding
     /// them again is safe. A search index follows a write after a moment.
@@ -654,8 +657,8 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
     /// </param>
     /// <param name="cancellationToken">A token used to cancel the call.</param>
     /// <exception cref="ArgumentException">
-    /// A chunk lacks an id, source id or text, two have one id, or a chunk's metadata would overwrite a field that the
-    /// retriever writes.
+    /// A chunk lacks an id, source id or text, two have one id, a chunk's metadata would overwrite a field that the
+    /// retriever writes, or <see cref="MongoDBRetrieverOptions.MandatoryFilter"/> would not find the chunk.
     /// </exception>
     /// <exception cref="MongoDBUnavailableException">The deployment could not be reached.</exception>
     /// <exception cref="MongoDBAgentFrameworkException">
@@ -1256,7 +1259,7 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
     private BsonDocument[] BuildFullTextSearchStages(string query, IReadOnlyList<MongoDBSearchFilter> filters)
     {
         BsonArray? filter = RAGFilterTranslator.TranslateSearchFilters(filters);
-        BsonDocument? guard = RAGFilterTranslator.TranslateExclusionGuard(filters);
+        BsonDocument? guard = RAGFilterTranslator.TranslateVectorFilters(filters);
         if (CreateRerankSpec(query) is { } rerank)
         {
             return RAGPipelineBuilder.BuildFullTextSearchPipeline(
@@ -1294,7 +1297,7 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
         int textCandidateLimit = _options.EffectiveTextCandidateLimit();
         BsonDocument? vectorFilter = RAGFilterTranslator.TranslateVectorFilters(filters);
         BsonArray? searchFilter = RAGFilterTranslator.TranslateSearchFilters(filters);
-        BsonDocument? guard = RAGFilterTranslator.TranslateExclusionGuard(filters);
+        BsonDocument? guard = RAGFilterTranslator.TranslateVectorFilters(filters);
         if (CreateRerankSpec(query) is { } rerank)
         {
             return RAGPipelineBuilder.BuildHybridRankFusionPipeline(
@@ -1520,6 +1523,14 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
             Set(document, FieldPath.ValidateArgument(path, parameter), value ?? BsonNull.Value);
         }
 
+        if (_options.MandatoryFilter is { } mandatory && !RAGFilterMatcher.Matches(document, mandatory))
+        {
+            throw new ArgumentException(
+                $"The chunk '{chunk.Id}' is not one that {nameof(MongoDBRetrieverOptions.MandatoryFilter)} would find: " +
+                "give it the metadata that the filter asks for.",
+                parameter);
+        }
+
         return document;
 
         static void SetSource(BsonDocument document, string? fieldPath, string? value, string property)
@@ -1587,6 +1598,7 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
             .. documents.Select((document, index) => new ReplaceOneModel<BsonDocument>(
                 Reachable(MongoDBSearchFilter.Equal(_options.IdFieldName, chunks[index].Id), tenant), document)
             {
+                Collation = Collation.Simple,
                 IsUpsert = true,
             }),
         ];
@@ -1617,7 +1629,10 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
     {
         try
         {
-            DeleteResult result = await _collection.DeleteManyAsync(filter, cancellationToken).ConfigureAwait(false);
+            // Exactly: a collection's own collation may take two tenants, or two sources, for one.
+            DeleteResult result = await _collection
+                .DeleteManyAsync(filter, new DeleteOptions { Collation = Collation.Simple }, cancellationToken)
+                .ConfigureAwait(false);
             return result.IsAcknowledged
                 ? result.DeletedCount
                 : throw new MongoDBPersistenceException("MongoDB RAG delete was not acknowledged.");

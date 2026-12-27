@@ -40,6 +40,55 @@ public sealed class MongoDBRetrieverChunkArgumentTests
         Assert.Equal(0, embeddings.Started);
     }
 
+    public static TheoryData<string, MongoDBSearchFilter, bool> Mandatory()
+    {
+        var published = MongoDBSearchFilter.Equal("status", "published");
+        var hidden = MongoDBSearchFilter.NotEqual("status", "hidden");
+        return new TheoryData<string, MongoDBSearchFilter, bool>
+        {
+            { "status=published", published, true },
+            { "status=draft", published, false },
+            { "other=published", published, false },
+            { "status=published", hidden, true },
+            { "status=hidden", hidden, false },
+            { "other=hidden", hidden, true },
+            { "status=draft", MongoDBSearchFilter.In("status", ["draft", "published"]), true },
+            { "status=draft", MongoDBSearchFilter.NotIn("status", ["draft"]), false },
+            { "status=draft", MongoDBSearchFilter.Or(published, hidden), true },
+            { "status=hidden", MongoDBSearchFilter.Or(published, hidden), false },
+            { "status=published", MongoDBSearchFilter.And(published, MongoDBSearchFilter.Equal("lang", "en")), false },
+        };
+    }
+
+    [Theory]
+    [MemberData(nameof(Mandatory))]
+    public async Task OnlyAChunkThatTheMandatoryFilterWouldFindCanBeAdded(
+        string metadata, MongoDBSearchFilter mandatory, bool accepted)
+    {
+        var embeddings = new RecordingEmbeddingGenerator();
+        var rag = new MongoDBRetriever(
+            LazyCollection.Create(), embeddings, new MongoDBRetrieverOptions { MandatoryFilter = mandatory });
+        string[] pair = metadata.Split('=');
+        var chunk = new MongoDBChunk
+        {
+            Id = "a",
+            SourceId = "manual",
+            Text = "text",
+            Metadata = new Dictionary<string, BsonValue> { [pair[0]] = pair[1] },
+        };
+
+        if (accepted)
+        {
+            await Assert.ThrowsAsync<MongoDBUnavailableException>(() => rag.AddChunksAsync([chunk]));
+        }
+        else
+        {
+            ArgumentException refused = await Assert.ThrowsAsync<ArgumentException>(() => rag.AddChunksAsync([chunk]));
+            Assert.Contains("MandatoryFilter", refused.Message, StringComparison.Ordinal);
+            Assert.Equal(0, embeddings.Started);
+        }
+    }
+
     [Fact]
     public async Task ATenantIsGivenExactlyWhenTheRetrieverIsLimitedToOne()
     {

@@ -23,8 +23,8 @@ establish a public API compatibility baseline in the SemVer sense -- see
   and a `SearchAsync` overload that takes a session and a filter, over the fields in `FilterFieldNames`. `MinScore` leaves
   out low results.
 - `MongoDBRetriever.AddChunksAsync` embeds and stores chunks, and `DeleteSourceAsync` deletes a source's chunks.
-- Full-text and hybrid searches apply an excluding filter (`NotEqual`, `NotIn`) even where the Search index does not map
-  its field.
+- A filter of a full-text or hybrid search is exact whatever the Search index does with its field: an exclusion holds
+  over a field that the index does not map, and a filter does not ignore case where the index does.
 - `MongoDBAgentFrameworkTelemetry` names the `ActivitySource` and `Meter`. Span tags and metric dimensions are
   `mongodb.agentframework.*` and `error.type`; a completed operation is logged at `Debug`, and a failure is reported once.
 - A session's `Version` is an opaque token that no two saves share, so an `expectedVersion` from before a delete cannot

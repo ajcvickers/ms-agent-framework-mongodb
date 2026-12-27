@@ -7,12 +7,12 @@ using static MongoDB.AgentFramework.Tests.RAG.RAGChunkDocuments;
 namespace MongoDB.AgentFramework.Tests.RAG;
 
 /// <summary>
-/// Full-text search excludes nothing for a filter over a field that its index does not map for filtering, so an exclusion
-/// is applied to what the search found as well (R-118).
+/// Full-text search compares as its index says, and excludes nothing for a filter over a field that the index does not map
+/// for filtering. So a filter is applied to what the search found as well (R-118, R-119).
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("Category", "integration-rag")]
-public sealed class MongoDBRetrieverExclusionFilterTests : RAGRealServerTestBase
+public sealed class MongoDBRetrieverSearchGuardTests : RAGRealServerTestBase
 {
     private const string Query = "blue widgets";
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(30);
@@ -69,6 +69,34 @@ public sealed class MongoDBRetrieverExclusionFilterTests : RAGRealServerTestBase
                     MongoDBSearchFilter.NotEqual("category", "bikes"), MongoDBSearchFilter.Equal("category", "bells")))
                     .SearchAsync(Query)).Select(static result => result.Id));
         }
+    }
+
+    // An index made by hand can compare a tenant without regard to case, and a number mapping holds numbers as doubles.
+    [Fact(Timeout = 90_000)]
+    [FreshDatabase("It creates a search index of its own.")]
+    public async Task AFilterIsExactWhateverTheSearchIndexDoesWithItsValue()
+    {
+        const long Owner = 9_007_199_254_740_992;
+        await SeedAsync(Chunk("lower", "acme").Add("owner", Owner), Chunk("upper", "Acme").Add("owner", Owner + 1));
+        var fields = new BsonDocument
+        {
+            { "text", new BsonDocument("type", "string") },
+            { "tenant_id", new BsonDocument { { "type", "token" }, { "normalizer", "lowercase" } } },
+            { "owner", new BsonDocument { { "type", "number" }, { "representation", "double" } } },
+        };
+        await Collection.SearchIndexes.CreateOneAsync(new CreateSearchIndexModel(
+            "agent_framework_rag_search",
+            SearchIndexType.Search,
+            new BsonDocument("mappings", new BsonDocument { { "dynamic", false }, { "fields", fields } })));
+        await RAGSearchHelpers.WaitForIndexAsync(Collection, "agent_framework_rag_search", queryable: true, Deadline);
+        await RAGSearchHelpers.SearchUntilCountAsync(Provider(MongoDBSearchMode.FullText, null), Query, 2, Deadline);
+
+        async Task<string> OnlyAsync(MongoDBSearchFilter filter) =>
+            Assert.Single(await Provider(MongoDBSearchMode.FullText, filter).SearchAsync(Query)).Id;
+
+        Assert.Equal("upper", await OnlyAsync(MongoDBSearchFilter.Equal("tenant_id", "Acme")));
+        Assert.Equal("lower", await OnlyAsync(MongoDBSearchFilter.In("tenant_id", ["acme"])));
+        Assert.Equal("lower", await OnlyAsync(MongoDBSearchFilter.Equal("owner", Owner)));
     }
 
     private MongoDBRetriever Provider(MongoDBSearchMode mode, MongoDBSearchFilter? mandatory) =>

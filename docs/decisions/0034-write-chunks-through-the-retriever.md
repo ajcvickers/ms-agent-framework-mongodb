@@ -33,8 +33,9 @@ splitting depend on the documents, and stay the application's.
 - Every chunk has a source id, and `DeleteSourceAsync` deletes a source's chunks. A source's name is a title, which can
   change or be shared, so it does not identify it.
 - With `TenantFieldName`, the tenant is given to each call: an ingestion job has no session.
-- Writes and deletes stay within the tenant and `MandatoryFilter`, so one retriever cannot replace or delete what it
-  cannot read. `FilterFactory` is not applied: it needs a session.
+- Writes and deletes stay within the tenant and `MandatoryFilter`, so one retriever cannot add, replace or delete what it
+  cannot read. A chunk that the filter would not find is refused before it is embedded. `FilterFactory` is not applied: it
+  needs a session.
 
 ### Consequences
 

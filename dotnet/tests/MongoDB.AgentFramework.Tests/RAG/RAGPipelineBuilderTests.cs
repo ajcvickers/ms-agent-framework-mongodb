@@ -669,4 +669,29 @@ public sealed class RAGPipelineBuilderTests
                 break;
         }
     }
+
+    [Fact]
+    public void EveryTextSearchIsFollowedByItsMatch()
+    {
+        var guard = new BsonDocument("tenant_id", "a");
+        var expected = new BsonDocument("$match", guard);
+        var rerank = new RAGPipelineBuilder.RerankSpec("q", ["text"], 50, "model", 5);
+        BsonDocument[][] full =
+        [
+            RAGPipelineBuilder.BuildFullTextSearchPipeline("s", ["text"], "q", 5, filter: null, guard),
+            RAGPipelineBuilder.BuildFullTextSearchPipeline("s", ["text"], "q", 5, filter: null, rerank, guard),
+        ];
+        BsonDocument[][] hybrid =
+        [
+            RAGPipelineBuilder.BuildHybridRankFusionPipeline(
+                "v", "embedding", [1f], 100, 50, null, "s", ["text"], "q", 50, null, 1, 1, false, 5, guard),
+            RAGPipelineBuilder.BuildHybridRankFusionPipeline(
+                "v", "embedding", [1f], 100, 50, null, "s", ["text"], "q", 50, null, 1, 1, false, 5, rerank, guard),
+        ];
+
+        Assert.All(full, stages => Assert.Equal(expected, stages[1]));
+        Assert.All(
+            hybrid,
+            stages => Assert.Equal(expected, stages[0]["$rankFusion"]["input"]["pipelines"]["text"][1].AsBsonDocument));
+    }
 }

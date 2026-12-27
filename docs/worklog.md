@@ -1984,3 +1984,12 @@ The user took every recommendation.
   unanswered questions 0.73 to 0.85. With the model's prefixes every range moved up.
 - The README says it can drop off-topic messages and cannot say whether an answer is there.
 - Full-text and rerank scores are not measured (rerank needs real Atlas).
+
+### L-172 · 2026-12-27 · change · What an independent review of L-168 to L-170 found (R-119)
+
+- Every full-text filter is also a `$match` after `$search`, not only an excluding one (changes L-169).
+- `AddChunksAsync` refuses a chunk that `MandatoryFilter` would not find. It was written with metadata that put it outside,
+  or into another's data. The check is in the library, and a test compares it with `$match` on the server.
+- Writes and deletes compare with the simple collation.
+- Documented, not changed: ids are unique across tenants; a custom `IdFieldName` needs a unique index; a `FullText`
+  retriever writes no vector; validation cannot tell which type a declared field's values have.

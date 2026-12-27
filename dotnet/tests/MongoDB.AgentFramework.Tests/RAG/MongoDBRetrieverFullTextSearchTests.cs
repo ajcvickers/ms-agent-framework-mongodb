@@ -97,7 +97,9 @@ public sealed class MongoDBRetrieverFullTextSearchTests : RAGRealServerTestBase
     {
         (_, IReadOnlyList<BsonDocument> stages) = await SearchRecordedAsync(Options(), null, Chunk("chunk-1"));
 
-        Assert.Equal(4, stages.Count);
+        // $search, the $match of the mandatory filter, $limit, the score and the vector's $unset.
+        Assert.Equal(5, stages.Count);
+        Assert.Equal(BsonDocument.Parse("""{"$match":{"tenant_id":{"$eq":"tenant-a"}}}"""), stages[1]);
         Assert.DoesNotContain(stages, stage => stage.Contains("$project"));
         Assert.Equal(new BsonDocument("$unset", "embedding"), stages[^1]);
     }

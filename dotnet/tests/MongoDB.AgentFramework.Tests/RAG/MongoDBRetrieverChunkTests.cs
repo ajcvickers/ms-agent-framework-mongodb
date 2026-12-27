@@ -1,4 +1,5 @@
 using Microsoft.Agents.AI;
+using MongoDB.AgentFramework.Internal;
 using MongoDB.AgentFramework.Tests.EndToEnd;
 using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.Bson;
@@ -181,6 +182,84 @@ public sealed class MongoDBRetrieverChunkTests : RAGRealServerTestBase
             Assert.Single(model.Requests),
             static message => message.Text.Contains("within 30 days", StringComparison.Ordinal) &&
                 message.Text.Contains("https://example.com/returns", StringComparison.Ordinal));
+    }
+
+    // What AddChunksAsync accepts has to be what a search would then find.
+    [Fact(Timeout = Timeout)]
+    public async Task TheCheckOfTheMandatoryFilterAgreesWithTheServer()
+    {
+        var date = new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero);
+        var owner = new ObjectId("65a1b2c3d4e5f60718293a4b");
+        var batch = new Guid("5f0c1f0e-5b7c-4a0a-9d43-0a9b4a8b2b11");
+        BsonValue[] values =
+        [
+            "a", "b", "A", "", 1, 2L, 1.0, 2.5, true, false, BsonNull.Value, date.UtcDateTime, owner,
+            new BsonBinaryData(batch, GuidRepresentation.Standard), new BsonArray { "a", "c" }, new BsonArray(),
+            new BsonArray { 1, 5 }, new BsonArray { 0, 3 }, new BsonDocument("x", "a"),
+            new BsonArray { new BsonDocument("x", "a"), new BsonDocument("x", "b") },
+        ];
+        BsonDocument[] documents =
+        [
+            new("_id", "missing"),
+            .. values.Select(static (value, index) => new BsonDocument { { "_id", $"v{index}" }, { "f", value } }),
+        ];
+        await Collection.InsertManyAsync(documents);
+        MongoDBSearchFilter[] filters =
+        [
+            MongoDBSearchFilter.Equal("f", "a"),
+            MongoDBSearchFilter.NotEqual("f", "a"),
+            MongoDBSearchFilter.Equal("f", 1),
+            MongoDBSearchFilter.NotEqual("f", 2),
+            MongoDBSearchFilter.Equal("f", true),
+            MongoDBSearchFilter.Equal("f", date),
+            MongoDBSearchFilter.Equal("f", owner),
+            MongoDBSearchFilter.Equal("f", batch),
+            MongoDBSearchFilter.In("f", ["b", "c"]),
+            MongoDBSearchFilter.NotIn("f", ["b", "c"]),
+            MongoDBSearchFilter.Range("f", 1.0, 2.0),
+            MongoDBSearchFilter.Range("f", 1.0, null, minimumInclusive: false),
+            MongoDBSearchFilter.Range("f", null, 2.0, maximumInclusive: false),
+            MongoDBSearchFilter.Range("f", date.AddDays(-1), null),
+            MongoDBSearchFilter.Equal("f.x", "a"),
+            MongoDBSearchFilter.NotEqual("f.x", "b"),
+            MongoDBSearchFilter.Or(MongoDBSearchFilter.Equal("f", "a"), MongoDBSearchFilter.Range("f", 2.0, null)),
+            MongoDBSearchFilter.And(MongoDBSearchFilter.NotEqual("f", "a"), MongoDBSearchFilter.NotEqual("f", 1)),
+        ];
+
+        var disagreements = new List<string>();
+        foreach (MongoDBSearchFilter filter in filters)
+        {
+            BsonDocument match = RAGFilterTranslator.TranslateVectorFilter(filter)!;
+            HashSet<string> found =
+                [.. (await Collection.Find(match).ToListAsync()).Select(static document => document["_id"].AsString)];
+            disagreements.AddRange(documents
+                .Where(document => RAGFilterMatcher.Matches(document, filter) != found.Contains(document["_id"].AsString))
+                .Select(document => $"{match.ToJson()} on {document.ToJson()}"));
+        }
+
+        Assert.Empty(disagreements);
+    }
+
+    // A collection can compare strings without regard to case; a tenant is not that.
+    [Fact(Timeout = Timeout)]
+    [FreshDatabase("It creates a collection with a collation.")]
+    public async Task WritesAndDeletesCompareExactlyWhateverTheCollectionsCollation()
+    {
+        await Db.Database.CreateCollectionAsync(
+            "caseless", new CreateCollectionOptions { Collation = new Collation("en", strength: CollationStrength.Secondary) });
+        IMongoCollection<BsonDocument> caseless = Db.Database.GetCollection<BsonDocument>("caseless");
+        MongoDBRetriever rag = CreateProvider(
+            new MongoDBRetrieverOptions { SearchMode = MongoDBSearchMode.VectorEnn, TenantFieldName = "tenant_id" },
+            collection: caseless);
+        await rag.AddChunksAsync([Chunk("a1")], tenantId: "acme");
+
+        Assert.Equal(0, await rag.DeleteSourceAsync("manual", tenantId: "ACME"));
+        Assert.Equal(0, await rag.DeleteSourceAsync("MANUAL", tenantId: "acme"));
+        await Assert.ThrowsAnyAsync<MongoDBAgentFrameworkException>(
+            () => rag.AddChunksAsync([Chunk("a1", "taken over")], tenantId: "ACME"));
+
+        BsonDocument stored = await caseless.Find(FilterDefinition<BsonDocument>.Empty).SingleAsync();
+        Assert.Equal("text of a1", stored["text"]);
     }
 
     private static void AssertIds(string[] actual, params string[] expected) => Assert.Equal(expected, actual);

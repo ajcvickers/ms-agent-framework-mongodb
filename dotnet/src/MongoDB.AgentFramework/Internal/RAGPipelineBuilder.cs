@@ -125,8 +125,8 @@ internal static class RAGPipelineBuilder
     /// there is no effective mandatory filter.
     /// </param>
     /// <param name="guard">
-    /// The <c>$match</c> that enforces the filter's exclusions on what <c>$search</c> found, or <see langword="null"/> when
-    /// it has none (see <see cref="RAGFilterTranslator.TranslateExclusionGuard"/>).
+    /// The same filter as an aggregation <c>$match</c> on what <c>$search</c> found, or <see langword="null"/> without one.
+    /// <c>$search</c> compares as its index says, and excludes nothing over a field the index does not map for filtering.
     /// </param>
     public static BsonDocument[] BuildFullTextSearchPipeline(
         string indexName,
@@ -384,7 +384,7 @@ internal static class RAGPipelineBuilder
         return vectorSearchStage.Render(RenderArgs).Document;
     }
 
-    /// <summary><c>$search</c>, followed by the <c>$match</c> that enforces what it cannot be relied on to.</summary>
+    /// <summary><c>$search</c>, followed by the <c>$match</c> that makes its filter exact.</summary>
     private static BsonDocument[] TextSearch(
         string indexName,
         IReadOnlyList<string> textFieldNames,

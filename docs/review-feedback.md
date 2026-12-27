@@ -145,6 +145,7 @@ Optional: a line or two, only if the title isn't enough.
 | [R-116](#r-116-recall-can-be-filled-by-the-same-words-from-different-conversations) | Recall can be filled by the same words from different conversations | minor |
 | [R-117](#r-117-two-windows-answering-one-confirmation-at-once-is-not-tested) | Two windows answering one confirmation at once is not tested | question |
 | [R-118](#r-118-full-text-search-excludes-nothing-over-a-field-its-index-does-not-map) | Full-text search excludes nothing over a field its index does not map | major |
+| [R-119](#r-119-a-full-text-filter-compares-as-the-index-says) | A full-text filter compares as the index says | major |
 
 ## Cross-cutting
 
@@ -603,6 +604,16 @@ dynamic mapping. `Equal` and `In` find nothing there, which is safe. `$vectorSea
 Local 9.0.9, 2026-12-27.
 
 **Resolved 2026-12-27 (L-169):** a filter with an exclusion is also applied by a `$match` after `$search`.
+
+### R-119: A full-text filter compares as the index says
+
+**Severity:** major
+
+`equals` and `in` in `$search` compare what the index holds. A `token` mapping with a `lowercase` normalizer let a filter on
+tenant `Acme` return the chunks of `acme`, and a `number` mapping in its `double` representation takes whole numbers above
+2^53 for their neighbours. `$vectorSearch` compares the stored values. Seen on Atlas Local 9.0.9, 2026-12-27.
+
+**Resolved 2026-12-27 (L-172):** every filter is applied by a `$match` after `$search` too.
 
 ## Session and checkpoint persistence
 

@@ -33,8 +33,8 @@ request adds can widen a search.
 - The session is the run's (`AIAgent.CurrentRunContext`), or the one passed to `SearchAsync`.
 - A per-request filter can use only fields that are declared (`FilterFieldNames`, the tenant and the mandatory filter).
   Index setup maps a declared field for a filter value of any kind.
-- A filter that excludes is applied to what `$search` found as well, by a `$match`: `$search` excludes nothing for a field
-  that its index does not map for filtering (R-118).
+- A filter is applied to what `$search` found as well, by a `$match`: `$search` compares as its index says (R-119), and
+  excludes nothing for a field that the index does not map for filtering (R-118).
 
 ### Consequences
 
