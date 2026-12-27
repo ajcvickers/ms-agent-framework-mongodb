@@ -1902,3 +1902,16 @@ Taken with the user. Those that change code are not built yet.
 - One refund and a paired History, but the same call id twice. Not changed: that needs a decision.
 
 ### L-153 · 2026-12-27 · fix · Stale and wrong documentation (R-114)
+
+### L-154 · 2026-12-27 · decision · The eight questions of the recheck
+
+The user took every recommendation.
+
+1. Reranking sees `max(50, 10 x MaxResults)` results, at most 1,000, unless `RerankCandidateCount` says otherwise (R-106).
+2. The checkpoint store gets an optional `ApplicationId`; without it, ids do not change (R-107).
+3. History's sequence counters expire with the messages (R-108).
+4. History does not store a call it recorded as awaiting approval when it already holds that call's result (R-117).
+5. Recall leaves out a memory with the same role and text as a better one (R-116).
+6. Hybrid search checks only that its indexes exist, are queryable and index the filter fields (R-112).
+7. Filters accept a `Guid` and refuse a `decimal` and an `In` of mixed types (R-113).
+8. `DeleteByIdAsync` returns `bool`, checkpoint fields are named as History's, and a failure is logged once. The rest of R-115 is declined.
