@@ -55,6 +55,7 @@ public sealed class MongoDBRetrieverHybridSearchTests : RAGRealServerTestBase
     [Fact(Timeout = 90_000)]
     public async Task ASearchIsNotRefusedForAnIndexThatOnlyDiffersFromTheOptions()
     {
+        await TestServerVersion.SkipWithoutRankFusionAsync();
         await SeedAsync(Chunk("chunk-1"));
         await ProvisionAsync(vector: true, search: true);
         MongoDBRetrieverOptions options = Options();
@@ -65,6 +66,43 @@ public sealed class MongoDBRetrieverHybridSearchTests : RAGRealServerTestBase
         Assert.Single(await RAGSearchHelpers.SearchUntilCountAsync(provider, "blue widgets", 1, Deadline));
         await Assert.ThrowsAsync<MongoDBIndexMismatchException>(
             () => provider.ValidateIndexesAsync(TestContext.Current.CancellationToken));
+    }
+
+    // Atlas Local 8.0.40 has $rankFusion switched off, so both refuse there; on 8.3.2 and 9.0.9 both work.
+    [Fact(Timeout = 90_000)]
+    public async Task ValidateSaysWhatASearchWouldAboutRankFusion()
+    {
+        await SeedAsync(Chunk("chunk-1"));
+        await ProvisionAsync(vector: true, search: true);
+        MongoDBRetriever provider = CreateProvider(Options());
+
+        Exception? searched = await Record.ExceptionAsync(() => provider.SearchAsync("blue widgets"));
+        Exception? validated = await Record.ExceptionAsync(
+            () => provider.ValidateIndexesAsync(TestContext.Current.CancellationToken));
+
+        Assert.Equal(searched?.GetType(), validated?.GetType());
+    }
+
+    // The reply is the one Atlas Local 8.0.40 gives, injected so that a run on a newer server covers it too.
+    [Fact(Timeout = 90_000)]
+    public async Task ValidateReportsAServerThatRefusesRankFusion()
+    {
+        await SeedAsync(Chunk("chunk-1"));
+        await ProvisionAsync(vector: true, search: true);
+        var injector = FaultInjector.Over(Collection);
+        injector.FailBefore(
+            "AggregateAsync",
+            1,
+            ServerErrors.CommandFailed(
+                224,
+                "QueryFeatureNotAllowed",
+                "$rankFusion is not allowed with the current configuration."));
+        MongoDBRetriever provider = CreateProvider(Options(), collection: injector.Collection);
+
+        MongoDBCapabilityException exception = await Assert.ThrowsAsync<MongoDBCapabilityException>(
+            () => provider.ValidateIndexesAsync(TestContext.Current.CancellationToken));
+
+        Assert.Contains("$rankFusion", exception.Message, StringComparison.Ordinal);
     }
 
     [Fact(Timeout = 90_000)]
@@ -84,6 +122,7 @@ public sealed class MongoDBRetrieverHybridSearchTests : RAGRealServerTestBase
     [InlineData("STALE")]
     public async Task ASearchWorksWhileTheIndexesAreBeingRebuilt(string status)
     {
+        await TestServerVersion.SkipWithoutRankFusionAsync();
         MongoDBRetriever provider = (await CreateProviderSeeingAsync(status, vectorQueryable: true, searchQueryable: true)).Provider;
 
         Assert.Equal("chunk-1", Assert.Single(await provider.SearchAsync("blue widgets")).Id);
@@ -97,6 +136,7 @@ public sealed class MongoDBRetrieverHybridSearchTests : RAGRealServerTestBase
     [InlineData(true, false)]
     public async Task ASearchFailsWhenAnIndexCannotAnswer(bool vectorQueryable, bool searchQueryable)
     {
+        await TestServerVersion.SkipWithoutRankFusionAsync();
         (MongoDBRetriever provider, FaultInjector injector) =
             await CreateProviderSeeingAsync("BUILDING", vectorQueryable, searchQueryable);
 
@@ -135,6 +175,7 @@ public sealed class MongoDBRetrieverHybridSearchTests : RAGRealServerTestBase
     [Fact(Timeout = 90_000)]
     public async Task HybridSearchLeadsWithRankFusionAndPlacesIndependentFiltersInBothInputs()
     {
+        await TestServerVersion.SkipWithoutRankFusionAsync();
         (IReadOnlyList<MongoDBSearchResult> results, IReadOnlyList<BsonDocument> stages) =
             await SearchRecordedAsync(Options(), Chunk("chunk-1"));
 
@@ -155,6 +196,7 @@ public sealed class MongoDBRetrieverHybridSearchTests : RAGRealServerTestBase
     [Fact(Timeout = 90_000)]
     public async Task HybridSearchUsesConfiguredWeightsAndCandidateLimits()
     {
+        await TestServerVersion.SkipWithoutRankFusionAsync();
         var options = new MongoDBRetrieverOptions
         {
             SearchMode = MongoDBSearchMode.HybridRrf,
@@ -180,6 +222,7 @@ public sealed class MongoDBRetrieverHybridSearchTests : RAGRealServerTestBase
     [Fact(Timeout = 90_000)]
     public async Task HybridSearchUsesAnExplicitNumCandidatesForTheVectorInput()
     {
+        await TestServerVersion.SkipWithoutRankFusionAsync();
         // The other Hybrid tests run on the TopK-derived default; this one sets it, with a limit that it must cover.
         var options = new MongoDBRetrieverOptions
         {
@@ -203,6 +246,7 @@ public sealed class MongoDBRetrieverHybridSearchTests : RAGRealServerTestBase
     [InlineData(1000, 1000, 10000)]
     public async Task HybridSearchDerivesTheCandidatesFromTheVectorLimit(int? configured, int limit, int candidates)
     {
+        await TestServerVersion.SkipWithoutRankFusionAsync();
         var options = new MongoDBRetrieverOptions
         {
             SearchMode = MongoDBSearchMode.HybridRrf,
@@ -218,6 +262,7 @@ public sealed class MongoDBRetrieverHybridSearchTests : RAGRealServerTestBase
     [Fact(Timeout = 90_000)]
     public async Task HybridSearchDoesNotIncludeANarrowingProjectStage()
     {
+        await TestServerVersion.SkipWithoutRankFusionAsync();
         (_, IReadOnlyList<BsonDocument> stages) = await SearchRecordedAsync(Options(), Chunk("chunk-1"));
 
         Assert.Equal(4, stages.Count);
@@ -228,6 +273,7 @@ public sealed class MongoDBRetrieverHybridSearchTests : RAGRealServerTestBase
     [Fact(Timeout = 90_000)]
     public async Task HybridSearchCapturesTheFusedScoreAndPreservesTheRawDocument()
     {
+        await TestServerVersion.SkipWithoutRankFusionAsync();
         BsonDocument stored = Chunk("chunk-1", "Example chunk with blue widgets.", QueryEmbedding, "tenant-a");
         stored["category"] = "docs";
         MongoDBRetrieverOptions options = Options();
@@ -248,6 +294,7 @@ public sealed class MongoDBRetrieverHybridSearchTests : RAGRealServerTestBase
     [Fact(Timeout = 90_000)]
     public async Task HybridSearchIncludesScoreDetailsOnlyWhenRequested()
     {
+        await TestServerVersion.SkipWithoutRankFusionAsync();
         MongoDBRetrieverOptions options = Options();
         options.IncludeScoreDetails = true;
 
@@ -266,6 +313,7 @@ public sealed class MongoDBRetrieverHybridSearchTests : RAGRealServerTestBase
     [Fact(Timeout = 90_000)]
     public async Task ATenantWithNoDocumentsGetsNothingWhileAnotherTenantsDocumentExists()
     {
+        await TestServerVersion.SkipWithoutRankFusionAsync();
         await SeedAsync(Chunk("a-1", "tenant-a"));
         await ProvisionAsync(vector: true, search: true);
         MongoDBRetriever tenantA = CreateProvider(Options());
@@ -281,6 +329,7 @@ public sealed class MongoDBRetrieverHybridSearchTests : RAGRealServerTestBase
     [Fact(Timeout = 90_000)]
     public async Task NeverReturnsTheOtherTenantsChunk()
     {
+        await TestServerVersion.SkipWithoutRankFusionAsync();
         await SeedAsync(Chunk("b-1", "tenant-b"), Chunk("a-1", "tenant-a"));
         await ProvisionAsync(vector: true, search: true);
         MongoDBRetriever unfiltered = CreateProvider(Options(tenantFilter: false));

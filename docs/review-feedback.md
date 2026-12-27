@@ -1030,7 +1030,7 @@ feature works. The real-Atlas success branch of the R-063 tests (vector update a
 **Stage 1 done 2026-12-15 (L-075):** PR, push and Evergreen runs pin a dated image (`dotnet/atlas-local-image.txt`); `dotnet-atlas-local-matrix.yml` runs `latest`, 8.3.2 and `preview` weekly. **Still open:** an 8.0 leg (the suite is
 unverified on 8.0), the real-Atlas native-rerank smoke test, the R-063 success branch on real Atlas, and the first real run of the matrix workflow and of the Evergreen change.
 
-**Partly resolved, checked 2026-12-27:** CI pins an image and a weekly matrix runs `latest`, 8.3.2 and `preview`. No 8.0 leg yet.
+**Partly resolved (L-164, L-165):** CI pins an image and a weekly matrix runs `latest`, 8.3.2, 8.0.40 and `preview`. Still open: the two real-Atlas checks above and the first real run of the matrix and Evergreen jobs.
 
 ### R-069: The RAG security wiring has no Docker-free test
 

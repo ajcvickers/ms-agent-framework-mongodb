@@ -608,8 +608,10 @@ completely translatable into a `$vectorSearch` match filter or a `$search` compo
 `MongoDBRetriever` executes live `VectorAnn`/`VectorEnn`/`FullText`/`HybridRrf` retrieval through `SearchAsync`,
 and `CreateTextSearchProvider` gives it to an agent (see [RAG in an agent](#rag-in-an-agent)). `HybridRrf` uses MongoDB's native `$rankFusion` stage to combine a
 Vector Search ANN input and a Search text input (weighted reciprocal-rank fusion) and requires **both** an
-embedding generator and Search index/field configuration; `ValidateIndexesAsync` checks MongoDB 8.0+ and both
-indexes, and `SearchAsync` checks them too before a hybrid search.
+embedding generator and Search index/field configuration; `ValidateIndexesAsync` checks MongoDB 8.0+, that the server
+accepts `$rankFusion`, and both indexes, and `SearchAsync` checks the version and the indexes before a hybrid search.
+A MongoDB 8.0 server can have `$rankFusion` switched off (Atlas Local 8.0.40 does): Hybrid search then fails with
+`MongoDBCapabilityException`.
 `FullText` never invokes the embedding generator, so it can be `null` there. `CollectionName` is required. The number of
 dimensions comes from the embedding generator; set `VectorDimensions` when it does not report one.
 
@@ -732,7 +734,7 @@ A search never creates an index. Create the indexes the search mode needs once, 
 Run the sample after setting `MONGODB_URI`, `MONGODB_DATABASE`, and a pre-provisioned Vector Search index
 (`MONGODB_RAG_VECTOR_INDEX`, optionally `MONGODB_RAG_COLLECTION`). Additionally set `MONGODB_RAG_SEARCH_INDEX` to a
 pre-provisioned Search index to also see the FullText and HybridRrf demonstrations (both skipped otherwise;
-HybridRrf additionally requires a MongoDB 8.0+ deployment):
+HybridRrf additionally requires a MongoDB 8.0+ deployment that accepts `$rankFusion`):
 
 ```powershell
 dotnet run --project samples\RAGQuickstart\RAGQuickstart.csproj

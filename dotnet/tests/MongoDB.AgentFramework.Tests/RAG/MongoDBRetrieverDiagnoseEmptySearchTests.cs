@@ -621,6 +621,7 @@ public sealed class MongoDBRetrieverDiagnoseEmptySearchTests : RAGRealServerTest
     [Trait("Category", "integration-rag-hybrid")]
     public async Task HybridWarnsPerIndexKindIndependently()
     {
+        await TestServerVersion.SkipWithoutRankFusionAsync();
         // Both real indexes exist and are queryable; the search index's listing is then replaced (a FAILED build can't
         // be produced on demand) so only the search kind has a problem.
         (MongoDBRetriever provider, FaultInjector injector, RecordingLogger<MongoDBRetriever> logger, int before) =
@@ -642,6 +643,7 @@ public sealed class MongoDBRetrieverDiagnoseEmptySearchTests : RAGRealServerTest
     [Trait("Category", "integration-rag-hybrid")]
     public async Task HybridWarnsOncePerKindVectorFirstAndKeepsSeparateState()
     {
+        await TestServerVersion.SkipWithoutRankFusionAsync();
         (MongoDBRetriever provider, FaultInjector injector, RecordingLogger<MongoDBRetriever> logger, int before) =
             await HybridAsync();
         // Two empty searches, each listing the vector index then the search index. Both listings are replaced with a
@@ -678,6 +680,7 @@ public sealed class MongoDBRetrieverDiagnoseEmptySearchTests : RAGRealServerTest
     [Trait("Category", "integration-rag-hybrid")]
     public async Task HybridAFailedVectorInspectionDoesNotSkipTheSearchInspection()
     {
+        await TestServerVersion.SkipWithoutRankFusionAsync();
         (MongoDBRetriever provider, FaultInjector injector, RecordingLogger<MongoDBRetriever> logger, int before) =
             await HybridAsync();
         // The vector listing fails (swallowed); the search listing that follows is replaced with a FAILED build, which
@@ -700,6 +703,7 @@ public sealed class MongoDBRetrieverDiagnoseEmptySearchTests : RAGRealServerTest
     [Trait("Category", "integration-rag-hybrid")]
     public async Task HybridHitForgetsBothProblemsSoLaterOnesWarnAgain()
     {
+        await TestServerVersion.SkipWithoutRankFusionAsync();
         (MongoDBRetriever provider, FaultInjector injector, RecordingLogger<MongoDBRetriever> logger, int before) =
             await HybridAsync();
         // The first and third searches (empty) list two indexes each; the second finds a document and lists nothing.

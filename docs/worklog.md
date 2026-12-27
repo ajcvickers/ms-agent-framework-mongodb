@@ -1937,3 +1937,15 @@ The user took every recommendation.
 - A hosted workflow binds its checkpoint manager to a session when it creates or restores it, so a `DelegatingAIAgent` can give each the current user's `ForUser` view. No new public API.
 - A test runs the wrapper the README shows: two users, a resume from a new wrapper, another user restoring the session (`KeyNotFoundException`), and runs without a session.
 - Already true without it: each hosted session has its own random checkpoint session id. The view adds separation in the stored data, which deleting one user's data will need.
+
+### L-164 · 2026-12-27 · change · `ValidateIndexesAsync` asks the server whether it accepts `$rankFusion` (R-065)
+
+- Atlas Local 8.0.40 passes the version check and the index checks and then refuses every Hybrid search: `$rankFusion` is behind a server feature flag that is off there.
+- A Hybrid validation now runs a one-document `$rankFusion` query and throws `MongoDBCapabilityException` if the server refuses it. It needs no right a search does not.
+- The probe is in the public method only; a search already reports the refusal itself.
+- MongoDB's documentation says 8.0 and later. Atlas on 8.0 is not checked here.
+
+### L-165 · 2026-12-27 · change · CI's weekly matrix runs MongoDB 8.0 (R-065)
+
+- An 8.0.40 leg. Tests that need Hybrid search skip on a server without `$rankFusion`; one size-limit test no longer asserts 9.x's wording.
+- The integration suite passed locally on 8.0.40. The workflow itself has not run.

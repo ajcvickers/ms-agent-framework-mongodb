@@ -97,6 +97,7 @@ public sealed class MongoDBRetrieverTelemetryTests : RAGRealServerTestBase
     [FreshDatabase("It creates and waits for vector and search indexes.")]
     public async Task SearchAsync_WithHybridRrf_RecordsDistinctRetrieveAndValidateIndexActivities()
     {
+        await TestServerVersion.SkipWithoutRankFusionAsync();
         await SeedAsync(Chunk("c1"));
         await ProvisionAsync(vector: true, search: true);
         var options = new MongoDBRetrieverOptions

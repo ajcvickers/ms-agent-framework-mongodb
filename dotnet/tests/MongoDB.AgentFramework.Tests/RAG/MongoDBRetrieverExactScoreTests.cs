@@ -94,6 +94,7 @@ public sealed class MongoDBRetrieverExactScoreTests : RAGRealServerTestBase
     [Trait("Category", "integration-rag-hybrid")]
     public async Task HybridScoresAreTheServersScoreUnchanged()
     {
+        await TestServerVersion.SkipWithoutRankFusionAsync();
         await SeedAsync(TwoChunks());
         await ProvisionAsync(vector: true, search: true);
         var recorder = new CommandRecorder();

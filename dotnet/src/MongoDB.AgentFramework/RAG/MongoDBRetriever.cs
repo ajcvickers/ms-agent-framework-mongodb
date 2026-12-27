@@ -198,8 +198,8 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
 
     /// <summary>
     /// Checks, without changing anything, that the indexes the configured search mode queries exist, match the options
-    /// and answer queries, and that the server is new enough for <c>$rankFusion</c> and <c>$rerank</c> where the options
-    /// use them. Whether Native Reranking is switched on is only found by searching.
+    /// and answer queries, that the server accepts <c>$rankFusion</c>, and that it is new enough for <c>$rerank</c>,
+    /// where the options use them. Whether Native Reranking is switched on is only found by searching.
     /// Call it when the application starts: a search against a missing index finds nothing and says nothing.
     /// </summary>
     /// <inheritdoc cref="IMongoDBIndexSetup.ValidateIndexesAsync" />
@@ -217,6 +217,14 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
         {
             await ValidateHybridSearchCapabilityAsync(refresh: true, cancellationToken: cancellationToken)
                 .ConfigureAwait(false);
+            await MongoDBTelemetry.TrackAsync(
+                _logger,
+                MongoDBTelemetryFeature.Rag,
+                MongoDBTelemetryOperation.ValidateIndex,
+                MongoDBTelemetryMode.HybridRrf,
+                () => RequireRankFusionAsync(cancellationToken),
+                static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
+                cancellationToken).ConfigureAwait(false);
         }
 
         if (_options.EnableReranking)
@@ -448,6 +456,39 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
             {
                 throw new MongoDBIndexNotReadyException($"{kind} index '{name}' is not queryable.");
             }
+        }
+    }
+
+    // A server can be new enough and still refuse the stage (Atlas Local 8.0.40 has it switched off), so ask it.
+    private async Task RequireRankFusionAsync(CancellationToken cancellationToken)
+    {
+        var onlyOne = new BsonDocument("$limit", 1);
+        BsonDocument[] stages =
+        [
+            new("$rankFusion", new BsonDocument("input", new BsonDocument("pipelines", new BsonDocument(
+                "probe", new BsonArray { new BsonDocument("$sort", new BsonDocument("_id", 1)), onlyOne })))),
+            onlyOne,
+        ];
+        try
+        {
+            using IAsyncCursor<BsonDocument> cursor = await _collection
+                .AggregateAsync<BsonDocument>(stages, cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (MongoCommandException exception) when (IsUnsupportedRankFusionError(exception))
+        {
+            throw new MongoDBCapabilityException(
+                "The connected MongoDB deployment rejects the $rankFusion aggregation stage that HybridRrf needs; " +
+                "MongoDB 8.0 can have it switched off.",
+                exception);
+        }
+        catch (MongoException exception)
+        {
+            throw DriverFailure.Retrieval("Unable to check that the server accepts $rankFusion.", exception);
         }
     }
 

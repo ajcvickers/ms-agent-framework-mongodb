@@ -130,6 +130,7 @@ public sealed class MongoDBRetrieverContractTests : RAGRealServerTestBase
     [Trait("Category", "integration-rag-hybrid")]
     public async Task MandatoryFilterIsCompletelyAndIndependentlyTranslatedIntoBothHybridInputBranches()
     {
+        await TestServerVersion.SkipWithoutRankFusionAsync();
         IReadOnlyList<BsonDocument> stages = await SearchRecordedAsync(MongoDBSearchMode.HybridRrf);
 
         BsonDocument rankFusion = stages[0]["$rankFusion"].AsBsonDocument;

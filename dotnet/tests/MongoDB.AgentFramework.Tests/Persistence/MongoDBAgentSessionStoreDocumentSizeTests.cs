@@ -136,7 +136,6 @@ public sealed class MongoDBAgentSessionStoreDocumentSizeTests : IAsyncLifetime
 
         MongoCommandException refused = Assert.IsAssignableFrom<MongoCommandException>(rejected.InnerException);
         Assert.Equal("BSONObjectTooLarge", refused.CodeName);
-        Assert.Contains("Resulting document after update is larger than 16777216", refused.Message, StringComparison.Ordinal);
         Assert.Equal("MongoDB Session Store persistence failed.", rejected.Message);
         Assert.Equal(before, await StoredBytesAsync(LimitSession));
     }

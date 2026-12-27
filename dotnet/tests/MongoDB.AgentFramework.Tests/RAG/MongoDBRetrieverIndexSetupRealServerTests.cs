@@ -24,6 +24,11 @@ public sealed class MongoDBRetrieverIndexSetupRealServerTests : RAGRealServerTes
     [InlineData(MongoDBSearchMode.HybridRrf, new[] { SearchIndex, VectorIndex })]
     public async Task SetupCreatesWhatTheSearchModeNeedsAndTheFilterWorks(MongoDBSearchMode mode, string[] expected)
     {
+        if (mode == MongoDBSearchMode.HybridRrf)
+        {
+            await TestServerVersion.SkipWithoutRankFusionAsync();
+        }
+
         await SeedAsync(
             RAGChunkDocuments.Chunk("mine", "tenant-a"), RAGChunkDocuments.Chunk("theirs", "tenant-b"));
         MongoDBRetriever provider = Provider(new()
@@ -50,6 +55,11 @@ public sealed class MongoDBRetrieverIndexSetupRealServerTests : RAGRealServerTes
     [InlineData(MongoDBSearchMode.HybridRrf)]
     public async Task AGuidFilterWorks(MongoDBSearchMode mode)
     {
+        if (mode == MongoDBSearchMode.HybridRrf)
+        {
+            await TestServerVersion.SkipWithoutRankFusionAsync();
+        }
+
         Guid mine = Guid.NewGuid();
         BsonDocument Owned(string id, Guid owner)
         {
@@ -88,6 +98,11 @@ public sealed class MongoDBRetrieverIndexSetupRealServerTests : RAGRealServerTes
     [InlineData(MongoDBSearchMode.HybridRrf)]
     public async Task ASearchAnalyzerFindsOtherFormsOfAWord(MongoDBSearchMode mode)
     {
+        if (mode == MongoDBSearchMode.HybridRrf)
+        {
+            await TestServerVersion.SkipWithoutRankFusionAsync();
+        }
+
         // The other chunk's vector is the query's, so only a full-text match can put the wheel first.
         await SeedAsync(
             RAGChunkDocuments.Chunk("wheel", "A wheel is guaranteed", [0.9f, 0.1f, 0.1f], "tenant-a"),

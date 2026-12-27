@@ -130,9 +130,9 @@ version, set `ATLAS_LOCAL_IMAGE` to a full image reference, for example
 `ATLAS_LOCAL_IMAGE=mongodb/mongodb-atlas-local:8.3.2-20260608T114107Z` (empty means `latest`); a dated tag is never
 re-pulled once present. Undated tags (`latest`, `preview`, `8.3.2`) are rebuilt in place, so the tag doesn't say which build
 ran: `docker run --rm --entrypoint mongod <image> --version` does. The suite passes on `latest` (9.0.9, mongot 1.80.0 when
-this was written) and on 8.3.2 (mongot 1.69.0); the override lets any run, local or CI, pin another version.
+this was written), on 8.3.2 (mongot 1.69.0) and on 8.0.40 (Hybrid tests skipped); the override lets any run, local or CI, pin another version.
 
-CI is deterministic: `atlas-local-image.txt` pins a dated tag. PR/push builds (`dotnet-build.yml`), the weekly compatibility workflow and Evergreen (`run-tests.sh`, `run-smoke-tests.sh`, through `evergreen/atlas-local-image.sh`) run integration tests on it unless `ATLAS_LOCAL_IMAGE` is set; the helper fails on an undated tag. Local runs and the code default stay on `latest`. `.github/workflows/dotnet-atlas-local-matrix.yml` runs the integration tests weekly (and on dispatch) on `latest`, 8.3.2 and `preview`.
+CI is deterministic: `atlas-local-image.txt` pins a dated tag. PR/push builds (`dotnet-build.yml`), the weekly compatibility workflow and Evergreen (`run-tests.sh`, `run-smoke-tests.sh`, through `evergreen/atlas-local-image.sh`) run integration tests on it unless `ATLAS_LOCAL_IMAGE` is set; the helper fails on an undated tag. Local runs and the code default stay on `latest`. `.github/workflows/dotnet-atlas-local-matrix.yml` runs the integration tests weekly (and on dispatch) on `latest`, 8.3.2, 8.0.40 and `preview`.
 
 To bump the pin:
 
@@ -141,7 +141,7 @@ To bump the pin:
 3. Edit `dotnet/atlas-local-image.txt`.
 4. Refresh "The suite passes on `latest` (...)" above if the versions moved, and log the bump in `docs/worklog.md`.
 
-Open in R-065: an 8.0 leg (unverified), a real-Atlas native-rerank smoke test, the R-063 success branch on real Atlas, and the first real runs of the matrix workflow and the Evergreen change.
+Open in R-065: a real-Atlas native-rerank smoke test, the R-063 success branch on real Atlas, and the first real runs of the matrix workflow and the Evergreen change.
 
 Atlas Local notes (behaviour that bit the Memory slice; not rules): an identical duplicate `createSearchIndex` is a
 no-op (a real "already exists" needs a differing definition); the loser of two overlapping creates of the SAME index
@@ -151,6 +151,8 @@ about a second (use the `MemoryRealServerTestBase` helpers; RAG's equivalents ar
 `RAGSearchHelpers`). Behaviour that differs between 8.3.2 and 9.0.9, and what the tests do about it
 (`TestServerVersion` in `Infrastructure/` reads the version once per process):
 
+- Atlas Local 8.0.40 rejects `$rankFusion` (code 224, a server feature flag that is off). A test that needs Hybrid search
+  calls `TestServerVersion.SkipWithoutRankFusionAsync()` first; a new one that does not will fail on the 8.0 leg only.
 - A search against a vector or search index that is still PENDING fails on 8.3.2 (code 8, "Index ... not initialized" or
   "cannot query search index ... while in state UNKNOWN") and returns nothing on 9.0.9; a search against a MISSING index
   returns nothing on both.

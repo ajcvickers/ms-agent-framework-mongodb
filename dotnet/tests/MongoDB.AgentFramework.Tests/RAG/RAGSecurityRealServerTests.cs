@@ -29,13 +29,19 @@ public sealed class RAGSecurityRealServerTests : RAGRealServerTestBase
         await SeedAsync(Chunk("chunk-1"));
         await ProvisionAsync(vector: true, search: true);
 
-        foreach (MongoDBSearchMode mode in new[]
+        // Hybrid is left out on a server that refuses $rankFusion; the other modes are still checked there.
+        var modes = new List<MongoDBSearchMode>
         {
             MongoDBSearchMode.VectorAnn,
             MongoDBSearchMode.VectorEnn,
             MongoDBSearchMode.FullText,
-            MongoDBSearchMode.HybridRrf,
-        })
+        };
+        if (await TestServerVersion.SupportsRankFusionAsync())
+        {
+            modes.Add(MongoDBSearchMode.HybridRrf);
+        }
+
+        foreach (MongoDBSearchMode mode in modes)
         {
             var injector = FaultInjector.Over(Collection);
             var options = new MongoDBRetrieverOptions { SearchMode = mode };

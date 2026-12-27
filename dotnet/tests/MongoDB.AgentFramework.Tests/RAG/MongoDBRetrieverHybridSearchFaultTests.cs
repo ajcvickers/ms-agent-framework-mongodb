@@ -52,6 +52,7 @@ public sealed class MongoDBRetrieverHybridSearchFaultTests : RAGRealServerTestBa
     [Fact(Timeout = 90_000)]
     public async Task HybridSearchAsyncReusesTheCachedCapabilityValidationAcrossCalls()
     {
+        await TestServerVersion.SkipWithoutRankFusionAsync();
         await SeedAsync(Chunk("chunk-1"));
         await ProvisionAsync(vector: true, search: true);
         var injector = FaultInjector.Over(Collection);
@@ -135,6 +136,7 @@ public sealed class MongoDBRetrieverHybridSearchFaultTests : RAGRealServerTestBa
     [Fact(Timeout = 90_000)]
     public async Task SearchNeverCreatesAnIndex()
     {
+        await TestServerVersion.SkipWithoutRankFusionAsync();
         // Retrieval is read-only with respect to index management: validating the configured indexes must never create
         // one. Only an explicit setup call creates indexes.
         await SeedAsync(Chunk("chunk-1"));

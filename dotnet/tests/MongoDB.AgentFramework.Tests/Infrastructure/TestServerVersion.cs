@@ -13,6 +13,8 @@ public sealed class TestServerVersion
 {
     private static readonly Lazy<Task<TestServerVersion>> s_current = new(ReadAsync);
 
+    private static readonly Lazy<Task<bool>> s_rankFusion = new(ProbeRankFusionAsync);
+
     private TestServerVersion(string text, int major, int minor)
     {
         Text = text;
@@ -28,6 +30,46 @@ public sealed class TestServerVersion
     public int Minor { get; }
 
     public static Task<TestServerVersion> GetAsync() => s_current.Value;
+
+    /// <summary>
+    /// Whether the server accepts <c>$rankFusion</c>, asked once per test process. Atlas Local 8.0.40 has it switched off
+    /// (error 224); 8.3.2 and 9.0.9 accept it.
+    /// </summary>
+    public static Task<bool> SupportsRankFusionAsync() => s_rankFusion.Value;
+
+    /// <summary>Skips a test that needs Hybrid search on a server without it (R-065).</summary>
+    public static async Task SkipWithoutRankFusionAsync()
+    {
+        if (!await SupportsRankFusionAsync())
+        {
+            Assert.Skip("The server refuses $rankFusion, which Hybrid search needs (R-065).");
+        }
+    }
+
+    private static async Task<bool> ProbeRankFusionAsync()
+    {
+        await AtlasLocalFixture.EnsureStartedAsync();
+        // Direct on purpose, as ReadAsync is: the collection does not exist and reading it creates nothing.
+        using var client = new MongoClient(MongoTestEnvironment.Uri);
+        var onlyOne = new BsonDocument("$limit", 1);
+        BsonDocument[] stages =
+        [
+            new("$rankFusion", new BsonDocument("input", new BsonDocument("pipelines", new BsonDocument(
+                "probe", new BsonArray { new BsonDocument("$sort", new BsonDocument("_id", 1)), onlyOne })))),
+            onlyOne,
+        ];
+        try
+        {
+            using IAsyncCursor<BsonDocument> cursor = await client.GetDatabase("aftest_probe")
+                .GetCollection<BsonDocument>("nothing")
+                .AggregateAsync<BsonDocument>(stages);
+            return true;
+        }
+        catch (MongoCommandException exception) when (exception.Code == 224)
+        {
+            return false;
+        }
+    }
 
     private static async Task<TestServerVersion> ReadAsync()
     {

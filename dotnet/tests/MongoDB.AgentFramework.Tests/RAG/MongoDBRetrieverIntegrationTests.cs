@@ -406,6 +406,7 @@ public sealed class MongoDBRetrieverIntegrationTests : IAsyncLifetime
     [Trait("Category", "Integration")]
     public async Task HybridRrfSearchIsolatesTenantsOnPreProvisionedIndexes()
     {
+        await TestServerVersion.SkipWithoutRankFusionAsync();
         RagTarget target = await CreateTargetAsync();
         string databaseName = target.DatabaseName;
         string collectionName = target.CollectionName;
