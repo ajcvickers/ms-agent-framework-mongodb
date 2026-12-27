@@ -26,11 +26,16 @@ public sealed class MongoDBCheckpointStoreOptions
     /// </summary>
     public TimeSpan? Retention { get; set; }
 
-    /// <summary>Gets or sets the optional complete retrieval deadline.</summary>
-    public TimeSpan? RetrievalTimeout { get; set; }
+    /// <summary>
+    /// Gets or sets the deadline of a whole read, one minute by default. Set it to <see langword="null"/> for none.
+    /// </summary>
+    public TimeSpan? RetrievalTimeout { get; set; } = TimeSpan.FromMinutes(1);
 
-    /// <summary>Gets or sets the optional complete save/delete deadline.</summary>
-    public TimeSpan? PersistenceTimeout { get; set; }
+    /// <summary>
+    /// Gets or sets the deadline of a whole write, one minute by default. Set it to <see langword="null"/> for none. A write
+    /// that passes it may still have been committed.
+    /// </summary>
+    public TimeSpan? PersistenceTimeout { get; set; } = TimeSpan.FromMinutes(1);
 
     /// <summary>Validates configuration without contacting MongoDB.</summary>
     internal void Validate()

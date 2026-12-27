@@ -148,8 +148,11 @@ public sealed class MongoDBMemoryProviderOptions
     /// </summary>
     public TimeSpan? RetrievalTimeout { get; set; } = TimeSpan.FromSeconds(5);
 
-    /// <summary>Gets or sets an optional complete persistence deadline.</summary>
-    public TimeSpan? PersistenceTimeout { get; set; }
+    /// <summary>
+    /// Gets or sets the deadline of a whole store, embedding included, one minute by default. Set it to
+    /// <see langword="null"/> for none. A write that passes it may still have been committed.
+    /// </summary>
+    public TimeSpan? PersistenceTimeout { get; set; } = TimeSpan.FromMinutes(1);
 
     /// <summary>Gets or sets optional retention. Null stores permanent memories.</summary>
     public TimeSpan? Retention { get; set; }

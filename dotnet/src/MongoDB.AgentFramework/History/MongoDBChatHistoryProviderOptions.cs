@@ -27,15 +27,17 @@ public sealed class MongoDBChatHistoryProviderOptions
     /// <summary>Gets or sets optional physical retention applied through a TTL index.</summary>
     public TimeSpan? Retention { get; set; }
 
-    /// <summary>Gets or sets the optional complete retrieval deadline.</summary>
-    public TimeSpan? RetrievalTimeout { get; set; }
+    /// <summary>
+    /// Gets or sets the deadline of a whole read, one minute by default. Set it to <see langword="null"/> for none.
+    /// </summary>
+    public TimeSpan? RetrievalTimeout { get; set; } = TimeSpan.FromMinutes(1);
 
     /// <summary>
-    /// Gets or sets the optional complete persistence deadline for a save or clear. It defaults to none; set one where a save or
-    /// clear could wait, for example on a replica set that cannot reach a majority for the transaction's majority write
-    /// concern.
+    /// Gets or sets the deadline of a whole save or clear, one minute by default. Set it to <see langword="null"/> for none.
+    /// A save that passes it may still have been committed. Clearing a very large session can take longer: it deletes in
+    /// batches, and running it again finishes it.
     /// </summary>
-    public TimeSpan? PersistenceTimeout { get; set; }
+    public TimeSpan? PersistenceTimeout { get; set; } = TimeSpan.FromMinutes(1);
 
     /// <summary>Gets or sets the base-provider filter applied to loaded history.</summary>
     public Func<IEnumerable<ChatMessage>, IEnumerable<ChatMessage>>? ProvideOutputMessageFilter { get; set; }

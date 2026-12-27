@@ -844,7 +844,10 @@ public sealed class MongoDBChatHistoryBehaviorTests : HistoryRealServerTestBase
                     cancellation.Cancel();
                     return Task.CompletedTask;
                 });
-        MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection);
+        // Without deadlines: under one, a cancellation that nobody asked for is reported as the deadline passing.
+        MongoDBChatHistoryProviderOptions options = Options();
+        options.RetrievalTimeout = options.PersistenceTimeout = null;
+        MongoDBChatHistoryProvider provider = CreateProvider(injector.Collection, options);
 
         MongoDBUnavailableException retrieval = await Assert.ThrowsAsync<MongoDBUnavailableException>(
             () => provider.GetMessagesAsync(new("session")));

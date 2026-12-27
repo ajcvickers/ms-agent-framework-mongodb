@@ -24,7 +24,8 @@ establish a public API compatibility baseline in the SemVer sense -- see
   every other user's and from the store's own.
 - `MongoDBCheckpointStore.DeleteCheckpointsAsync(sessionId)` removes a session's checkpoints. The store's public API is
   otherwise the framework's `JsonCheckpointStore` contract and index setup.
-- Memory and retriever searches stop after five seconds unless `RetrievalTimeout` says otherwise.
+- Memory and retriever searches stop after five seconds unless `RetrievalTimeout` says otherwise. Every other read and
+  write stops after one minute unless `RetrievalTimeout` or `PersistenceTimeout` says otherwise.
 - Public exceptions: `MongoDBAgentFrameworkException` (the base, with `IsTransient`), `MongoDBConfigurationException`,
   `MongoDBConcurrencyException`, `MongoDBCapabilityException`, `MongoDBIndexException` (with `Reason`) and
   `MongoDBUnavailableException`. Bad arguments are `ArgumentException`; a run without an identity is

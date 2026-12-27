@@ -27,7 +27,7 @@ session ID is used exactly as given; the user and tenant are trimmed.
 The constructor takes an `IMongoDatabase`, the options and an optional `ILoggerFactory`; `CollectionName` is an option
 ([ADR 0024](../../decisions/0024-create-everything-from-a-database-and-own-nothing.md)).
 Construction neither contacts MongoDB nor creates indexes, and nothing is disposable.
-All APIs pass `CancellationToken` to the driver. Optional operation deadlines
+All APIs pass `CancellationToken` to the driver. Operation deadlines, one minute by default,
 raise `MongoDBTimeoutException`; caller cancellation remains cancellation.
 Driver failures preserve their cause in stable retrieval or persistence errors.
 
@@ -147,7 +147,7 @@ sharded cluster or `mongos`; a single-node replica set such as Atlas Local is en
   down) a save or clear waits until `PersistenceTimeout`; the write may already be applied on the primary when the call
   fails, and saving again then adds only the messages without an ID.
 - **Limits.** A transaction is bounded by the server's 60 s lifetime (the driver retries a transient failure for up to 120 s),
-  and `PersistenceTimeout` defaults to none, so set one where that matters. Every valid shard key keeps one session on one
+  and `PersistenceTimeout` defaults to one minute, which a clear of a very large session can pass; running it again finishes it. Every valid shard key keeps one session on one
   shard, and the counter filter carries the scope fields so a collection sharded on them can target the upsert.
 - **Cancellation.** If a save or clear is cancelled or times out while its transaction is open, the driver ends it client-side
   without telling the server, which would keep the counter write open until the server reaps the transaction 60 to 90 s later.

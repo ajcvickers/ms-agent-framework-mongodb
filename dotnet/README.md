@@ -134,8 +134,10 @@ messages before an invocation and stores what the user said afterward
 Give it to a `ChatClientAgent` in `ChatClientAgentOptions.AIContextProviders`, or to any other agent with
 `agent.AsBuilder().UseAIContextProviders(memory).Build()`.
 
-A search, of memories or by the retriever, stops after `RetrievalTimeout`: five seconds unless you set another value, or
-`null` for none.
+No read or write hangs for ever. A search, of memories or by the retriever, stops after `RetrievalTimeout`, five seconds by
+default. Every other read and write of Chat History, Memory, the Session Store and the Checkpoint Store stops after one
+minute (`RetrievalTimeout`, `PersistenceTimeout`). Set either option to another value, or to `null` for none. A write that
+passes its deadline may still have been committed.
 
 ```csharp
 var memory = new MongoDBMemoryProvider(
@@ -259,7 +261,8 @@ Saving history runs in one transaction, so a batch is atomic, and clearing uses 
 (a very large session is deleted in batches first, so a clear that fails part way is finished by running it again). The deployment
 must support multi-document transactions: a replica set or sharded cluster (a single-node replica set, including Atlas Local,
 works). A plain standalone `mongod` fails with `MongoDBCapabilityException`. The transactions use majority write concern, so on a
-replica set that cannot reach a majority they wait until `PersistenceTimeout` (set one).
+replica set that cannot reach a majority they wait until `PersistenceTimeout`, one minute by default. Clearing a very large
+session can take longer; running the clear again finishes it.
 
 `EnsureIndexesAsync` is the only mutating provisioning operation. Runtime history
 does not use MongoDB Search or the Memory collection. Unknown stored versions

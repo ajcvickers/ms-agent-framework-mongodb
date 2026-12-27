@@ -593,7 +593,10 @@ public sealed class MongoDBMemoryProviderOfflineTests
     public async Task InvokedLetsCancellationThroughEvenWhenPersistenceFailuresAreSwallowed()
     {
         (MongoDBMemoryProvider provider, _, _) =
-            Create(rules: rules => rules.FailBefore(Insert, 1, new OperationCanceledException()));
+            Create(
+                rules: rules => rules.FailBefore(Insert, 1, new OperationCanceledException()),
+                // Without a deadline: under one, a cancellation that nobody asked for is the deadline passing.
+                options: new MongoDBMemoryProviderOptions { PersistenceTimeout = null });
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             async () => await provider.InvokedAsync(Invoked(null), default));

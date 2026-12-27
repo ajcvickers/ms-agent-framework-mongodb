@@ -1820,3 +1820,8 @@ Taken with the user. Those that change code are not built yet.
 
 - `MongoDBCheckpointStore.ForUser(userId, tenantId)`: a view whose documents carry `user_id` and whose ids include the user. The store's own documents and ids are unchanged, and it cannot see a view's.
 - The support app's refund workflow keeps using the plain store.
+
+### L-136 · 2026-12-27 · change · Every read and write has a deadline
+
+- `RetrievalTimeout` and `PersistenceTimeout` of History, the Session Store and the Checkpoint Store, and Memory's `PersistenceTimeout`, default to 1 minute; `null` removes them.
+- A History clear is under the same deadline. A very large one can pass it, and running it again finishes it.

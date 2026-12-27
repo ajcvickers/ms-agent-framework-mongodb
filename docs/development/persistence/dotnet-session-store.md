@@ -58,7 +58,7 @@ The constructor takes an `IMongoDatabase`, the options and an optional
 ([ADR 0024](../../decisions/0024-create-everything-from-a-database-and-own-nothing.md)).
 Nothing is disposable.
 Construction neither contacts MongoDB nor creates indexes. All APIs
-pass `CancellationToken` to the driver. Optional operation deadlines raise
+pass `CancellationToken` to the driver. Operation deadlines, one minute by default, raise
 `MongoDBTimeoutException`; caller cancellation remains cancellation. Driver
 failures preserve their cause in stable retrieval, persistence, or
 concurrency errors.

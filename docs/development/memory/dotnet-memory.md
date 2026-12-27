@@ -195,8 +195,8 @@ search with a warning. `ListAsync` still lists one of another version, and the d
 A search also skips memories that have expired but are still there.
 A deployment that can't be reached counts as operational: the driver reports a failed server
 selection as a `TimeoutException`, which is translated like a `MongoException`. The driver waits up to
-its server selection timeout (30 seconds by default) first, so set `RetrievalTimeout` and
-`PersistenceTimeout` for a shorter wait. A message whose document would be over 16 MiB is a persistence
+its server selection timeout (30 seconds by default) first, so set `RetrievalTimeout` (5 s by
+default) and `PersistenceTimeout` (one minute) for another wait. A message whose document would be over 16 MiB is a persistence
 failure too: the whole batch is refused before anything is written.
 
 `DeleteByIdAsync` combines `_id` with scope. An application can delete across users with `AnyUser`. `ClearAsync` with a
