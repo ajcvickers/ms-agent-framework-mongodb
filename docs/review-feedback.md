@@ -139,6 +139,8 @@ Optional: a line or two, only if the title isn't enough.
 
 **Severity:** major
 
+**Resolved (L-025, L-026), checked 2026-12-27:** `net11.0` is a target.
+
 ### R-002: Remove NuGet package boundaries - not idiomatic to .NET
 
 **Severity:** major
@@ -147,11 +149,15 @@ NuGet allows only one version of each package in a restore graph and lets the ve
 upper bound can't actually keep a newer version out. It only produces NU1608 warnings, or NU1107 errors the app can't
 fix until the library ships a new version.
 
+**Resolved (L-021), checked 2026-12-27:** the floors have no upper bounds.
+
 ### R-003: Target .NET Framework and .NET Standard 2.0
 
 **Severity:** major
 
 MAF and `MongoDB.Driver` both ship `net472` builds, and `docs/spec/packages.md:40` says to match MAF's TFMs.
+
+**Resolved (L-004, L-025), checked 2026-12-27:** `net472` is a target. `netstandard2.0` is impossible with the driver.
 
 ### R-016: Failure handling differs across providers
 
@@ -165,6 +171,8 @@ timeout errors.
 **Severity:** minor
 
 All 200 awaits use it today, but nothing stops the next one from leaving it out.
+
+**Resolved (L-013), checked 2026-12-27:** CA2007 is an error in library code.
 
 ### R-021: Implement IDisposable, not only IAsyncDisposable
 
@@ -250,6 +258,8 @@ Everything is sealed, the document mapping is fixed, and the session codec is in
 
 MAF is at 1.28.0, but the package caps at `<1.17.0` (R-002), and the session and checkpoint stores throw at construction
 for any newer version (R-043).
+
+**Resolved (L-021, L-022), checked 2026-12-27:** no upper bound; a weekly run tests the latest Agent Framework.
 
 ## Memory
 
@@ -474,6 +484,8 @@ requirements (Atlas, MongoDB 9.0+, Native Reranking in Project Settings, `Valida
 rejection always gets the reranking message, which is false for HybridRrf. No test pins the mapping: the double-based rejection tests are vector-only, and the two real-server Hybrid rerank tests pass even if
 `IsUnsupportedRerankError` always returns false. Possible fix: in HybridRrf mode with reranking on, check the rerank catch first when the message names `rerank`, and add a Hybrid case to the rejection tests.
 
+**Resolved (L-120), checked 2026-12-27:** a rejection that names `$rerank` is the reranking error.
+
 ### R-067: A STALE but queryable index is not ready for the Hybrid check and healthy for the diagnosis
 
 **Severity:** question
@@ -555,6 +567,8 @@ No projection, so `RetrieveIndexAsync` fetches every checkpoint payload to read 
 It checks Abstractions, fails at construction, and ADRs 0012 and 0018 describe a session-hosting contract that doesn't
 exist.
 
+**Resolved (L-022), checked 2026-12-27:** there is no runtime version check.
+
 ### R-045: Derive the session store from AgentSessionStore
 
 **Severity:** major
@@ -574,6 +588,8 @@ exception escape. Its test only threw a fabricated code-20 error. Fixed with the
 Since 2026-12-10 (L-053) a Checkpoint store test saves against a real standalone `mongod` in its own container and gets the capability
 exception from the client-side `NotSupportedException`; that is the only branch a real standalone reaches, so the server-side code-20 path is
 covered by the helper's unit tests only. The test is skipped when `MONGODB_URI` is set (R-057).
+
+**Resolved (L-041), checked 2026-12-27:** the store uses `MongoDBTransactionSupport`, which knows the client-side shape.
 
 ### R-053: Checkpoint store transactions strand on cancellation and fail on some client read concerns
 
@@ -597,6 +613,8 @@ waits on the order of a minute and a half. A client sharing the driver's session
 The Persistence tests work around it (the timeout test hangs the pre-check find; the cancellation test uses its own client). Nothing was fixed then.
 
 **Part (1) resolved 2026-12-18 (L-087):** the Checkpoint save aborts its transaction with its own deadline and kills the session on cancellation, sharing History's helpers; real-server tests cover cancel, timeout and cancel-after-insert, including a strict Stable API client.
+
+**Resolved (L-087), checked 2026-12-27:** a cancelled save ends its server transaction, and the transaction sets its own read concern.
 
 ### R-054: Tool approval with the default per-run history persistence breaks the session
 
@@ -714,6 +732,8 @@ this ID, and make the two update tests accept a successful update on a real depl
 replaced definition, the re-inspection) there and keep the rejection assertions on 8.3.2 (chosen by the server version). The success branch has never run on real Atlas (`MONGODB_URI`, where updates are assumed to
 be accepted), and an older Atlas Local reached through `MONGODB_URI` would take it and fail.
 
+**Not doing (L-131):** the index update path is deleted.
+
 ### R-064: Search against a missing vector index returns nothing without a diagnostic
 
 **Severity:** minor
@@ -758,6 +778,8 @@ Found by the step 9 trial through a real AG-UI host. The host saves the session 
 
 A workflow hosted as an agent keeps its checkpoints inside the session by default. With a nested handoff the session passes 16 MiB on the tenth turn, and the Session Store refuses it from then on (upstream #9371). Giving the workflow a `MongoDBCheckpointStore` with `InProcessExecution.OffThread.WithCheckpointing` keeps the session at about 20 KB; the README now says so. A host has one `CheckpointManager` for every caller, so `ForUser` cannot separate these checkpoints by user.
 
+**Partly resolved (L-138):** the README says to give a hosted workflow a `MongoDBCheckpointStore`. Keeping those checkpoints apart by user is still open.
+
 ## Index management
 
 ### R-017: Memory provider has an index-creation method
@@ -766,6 +788,8 @@ A workflow hosted as an agent keeps its checkpoints inside the session by defaul
 
 `MongoDBMemoryProvider.EnsureVectorSearchIndexAsync` creates indexes from a runtime type. ADRs 0006 and 0016 say
 runtime providers only validate indexes.
+
+**Resolved (L-115, L-116, ADR 0025), checked 2026-12-27:** every component sets up its own indexes, only when `EnsureIndexesAsync` is called. Hooks never create one.
 
 ### R-081: Ensuring a search index fails when the collection does not exist
 
@@ -784,6 +808,8 @@ On a new database `MongoDBMemoryProvider.EnsureVectorSearchIndexAsync` throws `M
 `MongoDBSearchIndexDefinition` takes field names only, so every text field gets the server's default analyzer: no stemming and no stop words. In the customer support app "Is there a warranty on wheels?" ranks the shipping article first in full-text search, because "wheels" does not match "wheel" and "a" and "on" count.
 
 **Suggested:** an optional analyzer name on the definition, compared by validation like the rest.
+
+**Resolved (L-116), checked 2026-12-27:** `SearchAnalyzer`.
 
 ### R-083: Index management reports an unreachable server as a raw TimeoutException
 
@@ -827,6 +853,8 @@ From the deep review of 2026-12-24. Two refunds in one answer: confirming one si
 
 `_id` is a hash of the scope, the session and `stable_message_id` (L-111), so the unique index `history_scoped_message_unique` on the same three can never refuse anything that `_id` does not. It costs a write and room for every message. Left alone: it can be removed later without breaking anything.
 
+**Not doing for now, checked 2026-12-27:** as said above, it can be removed later without breaking anything.
+
 ## Tests
 
 ### R-005: Test on every shipped TFM
@@ -835,21 +863,29 @@ From the deep review of 2026-12-24. Two refunds in one answer: confirming one si
 
 Tests and samples target `net10.0` only, so the `net8.0` and `net9.0` builds only get a package smoke test.
 
+**Resolved (L-025, L-026), checked 2026-12-27:** the tests target every library framework, `net472` on Windows.
+
 ### R-012: Remove the redundant MAF reference from tests
 
 **Severity:** nit
 
 PackageReferences flow through ProjectReference, so the stated reason for it is wrong.
 
+**Resolved (L-028), checked 2026-12-27:** the test project has no Agent Framework reference of its own.
+
 ### R-014: Move to xUnit v3
 
 **Severity:** nit
+
+**Resolved (L-014), checked 2026-12-27:** the tests use xUnit v3.
 
 ### R-044: No sample or test runs a real agent
 
 **Severity:** major
 
 Nothing drives a `ChatClientAgent` with these providers, which is why R-026 and R-027 went unnoticed.
+
+**Resolved (L-016), checked 2026-12-27:** end-to-end tests run a `ChatClientAgent`.
 
 ### R-050: Hand-written test doubles hide server behavior
 
@@ -873,6 +909,8 @@ timing. Needs a design pass first; tracked with the test-double fidelity slice.
 `$rerank` (rejected by every Atlas Local image) that also serves the score-mapping tests that need a pipeline-produced score. `FaultInjector` also wraps `collection.Database`. Resolved for all four stores; the
 follow-ups are R-065 and R-066 to R-070.
 
+**Resolved (L-064 to L-073), checked 2026-12-27:** the server doubles are gone, except the approved `$rerank` one.
+
 ### R-057: Standalone-server capability tests can't run against an external deployment
 
 **Severity:** minor
@@ -880,6 +918,8 @@ follow-ups are R-065 and R-066 to R-070.
 The test that proves a store refuses a server without transactions needs a standalone `mongod`, which the test run
 starts in its own container. With `MONGODB_URI` set (an existing deployment, as in the weekly real-Atlas job) no
 standalone server is available, so that test is skipped with this ID. Two History tests (the no-transactions cases) are skipped the same way.
+
+**Accepted, checked 2026-12-27:** a standalone server cannot be made on an existing deployment, so the skip stays.
 
 ### R-065: CI runs the integration tests on one MongoDB version only
 
@@ -895,6 +935,8 @@ feature works. The real-Atlas success branch of the R-063 tests (vector update a
 
 **Stage 1 done 2026-12-15 (L-075):** PR, push and Evergreen runs pin a dated image (`dotnet/atlas-local-image.txt`); `dotnet-atlas-local-matrix.yml` runs `latest`, 8.3.2 and `preview` weekly. **Still open:** an 8.0 leg (the suite is
 unverified on 8.0), the real-Atlas native-rerank smoke test, the R-063 success branch on real Atlas, and the first real run of the matrix workflow and of the Evergreen change.
+
+**Partly resolved, checked 2026-12-27:** CI pins an image and a weekly matrix runs `latest`, 8.3.2 and `preview`. No 8.0 leg yet.
 
 ### R-069: The RAG security wiring has no Docker-free test
 
@@ -996,6 +1038,8 @@ Found by the review of R-045. A session's version starts at 1 again when it is d
 
 Found with the customer support app on a new Atlas Local container. The server answered "Error connecting to Search Index Management service", and `EnsureVectorSearchIndexAsync` reported that the deployment type or server version may not support `$listSearchIndexes`. Someone reading that would change their deployment instead of waiting. The app only got through because it retries everything. **Suggested:** recognise the server's answer, wait for the service within the timeout when `waitUntilReady` is set, and otherwise say that it is not reachable yet.
 
+**Resolved (L-115), checked 2026-12-27:** setup waits for a search service that is starting, and otherwise says it is not reachable.
+
 ### R-073: The real-server tests create and drop a database per test and contend on the shared container
 
 **Severity:** minor
@@ -1034,6 +1078,8 @@ contention is real (R-073) but it was not the cause of these failures.
 and every container start warms `mongot` with a throwaway vector index (`AF_TEST_WARMUP_ATLAS=0` opts out), as the EF Core provider's test fixtures do. **Measured:** the first vector index on a cold `mongot` took about 7.6 s to be queryable against 1.7 to 2.2 s for the next ones (0.5 CPU container, idle);
 RAM-backed data directories (`tmpfs`, which the EF Core provider uses) did not help on this machine (`fsync` averaged 287 ms with it against 234 ms without) and are not adopted. **Cost:** the integration tests no longer run on `net8.0` and `net10.0` on every PR (weekly instead); a failed start now fails the whole run from the assembly
 fixture. **Open:** whether CI is green is only provable on CI; Evergreen's `#77` to `#80` failures were read for #79, #80 and #81 only; the unexplained one-off stalls seen earlier (#78 Evergreen, 30 s group) may have been the same cause.
+
+**Resolved (L-079), checked 2026-12-27:** Atlas Local starts before the first test.
 
 ### R-075: Memory has no hook to skip or reshape what it stores
 
@@ -1089,13 +1135,19 @@ The clear transaction ran `DeleteMany({scope, _kind: "reservation"})` for docume
 
 Needed if R-003 adds a .NET Framework target. All dependencies are strong-named.
 
+**Resolved (L-008), checked 2026-12-27:** signed with the driver's key.
+
 ### R-006: Use Directory.Build.props and central package management
 
 **Severity:** minor
 
+**Resolved (L-013), checked 2026-12-27:** both are in place.
+
 ### R-007: Add global.json
 
 **Severity:** minor
+
+**Resolved (L-012), checked 2026-12-27:** `dotnet/global.json` exists.
 
 ### R-008: Use the .NET README as the package readme
 
@@ -1103,11 +1155,15 @@ Needed if R-003 adds a .NET Framework target. All dependencies are strong-named.
 
 The package uses the repo-root README, which opens with Python install instructions.
 
+**Resolved (L-028), checked 2026-12-27:** the package ships `dotnet/README.md`.
+
 ### R-009: Fix package metadata
 
 **Severity:** minor
 
 `Authors` is `mongo`, `Copyright` names an individual, and the URLs point at `mongo/...`.
+
+**Resolved (L-028, L-143), checked 2026-12-27:** authors, copyright and URLs are MongoDB's.
 
 ### R-010: Release tooling is far beyond normal
 
@@ -1115,15 +1171,21 @@ The package uses the repo-root README, which opens with Python install instructi
 
 43 PowerShell scripts and 6 workflows for one package.
 
+**Resolved (L-019, L-020), checked 2026-12-27:** Evergreen scripts replaced the PowerShell release tooling.
+
 ### R-011: Should the package be split?
 
 **Severity:** question
 
 Users who only want Chat History still get `Microsoft.Agents.AI.Workflows` and `Microsoft.Extensions.AI.Evaluation`.
 
+**Not doing (L-132):** one package.
+
 ### R-013: Remove SDK defaults and long csproj comments
 
 **Severity:** nit
+
+**Resolved (L-028), checked 2026-12-27:** the project files were cleaned up.
 
 ## Documentation and ADRs
 

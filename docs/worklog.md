@@ -1865,3 +1865,7 @@ Taken with the user. Those that change code are not built yet.
 - The error names the additional property, function argument, function result or content that the serializer refuses, never its value, as decided on 2026-12-24. Nothing is stripped by the package: the stored JSON is the serializer's.
 - The framework's serializer itself leaves out `RawRepresentation`, a function call's or result's `Exception`, and the fields and non-public members of an app's own object. The History guide says so.
 - The Session Store is unchanged: a state value that cannot be serialized fails in the framework, and `AgentSessionStateBag` does not list its keys. Memory stores text only.
+
+### L-145 · 2026-12-27 · change · The review list says which items are finished
+
+- Finished items without a mark were checked against the code and the worklog and marked. Left unmarked because they are open or no decision about them is recorded: R-016, R-022, R-023, R-024, R-036, R-038, R-041, R-055, R-069, R-070, R-071, R-073, R-076, R-079, R-099.
