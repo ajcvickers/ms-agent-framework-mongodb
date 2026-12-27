@@ -1854,3 +1854,8 @@ Taken with the user. Those that change code are not built yet.
 ### L-142 · 2026-12-27 · fix · The support app notices a second window from the History (L-139)
 
 - A save that changes nothing now succeeds, so the app no longer learns of another window from a conflict. After a turn it looks in the History for a user message that is neither this turn's nor there before it. Its two two-window tests failed until then.
+
+### L-143 · 2026-12-27 · fix · The package links name the repository that exists
+
+- The project, repository and release-notes URLs, the readme and the changelog pointed at `mongodb/mongo-maf-provider`, which answers 404. The repository is `mongodb/ms-agent-framework-mongodb`; this supersedes the name in L-009. The package id and the Evergreen project keep theirs.
+- `PackageLinkTests` fails on a link to another repository or to a file that is not there.

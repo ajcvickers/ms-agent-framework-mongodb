@@ -235,4 +235,4 @@ establish a public API compatibility baseline in the SemVer sense -- see
   yet implemented; see the
   [.NET samples inventory](../docs/development/release/dotnet-samples-inventory.md).
 
-[0.1.0-preview.1]: https://github.com/mongodb/mongo-maf-provider/releases/tag/dotnet-v0.1.0-preview.1
+[0.1.0-preview.1]: https://github.com/mongodb/ms-agent-framework-mongodb/releases/tag/dotnet-v0.1.0-preview.1

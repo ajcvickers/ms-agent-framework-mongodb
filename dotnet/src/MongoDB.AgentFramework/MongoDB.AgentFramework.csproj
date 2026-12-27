@@ -9,7 +9,7 @@
     <Description>MongoDB integrations for Microsoft Agent Framework: Memory, exact Chat History, RAG (vector/full-text/hybrid), Session Store, and Workflow Checkpoint Store.</Description>
     <RepositoryType>git</RepositoryType>
     <PackageTags>mongodb;agents;ai;agent-framework;vector-search;rag</PackageTags>
-    <PackageReleaseNotes>https://github.com/mongodb/mongo-maf-provider/blob/main/dotnet/CHANGELOG.md</PackageReleaseNotes>
+    <PackageReleaseNotes>https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/dotnet/CHANGELOG.md</PackageReleaseNotes>
     <!-- In-box SDK package validation; no baseline version because there is no prior published version (pre-1.0). -->
     <EnablePackageValidation>true</EnablePackageValidation>
     <!-- Keep local `dotnet pack` output next to the repository's other packaging artifacts. -->

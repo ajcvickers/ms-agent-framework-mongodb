@@ -6,7 +6,7 @@ This report is available
 <table>
   <tr>
     <th>Product name</th>
-    <td><a href="https://github.com/mongodb/mongo-maf-provider">${PRODUCT_NAME}</a></td>
+    <td><a href="https://github.com/mongodb/ms-agent-framework-mongodb">${PRODUCT_NAME}</a></td>
   </tr>
   <tr>
     <th>Product version</th>

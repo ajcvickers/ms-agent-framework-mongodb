@@ -219,8 +219,8 @@ sample rather than reporting an empty recall as success. It leaves the
 configured collection intact; remove that collection when finished only if it
 is dedicated to the sample. The MongoDB principal therefore needs collection
 read/write and Search index-management privileges. See the
-[.NET Memory developer guide](https://github.com/mongodb/mongo-maf-provider/blob/main/docs/development/memory/dotnet-memory.md) and
-[implementation specifications](https://github.com/mongodb/mongo-maf-provider/blob/main/docs/spec/README.md).
+[.NET Memory developer guide](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/development/memory/dotnet-memory.md) and
+[implementation specifications](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/spec/README.md).
 
 See [Status](#status) above for packaging readiness and publishing blockers.
 
@@ -315,7 +315,7 @@ Optional variables are `MONGODB_HISTORY_COLLECTION`,
 `MONGODB_HISTORY_SESSION_ID`. Set `MONGODB_HISTORY_CLEAR=true` only when the
 sample's authorized session should be removed. If the session was written by an older
 build, use a new `MONGODB_HISTORY_SESSION_ID`: the sample reads before it clears. See the
-[.NET Chat History developer guide](https://github.com/mongodb/mongo-maf-provider/blob/main/docs/development/history/dotnet-history.md).
+[.NET Chat History developer guide](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/development/history/dotnet-history.md).
 
 ## Session Store
 
@@ -426,7 +426,7 @@ without one, never everyone's.
 A session that another version of this package stored in a different format (its
 `schema_version`) is not read: the exception names both versions. `DeleteAsync` deletes
 it, and `SetAsync` without an expected version replaces it. There is no migration; see
-[what to do](https://github.com/mongodb/mongo-maf-provider/blob/main/docs/development/persistence/dotnet-session-store-migration.md).
+[what to do](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/development/persistence/dotnet-session-store-migration.md).
 
 Run the sample after setting `MONGODB_URI` and `MONGODB_DATABASE`:
 
@@ -440,13 +440,13 @@ Optional variables are `MONGODB_SESSION_COLLECTION`,
 authorized session should be removed. The MongoDB principal needs collection
 read/write privileges, plus index-management privileges to run
 `EnsureIndexesAsync`. No Python Session Store exists yet; see the
-[implementation map](https://github.com/mongodb/mongo-maf-provider/blob/main/docs/spec/implementation-map.md) for cross-language
+[implementation map](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/spec/implementation-map.md) for cross-language
 sequencing. See the
-[.NET Session Store developer guide](https://github.com/mongodb/mongo-maf-provider/blob/main/docs/development/persistence/dotnet-session-store.md),
+[.NET Session Store developer guide](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/development/persistence/dotnet-session-store.md),
 the
-[.NET Session Store contract verification](https://github.com/mongodb/mongo-maf-provider/blob/main/docs/development/persistence/dotnet-contract-research.md),
+[.NET Session Store contract verification](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/development/persistence/dotnet-contract-research.md),
 and the
-[.NET Session Store migration guide](https://github.com/mongodb/mongo-maf-provider/blob/main/docs/development/persistence/dotnet-session-store-migration.md).
+[.NET Session Store migration guide](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/development/persistence/dotnet-session-store-migration.md).
 
 
 ## Workflow Checkpoint Store
@@ -457,7 +457,7 @@ session grows with every turn: a nested handoff can pass MongoDB's 16 MiB docume
 to `AsAIAgent`, and set `Retention` or delete finished sessions' checkpoints, which add up.
 
 `Microsoft.Agents.AI.Workflows` (tested at MAF 1.29; see
-[contract verification](https://github.com/mongodb/mongo-maf-provider/blob/main/docs/development/persistence/dotnet-checkpoint-contract-research.md))
+[contract verification](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/development/persistence/dotnet-checkpoint-contract-research.md))
 publishes a real public checkpoint-storage extension point,
 `Microsoft.Agents.AI.Workflows.Checkpointing.JsonCheckpointStore`, and
 `MongoDBCheckpointStore` derives from it directly and implements all three
@@ -513,7 +513,7 @@ The framework's methods take no `CancellationToken`, so `PersistenceTimeout` and
 A checkpoint that another version of this package stored in a different format (its
 `schema_version`) is not read: the exception names both versions. `DeleteCheckpointsAsync`
 deletes it. There is no migration; see
-[what to do](https://github.com/mongodb/mongo-maf-provider/blob/main/docs/development/persistence/dotnet-checkpoint-store-migration.md).
+[what to do](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/development/persistence/dotnet-checkpoint-store-migration.md).
 
 Run the sample after setting `MONGODB_URI` and `MONGODB_DATABASE`:
 
@@ -530,13 +530,13 @@ sequence-counter document), plus index-management privileges to run
 `EnsureIndexesAsync`, and the target deployment must support multi-document
 transactions (a replica set, sharded cluster, or `mongos`). No Python
 Workflow Checkpoint Store exists yet; see the
-[implementation map](https://github.com/mongodb/mongo-maf-provider/blob/main/docs/spec/implementation-map.md) for cross-language
+[implementation map](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/spec/implementation-map.md) for cross-language
 sequencing. See the
-[.NET Workflow Checkpoint Store developer guide](https://github.com/mongodb/mongo-maf-provider/blob/main/docs/development/persistence/dotnet-checkpoint-store.md),
+[.NET Workflow Checkpoint Store developer guide](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/development/persistence/dotnet-checkpoint-store.md),
 the
-[.NET Workflow Checkpoint Store contract verification](https://github.com/mongodb/mongo-maf-provider/blob/main/docs/development/persistence/dotnet-checkpoint-contract-research.md),
+[.NET Workflow Checkpoint Store contract verification](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/development/persistence/dotnet-checkpoint-contract-research.md),
 and the
-[.NET Workflow Checkpoint Store migration guide](https://github.com/mongodb/mongo-maf-provider/blob/main/docs/development/persistence/dotnet-checkpoint-store-migration.md).
+[.NET Workflow Checkpoint Store migration guide](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/development/persistence/dotnet-checkpoint-store-migration.md).
 
 
 
@@ -683,10 +683,10 @@ HybridRrf additionally requires a MongoDB 8.0+ deployment):
 dotnet run --project samples\RAGQuickstart\RAGQuickstart.csproj
 ```
 
-See the [.NET RAG contracts developer guide](https://github.com/mongodb/mongo-maf-provider/blob/main/docs/development/rag/dotnet-rag.md), the
-[.NET Vector RAG developer guide](https://github.com/mongodb/mongo-maf-provider/blob/main/docs/development/rag/dotnet-rag-vector-search.md), the
-[.NET FullText RAG developer guide](https://github.com/mongodb/mongo-maf-provider/blob/main/docs/development/rag/dotnet-rag-full-text-search.md), and the
-[.NET HybridRrf RAG developer guide](https://github.com/mongodb/mongo-maf-provider/blob/main/docs/development/rag/dotnet-rag-hybrid-rrf.md) for the full public
+See the [.NET RAG contracts developer guide](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/development/rag/dotnet-rag.md), the
+[.NET Vector RAG developer guide](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/development/rag/dotnet-rag-vector-search.md), the
+[.NET FullText RAG developer guide](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/development/rag/dotnet-rag-full-text-search.md), and the
+[.NET HybridRrf RAG developer guide](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/development/rag/dotnet-rag-hybrid-rrf.md) for the full public
 surface, pipeline shape, and deferred work.
 
 ## Index Management
@@ -721,7 +721,7 @@ dotnet run --project samples\IndexManagementQuickstart\IndexManagementQuickstart
 ```
 
 See the
-[.NET Index Management developer guide](https://github.com/mongodb/mongo-maf-provider/blob/main/docs/development/index-management/dotnet-index-management.md).
+[.NET Index Management developer guide](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/development/index-management/dotnet-index-management.md).
 
 ## Ingestion samples (sample-only, not part of the runtime package)
 
@@ -776,4 +776,4 @@ With `--keep-data`, the deletion-demonstration runs are also skipped so no exist
 `ParentDocumentRetriever`, and cleans up its own data unless `--keep-data` is passed; it always drops the temporary
 index only if this run created it. Both samples require collection read/write and Search index-management privileges, and use a deterministic
 demonstration embedding generator; replace it for any real embedding model. See the
-[.NET Ingestion samples developer guide](https://github.com/mongodb/mongo-maf-provider/blob/main/docs/development/ingestion/dotnet-ingestion-samples.md).
+[.NET Ingestion samples developer guide](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/development/ingestion/dotnet-ingestion-samples.md).

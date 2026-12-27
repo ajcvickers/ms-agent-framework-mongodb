@@ -28,8 +28,8 @@
     <Company>MongoDB, Inc.</Company>
     <Copyright>Copyright MongoDB, Inc. All rights reserved.</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <PackageProjectUrl>https://github.com/mongodb/mongo-maf-provider</PackageProjectUrl>
-    <RepositoryUrl>https://github.com/mongodb/mongo-maf-provider</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/mongodb/ms-agent-framework-mongodb</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/mongodb/ms-agent-framework-mongodb</RepositoryUrl>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
     <PackageReadmeFile>README.md</PackageReadmeFile>
