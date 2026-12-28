@@ -67,6 +67,9 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
         { "expires_at", new BsonDocument("$type", "date") },
     };
 
+    // Of the index that finds a user's checkpoints and counters: a store without users has nothing in it.
+    private static readonly BsonDocument UsersOnlyPartialFilter = new("user_id", new BsonDocument("$type", "string"));
+
     private readonly IMongoCollection<BsonDocument> _collection;
     private readonly FirstUseIndexCheck _indexCheck = FirstUseIndexCheck.None;
     private readonly MongoDBCheckpointStoreOptions _options;
@@ -372,41 +375,84 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
                 CandidateBucket: null),
             cancellationToken);
 
+    /// <summary>
+    /// Deletes every checkpoint of this view's user, in every session of the store's workflow, and returns how many there
+    /// were. The sequence counters of those sessions go too, so nothing that names the user is left. Call it on a view
+    /// that <see cref="ForUser"/> made, when the user's workflows are not running: checkpoints that a running one saves
+    /// during the call can remain, numbered out of order. A store with another workflow id keeps its own.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">This store is not one user's view.</exception>
+    public Task<long> DeleteAllCheckpointsAsync(CancellationToken cancellationToken = default)
+    {
+        if (_userId is null)
+        {
+            throw new InvalidOperationException(
+                "Only one user's view deletes all its checkpoints. Call ForUser first.");
+        }
+
+        return MongoDBTelemetry.TrackAsync(
+            _logger,
+            MongoDBTelemetryFeature.CheckpointStore,
+            MongoDBTelemetryOperation.Delete,
+            mode: null,
+            () => DeleteAllCheckpointsInnerAsync(cancellationToken),
+            static deleted => new MongoDBTelemetryResult(
+                deleted > 0 ? MongoDBTelemetryOutcome.Success : MongoDBTelemetryOutcome.Empty,
+                (int)Math.Min(deleted, int.MaxValue),
+                CandidateBucket: null),
+            cancellationToken);
+    }
+
+    private Task<long> DeleteAllCheckpointsInnerAsync(CancellationToken cancellationToken)
+    {
+        // The $type term lets the query use the index of users' documents, as in History's ScopeFilter.
+        FilterDefinition<BsonDocument> user =
+            ScopeFilter(IsolationScope()) & Builders<BsonDocument>.Filter.Type("user_id", BsonType.String);
+        cancellationToken.ThrowIfCancellationRequested();
+        return WithDeadlineAsync(
+            async token =>
+            {
+                long checkpoints = await DeleteManyAsync(
+                    user & Builders<BsonDocument>.Filter.Eq("_kind", CheckpointDocType), token).ConfigureAwait(false);
+                await DeleteManyAsync(
+                    user & Builders<BsonDocument>.Filter.Eq("_kind", SequenceCounterDocType), token)
+                    .ConfigureAwait(false);
+                return checkpoints;
+            },
+            _options.PersistenceTimeout,
+            "MongoDB Workflow Checkpoint Store persistence deadline exceeded.",
+            cancellationToken);
+    }
+
+    private async Task<long> DeleteManyAsync(FilterDefinition<BsonDocument> filter, CancellationToken token)
+    {
+        await _indexCheck.RequireAsync(write: true, token).ConfigureAwait(false);
+        try
+        {
+            // The collection's own collation could match another user of the same name in other capitals.
+            DeleteResult result = await _collection
+                .DeleteManyAsync(filter, new DeleteOptions { Collation = Collation.Simple }, token)
+                .ConfigureAwait(false);
+            if (!result.IsAcknowledged)
+            {
+                throw new MongoDBPersistenceException(
+                    "MongoDB Workflow Checkpoint Store delete was not acknowledged.");
+            }
+
+            return result.DeletedCount;
+        }
+        catch (Exception exception) when (exception is MongoException or TimeoutException)
+        {
+            throw DriverFailure.Persistence("MongoDB Workflow Checkpoint Store delete failed.", exception);
+        }
+    }
+
     private async Task<long> DeleteCheckpointsInnerAsync(string sessionId, CancellationToken cancellationToken)
     {
         BsonDocument scope = Scope(sessionId);
         cancellationToken.ThrowIfCancellationRequested();
         return await WithDeadlineAsync(
-            async token =>
-            {
-                await _indexCheck.RequireAsync(write: true, token).ConfigureAwait(false);
-                try
-                {
-                    DeleteResult result = await _collection.DeleteManyAsync(
-                        ScopeSessionFilter(scope, sessionId), token).ConfigureAwait(false);
-                    if (!result.IsAcknowledged)
-                    {
-                        throw new MongoDBPersistenceException(
-                            "MongoDB Workflow Checkpoint Store delete was not acknowledged.");
-                    }
-
-                    return result.DeletedCount;
-                }
-                catch (OperationCanceledException)
-                {
-                    throw;
-                }
-                catch (MongoDBAgentFrameworkException)
-                {
-                    throw;
-                }
-                catch (Exception exception) when (exception is MongoException or TimeoutException)
-                {
-                    throw DriverFailure.Persistence(
-                        "MongoDB Workflow Checkpoint Store delete failed.",
-                        exception);
-                }
-            },
+            token => DeleteManyAsync(ScopeSessionFilter(scope, sessionId), token),
             _options.PersistenceTimeout,
             "MongoDB Workflow Checkpoint Store persistence deadline exceeded.",
             cancellationToken).ConfigureAwait(false);
@@ -439,6 +485,16 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
             {
                 Name = "checkpoint_sequence_lookup",
                 PartialFilterExpression = CheckpointOnlyPartialFilter,
+            }),
+        new(
+            Builders<BsonDocument>.IndexKeys
+                .Ascending("tenant_id")
+                .Ascending("workflow_id")
+                .Ascending("user_id"),
+            new CreateIndexOptions<BsonDocument>
+            {
+                Name = "checkpoint_user_lookup",
+                PartialFilterExpression = UsersOnlyPartialFilter,
             }),
         new(
             Builders<BsonDocument>.IndexKeys.Ascending("expires_at"),

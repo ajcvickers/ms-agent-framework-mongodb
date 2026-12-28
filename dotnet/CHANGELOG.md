@@ -23,6 +23,16 @@ establish a public API compatibility baseline in the SemVer sense -- see
   and a `SearchAsync` overload that takes a session and a filter, over the fields in `FilterFieldNames`. `MinScore` leaves
   out low results.
 - `MongoDBRetriever.AddChunksAsync` embeds and stores chunks, and `DeleteSourceAsync` deletes a source's chunks.
+- To show and delete a user's data: Memory's `ListAsync` returns each memory's text and message id, `ClearAsync` takes
+  creation-time bounds and `DeleteByMessageIdAsync` deletes by message;
+  `MongoDBChatHistoryProvider.ClearUserMessagesAsync` clears every session of a user, and
+  `MongoDBCheckpointStore.ForUser(userId).DeleteAllCheckpointsAsync()` every checkpoint. The Checkpoint Store needs one
+  more index, `checkpoint_user_lookup`: a collection that an earlier build set up fails until `EnsureIndexesAsync` runs
+  again.
+- Memory's `MaxMessageLength` leaves out longer messages. A storage filter may change a message before it is remembered,
+  and is not given what context providers added, which is never remembered.
+- Memory's lists and deletes, and the Checkpoint Store's deletes, compare names exactly in a collection whose collation
+  ignores case.
 - A filter of a full-text or hybrid search is exact whatever the Search index does with its field: an exclusion holds
   over a field that the index does not map, and a filter does not ignore case where the index does.
 - `MongoDBAgentFrameworkTelemetry` names the `ActivitySource` and `Meter`. Span tags and metric dimensions are

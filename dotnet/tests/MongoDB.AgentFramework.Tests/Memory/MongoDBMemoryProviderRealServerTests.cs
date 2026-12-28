@@ -231,11 +231,11 @@ public sealed class MongoDBMemoryProviderRealServerTests : MemoryRealServerTestB
         Dictionary<string, string> contentById =
             (await AllDocumentsAsync()).ToDictionary(d => d["_id"].AsString, d => d["content"].AsString);
 
-        MongoDBMemoryMetadataPage page = await keeping.ListAsync(UserScope);
+        MongoDBMemoryPage page = await keeping.ListAsync(UserScope);
 
         Assert.Equal(2, page.Items.Count);
-        MongoDBMemoryMetadata retained = Assert.Single(page.Items, item => contentById[item.MemoryId] == "kept for an hour");
-        MongoDBMemoryMetadata forever = Assert.Single(page.Items, item => contentById[item.MemoryId] == "kept");
+        MongoDBMemoryEntry retained = Assert.Single(page.Items, item => contentById[item.MemoryId] == "kept for an hour");
+        MongoDBMemoryEntry forever = Assert.Single(page.Items, item => contentById[item.MemoryId] == "kept");
         Assert.Equal(TimeSpan.FromHours(1), retained.ExpiresAt - retained.CreatedAt);
         Assert.Null(forever.ExpiresAt);
     }

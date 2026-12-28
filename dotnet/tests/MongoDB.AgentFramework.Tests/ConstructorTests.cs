@@ -183,7 +183,7 @@ public sealed class ConstructorTests
             new MongoDBMemoryProviderOptions
             {
                 ApplicationId = "app", AgentId = "agent", CollectionName = "c", VectorIndexName = "i", VectorFieldName = "f",
-                VectorDimensions = 4, MaxResults = 7, NumCandidates = 70, MinScore = 0.5, Exact = true,
+                VectorDimensions = 4, MaxResults = 7, NumCandidates = 70, MinScore = 0.5, MaxMessageLength = 9, Exact = true,
                 Similarity = MongoDBVectorSimilarity.Euclidean, ContextPrompt = "p", IncludeCurrentSession = true,
                 SearchInputMessageFilter = a, StorageInputRequestMessageFilter = b, StorageInputResponseMessageFilter = c,
                 PersistenceFailFast = true, Retention = first, RetrievalTimeout = second, PersistenceTimeout = third,

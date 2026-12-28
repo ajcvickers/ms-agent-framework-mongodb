@@ -77,10 +77,89 @@ public sealed class MongoDBCheckpointStoreDeletionTests : IAsyncLifetime
     public async Task ABlankSessionIsRefused(string sessionId) =>
         await Assert.ThrowsAsync<ArgumentException>(() => CreateStore().DeleteCheckpointsAsync(sessionId));
 
-    private MongoDBCheckpointStore CreateStore(string? tenantId = null) =>
+    // ---- Everything of one user ----
+
+    [Fact]
+    public async Task DeletingAllOfAUsersCheckpointsReachesEverySessionOfThatViewAndNoOtherStore()
+    {
+        MongoDBCheckpointStore plain = CreateStore();
+        MongoDBCheckpointStore alice = plain.ForUser("alice");
+        MongoDBCheckpointStore[] others =
+        [
+            plain,
+            plain.ForUser("bob"),
+            plain.ForUser("alice", "tenant-a"),
+            CreateStore(applicationId: "shop").ForUser("alice"),
+            CreateStore(workflowId: "other").ForUser("alice"),
+        ];
+        var kept = new List<CheckpointInfo>();
+        foreach (MongoDBCheckpointStore other in others)
+        {
+            kept.Add(await other.CreateCheckpointAsync("first", Payload));
+        }
+
+        await alice.CreateCheckpointAsync("first", Payload);
+        await alice.CreateCheckpointAsync("first", Payload);
+        await alice.CreateCheckpointAsync("second", Payload);
+        // A session whose checkpoints are already gone still has a counter that names the user.
+        await alice.CreateCheckpointAsync("third", Payload);
+        await alice.DeleteCheckpointsAsync("third");
+
+        Assert.Equal(3, await alice.DeleteAllCheckpointsAsync());
+
+        Assert.Empty(await alice.RetrieveIndexAsync("first"));
+        Assert.Empty(await alice.RetrieveIndexAsync("second"));
+        for (int i = 0; i < others.Length; i++)
+        {
+            Assert.Equal([kept[i]], await others[i].RetrieveIndexAsync("first"));
+        }
+
+        // One checkpoint and one counter for each of the others: nothing that names alice in this store's scope is left.
+        Assert.Equal(2 * others.Length, (await _db.DocumentsAsync(CollectionName)).Count);
+        Assert.Equal(0, await alice.DeleteAllCheckpointsAsync());
+    }
+
+    [Fact]
+    public async Task OnlyAUsersViewCanDeleteAllItsCheckpoints()
+    {
+        MongoDBCheckpointStore plain = CreateStore();
+        CheckpointInfo saved = await plain.CreateCheckpointAsync("session", Payload);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => plain.DeleteAllCheckpointsAsync());
+
+        Assert.Equal([saved], await plain.RetrieveIndexAsync("session"));
+    }
+
+    [Fact]
+    [FreshDatabase("It creates a collection with its own collation.")]
+    public async Task DeletingAllOfAUsersCheckpointsStaysExactInACaseInsensitiveCollection()
+    {
+        await _db.Database.CreateCollectionAsync("collated", new CreateCollectionOptions
+        {
+            Collation = new Collation("en", strength: CollationStrength.Secondary),
+        });
+        var store = new MongoDBCheckpointStore(
+            _db.Collection("collated"), new MongoDBCheckpointStoreOptions { WorkflowId = "workflow" });
+        await store.ForUser("alice").CreateCheckpointAsync("lower", Payload);
+        await store.ForUser("ALICE").CreateCheckpointAsync("upper", Payload);
+
+        Assert.Equal(1, await store.ForUser("alice").DeleteAllCheckpointsAsync());
+
+        Assert.Equal(
+            ["upper", "upper"],
+            (await _db.DocumentsAsync("collated")).Select(document => document["session_id"].AsString));
+    }
+
+    private MongoDBCheckpointStore CreateStore(
+        string? tenantId = null, string? applicationId = null, string workflowId = "workflow") =>
         new(
             _db.Collection(CollectionName),
-            new MongoDBCheckpointStoreOptions { TenantId = tenantId, WorkflowId = "workflow" });
+            new MongoDBCheckpointStoreOptions
+            {
+                TenantId = tenantId,
+                ApplicationId = applicationId,
+                WorkflowId = workflowId,
+            });
 
     private async Task<List<BsonDocument>> CheckpointDocumentsAsync() =>
         (await _db.DocumentsAsync(CollectionName)).Where(document => document["_kind"] == "checkpoint").ToList();

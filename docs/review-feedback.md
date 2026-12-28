@@ -146,6 +146,8 @@ Optional: a line or two, only if the title isn't enough.
 | [R-117](#r-117-two-windows-answering-one-confirmation-at-once-is-not-tested) | Two windows answering one confirmation at once is not tested | question |
 | [R-118](#r-118-full-text-search-excludes-nothing-over-a-field-its-index-does-not-map) | Full-text search excludes nothing over a field its index does not map | major |
 | [R-119](#r-119-a-full-text-filter-compares-as-the-index-says) | A full-text filter compares as the index says | major |
+| [R-120](#r-120-a-storage-filter-that-builds-new-messages-makes-recalled-text-a-memory) | A storage filter that builds new messages makes recalled text a memory | major |
+| [R-121](#r-121-a-case-insensitive-collection-merges-users) | A case-insensitive collection merges users | minor |
 
 ## Cross-cutting
 
@@ -614,6 +616,30 @@ tenant `Acme` return the chunks of `acme`, and a `number` mapping in its `double
 2^53 for their neighbours. `$vectorSearch` compares the stored values. Seen on Atlas Local 9.0.9, 2026-12-27.
 
 **Resolved 2026-12-27 (L-172):** every filter is applied by a `$match` after `$search` too.
+
+### R-120: A storage filter that builds new messages makes recalled text a memory
+
+**Severity:** major
+
+Memory keeps what context providers added from being stored by the marks on each message. An application's
+`StorageInputRequestMessageFilter` was given those messages too, so one that built new messages, to redact them say, lost
+the marks, and recalled memories and RAG passages were stored as things the user had said. The option's documentation said
+this could not happen. Found by a test, 2026-12-28.
+
+**Resolved 2026-12-28 (L-175):** the filter is not given what context providers added.
+
+### R-121: A case-insensitive collection merges users
+
+**Severity:** minor
+
+A collection created with a default collation that ignores case compares user and tenant names with it, so `u` reaches
+`U`'s documents. Seen for Memory's `ListAsync` and deletes, and for the Checkpoint Store's deletes (2026-12-28). Read in
+the code and not tried: the other reads of the Checkpoint Store, the Session Store's `ListAsync`, and session ids in Chat
+History. Vector and Search filters do not use the collation.
+
+**Partly resolved 2026-12-28 (L-176):** Memory's `ListAsync` and deletes, and the Checkpoint Store's deletes, use the
+simple collation. In such a collection those cannot use the string keys of its indexes, so they examine more. Open: the
+rest, or a refusal to use such a collection.
 
 ## Session and checkpoint persistence
 
@@ -1209,6 +1235,8 @@ Memory stores every eligible message verbatim. Upstream #62 (ABX-104) proposed a
 
 **Partly resolved 2026-12-23 (R-085, L-100):** the base class's filters are options now. Reshaping a message before it is stored is still open.
 
+**Resolved 2026-12-28 (L-173, L-174, ADR 0035):** the storage filters can reshape, so no hook was added; `MaxMessageLength` skips a long message and keeps the rest of the turn.
+
 ### R-076: Memory cannot list content or delete by source message or time window
 
 **Severity:** minor
@@ -1216,6 +1244,8 @@ Memory stores every eligible message verbatim. Upstream #62 (ABX-104) proposed a
 Upstream #62 proposed `ListEntriesAsync` (content inside the requested scope) and `DeleteByOriginAsync` (session, user, message id and time bounds). Assessed 2026-12-17: not taken as written. `ListEntriesAsync` has no projection (every page carries embeddings) and an application-only scope would return every user's content; `DeleteByOriginAsync` rejects an empty filter but `CreatedTo = MaxValue` with an application-only scope deletes a whole application, origin ids are trimmed while scope ids are not, sub-millisecond bounds are truncated, and a store in flight can re-insert after the delete. What is genuinely new is delete by source message id and by time window. **Open, after R-037 settles the scope vocabulary:** whether Memory should offer content export or origin deletion at all, and if so narrow methods with a minimum scope, a projection, millisecond-normalised bounds and documented race semantics; Python parity or an ADR 0009 exception.
 
 **From the customer support app (2026-12-23):** a customer should be able to see and delete what is remembered about them. Deleting works (`DeleteByIdAsync`, `ClearUserAsync`); `ListAsync` returns no text, so there is nothing to show them.
+
+**Resolved 2026-12-28 (L-173, L-174, ADR 0035):** `ListAsync` returns text and message id, `ClearAsync` takes time bounds and `DeleteByMessageIdAsync` deletes by message, both only within a narrow scope.
 
 ### R-077: Memory's store catches only MongoException
 

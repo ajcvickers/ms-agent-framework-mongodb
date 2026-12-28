@@ -1993,3 +1993,31 @@ The user took every recommendation.
 - Writes and deletes compare with the simple collation.
 - Documented, not changed: ids are unique across tenants; a custom `IdFieldName` needs a unique index; a `FullText`
   retriever writes no vector; validation cannot tell which type a declared field's values have.
+
+### L-173 · 2026-12-28 · decision · Showing and deleting a user's data, the block 7 API (R-075, R-076, ADR 0035)
+
+- Memory lists text and message ids (`MongoDBMemoryMetadata` is `MongoDBMemoryEntry`, its page `MongoDBMemoryPage`),
+  deletes by message id and creation time, and can skip long messages. History clears a user's sessions; a user's view of
+  the Checkpoint Store deletes all its checkpoints. Agreed with the user on 2026-12-28.
+- No reshape hook, against the plan: the framework's storage filters already reshape. Also agreed.
+
+### L-174 · 2026-12-28 · change · The API of L-173
+
+- A time bound is rounded up to a millisecond, which is what a stored time has, so it divides as given.
+- Deleting by message id needs as narrow a scope as `ClearAsync`: message ids are the application's and can repeat.
+- A user's sessions are cleared one at a time, in order of their id, each under `PersistenceTimeout`.
+- Deleting a user's checkpoints deletes the counters too, which name the user. New index `checkpoint_user_lookup`.
+
+### L-175 · 2026-12-28 · change · A storage filter is not given what context providers added (R-120)
+
+A test of reshaping through the filter found that a filter which rebuilds messages made recalled text a memory.
+
+### L-176 · 2026-12-28 · change · Exact names in a case-insensitive collection, partly (R-121)
+
+Memory's list and deletes and the Checkpoint Store's deletes pass the simple collation. The other reads are open.
+
+### L-177 · 2026-12-28 · change · What an independent review of L-173 to L-176 found
+
+- A clear now deletes a batch outside the transaction only when more than a batch remains. A session of a whole number of
+  batches could be emptied and then fail to delete its counter, which `ClearUserMessagesAsync` cannot find again.
+- Documented: replies need the response filter; a checkpoint collection set up by an earlier build needs setup again.

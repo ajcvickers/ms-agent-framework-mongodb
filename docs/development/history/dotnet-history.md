@@ -139,9 +139,11 @@ sharded cluster or `mongos`; a single-node replica set such as Atlas Local is en
   again; if that does not cure it, or the duplicate is on another index, the conflict is reported. The repair runs only when a
   sequence collides; a counter that falls into a gap below stored messages is not noticed, so new messages can sort before
   older ones.
-- **Clear.** While at least one full batch (10,000) of messages remains, they are deleted, oldest first, in batches outside a
+- **Clear.** While more than a batch (10,000) of messages remains, they are deleted, oldest first, in batches outside a
   transaction, with majority write concern (a read-only transaction first proves the deployment supports transactions, so a
-  standalone `mongod` fails before anything is deleted); one transaction deletes the counter first, then whatever messages are left. Reservation documents written by builds before
+  standalone `mongod` fails before anything is deleted); one transaction deletes the counter first, then whatever messages are left. That transaction always has a message to
+  delete while the session has one, so a failed clear never leaves a counter without messages: `ClearUserMessagesAsync`
+  finds a user's sessions by their messages. Reservation documents written by builds before
   transactional saves (L-038) are not deleted: no History index covers them, so deleting them scanned the whole collection on every
   clear (L-083). Every read and index ignores them, and an operator can remove them with `deleteMany({ _kind: "reservation" })`. A single transaction over a very large session fails once it outlives the server's limits (the oldest-pinned
   transaction ID error, or `transactionLifetimeLimitSeconds`; found with 3 million messages, and with 800,000 against a short

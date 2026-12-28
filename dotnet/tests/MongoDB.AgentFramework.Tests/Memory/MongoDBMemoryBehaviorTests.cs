@@ -407,7 +407,7 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
         await provider.StoreAsync([new ChatMessage(ChatRole.User, "a") { MessageId = "same" }], tenantA);
         await provider.StoreAsync([new ChatMessage(ChatRole.User, "b") { MessageId = "same" }], tenantB);
 
-        MongoDBMemoryMetadata listed = Assert.Single((await provider.ListAsync(tenantA)).Items);
+        MongoDBMemoryEntry listed = Assert.Single((await provider.ListAsync(tenantA)).Items);
         long cleared = await provider.ClearAsync(tenantA);
 
         Assert.Equal("tenant-a", listed.TenantId);
@@ -469,7 +469,7 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
     }
 
     [Fact]
-    public async Task ListReturnsBoundedContentFreeMetadata()
+    public async Task ListReturnsBoundedPagesAndNeverReadsTheEmbeddings()
     {
         using Recording recording = StartRecording();
         var scope = new MongoDBMemoryScope(applicationId: "app", userId: "user");
@@ -489,9 +489,9 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
             }));
         MongoDBMemoryProvider provider = CreateProvider(recording.Collection, scope: scope);
 
-        MongoDBMemoryMetadataPage first = await provider.ListAsync(scope, limit: 2);
-        MongoDBMemoryMetadataPage second = await provider.ListAsync(scope, limit: 2, continuationToken: first.ContinuationToken);
-        MongoDBMemoryMetadataPage third = await provider.ListAsync(scope, limit: 2, continuationToken: second.ContinuationToken);
+        MongoDBMemoryPage first = await provider.ListAsync(scope, limit: 2);
+        MongoDBMemoryPage second = await provider.ListAsync(scope, limit: 2, continuationToken: first.ContinuationToken);
+        MongoDBMemoryPage third = await provider.ListAsync(scope, limit: 2, continuationToken: second.ContinuationToken);
 
         Assert.Equal(["m1", "m2"], first.Items.Select(item => item.MemoryId));
         Assert.Equal("m2", first.ContinuationToken);
@@ -500,14 +500,12 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
         Assert.Equal(["m5"], third.Items.Select(item => item.MemoryId));
         Assert.Null(third.ContinuationToken);
         Assert.All(first.Items, item => Assert.Equal("user", item.UserId));
-        // Content-free: the metadata type has no content, and the find never projects content or the embedding.
-        Assert.DoesNotContain(
-            typeof(MongoDBMemoryMetadata).GetProperties(),
-            property => property.Name is "Content" or "Text" or "Message" or "Embedding");
+        Assert.All(first.Items, item => Assert.Equal("secret text", item.Text));
+        // The embedding is neither returned nor read.
+        Assert.DoesNotContain(typeof(MongoDBMemoryEntry).GetProperties(), property => property.Name is "Embedding");
         BsonDocument find = recording.Recorder.Documents.First(document => document.GetElement(0).Name == "find");
         Assert.Equal(3, find["limit"]);
         BsonDocument projection = find["projection"].AsBsonDocument;
-        Assert.False(projection.Contains("content"));
         Assert.False(projection.Contains("embedding"));
     }
 
@@ -522,7 +520,7 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
         var scope = new MongoDBMemoryScope(applicationId: "app", userId: "user");
         MongoDBMemoryProvider provider = CreateProvider(scope: scope);
 
-        MongoDBMemoryMetadata listed = Assert.Single((await provider.ListAsync(scope)).Items);
+        MongoDBMemoryEntry listed = Assert.Single((await provider.ListAsync(scope)).Items);
 
         Assert.Equal("foreign", listed.MemoryId);
         Assert.Equal(string.Empty, listed.Role);

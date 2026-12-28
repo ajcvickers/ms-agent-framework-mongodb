@@ -84,6 +84,14 @@ public sealed class MongoDBMemoryProviderOptions
     /// </summary>
     public double? MinScore { get; set; }
 
+    /// <summary>
+    /// Gets or sets the longest message, in characters as <see cref="string.Length"/> counts them, that is remembered. A
+    /// longer one is left out and a warning says how many were; the other messages of the turn are stored. The default,
+    /// <see langword="null"/>, sets no limit. An embedding model has a limit of its own, counted in its tokens, and one
+    /// message over it fails the storing of the whole turn.
+    /// </summary>
+    public int? MaxMessageLength { get; set; }
+
     /// <summary>Gets or sets whether searches use exact nearest neighbors by default.</summary>
     public bool Exact { get; set; }
 
@@ -118,10 +126,11 @@ public sealed class MongoDBMemoryProviderOptions
     /// <summary>
     /// Gets or sets which of the run's request messages the framework hook stores as memories. The default,
     /// <see langword="null"/>, stores the caller's own messages. A filter replaces that default, so it is also given
-    /// messages from chat history and context providers. What context providers added to this run, such as recalled
-    /// memories and passages of a search, is never stored, whatever it returns. Messages from chat history are stored if it
-    /// returns them: that duplicates them, and includes any context the history kept from earlier runs. The direct
-    /// <see cref="MongoDBMemoryProvider.StoreAsync"/> does not use it.
+    /// messages from chat history. It is not given what context providers added to this run, such as recalled memories and
+    /// passages of a search: those are never stored. Messages from chat history are stored if it returns them: that
+    /// duplicates them, and includes any context the history kept from earlier runs. It may return changed messages, to
+    /// leave a card number out, say; keep a message's <see cref="ChatMessage.MessageId"/> so that the memory can be deleted
+    /// by it. The direct <see cref="MongoDBMemoryProvider.StoreAsync"/> does not use it.
     /// </summary>
     public Func<IEnumerable<ChatMessage>, IEnumerable<ChatMessage>>? StorageInputRequestMessageFilter { get; set; }
 
@@ -212,6 +221,11 @@ public sealed class MongoDBMemoryProviderOptions
             throw new MongoDBConfigurationException("NumCandidates must be between 1 and 10000.");
         }
 
+        if (MaxMessageLength < 1)
+        {
+            throw new MongoDBConfigurationException("MaxMessageLength must be positive when configured.");
+        }
+
         if (MinScore is { } minScore && !(minScore is >= 0 and <= 1))
         {
             throw new MongoDBConfigurationException("MinScore must be between 0 and 1.");
@@ -247,6 +261,7 @@ public sealed class MongoDBMemoryProviderOptions
             VectorFieldName = VectorFieldName,
             VectorDimensions = VectorDimensions,
             MaxResults = MaxResults,
+            MaxMessageLength = MaxMessageLength,
             NumCandidates = NumCandidates,
             MinScore = MinScore,
             Exact = Exact,

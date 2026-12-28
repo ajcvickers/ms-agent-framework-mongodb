@@ -53,7 +53,7 @@ public sealed class MongoDBMemoryScopeReachTests : MemoryRealServerTestBase
     {
         MongoDBMemoryProvider provider = await StoreAllAsync();
 
-        MongoDBMemoryMetadataPage page = await provider.ListAsync(Scope(scope));
+        MongoDBMemoryPage page = await provider.ListAsync(Scope(scope));
 
         Dictionary<string, string> texts = (await AllDocumentsAsync())
             .ToDictionary(document => document["_id"].AsString, document => document["content"].AsString);

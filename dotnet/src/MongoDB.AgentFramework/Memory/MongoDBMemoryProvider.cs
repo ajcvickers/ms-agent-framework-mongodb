@@ -115,7 +115,7 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
         ILogger<MongoDBMemoryProvider>? logger = null)
         : base(
             (options ?? throw new ArgumentNullException(nameof(options))).SearchInputMessageFilter,
-            options.StorageInputRequestMessageFilter,
+            KeepingProviderMessagesOut(options.StorageInputRequestMessageFilter),
             // The framework's own default passes every reply.
             options.StorageInputResponseMessageFilter ?? (static _ => []))
     {
@@ -132,6 +132,12 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
             ["tenant_id", "application_id", "agent_id", "user_id", "session_id"]);
         _logger = logger ?? NullLogger<MongoDBMemoryProvider>.Instance;
     }
+
+    // What context providers added never reaches the application's filter: one that builds new messages would drop the
+    // marks that say where they came from, and they would be remembered.
+    private static Func<IEnumerable<ChatMessage>, IEnumerable<ChatMessage>>? KeepingProviderMessagesOut(
+        Func<IEnumerable<ChatMessage>, IEnumerable<ChatMessage>>? filter) =>
+        filter is null ? null : messages => filter(messages.Where(static message => !IsProviderAttributed(message)));
 
     /// <inheritdoc />
     public override IReadOnlyList<string> StateKeys => [];
@@ -174,13 +180,28 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
         IReadOnlyDictionary<string, string> scopeFields = scope.ToFields();
         var ids = new HashSet<string>(StringComparer.Ordinal);
         var memories = new List<(string Id, ChatMessage Message)>();
+        int tooLong = 0;
         foreach (ChatMessage message in messages.Where(IsEligible))
         {
+            if (message.Text.Length > _options.MaxMessageLength)
+            {
+                tooLong++;
+                continue;
+            }
+
             string id = MemoryId(scopeFields, message);
             if (ids.Add(id))
             {
                 memories.Add((id, message));
             }
+        }
+
+        if (tooLong > 0)
+        {
+            _logger.LogWarning(
+                "MongoDB Memory did not remember {Count} message(s) longer than MaxMessageLength ({Length} characters).",
+                tooLong,
+                _options.MaxMessageLength);
         }
 
         if (memories.Count == 0)
@@ -537,22 +558,84 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
     /// and an application or agent. A scope without an agent leaves the memories that single agents keep: to delete
     /// everything about a user, set <see cref="MongoDBMemoryScope.AnyAgent"/>.
     /// </summary>
+    /// <param name="scope">Whose memories to delete.</param>
+    /// <param name="createdFrom">Deletes only memories stored at this moment or later.</param>
+    /// <param name="createdBefore">
+    /// Deletes only memories stored before this moment. A run that is storing while this call is made can still add its
+    /// memories.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the call.</param>
     public Task<long> ClearAsync(
         MongoDBMemoryScope scope,
+        DateTimeOffset? createdFrom = null,
+        DateTimeOffset? createdBefore = null,
         CancellationToken cancellationToken = default)
+    {
+        RequireNarrow(scope);
+        if (createdFrom >= createdBefore)
+        {
+            throw new ArgumentException("createdFrom must be earlier than createdBefore.", nameof(createdFrom));
+        }
+
+        FilterDefinition<BsonDocument> filter = ScopeFilter(scope);
+        if (createdFrom is { } from)
+        {
+            filter &= Builders<BsonDocument>.Filter.Gte("created_at", Millisecond(from));
+        }
+
+        if (createdBefore is { } before)
+        {
+            filter &= Builders<BsonDocument>.Filter.Lt("created_at", Millisecond(before));
+        }
+
+        return DeleteAsync(filter, cancellationToken);
+    }
+
+    /// <summary>
+    /// Deletes the memories that were stored from the messages with these ids, to forget what a user removed from a
+    /// conversation. A message stored without an id is not found. The scope must be as narrow as for
+    /// <see cref="ClearAsync"/>: message ids need not be unique across users. Returns how many memories were deleted.
+    /// </summary>
+    public Task<long> DeleteByMessageIdAsync(
+        IEnumerable<string> messageIds,
+        MongoDBMemoryScope scope,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(messageIds);
+        RequireNarrow(scope);
+        string[] ids = messageIds
+            .Select(static id => OptionChecks.RequireArgument(id, nameof(messageIds)))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        return ids.Length == 0
+            ? Task.FromResult(0L)
+            : DeleteAsync(
+                ScopeFilter(scope) & Builders<BsonDocument>.Filter.In("message_id", ids),
+                cancellationToken);
+    }
+
+    /// <summary>A delete of many memories has to name a conversation, or a user of an application or agent.</summary>
+    private static void RequireNarrow(MongoDBMemoryScope scope)
     {
         ArgumentNullException.ThrowIfNull(scope);
         if (scope.SessionId is null && (scope.UserId is null || (scope.ApplicationId is null && scope.AgentId is null)))
         {
             throw new ArgumentException(
-                "ClearAsync requires a sessionId, or a userId and an applicationId or agentId.", nameof(scope));
+                "Deleting more than one memory requires a sessionId, or a userId and an applicationId or agentId.",
+                nameof(scope));
         }
-
-        return DeleteAsync(ScopeFilter(scope), cancellationToken);
     }
 
-    /// <summary>Lists bounded, content-free metadata using keyset pagination.</summary>
-    public Task<MongoDBMemoryMetadataPage> ListAsync(
+    // Memories are dated to the millisecond, so a bound rounded up to one divides them just as the bound itself would.
+    private static BsonDateTime Millisecond(DateTimeOffset bound)
+    {
+        long ticks = bound.UtcTicks - BsonConstants.UnixEpoch.Ticks;
+        long milliseconds = ticks / TimeSpan.TicksPerMillisecond;
+        return new BsonDateTime(ticks % TimeSpan.TicksPerMillisecond > 0 ? milliseconds + 1 : milliseconds);
+    }
+
+    /// <summary>Lists the memories the scope reaches, a page at a time.</summary>
+    public Task<MongoDBMemoryPage> ListAsync(
         MongoDBMemoryScope scope,
         int limit = 50,
         string? continuationToken = null,
@@ -576,7 +659,7 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
             cancellationToken);
     }
 
-    private async Task<MongoDBMemoryMetadataPage> ListInnerAsync(
+    private async Task<MongoDBMemoryPage> ListInnerAsync(
         MongoDBMemoryScope scope,
         int limit,
         string? continuationToken,
@@ -593,16 +676,18 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
         await _indexCheck.RequireAsync(write: false, cancellationToken).ConfigureAwait(false);
         try
         {
-            List<BsonDocument> documents = await _collection.Find(filter)
+            List<BsonDocument> documents = await _collection
+                // The collection's own collation could match another user of the same name in other capitals.
+                .Find(filter, new FindOptions { Collation = Collation.Simple })
                 .Project(Builders<BsonDocument>.Projection
-                    .Include("_id").Include("role").Include("created_at")
+                    .Include("_id").Include("role").Include("content").Include("message_id").Include("created_at")
                     .Include("tenant_id").Include("application_id").Include("agent_id").Include("user_id")
                     .Include("session_id").Include("expires_at"))
                 .Sort(Builders<BsonDocument>.Sort.Ascending("_id"))
                 .Limit(limit + 1)
                 .ToListAsync(cancellationToken).ConfigureAwait(false);
             bool hasMore = documents.Count > limit;
-            List<MongoDBMemoryMetadata> items = documents.Take(limit).Select(MapMetadata).ToList();
+            List<MongoDBMemoryEntry> items = documents.Take(limit).Select(MapEntry).ToList();
             return new() { Items = items, ContinuationToken = hasMore ? items[^1].MemoryId : null };
         }
         catch (OperationCanceledException)
@@ -944,7 +1029,8 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
         await _indexCheck.RequireAsync(write: true, cancellationToken).ConfigureAwait(false);
         try
         {
-            DeleteResult result = await _collection.DeleteManyAsync(filter, cancellationToken)
+            DeleteResult result = await _collection
+                .DeleteManyAsync(filter, new DeleteOptions { Collation = Collation.Simple }, cancellationToken)
                 .ConfigureAwait(false);
             if (!result.IsAcknowledged)
             {
@@ -1079,12 +1165,14 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
         };
     }
 
-    private static MongoDBMemoryMetadata MapMetadata(BsonDocument document) =>
+    private static MongoDBMemoryEntry MapEntry(BsonDocument document) =>
         new()
         {
             MemoryId = document["_id"].ToString() ?? string.Empty,
             // Another writer can put anything in the collection, and listing is how such a document is found and deleted.
             Role = OptionalString(document, "role") ?? string.Empty,
+            Text = OptionalString(document, "content") ?? string.Empty,
+            MessageId = OptionalString(document, "message_id"),
             CreatedAt = document.TryGetValue("created_at", out BsonValue? created) && created.IsValidDateTime
                 ? new DateTimeOffset(created.ToUniversalTime())
                 : default,

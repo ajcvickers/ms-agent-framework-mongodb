@@ -281,7 +281,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
     }
 
     /// <summary>
-    /// Clears only the identity's session and resets its sequence allocator. While a full batch (10,000) of messages
+    /// Clears only the identity's session and resets its sequence allocator. While more than a batch (10,000) of messages
     /// remains they are deleted, oldest first, in batches outside a transaction (a very large session cannot be deleted
     /// in one); the counter and the rest go in one transaction. A clear that fails part way leaves the session usable,
     /// and running it again finishes it.
@@ -303,6 +303,93 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
                 (int)Math.Min(count, int.MaxValue),
                 CandidateBucket: null),
             cancellationToken);
+
+    /// <summary>
+    /// Clears every session of one user that this provider's application and agent hold, each as
+    /// <see cref="ClearMessagesAsync"/> clears it, and returns how many messages were deleted. Messages that a run saves
+    /// while the call is made can remain. A call that fails part way has cleared some sessions; running it again finishes
+    /// it. <see cref="MongoDBChatHistoryProviderOptions.PersistenceTimeout"/> bounds each session, not the whole call.
+    /// </summary>
+    /// <param name="userId">The user. Trimmed, as in a session's identity.</param>
+    /// <param name="tenantId">
+    /// The user's tenant. <see langword="null"/> clears the sessions stored without a tenant, never every tenant's.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <exception cref="MongoDBCapabilityException">
+    /// The deployment does not support multi-document transactions (a standalone <c>mongod</c>).
+    /// </exception>
+    public Task<long> ClearUserMessagesAsync(
+        string userId,
+        string? tenantId = null,
+        CancellationToken cancellationToken = default)
+    {
+        string user = OptionChecks.RequireArgument(userId, nameof(userId)).Trim();
+        string? tenant = MongoDBSessionIdentity.OptionalText(tenantId, nameof(tenantId));
+        return MongoDBTelemetry.TrackAsync(
+            _logger,
+            MongoDBTelemetryFeature.History,
+            MongoDBTelemetryOperation.Delete,
+            mode: null,
+            () => ClearUserMessagesInnerAsync(user, tenant, cancellationToken),
+            static count => new MongoDBTelemetryResult(
+                count > 0 ? MongoDBTelemetryOutcome.Success : MongoDBTelemetryOutcome.Empty,
+                (int)Math.Min(count, int.MaxValue),
+                CandidateBucket: null),
+            cancellationToken);
+    }
+
+    private async Task<long> ClearUserMessagesInnerAsync(
+        string userId,
+        string? tenantId,
+        CancellationToken cancellationToken)
+    {
+        long deleted = 0;
+        // Sessions in order of their id, each once: a user who is still talking cannot keep the call going.
+        string last = string.Empty;
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            string? sessionId = await WithDeadlineAsync(
+                token => NextSessionAsync(UserScope(userId, tenantId), last, token),
+                _options.PersistenceTimeout,
+                "MongoDB History persistence deadline exceeded.",
+                cancellationToken).ConfigureAwait(false);
+            if (sessionId is null)
+            {
+                return deleted;
+            }
+
+            deleted += await ClearMessagesInnerAsync(
+                new MongoDBSessionIdentity(sessionId, userId, tenantId), cancellationToken).ConfigureAwait(false);
+            last = sessionId;
+        }
+    }
+
+    /// <summary>The first of the user's sessions, after <paramref name="last"/>, that holds a message.</summary>
+    private async Task<string?> NextSessionAsync(BsonDocument userScope, string last, CancellationToken token)
+    {
+        await _indexCheck.RequireAsync(write: true, token).ConfigureAwait(false);
+        try
+        {
+            using IAsyncCursor<BsonDocument> cursor = await PrimaryReads.FindAsync(
+                ScopeFilter(userScope) &
+                    Builders<BsonDocument>.Filter.Eq("_kind", "message") &
+                    Builders<BsonDocument>.Filter.Gt("session_id", last),
+                new FindOptions<BsonDocument, BsonDocument>
+                {
+                    Limit = 1,
+                    Sort = Builders<BsonDocument>.Sort.Ascending("session_id"),
+                    Projection = Builders<BsonDocument>.Projection.Include("session_id"),
+                },
+                token).ConfigureAwait(false);
+            List<BsonDocument> found = await cursor.ToListAsync(token).ConfigureAwait(false);
+            return found.Count == 0 ? null : found[0]["session_id"].AsString;
+        }
+        catch (Exception exception) when (exception is MongoException or TimeoutException)
+        {
+            throw DriverFailure.Persistence("MongoDB History persistence failed.", exception);
+        }
+    }
 
     private async Task<long> ClearMessagesInnerAsync(
         MongoDBSessionIdentity identity,
@@ -400,8 +487,9 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
     internal const int ClearBatchSize = 10_000;
 
     /// <summary>
-    /// Deletes the session's messages, oldest first, in bounded batches while at least one full batch remains, so the
-    /// transaction that follows (counter, remainder) stays small. A save that commits meanwhile is removed by that
+    /// Deletes the session's messages, oldest first, in bounded batches while more than one batch remains, so the
+    /// transaction that follows (counter, remainder) stays small, and always has a message to delete with the counter:
+    /// a session is found by its messages, so a counter left alone would keep its user's name for good. A save that commits meanwhile is removed by that
     /// transaction. Every batch is idempotent, so an interrupted clear is finished by running it again, and oldest first
     /// means an interrupted clear leaves a contiguous suffix, not a history with holes.
     /// </summary>
@@ -422,7 +510,8 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
                 messages,
                 new FindOptions<BsonDocument, BsonDocument>
                 {
-                    Limit = ClearBatchSize,
+                    // One more than a batch, to see whether more remains than the transaction takes.
+                    Limit = ClearBatchSize + 1,
                     Sort = Builders<BsonDocument>.Sort.Ascending("sequence"),
                     Projection = Builders<BsonDocument>.Projection.Include("_id"),
                 },
@@ -431,7 +520,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
             BsonValue[] ids = (await cursor.ToListAsync(token).ConfigureAwait(false))
                 .Select(static document => document["_id"])
                 .ToArray();
-            if (ids.Length < ClearBatchSize)
+            if (ids.Length <= ClearBatchSize)
             {
                 return deleted;
             }
@@ -445,7 +534,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
             }
 
             DeleteResult result = await majority.DeleteManyAsync(
-                messages & Builders<BsonDocument>.Filter.In("_id", ids),
+                messages & Builders<BsonDocument>.Filter.In("_id", ids.Take(ClearBatchSize)),
                 // The $in list is exact; without the hint the planner walks the message-unique index and examines
                 // the whole session for every batch.
                 new DeleteOptions { Hint = new BsonDocument("_id", 1) },
@@ -615,20 +704,22 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
     private BsonDocument Scope(MongoDBSessionIdentity identity)
     {
         ArgumentNullException.ThrowIfNull(identity);
-        return new BsonDocument
+        return UserScope(identity.UserId, identity.TenantId).Add("session_id", identity.SessionId);
+    }
+
+    /// <summary>What every session of one user of this application and agent has in common.</summary>
+    private BsonDocument UserScope(string? userId, string? tenantId) =>
+        new()
         {
             {
                 "scope_discriminator",
-                ScopeDiscriminator.Create(
-                    identity.TenantId, _options.ApplicationId!, _options.AgentId!, identity.UserId)
+                ScopeDiscriminator.Create(tenantId, _options.ApplicationId!, _options.AgentId!, userId)
             },
-            { "tenant_id", identity.TenantId is null ? BsonNull.Value : identity.TenantId },
+            { "tenant_id", tenantId is null ? BsonNull.Value : tenantId },
             { "application_id", _options.ApplicationId },
             { "agent_id", _options.AgentId },
-            { "user_id", identity.UserId is null ? BsonNull.Value : identity.UserId },
-            { "session_id", identity.SessionId },
+            { "user_id", userId is null ? BsonNull.Value : userId },
         };
-    }
 
     // The $type term repeats what the equality already implies, but the query planner only uses an index whose partial
     // filter it can prove the query satisfies, and it cannot infer { $type: "string" } from an equality; without it

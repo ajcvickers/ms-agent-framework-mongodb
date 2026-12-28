@@ -110,8 +110,8 @@ public sealed class FirstUseIndexCheckRealServerTests : IAsyncLifetime
             "store" => () => memory.StoreAsync(Messages, Scope, Token),
             "search" => () => memory.SearchAsync("hello", Scope, cancellationToken: Token),
             "delete" => () => memory.DeleteByIdAsync("id", Scope, Token),
-            "clear session" => () => memory.ClearAsync(Scope.WithSession("conversation"), Token),
-            "clear user" => () => memory.ClearAsync(Scope, Token),
+            "clear session" => () => memory.ClearAsync(Scope.WithSession("conversation"), cancellationToken: Token),
+            "clear user" => () => memory.ClearAsync(Scope, cancellationToken: Token),
             _ => () => memory.ListAsync(Scope, cancellationToken: Token),
         });
     }

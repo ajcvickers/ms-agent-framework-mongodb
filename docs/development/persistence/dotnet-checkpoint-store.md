@@ -19,7 +19,7 @@ summarized here.
 
 `MongoDBCheckpointStore` in `dotnet/src/MongoDB.AgentFramework/Persistence/MongoDBCheckpointStore.cs` is a
 `sealed class : JsonCheckpointStore`. Its public API is the framework's three methods (`CreateCheckpointAsync`,
-`RetrieveCheckpointAsync`, `RetrieveIndexAsync`), `DeleteCheckpointsAsync(sessionId)`, `EnsureIndexesAsync` and
+`RetrieveCheckpointAsync`, `RetrieveIndexAsync`), `DeleteCheckpointsAsync(sessionId)`, `DeleteAllCheckpointsAsync`, `ForUser`, `EnsureIndexesAsync` and
 `ValidateIndexesAsync` ([ADR 0028](../../decisions/0028-the-checkpoint-store-is-the-frameworks-contract.md)).
 `MongoDBCheckpointStoreOptions` fixes the tenant (optional) and workflow (required) authorization scope at construction,
 plus optional default TTL (`Retention`) and retrieval/persistence deadlines (one minute by default).
@@ -58,6 +58,8 @@ and sends `killSessions` for it, as the Chat History provider does, with the sam
   1,000 up to the sequence that was highest when it started, and leaves the payloads on the server.
 - `DeleteCheckpointsAsync` deletes the session's checkpoints of any schema version and returns how many. It keeps the
   counter document, so later checkpoints are still numbered after the deleted ones. It is not atomic with a running save.
+- `DeleteAllCheckpointsAsync`, on a view that `ForUser` made, deletes the user's checkpoints in every session of the
+  store's workflow, and their counter documents, which name the user. It is not atomic with a running save.
 
 Authorization scope (`tenant_id` + `workflow_id`, and `session_id` within
 that scope) is applied to every query **before** any sort, limit, or delete
@@ -135,7 +137,7 @@ literal `|`); length-prefixed binary framing is unambiguous and injective
 regardless of component content, so two logically distinct identity tuples
 can never collide onto the same document ID or scope discriminator the way delimiter-joined text could.
 
-`EnsureIndexesAsync` explicitly creates three regular/TTL indexes:
+`EnsureIndexesAsync` explicitly creates four regular/TTL indexes:
 
 - `checkpoint_identity_lookup`: unique index on
   `tenant_id, workflow_id, session_id, checkpoint_id`, partial-filtered to
@@ -145,6 +147,9 @@ can never collide onto the same document ID or scope discriminator the way delim
   `tenant_id, workflow_id, session_id, sequence`, backing
   `RetrieveIndexAsync`, partial-filtered
   the same way (`_kind: "checkpoint"`).
+- `checkpoint_user_lookup`: non-unique index on `tenant_id, workflow_id, user_id`,
+  partial-filtered to `user_id: {$type: "string"}`, so it holds only the
+  checkpoints and counters of users' views. It backs `DeleteAllCheckpointsAsync`.
 - `checkpoint_expiration_ttl`: TTL index on `expires_at`
   (`expireAfter = TimeSpan.Zero`), partial-filtered to documents that satisfy
   **both** `_kind: "checkpoint"` **and** `expires_at: {$type: "date"}`

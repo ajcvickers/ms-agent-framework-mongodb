@@ -5,8 +5,8 @@ public sealed class MongoDBMemoryModelTests
     // A positional record's constructor and Deconstruct change when a property is added, which breaks compiled callers.
     [Theory]
     [InlineData(typeof(MongoDBMemorySearchResult))]
-    [InlineData(typeof(MongoDBMemoryMetadata))]
-    [InlineData(typeof(MongoDBMemoryMetadataPage))]
+    [InlineData(typeof(MongoDBMemoryEntry))]
+    [InlineData(typeof(MongoDBMemoryPage))]
     public void AResultCanGainAPropertyWithoutBreakingItsCallers(Type type)
     {
         Assert.NotNull(type.GetConstructor(Type.EmptyTypes));

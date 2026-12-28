@@ -238,7 +238,7 @@ public sealed class MongoDBMemoryProviderTelemetryTests : MemoryRealServerTestBa
         using var activities = new ActivityCapture(MongoDBTelemetry.ActivitySourceName);
         using var scope = new TelemetryTestScope();
 
-        MongoDBMemoryMetadataPage listed = await provider.ListAsync(UserScope);
+        MongoDBMemoryPage listed = await provider.ListAsync(UserScope);
 
         Assert.Single(listed.Items);
         Activity activity = Assert.Single(activities.StoppedUnder(scope));

@@ -98,7 +98,7 @@ public sealed class StoredMemoryFormatTests : MemoryRealServerTestBase
         Assert.Contains(
             "has schema_version 2, but this version of MongoDB.AgentFramework reads 1", exception.Message, StringComparison.Ordinal);
 
-        MongoDBMemoryMetadata listed = Assert.Single((await provider.ListAsync(Scope)).Items);
+        MongoDBMemoryEntry listed = Assert.Single((await provider.ListAsync(Scope)).Items);
         Assert.Equal(newer["_id"], listed.MemoryId);
         Assert.True(await provider.DeleteByIdAsync(listed.MemoryId, Scope));
         Assert.Empty(await AllDocumentsAsync());

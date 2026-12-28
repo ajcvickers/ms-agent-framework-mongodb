@@ -95,6 +95,42 @@ History and Memory options, and set the identity only when a session is created.
 An agent used as a tool (`AsAIFunction`) gets a session from Agent Framework too. Unless you pass it one that has an
 identity, Chat History can't be used there, and Memory only with a `StateFactory` that doesn't need one.
 
+## Showing and deleting a user's data
+
+Each store deletes what it holds about one user. Take the user and tenant from the authenticated caller.
+
+```csharp
+// Memory: AnyAgent reaches the memories that single agents keep.
+await memory.ClearAsync(new MongoDBMemoryScope("my-app", userId: userId, tenantId: tenantId) { AnyAgent = true });
+
+// Chat History: every session of this provider's application and agent.
+await history.ClearUserMessagesAsync(userId, tenantId);
+
+// Session Store: delete what it lists.
+string? page = null;
+do
+{
+    MongoDBAgentSessionPage listed = await sessions.ListAsync(userId, tenantId, continuationToken: page);
+    foreach (MongoDBAgentSessionSummary session in listed.Items)
+    {
+        await sessions.DeleteAsync(new MongoDBSessionIdentity(session.SessionId, userId, tenantId));
+    }
+
+    page = listed.ContinuationToken;
+}
+while (page is not null);
+
+// Checkpoints: those saved through ForUser, for this store's workflow.
+await checkpoints.ForUser(userId, tenantId).DeleteAllCheckpointsAsync();
+```
+
+Repeat the calls for every agent and workflow your application has, and run them when nothing of the user's is running:
+a run that is still going can store again. They do not reach logs, telemetry, a `MongoDBRunReport` or the model service.
+Shared memories and RAG chunks that mention the user are not the user's and stay.
+
+To show a user what is remembered about them, `memory.ListAsync(scope)` returns each memory's text, a page at a time,
+and `DeleteByIdAsync` removes the one they pick.
+
 ## Errors
 
 Every exception of the package derives from `MongoDBAgentFrameworkException`, which has `IsTransient`: whether the same
@@ -214,8 +250,12 @@ The scope's tenant, application, agent, user and session are placed inside
 - `StoreAsync` batches one embedding call and writes one document per eligible
   message.
 - `SearchAsync` supports ANN by default and ENN with `exact: true`.
-- `DeleteByIdAsync`, `ClearAsync` and `ListAsync` always require a durable authorization scope. `ClearAsync` clears
-  one session if the scope has one; otherwise the scope must name a user and an application or agent. A user, agent, tenant or application left out of a `MongoDBMemoryScope`
+- `ListAsync` returns each memory's text, role, message id, time and scope, a page at a time.
+- `DeleteByIdAsync` deletes one memory. `ClearAsync` deletes what a scope reaches, all of it or what was stored between
+  `createdFrom` and `createdBefore`. `DeleteByMessageIdAsync` deletes the memories of messages the user removed; a
+  message without an id is not found that way, so give messages a `MessageId` if you need it.
+- All of these require a durable authorization scope, and the two that delete many require a session, or a user and an
+  application or agent. A user, agent, tenant or application left out of a `MongoDBMemoryScope`
   matches only memories stored without one; set `AnyUser`, `AnyAgent` or `AnyTenant` to reach everyone's.
 - Only `EnsureIndexesAsync` creates indexes; `ValidateIndexesAsync` is read-only.
 
@@ -225,6 +265,23 @@ failures. Framework persistence fails open by default and can be made
 fail-fast with `PersistenceFailFast`. Cancellation always propagates.
 The same person saying the same thing in the same conversation is one memory,
 however often it is stored; a repeat only moves its expiry on.
+
+### What gets remembered
+
+Set `MaxMessageLength` to leave out long messages, such as a pasted log: a longer one is not stored, a warning is
+logged, and the rest of the turn is stored.
+
+To change a message before it is remembered, return a changed one from the storage filter. It replaces the default, so
+keep only the caller's messages, and keep the message id:
+
+```csharp
+StorageInputRequestMessageFilter = static messages => messages
+    .Where(static m => m.GetAgentRequestMessageSourceType() == AgentRequestMessageSourceType.External)
+    .Select(static m => new ChatMessage(m.Role, RemoveCardNumbers(m.Text)) { MessageId = m.MessageId }),
+```
+
+Recalled memories and retrieved passages are never stored, and the filter is not given them. If you also remember
+replies, which can repeat what the user said, change them in `StorageInputResponseMessageFilter` too.
 
 ### Running samples with `.env`
 
@@ -302,6 +359,8 @@ must support multi-document transactions: a replica set or sharded cluster (a si
 works). A plain standalone `mongod` fails with `MongoDBCapabilityException`. The transactions use majority write concern, so on a
 replica set that cannot reach a majority they wait until `PersistenceTimeout`, one minute by default. Clearing a very large
 session can take longer; running the clear again finishes it.
+
+`ClearMessagesAsync` clears one session, and `ClearUserMessagesAsync(userId, tenantId)` every session of one user.
 
 `EnsureIndexesAsync` is the only mutating provisioning operation. Runtime history
 does not use MongoDB Search or the Memory collection. Unknown stored versions
@@ -528,6 +587,9 @@ CheckpointInfo next = await store.CreateCheckpointAsync("run-7", nextPayload, ro
 
 // The one thing the framework's contract can't do: remove a session's checkpoints.
 long deleted = await store.DeleteCheckpointsAsync("run-7");
+
+// Or, on one user's view, the checkpoints of all their sessions.
+await store.ForUser("user-123").DeleteAllCheckpointsAsync();
 ```
 
 Checkpoints are **immutable historical records** stored in a collection and

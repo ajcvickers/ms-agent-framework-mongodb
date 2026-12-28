@@ -229,6 +229,7 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
         Assert.Contains("checkpoint_identity_lookup", created);
         Assert.Contains("checkpoint_sequence_lookup", created);
         Assert.Contains("checkpoint_expiration_ttl", created);
+        Assert.Contains("checkpoint_user_lookup", created);
         await store.ValidateIndexesAsync();
     }
 
@@ -502,7 +503,10 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
         BsonDocument identity = indexes.Single(index => index["name"] == "checkpoint_identity_lookup");
         BsonDocument sequence = indexes.Single(index => index["name"] == "checkpoint_sequence_lookup");
         BsonDocument ttl = indexes.Single(index => index["name"] == "checkpoint_expiration_ttl");
+        BsonDocument user = indexes.Single(index => index["name"] == "checkpoint_user_lookup");
 
+        // Checkpoints and counters of users' views: a store without users pays nothing for it.
+        Assert.Equal(new BsonDocument("user_id", new BsonDocument("$type", "string")), user["partialFilterExpression"]);
         Assert.Equal(new BsonDocument("_kind", "checkpoint"), identity["partialFilterExpression"]);
         Assert.Equal(new BsonDocument("_kind", "checkpoint"), sequence["partialFilterExpression"]);
         Assert.Equal(
@@ -929,7 +933,10 @@ public sealed class MongoDBCheckpointStoreBehaviorTests : IAsyncLifetime
         await Assert.ThrowsAsync<MongoDBIndexMissingException>(() => store.ValidateIndexesAsync());
 
         foreach (string name in new[]
-                 { "checkpoint_identity_lookup", "checkpoint_sequence_lookup", "checkpoint_expiration_ttl" })
+                 {
+                     "checkpoint_identity_lookup", "checkpoint_sequence_lookup", "checkpoint_expiration_ttl",
+                     "checkpoint_user_lookup",
+                 })
         {
             await store.EnsureIndexesAsync();
             await _db.Collection(CollectionName).Indexes.DropOneAsync(name);

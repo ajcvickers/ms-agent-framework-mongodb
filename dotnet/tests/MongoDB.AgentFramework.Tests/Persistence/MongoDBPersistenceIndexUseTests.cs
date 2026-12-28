@@ -180,6 +180,42 @@ public sealed class MongoDBPersistenceIndexUseTests : IAsyncLifetime
         }
     }
 
+    [Fact]
+    public async Task DeletingAllOfAUsersCheckpointsExaminesOnlyThatUsers()
+    {
+        var recorder = new CommandRecorder { DatabaseName = _db.Name };
+        using MongoClient recording = RecordingClients.Create(MongoTestEnvironment.Uri, recorder);
+        IMongoCollection<BsonDocument> collection =
+            recording.GetDatabase(_db.Name).GetCollection<BsonDocument>(CheckpointsCollection);
+        MongoDBCheckpointStore own = CreateCheckpointStore(collection, "own", "workflow");
+        await own.EnsureIndexesAsync();
+        foreach (MongoDBCheckpointStore other in new[] { own, own.ForUser("bob"), own.ForUser("carol") })
+        {
+            for (int i = 0; i < 20; i++)
+            {
+                await other.CreateCheckpointAsync($"s{i % 4}", Payload());
+            }
+        }
+
+        MongoDBCheckpointStore alice = own.ForUser("alice");
+        for (int i = 0; i < 4; i++)
+        {
+            await alice.CreateCheckpointAsync($"s{i % 2}", Payload());
+        }
+
+        recorder.Clear();
+        await alice.DeleteAllCheckpointsAsync();
+
+        BsonDocument[] commands = recorder.Documents.Where(d => Explainable.Contains(d.GetElement(0).Name)).ToArray();
+        // The checkpoints, then the counters.
+        Assert.Equal(2, commands.Length);
+        foreach (BsonDocument command in commands)
+        {
+            // Explained after the delete, so what it examines now is at most what is left of the user's.
+            await AssertBoundedByIndexAsync("delete all", command, "checkpoint_user_lookup", examinedAtMost: 6);
+        }
+    }
+
     // ListAsync's results do not depend on the index: the same sessions, order, pages and isolation as a plain scan.
     [Fact]
     public async Task SessionListKeepsOrderPagingIsolationAndExpiry()
