@@ -164,6 +164,8 @@ public sealed class ConstructorTests
             Retention = first, RetrievalTimeout = second, PersistenceTimeout = third,
             ProvideOutputMessageFilter = a, StorageInputRequestMessageFilter = b, StorageInputResponseMessageFilter = c,
             TrustStoredIdentity = true,
+            Attachments = new MongoDBGridFSAttachments(new MongoClient("mongodb://localhost").GetDatabase("d")),
+            MaxInlineAttachmentBytes = 9,
         });
         AllCopied(static o => o.Copy(), new MongoDBAgentSessionStoreOptions
         {

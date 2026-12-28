@@ -180,6 +180,22 @@ Latest-N reads apply every scope field before a descending sequence sort and lim
 result to chronological order. Applications must not clear and write the same
 session concurrently.
 
+## Attachments
+
+With `MongoDBChatHistoryProviderOptions.Attachments`, `AttachmentPayload` empties each large base64 data URI in the
+serialized message and the document gets `schema_version` 7 and:
+
+```json
+"attachments": [{ "path": "/contents/1/uri", "key": "<collection's prefix>/<random>", "media_type": "image/png", "size": 2097152 }]
+```
+
+The stable message id is made from the message as it was given, before the files are taken out, so a resend is recognised
+whether or not the setting changed in between; two stored messages of which either has files are compared by that id alone.
+Files are stored before the transaction, under keys of this save only. Keys of messages that end up not stored are deleted
+unless a commit was sent. The prefix is in one document of the collection, `{ "_id": "attachment-prefix",
+"_kind": "attachment_prefix", "prefix": "<random>" }`, made by the first save that stores a file. The index `history_attachment_key` (partial on the field) serves the search for references
+(ADR 0036).
+
 ## Schema and indexes
 
 Representative message:

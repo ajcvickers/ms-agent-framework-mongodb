@@ -63,6 +63,23 @@ public sealed class MongoDBChatHistoryProviderOptions
     /// </summary>
     public bool TrustStoredIdentity { get; set; }
 
+    /// <summary>
+    /// Gets or sets where large files of messages are kept, such as <c>new MongoDBGridFSAttachments(database)</c>.
+    /// <see langword="null"/> by default: a file stays in its message, a message is one document of at most 16 MiB, and a
+    /// run whose request holds more than that fails before the model is called.
+    /// </summary>
+    /// <remarks>
+    /// A loaded message is the message that was saved, so the application and the model see no difference. A file that
+    /// is no longer in the store is replaced by a text that says so.
+    /// </remarks>
+    public MongoDBAttachmentStore? Attachments { get; set; }
+
+    /// <summary>
+    /// Gets or sets the size up to which a file stays in its message when <see cref="Attachments"/> is set, 1 MiB by
+    /// default. Smaller files are moved too when a message holds so many that it would not fit its document.
+    /// </summary>
+    public int MaxInlineAttachmentBytes { get; set; } = 1024 * 1024;
+
     /// <summary>Validates configuration without contacting MongoDB.</summary>
     internal void Validate()
     {
@@ -71,6 +88,11 @@ public sealed class MongoDBChatHistoryProviderOptions
         if (MaxMessages is < 1 or > 10_000)
         {
             throw new MongoDBConfigurationException("MaxMessages must be between 1 and 10000.");
+        }
+
+        if (MaxInlineAttachmentBytes < 0)
+        {
+            throw new MongoDBConfigurationException("MaxInlineAttachmentBytes cannot be negative.");
         }
 
         OptionChecks.RequirePositive(MaxAge, nameof(MaxAge));
@@ -97,6 +119,8 @@ public sealed class MongoDBChatHistoryProviderOptions
             StorageInputRequestMessageFilter = StorageInputRequestMessageFilter,
             StorageInputResponseMessageFilter = StorageInputResponseMessageFilter,
             TrustStoredIdentity = TrustStoredIdentity,
+            Attachments = Attachments,
+            MaxInlineAttachmentBytes = MaxInlineAttachmentBytes,
         };
     }
 }

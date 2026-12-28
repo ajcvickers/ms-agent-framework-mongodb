@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.AgentFramework.Tests.Memory;
+using MongoDB.Bson;
 using MongoDB.Driver;
 
 namespace MongoDB.AgentFramework.Tests.DependencyInjection;
@@ -191,6 +192,120 @@ public sealed class RegistrationRealServerTests : IAsyncLifetime
 
         await Assert.ThrowsAsync<MongoDBIndexMissingException>(() => host.StartAsync(token));
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EveryChatHistoryKeepsItsFilesInGridFSWhicheverIsAddedFirst(bool storeFirst)
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        var services = Services();
+        MongoDBAgentFrameworkBuilder framework = services.AddMongoDBAgentFramework(Db.Name);
+        if (storeFirst)
+        {
+            framework.StoreAttachmentsInGridFS("files");
+        }
+
+        framework.AddChatHistory(Identify).AddChatHistory("billing", o => o.ApplicationId = "app");
+        if (!storeFirst)
+        {
+            framework.StoreAttachmentsInGridFS("files");
+        }
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        foreach (MongoDBChatHistoryProvider history in new[]
+        {
+            provider.GetRequiredService<MongoDBChatHistoryProvider>(),
+            provider.GetRequiredKeyedService<MongoDBChatHistoryProvider>("billing"),
+        })
+        {
+            await history.EnsureIndexesAsync(cancellationToken: token);
+            await history.SaveMessagesAsync(new("s", "u"), [Photo()], token);
+        }
+
+        Assert.Equal(2, await CountAsync("files.files"));
+    }
+
+    [Fact]
+    public async Task AttachmentsThatAreSetWinOverTheBuilder()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        var services = Services();
+        services.AddMongoDBAgentFramework(Db.Name)
+            .AddChatHistory(o =>
+            {
+                Identify(o);
+                o.Attachments = new MongoDBGridFSAttachments(Db.Database, "own");
+            })
+            .StoreAttachmentsInGridFS();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        MongoDBChatHistoryProvider history = provider.GetRequiredService<MongoDBChatHistoryProvider>();
+        await history.EnsureIndexesAsync(cancellationToken: token);
+
+        await history.SaveMessagesAsync(new("s", "u"), [Photo()], token);
+
+        Assert.Equal(1, await CountAsync("own.files"));
+    }
+
+    [Fact]
+    public async Task UnreferencedFilesAreDeletedWhenTheHostStartsIfAsked()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        var store = new MongoDBGridFSAttachments(Db.Database);
+        var setup = new MongoDBChatHistoryProvider(Db.Database, new() { ApplicationId = "app", AgentId = "agent", Attachments = store });
+        await setup.EnsureIndexesAsync(cancellationToken: token);
+        await setup.SaveMessagesAsync(new("kept", "u"), [Photo()], token);
+        await setup.SaveMessagesAsync(new("gone", "u"), [Photo()], token);
+        await Db.Database.GetCollection<BsonDocument>("agent_chat_history")
+            .DeleteManyAsync(Builders<BsonDocument>.Filter.Eq("session_id", "gone"), token);
+        await Db.Database.GetCollection<BsonDocument>("agent_attachments.files").UpdateManyAsync(
+            FilterDefinition<BsonDocument>.Empty,
+            Builders<BsonDocument>.Update.Set("uploadDate", DateTime.UtcNow.AddDays(-2)),
+            cancellationToken: token);
+        using IHost host = Host(framework => framework
+            .AddChatHistory(Identify).StoreAttachmentsInGridFS().DeleteUnreferencedAttachmentsOnStartup());
+
+        await host.StartAsync(token);
+
+        Assert.Equal(1, await CountAsync("agent_attachments.files"));
+        await host.StopAsync(token);
+    }
+
+    // The history has no index yet, so the clean-up fails.
+    [Fact]
+    public async Task ACleanUpThatFailsDoesNotStopTheHost()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        var log = new RecordingLoggerProvider();
+        using IHost host = Host(
+            framework => framework
+                .AddChatHistory(Identify).StoreAttachmentsInGridFS().DeleteUnreferencedAttachmentsOnStartup(),
+            log);
+
+        await host.StartAsync(token);
+
+        Assert.Contains(log.Messages, message => message.Contains("unreferenced"));
+        await host.StopAsync(token);
+    }
+
+    [Fact]
+    public async Task ACleanUpWithNoAttachmentsDoesNothing()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        using IHost host = Host(framework =>
+            framework.AddChatHistory(Identify).AddMemory(Memory).DeleteUnreferencedAttachmentsOnStartup());
+
+        await host.StartAsync(token);
+
+        await host.StopAsync(token);
+    }
+
+    private static ChatMessage Photo() =>
+        new(ChatRole.User, [new DataContent(new byte[2 * 1024 * 1024], "image/png")]);
+
+    private async Task<long> CountAsync(string collection) =>
+        await Db.Database.GetCollection<BsonDocument>(collection)
+            .CountDocumentsAsync(FilterDefinition<BsonDocument>.Empty, cancellationToken: TestContext.Current.CancellationToken);
 
     [Fact]
     public void ABlankNameIsRefused()

@@ -362,6 +362,38 @@ session can take longer; running the clear again finishes it.
 
 `ClearMessagesAsync` clears one session, and `ClearUserMessagesAsync(userId, tenantId)` every session of one user.
 
+### Large attachments
+
+A message is one document, which MongoDB limits to 16 MiB. A run whose request holds a message with more than that in
+files fails before the model is called. To store large files, keep them in GridFS:
+
+```csharp
+var history = new MongoDBChatHistoryProvider(
+    database,
+    new MongoDBChatHistoryProviderOptions
+    {
+        ApplicationId = "my-app",
+        AgentId = "assistant",
+        Attachments = new MongoDBGridFSAttachments(database),
+    });
+```
+
+With [dependency injection](#dependency-injection), add `.StoreAttachmentsInGridFS()`.
+
+- Files over `MaxInlineAttachmentBytes` (1 MiB) move to GridFS, those in tool results too. A loaded message is the message
+  that was saved, so the application and the model see no difference. Smaller files stay in their messages.
+- GridFS has two collections of its own, `agent_attachments.files` and `.chunks`, in the database you give it, which need
+  not be History's. `EnsureIndexesAsync` covers them; run it again after turning this on.
+- Clearing a session or a user deletes its files, if the provider that clears has the same `Attachments`. Expired messages (`Retention`), and a process that stops during a save,
+  leave files behind: run `DeleteUnreferencedAttachmentsAsync()` from time to time, or add
+  `.DeleteUnreferencedAttachmentsOnStartup()`. It deletes files that no message names and that are over a day old.
+- A copy of a History collection (a restored backup, say) takes the original's files for its own: do not clean up from the
+  copy against a store the original still uses.
+- A file that is no longer in the store is replaced in the loaded message by a text that says so.
+- To use a blob service instead, derive from `MongoDBAttachmentStore`: save, open, delete and list by key.
+- Files count towards `RetrievalTimeout` and `PersistenceTimeout`, and loading a history downloads every file in it.
+- Only Chat History does this. A session or a workflow checkpoint is still one document.
+
 `EnsureIndexesAsync` is the only mutating provisioning operation. Runtime history
 does not use MongoDB Search or the Memory collection. Unknown stored versions
 fail with migration guidance.
@@ -373,7 +405,7 @@ number, a repeated name, very deep nesting) is stored as its JSON text in the sa
 but a query on the content does not find them. Session snapshots and checkpoints are stored the same way. Anyone who can
 read the collection can read the conversations in it.
 
-The History schema version is 6. Documents from earlier versions are rejected when they are read (a session whose latest
+The History schema version is 6, and 7 for a message whose files are kept apart. Documents from earlier versions are rejected when they are read (a session whose latest
 window holds one fails to load): clear the session with `ClearMessagesAsync`.
 Version 1 documents have no scope discriminator, so a scoped provider never matches
 them. Stop every older writer before upgrading: a build that reads an earlier version cannot

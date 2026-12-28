@@ -1,0 +1,32 @@
+{
+  "_id" : "4e8f4e979bee4db88dfb1cd9f74cbed4854d027f5678fd6ce169b92e721ef316",
+  "_kind" : "message",
+  "schema_version" : { "$numberInt" : "7" },
+  "stable_message_id" : "photo-1#10ca79af7f1ad0733e431eb87c49606c7e8c858c64f8ccf6320e0d8283a16e63",
+  "message_id" : "photo-1",
+  "role" : "user",
+  "message" : {
+    "role" : "user",
+    "contents" : [{
+        "$type" : "data",
+        "uri" : "",
+        "name" : "wheel.png"
+      }],
+    "messageId" : "photo-1"
+  },
+  "scope_discriminator" : "2489ba148ef2b3e1c997c819c0efb95cf5575def2f0ae70c970c96fb347553ae",
+  "tenant_id" : "tenant",
+  "application_id" : "app",
+  "agent_id" : "agent",
+  "user_id" : "user",
+  "session_id" : "session",
+  "attachments" : [{
+      "path" : "/contents/0/uri",
+      "key" : "collection/file",
+      "media_type" : "image/png",
+      "size" : { "$numberLong" : "3" }
+    }],
+  "sequence" : { "$numberLong" : "1" },
+  "created_at" : { "$date" : { "$numberLong" : "1798191000000" } },
+  "expires_at" : { "$date" : { "$numberLong" : "4951791000000" } }
+}

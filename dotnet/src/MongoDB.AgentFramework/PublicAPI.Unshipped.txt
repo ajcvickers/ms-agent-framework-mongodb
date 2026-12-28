@@ -537,3 +537,23 @@ static MongoDB.AgentFramework.MongoDBMemoryRecall.operator ==(MongoDB.AgentFrame
 static MongoDB.AgentFramework.MongoDBRetrieval.operator !=(MongoDB.AgentFramework.MongoDBRetrieval? left, MongoDB.AgentFramework.MongoDBRetrieval? right) -> bool
 static MongoDB.AgentFramework.MongoDBRetrieval.operator ==(MongoDB.AgentFramework.MongoDBRetrieval? left, MongoDB.AgentFramework.MongoDBRetrieval? right) -> bool
 static MongoDB.AgentFramework.MongoDBRunReport.Start() -> MongoDB.AgentFramework.MongoDBRunReport!
+MongoDB.AgentFramework.MongoDBAttachmentStore
+MongoDB.AgentFramework.MongoDBAttachmentStore.MongoDBAttachmentStore() -> void
+MongoDB.AgentFramework.MongoDBChatHistoryProvider.DeleteUnreferencedAttachmentsAsync(System.TimeSpan? olderThan = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
+MongoDB.AgentFramework.MongoDBChatHistoryProviderOptions.Attachments.get -> MongoDB.AgentFramework.MongoDBAttachmentStore?
+MongoDB.AgentFramework.MongoDBChatHistoryProviderOptions.Attachments.set -> void
+MongoDB.AgentFramework.MongoDBChatHistoryProviderOptions.MaxInlineAttachmentBytes.get -> int
+MongoDB.AgentFramework.MongoDBChatHistoryProviderOptions.MaxInlineAttachmentBytes.set -> void
+MongoDB.AgentFramework.MongoDBGridFSAttachments
+MongoDB.AgentFramework.MongoDBGridFSAttachments.MongoDBGridFSAttachments(MongoDB.Driver.IMongoDatabase! database, string! bucketName = "agent_attachments") -> void
+abstract MongoDB.AgentFramework.MongoDBAttachmentStore.DeleteAsync(string! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+abstract MongoDB.AgentFramework.MongoDBAttachmentStore.ListAsync(string! keyPrefix, System.DateTimeOffset savedBefore, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<string!>!
+abstract MongoDB.AgentFramework.MongoDBAttachmentStore.OpenReadAsync(string! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.IO.Stream?>!
+abstract MongoDB.AgentFramework.MongoDBAttachmentStore.SaveAsync(string! key, System.ReadOnlyMemory<byte> content, string! mediaType, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+const MongoDB.AgentFramework.MongoDBGridFSAttachments.DefaultBucketName = "agent_attachments" -> string!
+override MongoDB.AgentFramework.MongoDBGridFSAttachments.DeleteAsync(string! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+override MongoDB.AgentFramework.MongoDBGridFSAttachments.ListAsync(string! keyPrefix, System.DateTimeOffset savedBefore, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<string!>!
+override MongoDB.AgentFramework.MongoDBGridFSAttachments.OpenReadAsync(string! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.IO.Stream?>!
+override MongoDB.AgentFramework.MongoDBGridFSAttachments.SaveAsync(string! key, System.ReadOnlyMemory<byte> content, string! mediaType, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder.DeleteUnreferencedAttachmentsOnStartup() -> MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder!
+MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder.StoreAttachmentsInGridFS(string! bucketName = "agent_attachments") -> MongoDB.AgentFramework.MongoDBAgentFrameworkBuilder!

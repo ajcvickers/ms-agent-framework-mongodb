@@ -93,6 +93,33 @@ public sealed class MongoDBAgentFrameworkBuilder
         AddCheckpointStore(name, configure, named: true);
 
     /// <summary>
+    /// Keeps the large files of every <see cref="MongoDBChatHistoryProvider"/> added here in GridFS, in the database the
+    /// components use, unless its options set <see cref="MongoDBChatHistoryProviderOptions.Attachments"/> themselves.
+    /// </summary>
+    /// <param name="bucketName">What the names of the two GridFS collections start with.</param>
+    public MongoDBAgentFrameworkBuilder StoreAttachmentsInGridFS(
+        string bucketName = MongoDBGridFSAttachments.DefaultBucketName)
+    {
+        OptionChecks.RequireArgument(bucketName, nameof(bucketName));
+        Services.AddSingleton<IPostConfigureOptions<MongoDBChatHistoryProviderOptions>>(services =>
+            new PostConfigureOptions<MongoDBChatHistoryProviderOptions>(
+                name: null,
+                options => options.Attachments ??= new MongoDBGridFSAttachments(_database(services), bucketName)));
+        return this;
+    }
+
+    /// <summary>
+    /// Once the host has started, deletes the files that no message refers to, with
+    /// <see cref="MongoDBChatHistoryProvider.DeleteUnreferencedAttachmentsAsync"/>, for every Chat History that keeps
+    /// files. Starting waits for it. A failure is logged and the host runs on.
+    /// </summary>
+    public MongoDBAgentFrameworkBuilder DeleteUnreferencedAttachmentsOnStartup()
+    {
+        Services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, AttachmentCleanupService>());
+        return this;
+    }
+
+    /// <summary>
     /// Creates the missing indexes of every <see cref="IMongoDBIndexSetup"/> when the host starts, and waits for them.
     /// The host does not finish starting until they are ready. Of this and <see cref="ValidateIndexesOnStartup"/>, the
     /// last call wins.

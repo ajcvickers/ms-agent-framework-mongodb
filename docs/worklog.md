@@ -2021,3 +2021,23 @@ Memory's list and deletes and the Checkpoint Store's deletes pass the simple col
 - A clear now deletes a batch outside the transaction only when more than a batch remains. A session of a whole number of
   batches could be emptied and then fail to delete its counter, which `ClearUserMessagesAsync` cannot find again.
 - Documented: replies need the response filter; a checkpoint collection set up by an earlier build needs setup again.
+
+### L-178 · 2026-12-28 · change · Large attachments are refused early, or kept apart (ADR 0036, ABX-122)
+
+- `Attachments` on History (`MongoDBGridFSAttachments`, or a `MongoDBAttachmentStore` of the application's own),
+  `MaxInlineAttachmentBytes`, `DeleteUnreferencedAttachmentsAsync`, and two builder methods. Design of 2026-12-24.
+- Without a store, a run whose request files do not fit a document fails before the model call, after the application's
+  storage filter.
+- Changed from the design: files have random keys per save, not a key from message and content, so that a failed save
+  cannot delete the file of another save of the same message.
+- Added to the design: setup covers the GridFS indexes; a missing file becomes a text note; a list operation on the store,
+  which the clean-up needs.
+- Sessions and checkpoints: not done, to be decided.
+
+### L-179 · 2026-12-28 · change · What an independent review of L-178 found
+
+- A numeric `$type` beside a file made the session unloadable, and a repeated JSON name lost a value.
+- Keys were prefixed with a hash of the collection's name: a renamed collection's files, or another deployment's, could be
+  deleted. The prefix is now a random value in the collection. Unfinished uploads are removed only after a day.
+- A clear left the files of a message saved while it ran, and could never finish with a slow store.
+- A store's own cancellation (an HTTP timeout) passed for the caller's. Files in tool results of a request were not counted.

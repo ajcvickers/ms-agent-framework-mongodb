@@ -25,10 +25,10 @@ internal sealed class JsonPayload
     private const int MaxConvertedBytes = 6 * BsonDocumentLimits.MaxDocumentBytes;
 
     // What Utf8JsonWriter allows by default. JsonDocument's default is 64, which would refuse to read back what was saved.
-    private static readonly JsonDocumentOptions ReadOptions = new() { MaxDepth = 1000 };
+    internal static readonly JsonDocumentOptions ReadOptions = new() { MaxDepth = 1000 };
 
     // The framework's own escaping, so a message reads back as the bytes its serializer wrote.
-    private static readonly JsonWriterOptions WriteOptions =
+    internal static readonly JsonWriterOptions WriteOptions =
         new() { Encoder = AgentAbstractionsJsonUtilities.DefaultOptions.Encoder };
 
     private BsonString? _text;

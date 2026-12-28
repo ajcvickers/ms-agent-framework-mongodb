@@ -1,0 +1,8 @@
+{
+  "_id" : "attachment-prefix",
+  "scope_discriminator" : "attachment-prefix",
+  "session_id" : "",
+  "_kind" : "attachment_prefix",
+  "schema_version" : { "$numberInt" : "6" },
+  "prefix" : "00000000000000000000000000000000"
+}

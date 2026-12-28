@@ -61,7 +61,9 @@ internal static class BsonDocumentLimits
     /// <param name="what">What would have been stored, as the start of a sentence ("A History message").</param>
     /// <param name="size">The measured size of the document, in bytes.</param>
     /// <param name="innerException">The driver's failure, when the driver rejected the document.</param>
-    public static MongoDBPersistenceException Oversized(string what, long size, Exception? innerException = null)
+    /// <param name="remedy">What the application can do about it, as whole sentences.</param>
+    public static MongoDBPersistenceException Oversized(
+        string what, long size, Exception? innerException = null, string? remedy = null)
     {
         string message = string.Format(
             CultureInfo.InvariantCulture,
@@ -71,6 +73,7 @@ internal static class BsonDocumentLimits
             what,
             size,
             MaxDocumentBytes);
+        message = remedy is null ? message : message + " " + remedy;
         return innerException is null
             ? new MongoDBPersistenceException(message)
             : new MongoDBPersistenceException(message, innerException);

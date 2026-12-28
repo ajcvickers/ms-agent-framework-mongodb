@@ -79,6 +79,41 @@ public sealed class StoredFormatTests : IAsyncLifetime
         Assert.Equal(3L, added["sequence"].AsInt64);
     }
 
+    [Fact]
+    [FreshDatabase("GridFS creates its collections.")]
+    public async Task HistoryWritesTheStoredFormatOfAMessageWithAnAttachedFile()
+    {
+        MongoDBChatHistoryProvider provider = History(new MongoDBGridFSAttachments(_db.Database));
+
+        await provider.SaveMessagesAsync(Identity, [Upload()]);
+
+        List<BsonDocument> documents = await _db.DocumentsAsync(CollectionName);
+        BsonDocument stored = documents.Single(static d => d["_kind"] == "message");
+        BsonDocument file = stored["attachments"].AsBsonArray.Single().AsBsonDocument;
+        BsonDocument named = documents.Single(static d => d["_kind"] == "attachment_prefix");
+        // Deleting unreferenced files finds them by the collection's part of the key.
+        Assert.Matches("^[0-9a-f]{32}$", named["prefix"].AsString);
+        Assert.Matches($"^{named["prefix"].AsString}/[0-9a-f]{{32}}$", file["key"].AsString);
+        StoredFixture.AssertStoredAs("history-attachment-prefix", named, "prefix");
+        file["key"] = AttachedKey;
+        StoredFixture.AssertStoredAs("history-message-with-attachment", stored, "created_at", "expires_at");
+    }
+
+    [Fact]
+    [FreshDatabase("GridFS creates its collections.")]
+    public async Task HistoryReadsAStoredMessageWithAnAttachedFile()
+    {
+        var files = new MongoDBGridFSAttachments(_db.Database);
+        await files.SaveAsync(AttachedKey, new byte[] { 1, 2, 3 }, "image/png");
+        await InsertAsync("history-message-with-attachment");
+
+        ChatMessage message = Assert.Single(await History(files).GetMessagesAsync(Identity));
+
+        DataContent photo = Assert.IsType<DataContent>(Assert.Single(message.Contents));
+        Assert.Equal([1, 2, 3], photo.Data.ToArray());
+        Assert.Equal("wheel.png", photo.Name);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -159,6 +194,14 @@ public sealed class StoredFormatTests : IAsyncLifetime
 
     private static ChatMessage Answer() => new(ChatRole.Assistant, "Two are on their way.");
 
+    private const string AttachedKey = "collection/file";
+
+    private static ChatMessage Upload() =>
+        new(ChatRole.User, [new DataContent(new byte[] { 1, 2, 3 }, "image/png") { Name = "wheel.png" }])
+        {
+            MessageId = "photo-1",
+        };
+
     private static TestSession Session()
     {
         var session = new TestSession();
@@ -173,7 +216,7 @@ public sealed class StoredFormatTests : IAsyncLifetime
         return payload.RootElement.Clone();
     }
 
-    private MongoDBChatHistoryProvider History() =>
+    private MongoDBChatHistoryProvider History(MongoDBAttachmentStore? attachments = null) =>
         new(
             _db.Collection(CollectionName),
             new MongoDBChatHistoryProviderOptions
@@ -181,6 +224,8 @@ public sealed class StoredFormatTests : IAsyncLifetime
                 ApplicationId = "app",
                 AgentId = "agent",
                 Retention = TimeSpan.FromDays(1),
+                Attachments = attachments,
+                MaxInlineAttachmentBytes = 0,
             });
 
     private MongoDBAgentSessionStore Sessions() =>
