@@ -17,7 +17,7 @@ internal static partial class ReadableJson
     public static string Write(BsonValue value)
     {
         // The driver escapes both halves of an emoji.
-        string json = EscapedPair().Replace(Shorten(value).ToJson(Settings), static pair => $"{pair.Groups[1].Value}{Half(pair, 2)}{Half(pair, 3)}");
+        string json = EscapedPair().Replace(Shorten(value).ToJson(Settings), static pair => $"{Half(pair, 1)}{Half(pair, 2)}");
         return json.Length <= LongestDocument ? json : json[..LongestDocument] + "\n… (cut short)";
     }
 
@@ -35,7 +35,7 @@ internal static partial class ReadableJson
 
     private static char Half(Match pair, int group) => (char)int.Parse(pair.Groups[group].ValueSpan, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
 
-    // Not after an escaped backslash: then the text itself has these letters.
-    [GeneratedRegex(@"(?<!\\)((?:\\\\)*)\\u(d[89ab][0-9a-f]{2})\\u(d[c-f][0-9a-f]{2})", RegexOptions.IgnoreCase)]
+    // A text that has these letters itself has two backslashes before each u.
+    [GeneratedRegex(@"\\u(d[89ab][0-9a-f]{2})\\u(d[c-f][0-9a-f]{2})", RegexOptions.IgnoreCase)]
     private static partial Regex EscapedPair();
 }
