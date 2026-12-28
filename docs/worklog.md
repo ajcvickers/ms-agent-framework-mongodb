@@ -2041,3 +2041,8 @@ Memory's list and deletes and the Checkpoint Store's deletes pass the simple col
   deleted. The prefix is now a random value in the collection. Unfinished uploads are removed only after a day.
 - A clear left the files of a message saved while it ran, and could never finish with a slow store.
 - A store's own cancellation (an HTTP timeout) passed for the caller's. Files in tool results of a request were not counted.
+
+### L-180 · 2026-12-28 · decision · A forwarding attachment store that can fail, for tests
+
+Approved by the user. `AttachmentFaultInjector` forwards to a real GridFS store and can fail, hang, hook or break off a
+call. History's handling of a failing, stalling or slow store is now tested; no defect was found.

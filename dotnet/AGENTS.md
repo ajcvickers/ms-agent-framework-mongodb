@@ -256,7 +256,7 @@ A vulnerable floor fails restore (NuGetAudit, NU1901-NU1904, as errors) and the 
 
 - Leave `MONGODB_URI` unset when running tests; each test process starts its own container.
 - No test doubles unless testing against the real dependency is extremely hard: use Atlas Local. The only allowed
-  wrappers are `FaultInjector` and its sibling `LostCommitReply`, both in `Infrastructure/`. `FaultInjector` is a
+  wrappers are `FaultInjector` and its siblings `LostCommitReply` and `AttachmentFaultInjector`, all in `Infrastructure/`. `FaultInjector` is a
   forwarding proxy over a real collection that can fail, hang or hook the nth call (before it with `FailBefore`/`OnCall`,
   or after it has completed with `FailAfter`/`OnCallCompleted`), with hooks that can see the call's arguments, and can
   replace a call's result (`ReplaceResult`, `ReplaceResultFromCall`). It also covers search-index calls
@@ -273,7 +273,9 @@ A vulnerable floor fails restore (NuGetAudit, NU1901-NU1904, as errors) and the 
   calls; use the injector's `Reached`/`WaitUntilReachedAsync` plus an `ObservedClock`
   (`Memory/ObservedClock.cs`) handshake.
   `LostCommitReply` wraps a collection, and the client and sessions reached through it, so a transaction commits on the
-  server but the caller sees a connection failure; it composes with `FaultInjector`. A new double needs the user's
+  server but the caller sees a connection failure; it composes with `FaultInjector`. `AttachmentFaultInjector` (approved
+  2026-12-28) is the same for a `MongoDBAttachmentStore`: it forwards to a real GridFS store and can fail, hang, hook or
+  break off the nth call, as an application's own blob store would. A new double needs the user's
   approval.
 - Don't commit with failing tests, or with newly `Skip`ped tests. Every `Skip` cites an `R-NNN` from
   `docs/review-feedback.md`.
