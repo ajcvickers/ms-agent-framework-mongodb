@@ -130,6 +130,49 @@ public sealed class StoredFormatTests : IAsyncLifetime
             "save_id", "created_at", "updated_at", "expires_at");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [FreshDatabase("GridFS creates its collections.")]
+    public async Task TheSessionStoreWritesTheStoredFormatOfASessionWithAFile(bool set)
+    {
+        MongoDBAgentSessionStore store = Sessions(new MongoDBGridFSAttachments(_db.Database));
+
+        await (set
+            ? store.SetAsync(Identity, SessionWithFile(), new FakeSessionAgent())
+            : store.CreateAsync(Identity, SessionWithFile(), new FakeSessionAgent()));
+
+        List<BsonDocument> documents = await _db.DocumentsAsync(CollectionName);
+        BsonDocument named = documents.Single(static d => d["_id"] == "session-attachment-prefix");
+        BsonDocument stored = documents.Single(static d => d["_id"] != "session-attachment-prefix");
+        BsonDocument file = stored["attachments"].AsBsonArray.Single().AsBsonDocument;
+        Assert.Matches($"^{named["prefix"].AsString}/[0-9a-f]{{32}}$", file["key"].AsString);
+        file["key"] = AttachedKey;
+        StoredFixture.AssertStoredAs("session-attachment-prefix", named, "prefix");
+        StoredFixture.AssertStoredAs(
+            "session-with-attachment", stored, "save_id", "created_at", "updated_at", "expires_at");
+    }
+
+    [Fact]
+    [FreshDatabase("GridFS creates its collections.")]
+    public async Task TheSessionStoreContinuesAStoredSessionWithAFile()
+    {
+        var files = new MongoDBGridFSAttachments(_db.Database);
+        await files.SaveAsync(AttachedKey, new byte[] { 1, 2, 3 }, "image/png");
+        await InsertAsync("session-with-attachment");
+        MongoDBAgentSessionStore store = Sessions(files);
+
+        MongoDBAgentSessionRecord record = (await store.GetAsync(Identity, new FakeSessionAgent()))!;
+
+        Assert.Equal("data:image/png;base64,AQID", record.Session.StateBag.GetValue<string>("photo"));
+        // The same content is recognized by its hash, and the other version by its number.
+        Assert.Equal(record.Version, (await store.CreateAsync(
+            Identity, SessionWithFile(), new FakeSessionAgent(), expiresAt: record.ExpiresAt)).Version);
+        await store.SetAsync(Identity, record.Session, new FakeSessionAgent(), expectedVersion: record.Version);
+        Assert.Equal(
+            2L, (await _db.DocumentsAsync(CollectionName)).Single(static d => d.Contains("version"))["version"].AsInt64);
+    }
+
     [Fact]
     public async Task TheSessionStoreContinuesAStoredSession()
     {
@@ -175,6 +218,50 @@ public sealed class StoredFormatTests : IAsyncLifetime
 
         Assert.Equal([first, next], await store.RetrieveIndexAsync("session"));
         Assert.Equal(3, (await _db.DocumentsAsync(CollectionName)).Count);
+    }
+
+    [Fact]
+    [FreshDatabase("GridFS creates its collections.")]
+    public async Task TheCheckpointStoreWritesTheStoredFormatOfACheckpointWithAFile()
+    {
+        await Checkpoints(new MongoDBGridFSAttachments(_db.Database)).CreateCheckpointAsync("session", PayloadWithFile());
+
+        List<BsonDocument> documents = await _db.DocumentsAsync(CollectionName);
+        BsonDocument named = documents.Single(static d => d["_kind"] == "attachment_prefix");
+        BsonDocument stored = documents.Single(static d => d["_kind"] == "checkpoint");
+        BsonDocument file = stored["attachments"].AsBsonArray.Single().AsBsonDocument;
+        Assert.Matches($"^{named["prefix"].AsString}/[0-9a-f]{{32}}$", file["key"].AsString);
+        file["key"] = AttachedKey;
+        StoredFixture.AssertStoredAs("checkpoint-attachment-prefix", named, "prefix");
+        StoredFixture.AssertStoredAs(
+            "checkpoint-with-attachment", stored, "_id", "checkpoint_id", "created_at", "expires_at");
+    }
+
+    [Fact]
+    [FreshDatabase("GridFS creates its collections.")]
+    public async Task TheCheckpointStoreReadsAStoredCheckpointWithAFile()
+    {
+        var files = new MongoDBGridFSAttachments(_db.Database);
+        await files.SaveAsync(AttachedKey, new byte[] { 1, 2, 3 }, "image/png");
+        await InsertAsync("checkpoint-with-attachment");
+
+        JsonElement loaded = await Checkpoints(files).RetrieveCheckpointAsync(
+            "session", new CheckpointInfo("session", "checkpoint-1"));
+
+        Assert.Equal(PayloadWithFile().GetRawText(), loaded.GetRawText());
+    }
+
+    private static TestSession SessionWithFile()
+    {
+        var session = new TestSession();
+        session.StateBag.SetValue("photo", "data:image/png;base64,AQID");
+        return session;
+    }
+
+    private static JsonElement PayloadWithFile()
+    {
+        using JsonDocument payload = JsonDocument.Parse("""{"step":3,"pending":[{"photo":"data:image/png;base64,AQID"}]}""");
+        return payload.RootElement.Clone();
     }
 
     private static ChatMessage Call() =>
@@ -228,21 +315,25 @@ public sealed class StoredFormatTests : IAsyncLifetime
                 MaxInlineAttachmentBytes = 0,
             });
 
-    private MongoDBAgentSessionStore Sessions() =>
+    private MongoDBAgentSessionStore Sessions(MongoDBAttachmentStore? attachments = null) =>
         new(
             _db.Collection(CollectionName),
             new MongoDBAgentSessionStoreOptions
             {
+                Attachments = attachments,
+                MaxInlineAttachmentBytes = 0,
                 ApplicationId = "app",
                 AgentId = "agent",
                 Retention = TimeSpan.FromDays(1),
             });
 
-    private MongoDBCheckpointStore Checkpoints() =>
+    private MongoDBCheckpointStore Checkpoints(MongoDBAttachmentStore? attachments = null) =>
         new(
             _db.Collection(CollectionName),
             new MongoDBCheckpointStoreOptions
             {
+                Attachments = attachments,
+                MaxInlineAttachmentBytes = 0,
                 TenantId = "tenant",
                 WorkflowId = "workflow",
                 Retention = TimeSpan.FromDays(1),

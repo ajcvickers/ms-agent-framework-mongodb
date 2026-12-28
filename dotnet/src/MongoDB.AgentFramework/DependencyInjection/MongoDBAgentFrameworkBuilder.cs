@@ -93,25 +93,31 @@ public sealed class MongoDBAgentFrameworkBuilder
         AddCheckpointStore(name, configure, named: true);
 
     /// <summary>
-    /// Keeps the large files of every <see cref="MongoDBChatHistoryProvider"/> added here in GridFS, in the database the
-    /// components use, unless its options set <see cref="MongoDBChatHistoryProviderOptions.Attachments"/> themselves.
+    /// Keeps the large files of every <see cref="MongoDBChatHistoryProvider"/>, <see cref="MongoDBAgentSessionStore"/> and
+    /// <see cref="MongoDBCheckpointStore"/> added here in GridFS, in the database the components use, unless its options set
+    /// <c>Attachments</c> themselves.
     /// </summary>
     /// <param name="bucketName">What the names of the two GridFS collections start with.</param>
     public MongoDBAgentFrameworkBuilder StoreAttachmentsInGridFS(
         string bucketName = MongoDBGridFSAttachments.DefaultBucketName)
     {
         OptionChecks.RequireArgument(bucketName, nameof(bucketName));
-        Services.AddSingleton<IPostConfigureOptions<MongoDBChatHistoryProviderOptions>>(services =>
-            new PostConfigureOptions<MongoDBChatHistoryProviderOptions>(
-                name: null,
-                options => options.Attachments ??= new MongoDBGridFSAttachments(_database(services), bucketName)));
+        PostConfigureAll<MongoDBChatHistoryProviderOptions>((options, store) => options.Attachments ??= store());
+        PostConfigureAll<MongoDBAgentSessionStoreOptions>((options, store) => options.Attachments ??= store());
+        PostConfigureAll<MongoDBCheckpointStoreOptions>((options, store) => options.Attachments ??= store());
         return this;
+
+        void PostConfigureAll<TOptions>(Action<TOptions, Func<MongoDBAttachmentStore>> configure)
+            where TOptions : class =>
+            Services.AddSingleton<IPostConfigureOptions<TOptions>>(services => new PostConfigureOptions<TOptions>(
+                name: null,
+                options => configure(options, () => new MongoDBGridFSAttachments(_database(services), bucketName))));
     }
 
     /// <summary>
-    /// Once the host has started, deletes the files that no message refers to, with
-    /// <see cref="MongoDBChatHistoryProvider.DeleteUnreferencedAttachmentsAsync"/>, for every Chat History that keeps
-    /// files. Starting waits for it. A failure is logged and the host runs on.
+    /// Once the host has started, deletes the files that nothing refers to, with the
+    /// <c>DeleteUnreferencedAttachmentsAsync</c> of every component added here that keeps files. Starting waits for it. A
+    /// failure is logged and the host runs on.
     /// </summary>
     public MongoDBAgentFrameworkBuilder DeleteUnreferencedAttachmentsOnStartup()
     {

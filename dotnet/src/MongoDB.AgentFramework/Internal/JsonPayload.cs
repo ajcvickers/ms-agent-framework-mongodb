@@ -1,6 +1,7 @@
 using Microsoft.Agents.AI;
 using MongoDB.Bson;
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
@@ -92,9 +93,13 @@ internal sealed class JsonPayload
     /// <summary>The JSON of a stored value, detached from it.</summary>
     /// <exception cref="FormatException">The value is not one that <see cref="Stored"/> can hold.</exception>
     /// <exception cref="JsonException">The stored text is not JSON.</exception>
-    public static JsonElement ReadElement(BsonValue stored)
+    public static JsonElement ReadElement(BsonValue stored) => ReadElement(ReadUtf8Json(stored));
+
+    /// <summary>The element that UTF-8 JSON holds.</summary>
+    /// <exception cref="JsonException">The bytes are not JSON.</exception>
+    public static JsonElement ReadElement(byte[] json)
     {
-        using JsonDocument parsed = JsonDocument.Parse(ReadUtf8Json(stored), ReadOptions);
+        using JsonDocument parsed = JsonDocument.Parse(json, ReadOptions);
         return parsed.RootElement.Clone();
     }
 
@@ -106,13 +111,30 @@ internal sealed class JsonPayload
     {
         try
         {
-            return Normalize(ReadUtf8Json(first)).AsSpan().SequenceEqual(Normalize(ReadUtf8Json(second)));
+            return SameContent(first, ReadUtf8Json(second));
         }
         catch (Exception exception) when (exception is FormatException or JsonException)
         {
             return false;
         }
     }
+
+    /// <summary>Whether a stored value holds the content of the JSON.</summary>
+    public static bool SameContent(BsonValue stored, byte[] json)
+    {
+        try
+        {
+            return Normalize(ReadUtf8Json(stored)).AsSpan().SequenceEqual(Normalize(json));
+        }
+        catch (Exception exception) when (exception is FormatException or JsonException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>A hash that JSON of the same content has too (see <see cref="SameContent(BsonValue, byte[])"/>).</summary>
+    public static string ContentHash(byte[] json) =>
+        Convert.ToHexString(SHA256.HashData(Normalize(json))).ToLowerInvariant();
 
     /// <summary>
     /// Measures <paramref name="document"/>, which holds <see cref="Stored"/> in <paramref name="field"/>, with the

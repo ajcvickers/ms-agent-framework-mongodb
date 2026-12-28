@@ -69,11 +69,33 @@ public sealed class MongoDBAgentSessionStoreOptions
     /// </remarks>
     public bool AllowSessionsWithoutUser { get; set; }
 
+    /// <summary>
+    /// Gets or sets where large files in a session are kept, such as <c>new MongoDBGridFSAttachments(database)</c>.
+    /// <see langword="null"/> by default: a session with all its files is one document of at most 16 MiB.
+    /// </summary>
+    /// <remarks>
+    /// A file is a base64 data URI anywhere in the session's JSON, which is how Agent Framework writes the files of messages.
+    /// A loaded session is the session that was saved. A file that is no longer in the
+    /// store is replaced by a text that says so.
+    /// </remarks>
+    public MongoDBAttachmentStore? Attachments { get; set; }
+
+    /// <summary>
+    /// Gets or sets the size up to which a file stays in the session when <see cref="Attachments"/> is set, 1 MiB by
+    /// default. Smaller files are moved too when there are so many that the session would not fit its document.
+    /// </summary>
+    public int MaxInlineAttachmentBytes { get; set; } = 1024 * 1024;
+
     /// <summary>Validates configuration without contacting MongoDB.</summary>
     internal void Validate()
     {
         OptionChecks.RequireText(ApplicationId, nameof(ApplicationId));
         OptionChecks.RequireText(AgentId, nameof(AgentId));
+        if (MaxInlineAttachmentBytes < 0)
+        {
+            throw new MongoDBConfigurationException("MaxInlineAttachmentBytes cannot be negative.");
+        }
+
         OptionChecks.RequirePositive(Retention, nameof(Retention));
         OptionChecks.RequirePositive(RetrievalTimeout, nameof(RetrievalTimeout));
         OptionChecks.RequirePositive(PersistenceTimeout, nameof(PersistenceTimeout));
@@ -91,6 +113,8 @@ public sealed class MongoDBAgentSessionStoreOptions
             Retention = Retention,
             RetrievalTimeout = RetrievalTimeout,
             PersistenceTimeout = PersistenceTimeout,
+            Attachments = Attachments,
+            MaxInlineAttachmentBytes = MaxInlineAttachmentBytes,
             MapSessionKey = MapSessionKey,
             AllowSessionsWithoutUser = AllowSessionsWithoutUser,
         };

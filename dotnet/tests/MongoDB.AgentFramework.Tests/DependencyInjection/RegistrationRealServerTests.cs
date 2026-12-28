@@ -1,3 +1,5 @@
+using MongoDB.AgentFramework.Tests.Persistence;
+using System.Text.Json;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
@@ -268,6 +270,45 @@ public sealed class RegistrationRealServerTests : IAsyncLifetime
         await host.StartAsync(token);
 
         Assert.Equal(1, await CountAsync("agent_attachments.files"));
+        await host.StopAsync(token);
+    }
+
+    [Fact]
+    public async Task SessionsAndCheckpointsKeepTheirFilesInGridFSTooAndAreCleanedUp()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        using IHost host = Host(framework => framework
+            .AddSessionStore(static o => { o.ApplicationId = "app"; o.AgentId = "agent"; o.MaxInlineAttachmentBytes = 0; })
+            .AddCheckpointStore(static o => { o.WorkflowId = "workflow"; o.MaxInlineAttachmentBytes = 0; })
+            .StoreAttachmentsInGridFS()
+            .DeleteUnreferencedAttachmentsOnStartup());
+        var sessions = host.Services.GetRequiredService<MongoDBAgentSessionStore>();
+        var checkpoints = host.Services.GetRequiredService<MongoDBCheckpointStore>();
+        await MongoDBIndexSetup.EnsureIndexesAsync([sessions, checkpoints], cancellationToken: token);
+        var session = new Persistence.TestSession();
+        session.StateBag.SetValue("photo", "data:image/png;base64,AQID");
+        JsonElement state = JsonSerializer.SerializeToElement(new { photo = "data:image/png;base64,AQID" });
+        foreach (string id in new[] { "kept", "gone" })
+        {
+            await sessions.CreateAsync(new(id, "u"), session, new FakeSessionAgent(), cancellationToken: token);
+            await checkpoints.CreateCheckpointAsync(id, state);
+        }
+
+        Assert.Equal(4, await CountAsync("agent_attachments.files"));
+        foreach (string collection in new[] { "agent_sessions", "workflow_checkpoints" })
+        {
+            await Db.Database.GetCollection<BsonDocument>(collection)
+                .DeleteManyAsync(Builders<BsonDocument>.Filter.Eq("session_id", "gone"), token);
+        }
+
+        await Db.Database.GetCollection<BsonDocument>("agent_attachments.files").UpdateManyAsync(
+            FilterDefinition<BsonDocument>.Empty,
+            Builders<BsonDocument>.Update.Set("uploadDate", DateTime.UtcNow.AddDays(-2)),
+            cancellationToken: token);
+
+        await host.StartAsync(token);
+
+        Assert.Equal(2, await CountAsync("agent_attachments.files"));
         await host.StopAsync(token);
     }
 

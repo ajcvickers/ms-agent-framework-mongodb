@@ -35,10 +35,24 @@ namespace MongoDB.AgentFramework;
 /// <see cref="SetAsync"/> without an expected version replaces it.
 /// </para>
 /// </remarks>
-public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
+public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup, IKeepsAttachments
 {
     /// <summary>The stored MongoDB envelope schema version.</summary>
     internal const int SchemaVersion = 2;
+
+    /// <summary>The version of a session whose files are kept apart: a reader that does not know of them cannot read it.</summary>
+    internal const int AttachmentSchemaVersion = 3;
+
+    // Beside the files: the hash of the session as it was before they were taken out, to tell whether another is the same.
+    private const string ContentHashField = "content_sha256";
+
+    // The document that says what the keys of this collection's files start with. Its scope is that of no session.
+    private static readonly BsonDocument AttachmentPrefix = new()
+    {
+        { "_id", "session-attachment-prefix" },
+        { "scope_discriminator", "session-attachment-prefix" },
+        { "session_id", string.Empty },
+    };
 
     /// <summary>
     /// Test-only seam for the clock that bounds operation deadlines; defaults to <see cref="TimeProvider.System"/>
@@ -49,6 +63,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
     private readonly IMongoCollection<BsonDocument> _collection;
     private readonly FirstUseIndexCheck _indexCheck = FirstUseIndexCheck.None;
     private readonly MongoDBAgentSessionStoreOptions _options;
+    private readonly AttachmentFiles _files;
     private readonly Func<DateTimeOffset> _clock;
     private readonly ILogger<MongoDBAgentSessionStore> _logger;
 
@@ -82,7 +97,18 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
         _collection = collection ?? throw new ArgumentNullException(nameof(collection));
         _clock = clock ?? (static () => DateTimeOffset.UtcNow);
         _logger = logger ?? NullLogger<MongoDBAgentSessionStore>.Instance;
+        _files = new AttachmentFiles(
+            _collection,
+            _options.Attachments,
+            _options.MaxInlineAttachmentBytes,
+            _options.PersistenceTimeout,
+            new AttachmentFiles.Owner(
+                "MongoDB Session Store", "session", nameof(MongoDBAgentSessionStoreOptions), AttachmentPrefix, SchemaVersion),
+            () => TimeProvider,
+            _logger);
     }
+
+    bool IKeepsAttachments.KeepsAttachments => _files.IsOn;
 
     /// <summary>
     /// Loads the authorized session snapshot, or <see langword="null"/> if absent or logically expired (its
@@ -136,43 +162,68 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
             async token =>
             {
                 await _indexCheck.RequireAsync(write: false, token).ConfigureAwait(false);
-                BsonDocument? document;
-                try
+                // The version whose files were not all there. A save deletes the files of the session it replaces, so that
+                // version may only have been replaced since it was read.
+                string? incomplete = null;
+                while (true)
                 {
-                    document = await FindOneAsync(IdentityFilter(scope), token).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException)
-                {
-                    throw;
-                }
-                catch (MongoDBAgentFrameworkException)
-                {
-                    throw;
-                }
-                catch (Exception exception) when (exception is MongoException or TimeoutException)
-                {
-                    throw DriverFailure.Retrieval(
-                        "MongoDB Session Store retrieval failed.",
-                        exception);
-                }
+                    BsonDocument? document;
+                    try
+                    {
+                        document = await FindOneAsync(IdentityFilter(scope), token, primary: incomplete is not null)
+                            .ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch (MongoDBAgentFrameworkException)
+                    {
+                        throw;
+                    }
+                    catch (Exception exception) when (exception is MongoException or TimeoutException)
+                    {
+                        throw DriverFailure.Retrieval(
+                            "MongoDB Session Store retrieval failed.",
+                            exception);
+                    }
 
-                if (document is null)
-                {
-                    return null;
-                }
+                    if (document is null)
+                    {
+                        return null;
+                    }
 
-                // An incompatible document is reported as such whether or not it has expired; only then is a
-                // compatible, logically expired one treated as absent.
-                ValidateSchemaVersion(document);
-                return IsExpired(document, _clock())
-                    ? null
-                    : await ToRecordAsync(
-                        document,
-                        identity,
-                        agent,
-                        serializerOptions,
-                        token,
-                        keepConversation).ConfigureAwait(false);
+                    // An incompatible document is reported as such whether or not it has expired; only then is a
+                    // compatible, logically expired one treated as absent.
+                    ValidateSchemaVersion(document);
+                    if (IsExpired(document, _clock()))
+                    {
+                        return null;
+                    }
+
+                    JsonElement payload;
+                    if (HasFiles(document))
+                    {
+                        IReadOnlyDictionary<string, AttachmentPayload.Restored> files =
+                            await _files.ReadAsync(document, token).ConfigureAwait(false);
+                        if (files.Values.Any(static file => file.Content is null) && Version(document) != incomplete)
+                        {
+                            incomplete = Version(document);
+                            continue;
+                        }
+
+                        _files.WarnOfNotes(files);
+                        payload = DeserializePayloadElement(document, json => AttachmentPayload.PutBack(json, files));
+                    }
+                    else
+                    {
+                        payload = DeserializePayloadElement(document);
+                    }
+
+                    return await ToRecordAsync(
+                        document, payload, identity, agent, serializerOptions, token, keepConversation)
+                        .ConfigureAwait(false);
+                }
             },
             _options.RetrievalTimeout,
             "MongoDB Session Store retrieval deadline exceeded.",
@@ -240,112 +291,138 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
             async token =>
             {
                 await _indexCheck.RequireAsync(write: true, token).ConfigureAwait(false);
-                JsonPayload payload = await SerializePayloadAsync(agent, session, serializerOptions, token)
+                Snapshot snapshot = await SerializeAsync(agent, session, serializerOptions, token)
                     .ConfigureAwait(false);
                 DateTimeOffset now = _clock();
                 DateTimeOffset? effectiveExpiresAt = expiresAt ?? DefaultExpiresAt(now);
                 bool expiryIsDefaultDerived = expiresAt is null && effectiveExpiresAt is not null;
-                BsonDocument candidate = SessionDocument(scope, payload, saveId, now, effectiveExpiresAt);
-                EnsureFits(candidate, payload);
-                try
-                {
-                    await _collection.InsertOneAsync(candidate, cancellationToken: token)
-                        .ConfigureAwait(false);
-                }
-                catch (FormatException exception) when (
-                    BsonDocumentLimits.Measure(candidate) is var size && size > BsonDocumentLimits.MaxDocumentBytes)
-                {
-                    // A backstop for EnsureFits: the driver refused the document while it serialized the insert, so
-                    // nothing was sent. Any other FormatException is not a size failure and propagates unchanged.
-                    throw BsonDocumentLimits.Oversized(OversizedSnapshot, size, exception);
-                }
-                catch (MongoException exception) when (IsDuplicateKey(exception))
-                {
-                    // A logically expired document the TTL index has not yet deleted is absent. Replace it with one
-                    // compare-and-swap on the document read (its version, and still expired), writing the next version
-                    // so a stale holder of the old version can never match the new session. The TTL reaper may delete
-                    // it between the read and the swap, so an absent document retries the insert; the loop is bounded.
-                    BsonDocument? existing = null;
-                    bool settled = false;
-                    for (int attempt = 0; attempt < MaxReplaceAttempts && !settled; attempt++)
-                    {
-                        existing = await FindExistingForPersistAsync(scope, token).ConfigureAwait(false);
-                        if (existing is null)
-                        {
-                            if (await TryInsertAsync(candidate, token).ConfigureAwait(false))
-                            {
-                                return await ToRecordAsync(candidate, identity, agent, serializerOptions, token).ConfigureAwait(false);
-                            }
-
-                            continue;
-                        }
-
-                        if (HasCompatibleSchema(existing) && IsExpired(existing, now))
-                        {
-                            BsonDocument replacement = candidate.DeepClone().AsBsonDocument;
-                            replacement["version"] = existing["version"].ToInt64() + 1;
-                            if (await ReplaceExpiredAsync(scope, replacement, existing, now, token).ConfigureAwait(false))
-                            {
-                                return await ToRecordAsync(replacement, identity, agent, serializerOptions, token).ConfigureAwait(false);
-                            }
-
-                            // Replaced or removed by someone else first: judge what is there now.
-                            continue;
-                        }
-
-                        settled = true;
-                    }
-
-                    if (!settled)
-                    {
-                        // Every attempt lost a race, so `existing` is stale or absent: judge a fresh read, never it.
-                        existing = await FindExistingForPersistAsync(scope, token).ConfigureAwait(false);
-                        if (existing is null || (HasCompatibleSchema(existing) && IsExpired(existing, now)))
-                        {
-                            throw new MongoDBConcurrencyException(
-                                "Creating the session lost repeated races with concurrent writers or the TTL index " +
-                                "at the same authorized identity. Retry the call.",
-                                exception);
-                        }
-                    }
-
-                    if (existing is not null)
-                    {
-                        ValidateSchemaVersion(existing);
-                    }
-
-                    if (existing is not null &&
-                        ContentEquals(existing, payload, effectiveExpiresAt, expiryIsDefaultDerived, now))
-                    {
-                        // Converge on the persisted result unchanged: nothing is written, so the expiry it has stays.
-                        return await ToRecordAsync(existing, identity, agent, serializerOptions, token).ConfigureAwait(false);
-                    }
-
-                    throw new MongoDBConcurrencyException(
-                        "A session with the same authorized identity already exists with different content. " +
-                        "Use SetAsync with the current version to update it.",
-                        exception);
-                }
-                catch (OperationCanceledException)
-                {
-                    throw;
-                }
-                catch (MongoDBAgentFrameworkException)
-                {
-                    throw;
-                }
-                catch (Exception exception) when (exception is MongoException or TimeoutException)
-                {
-                    throw DriverFailure.Persistence(
-                        "MongoDB Session Store persistence failed.",
-                        exception);
-                }
-
-                return await ToRecordAsync(candidate, identity, agent, serializerOptions, token).ConfigureAwait(false);
+                BsonDocument candidate = SessionDocument(scope, snapshot, saveId, now, effectiveExpiresAt);
+                EnsureFits(candidate, snapshot);
+                BsonDocument stored = await WithFilesAsync(
+                    snapshot,
+                    write => InsertAsync(
+                        scope, candidate, snapshot, now, effectiveExpiresAt, expiryIsDefaultDerived, write, token),
+                    token).ConfigureAwait(false);
+                return await ToRecordAsync(
+                    stored, PayloadOf(stored, snapshot), identity, agent, serializerOptions, token).ConfigureAwait(false);
             },
             _options.PersistenceTimeout,
             "MongoDB Session Store persistence deadline exceeded.",
             cancellationToken).ConfigureAwait(false);
+    }
+
+    // Returns the session that is stored now: the candidate, or an existing one of the same content.
+    private async Task<BsonDocument> InsertAsync(
+        BsonDocument scope,
+        BsonDocument candidate,
+        Snapshot snapshot,
+        DateTimeOffset now,
+        DateTimeOffset? effectiveExpiresAt,
+        bool expiryIsDefaultDerived,
+        FileWrite write,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            write.MayBeStored = true;
+            await _collection.InsertOneAsync(candidate, cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (FormatException exception) when (
+            BsonDocumentLimits.Measure(candidate) is var size && size > BsonDocumentLimits.MaxDocumentBytes)
+        {
+            // A backstop for EnsureFits: the driver refused the document while it serialized the insert, so
+            // nothing was sent. Any other FormatException is not a size failure and propagates unchanged.
+            write.MayBeStored = false;
+            throw BsonDocumentLimits.Oversized(OversizedSnapshot, size, exception, _files.Remedy);
+        }
+        catch (MongoException exception) when (IsDuplicateKey(exception))
+        {
+            write.MayBeStored = false;
+
+            // A logically expired document the TTL index has not yet deleted is absent. Replace it with one
+            // compare-and-swap on the document read (its version, and still expired), writing the next version
+            // so a stale holder of the old version can never match the new session. The TTL reaper may delete
+            // it between the read and the swap, so an absent document retries the insert; the loop is bounded.
+            BsonDocument? existing = null;
+            bool settled = false;
+            for (int attempt = 0; attempt < MaxReplaceAttempts && !settled; attempt++)
+            {
+                existing = await FindExistingForPersistAsync(scope, cancellationToken).ConfigureAwait(false);
+                if (existing is null)
+                {
+                    if (await write.TryAsync(() => TryInsertAsync(candidate, cancellationToken)).ConfigureAwait(false))
+                    {
+                        return candidate;
+                    }
+
+                    continue;
+                }
+
+                if (HasCompatibleSchema(existing) && IsExpired(existing, now))
+                {
+                    BsonDocument replacement = candidate.DeepClone().AsBsonDocument;
+                    replacement["version"] = existing["version"].ToInt64() + 1;
+                    if (await write.TryAsync(() => ReplaceExpiredAsync(scope, replacement, existing, now, cancellationToken))
+                        .ConfigureAwait(false))
+                    {
+                        write.Replaced = AttachmentFiles.Keys(existing);
+                        return replacement;
+                    }
+
+                    // Replaced or removed by someone else first: judge what is there now.
+                    continue;
+                }
+
+                settled = true;
+            }
+
+            if (!settled)
+            {
+                // Every attempt lost a race, so `existing` is stale or absent: judge a fresh read, never it.
+                existing = await FindExistingForPersistAsync(scope, cancellationToken).ConfigureAwait(false);
+                if (existing is null || (HasCompatibleSchema(existing) && IsExpired(existing, now)))
+                {
+                    throw new MongoDBConcurrencyException(
+                        "Creating the session lost repeated races with concurrent writers or the TTL index " +
+                        "at the same authorized identity. Retry the call.",
+                        exception);
+                }
+            }
+
+            if (existing is not null)
+            {
+                ValidateSchemaVersion(existing);
+            }
+
+            if (existing is not null &&
+                ContentEquals(existing, snapshot, effectiveExpiresAt, expiryIsDefaultDerived, now))
+            {
+                // Converge on the persisted result unchanged: nothing is written, so the expiry it has stays.
+                return existing;
+            }
+
+            throw new MongoDBConcurrencyException(
+                "A session with the same authorized identity already exists with different content. " +
+                "Use SetAsync with the current version to update it.",
+                exception);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (MongoDBAgentFrameworkException)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is MongoException or TimeoutException)
+        {
+            throw DriverFailure.Persistence(
+                "MongoDB Session Store persistence failed.",
+                exception);
+        }
+
+        return candidate;
     }
 
     /// <summary>
@@ -410,7 +487,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
             async token =>
             {
                 await _indexCheck.RequireAsync(write: true, token).ConfigureAwait(false);
-                JsonPayload payload = await SerializePayloadAsync(agent, session, serializerOptions, token)
+                Snapshot snapshot = await SerializeAsync(agent, session, serializerOptions, token)
                     .ConfigureAwait(false);
                 DateTimeOffset now = _clock();
                 DateTimeOffset? effectiveExpiresAt = expiresAt ?? DefaultExpiresAt(now);
@@ -418,14 +495,14 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
 
                 // The server limits an update by the document it results in, which has the fields and BSON types of a
                 // created one: the stored created_at and version (an Int64 the update increments) in place of these.
-                BsonDocument resulting = SessionDocument(scope, payload, saveId, now, effectiveExpiresAt);
-                EnsureFits(resulting, payload);
+                BsonDocument resulting = SessionDocument(scope, snapshot, saveId, now, effectiveExpiresAt);
+                EnsureFits(resulting, snapshot);
                 // Without an expected version, whatever is stored is replaced, also a session of another schema version.
                 bool isUpsert = parsedExpectedVersion is null && expectedSaves is null;
                 FilterDefinition<BsonDocument> filter = IdentityFilter(scope);
                 if (!isUpsert)
                 {
-                    filter &= Builders<BsonDocument>.Filter.Eq("schema_version", SchemaVersion);
+                    filter &= Builders<BsonDocument>.Filter.In("schema_version", SupportedVersions);
                 }
 
                 if (parsedExpectedVersion is { } expected)
@@ -440,133 +517,184 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
                     filter &= Builders<BsonDocument>.Filter.In("save_id", expectedSaves) & NotExpiredFilter(now);
                 }
 
-                UpdateDefinition<BsonDocument> update = Builders<BsonDocument>.Update
-                    .Set("schema_version", SchemaVersion)
-                    .Set("session", resulting["session"])
-                    .Set("save_id", saveId)
-                    .Set("updated_at", now.UtcDateTime)
-                    .Set(
-                        "expires_at",
-                        effectiveExpiresAt is { } expires ? (BsonValue)expires.UtcDateTime : BsonNull.Value)
-                    .Inc("version", 1L)
-                    .SetOnInsert("created_at", now.UtcDateTime)
-                    .SetOnInsert("session_id", scope["session_id"])
-                    .SetOnInsert("scope_discriminator", scope["scope_discriminator"])
-                    .SetOnInsert("tenant_id", scope["tenant_id"])
-                    .SetOnInsert("application_id", scope["application_id"])
-                    .SetOnInsert("agent_id", scope["agent_id"])
-                    .SetOnInsert("user_id", scope["user_id"]);
-                BsonDocument? result = null;
-                try
+                BsonDocument stored = await WithFilesAsync(
+                    snapshot,
+                    async write =>
+                        await UpdateAsync(scope, filter, resulting, isUpsert, now, write, token).ConfigureAwait(false) ??
+                        await FindSameAsync().ConfigureAwait(false),
+                    token).ConfigureAwait(false);
+                return await ToRecordAsync(
+                    stored, PayloadOf(stored, snapshot), identity, agent, serializerOptions, token).ConfigureAwait(false);
+
+                // Nothing matched: what is there may be this very session, stored by an attempt whose reply was lost.
+                async Task<BsonDocument> FindSameAsync()
                 {
-                    for (int attempt = 1; ; attempt++)
+                    // Only reachable when a specific expected version or save was required and no document matched (either
+                    // because none exists, because it differs, or because it has another schema version).
+                    BsonDocument? existing = await FindExistingForPersistAsync(scope, token)
+                        .ConfigureAwait(false);
+                    if (existing is not null)
                     {
-                        try
-                        {
-                            result = await _collection.FindOneAndUpdateAsync(
-                                filter,
-                                update,
-                                new FindOneAndUpdateOptions<BsonDocument, BsonDocument>
-                                {
-                                    IsUpsert = isUpsert,
-                                    ReturnDocument = ReturnDocument.After,
-                                },
-                                token).ConfigureAwait(false);
-                            break;
-                        }
-                        catch (MongoException exception) when (
-                            isUpsert && attempt < MaxReplaceAttempts && IsDuplicateKey(exception))
-                        {
-                            // Another writer inserted the session first, and the server does not repeat an upsert whose
-                            // filter has more than the _id. Now there is a session to update.
-                        }
+                        ValidateSchemaVersion(existing);
                     }
-                }
-                catch (MongoException exception) when (isUpsert && IsDuplicateKey(exception))
-                {
-                    throw new MongoDBConcurrencyException(
-                        "A concurrent write raced this unconditional upsert at the same authorized identity. " +
-                        "Reload the current session and retry.",
-                        exception);
-                }
-                catch (MongoCommandException exception) when (
-                    exception.Code == BsonObjectTooLarge &&
-                    BsonDocumentLimits.Measure(resulting) is var size && size > BsonDocumentLimits.MaxDocumentBytes)
-                {
-                    // A backstop for EnsureFits. The driver doesn't refuse an update command for its size (so there is
-                    // no FormatException here); the server refuses the document it would result in, or a command over
-                    // 32 MiB + 64 KiB, and changes nothing. This re-measures the document EnsureFits already admitted,
-                    // so it fires only if JsonPayload.Fit and Measure disagree: it guards against measurement drift
-                    // and is otherwise unreachable. When the document this store writes fits, the refusal is about
-                    // something else (a stored field this store doesn't write, say) and stays a plain persistence
-                    // failure below; that guard is pinned by a test of a resulting document the server refuses.
-                    throw BsonDocumentLimits.Oversized(OversizedSnapshot, size, exception);
-                }
-                catch (OperationCanceledException)
-                {
-                    throw;
-                }
-                catch (MongoDBAgentFrameworkException)
-                {
-                    throw;
-                }
-                catch (Exception exception) when (exception is MongoException or TimeoutException)
-                {
-                    throw DriverFailure.Persistence(
-                        "MongoDB Session Store persistence failed.",
-                        exception);
-                }
 
-                if (result is not null)
-                {
-                    return await ToRecordAsync(result, identity, agent, serializerOptions, token).ConfigureAwait(false);
-                }
-
-                // Only reachable when a specific expected version or save was required and no document matched (either
-                // because none exists, because it differs, or because it has another schema version).
-                BsonDocument? existing = await FindExistingForPersistAsync(scope, token)
-                    .ConfigureAwait(false);
-                if (existing is not null)
-                {
-                    ValidateSchemaVersion(existing);
-                }
-
-                if (expectedSaves is not null)
-                {
-                    // Someone else stored the session, but if it holds what this save would write, nothing is lost.
-                    if (existing is not null &&
-                        ContentEquals(existing, payload, effectiveExpiresAt, expiryIsDefaultDerived, now))
+                    if (expectedSaves is not null)
                     {
-                        return await ToRecordAsync(existing, identity, agent, serializerOptions, token).ConfigureAwait(false);
+                        // Someone else stored the session, but if it holds what this save would write, nothing is lost.
+                        if (existing is not null &&
+                            ContentEquals(existing, snapshot, effectiveExpiresAt, expiryIsDefaultDerived, now))
+                        {
+                            return existing;
+                        }
+
+                        throw new MongoDBConcurrencyException(
+                            "The session was stored again, deleted or has expired since it was loaded. Load it again.");
+                    }
+
+                    if (existing is null || IsExpired(existing, now))
+                    {
+                        throw new MongoDBConcurrencyException(
+                            "No session exists at the authorized identity for the expected version. " +
+                            "Use CreateAsync, or SetAsync without an expected version, to create it.");
+                    }
+
+                    if (existing["version"].ToInt64() == parsedExpectedVersion!.Value.Number + 1 &&
+                        ContentEquals(existing, snapshot, effectiveExpiresAt, expiryIsDefaultDerived, now))
+                    {
+                        // The exact write already succeeded on a prior, unacknowledged attempt: converge on the
+                        // persisted result unchanged. Do not extend the expiry that write already committed.
+                        return existing;
                     }
 
                     throw new MongoDBConcurrencyException(
-                        "The session was stored again, deleted or has expired since it was loaded. Load it again.");
+                        $"Expected version '{expectedVersion}' does not match the stored version " +
+                        $"'{Version(existing)}'. " +
+                        "Reload the current session and retry.");
                 }
-
-                if (existing is null || IsExpired(existing, now))
-                {
-                    throw new MongoDBConcurrencyException(
-                        "No session exists at the authorized identity for the expected version. " +
-                        "Use CreateAsync, or SetAsync without an expected version, to create it.");
-                }
-
-                if (existing["version"].ToInt64() == parsedExpectedVersion!.Value.Number + 1 &&
-                    ContentEquals(existing, payload, effectiveExpiresAt, expiryIsDefaultDerived, now))
-                {
-                    // The exact write already succeeded on a prior, unacknowledged attempt: converge on the
-                    // persisted result unchanged. Do not extend the expiry that write already committed.
-                    return await ToRecordAsync(existing, identity, agent, serializerOptions, token).ConfigureAwait(false);
-                }
-
-                throw new MongoDBConcurrencyException(
-                    $"Expected version '{expectedVersion}' does not match the stored version " +
-                    $"'{Version(existing)}'. " +
-                    "Reload the current session and retry.");
             },
             _options.PersistenceTimeout,
             "MongoDB Session Store persistence deadline exceeded.",
             cancellationToken).ConfigureAwait(false);
+    }
+
+    // Returns the session as it is stored now, or null when the filter finds none to update.
+    private async Task<BsonDocument?> UpdateAsync(
+        BsonDocument scope,
+        FilterDefinition<BsonDocument> filter,
+        BsonDocument resulting,
+        bool isUpsert,
+        DateTimeOffset now,
+        FileWrite write,
+        CancellationToken cancellationToken)
+    {
+        UpdateDefinition<BsonDocument> update = Builders<BsonDocument>.Update
+            .Set("schema_version", resulting["schema_version"])
+            .Set("session", resulting["session"])
+            .Set("save_id", resulting["save_id"])
+            .Set("updated_at", now.UtcDateTime)
+            .Set("expires_at", resulting["expires_at"])
+            .Inc("version", 1L)
+            .SetOnInsert("created_at", now.UtcDateTime)
+            .SetOnInsert("session_id", scope["session_id"])
+            .SetOnInsert("scope_discriminator", scope["scope_discriminator"])
+            .SetOnInsert("tenant_id", scope["tenant_id"])
+            .SetOnInsert("application_id", scope["application_id"])
+            .SetOnInsert("agent_id", scope["agent_id"])
+            .SetOnInsert("user_id", scope["user_id"]);
+        foreach (string field in FileFields)
+        {
+            update = resulting.TryGetValue(field, out BsonValue value) ? update.Set(field, value) : update.Unset(field);
+        }
+
+        // With files, what comes back is the replaced session, without its content: its files go once it is replaced.
+        var options = new FindOneAndUpdateOptions<BsonDocument, BsonDocument>
+        {
+            IsUpsert = isUpsert,
+            ReturnDocument = ReturnDocument.After,
+        };
+        if (_files.IsOn)
+        {
+            options.ReturnDocument = ReturnDocument.Before;
+            options.Projection = Builders<BsonDocument>.Projection.Exclude("session");
+        }
+
+        try
+        {
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    write.MayBeStored = true;
+                    BsonDocument? found = await _collection.FindOneAndUpdateAsync(
+                        filter,
+                        update,
+                        options,
+                        cancellationToken).ConfigureAwait(false);
+                    if (!_files.IsOn)
+                    {
+                        return found;
+                    }
+
+                    if (found is null)
+                    {
+                        write.MayBeStored = isUpsert;
+                        return isUpsert ? resulting : null;
+                    }
+
+                    write.Replaced = AttachmentFiles.Keys(found);
+                    var stored = new BsonDocument(resulting)
+                    {
+                        ["version"] = found.GetValue("version", 0L).ToInt64() + 1,
+                        ["created_at"] = found.GetValue("created_at", resulting["created_at"]),
+                    };
+                    return stored;
+                }
+                catch (MongoException exception) when (
+                    isUpsert && attempt < MaxReplaceAttempts && IsDuplicateKey(exception))
+                {
+                    write.MayBeStored = false;
+
+                    // Another writer inserted the session first, and the server does not repeat an upsert whose
+                    // filter has more than the _id. Now there is a session to update.
+                }
+            }
+        }
+        catch (MongoException exception) when (isUpsert && IsDuplicateKey(exception))
+        {
+            write.MayBeStored = false;
+            throw new MongoDBConcurrencyException(
+                "A concurrent write raced this unconditional upsert at the same authorized identity. " +
+                "Reload the current session and retry.",
+                exception);
+        }
+        catch (MongoCommandException exception) when (
+            exception.Code == BsonObjectTooLarge &&
+            BsonDocumentLimits.Measure(resulting) is var size && size > BsonDocumentLimits.MaxDocumentBytes)
+        {
+            // A backstop for EnsureFits. The driver doesn't refuse an update command for its size (so there is
+            // no FormatException here); the server refuses the document it would result in, or a command over
+            // 32 MiB + 64 KiB, and changes nothing. This re-measures the document EnsureFits already admitted,
+            // so it fires only if JsonPayload.Fit and Measure disagree: it guards against measurement drift
+            // and is otherwise unreachable. When the document this store writes fits, the refusal is about
+            // something else (a stored field this store doesn't write, say) and stays a plain persistence
+            // failure below; that guard is pinned by a test of a resulting document the server refuses.
+            write.MayBeStored = false;
+            throw BsonDocumentLimits.Oversized(OversizedSnapshot, size, exception, _files.Remedy);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (MongoDBAgentFrameworkException)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is MongoException or TimeoutException)
+        {
+            throw DriverFailure.Persistence(
+                "MongoDB Session Store persistence failed.",
+                exception);
+        }
     }
 
     /// <summary>
@@ -598,7 +726,8 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
         VersionToken? parsedExpectedVersion = ParseVersionOrNull(expectedVersion);
         BsonDocument scope = Scope(identity);
         cancellationToken.ThrowIfCancellationRequested();
-        return await WithDeadlineAsync(
+        string[] files = [];
+        bool deleted = await WithDeadlineAsync(
             async token =>
             {
                 await _indexCheck.RequireAsync(write: true, token).ConfigureAwait(false);
@@ -608,11 +737,29 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
                     filter &= VersionFilter(expected);
                 }
 
-                DeleteResult result;
+                bool found;
                 try
                 {
-                    result = await _collection.DeleteOneAsync(filter, token)
-                        .ConfigureAwait(false);
+                    if (_files.IsOn)
+                    {
+                        BsonDocument? removed = await _collection.FindOneAndDeleteAsync(
+                            filter,
+                            new FindOneAndDeleteOptions<BsonDocument, BsonDocument>
+                            {
+                                Projection = AttachmentFiles.KeysOnly,
+                            },
+                            token).ConfigureAwait(false);
+                        found = removed is not null;
+                        files = removed is null ? [] : [.. AttachmentFiles.Keys(removed)];
+                    }
+                    else
+                    {
+                        DeleteResult result = await _collection.DeleteOneAsync(filter, token)
+                            .ConfigureAwait(false);
+                        found = result.IsAcknowledged
+                            ? result.DeletedCount > 0
+                            : throw new MongoDBPersistenceException("MongoDB Session Store delete was not acknowledged.");
+                    }
                 }
                 catch (OperationCanceledException)
                 {
@@ -629,13 +776,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
                         exception);
                 }
 
-                if (!result.IsAcknowledged)
-                {
-                    throw new MongoDBPersistenceException(
-                        "MongoDB Session Store delete was not acknowledged.");
-                }
-
-                if (result.DeletedCount > 0)
+                if (found)
                 {
                     return true;
                 }
@@ -660,6 +801,13 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
             _options.PersistenceTimeout,
             "MongoDB Session Store persistence deadline exceeded.",
             cancellationToken).ConfigureAwait(false);
+
+        // After the session: one that another version still holds must keep its files.
+        await _files.DeleteAsync(
+            files,
+            "The session itself is deleted; DeleteUnreferencedAttachmentsAsync removes the files that are left.",
+            cancellationToken).ConfigureAwait(false);
+        return deleted;
     }
 
     /// <summary>
@@ -742,7 +890,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
                     {
                         // Both descending, so the ascending index serves it read backwards. The id settles ties.
                         Sort = Builders<BsonDocument>.Sort.Descending("updated_at").Descending("session_id"),
-                        Projection = Builders<BsonDocument>.Projection.Exclude("session"),
+                        Projection = Builders<BsonDocument>.Projection.Exclude("session").Exclude(AttachmentFiles.Field),
                         Limit = limit + 1,
                     };
                     using IAsyncCursor<BsonDocument> cursor = await _collection.FindAsync(
@@ -839,7 +987,10 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
 
     private const string IndexFeature = "Session Store";
 
-    private static readonly CreateIndexModel<BsonDocument>[] IndexDefinitions =
+    private CreateIndexModel<BsonDocument>[] IndexDefinitions =>
+        _files.IsOn ? [.. BaseIndexDefinitions, AttachmentFiles.Index("session_attachment_key")] : BaseIndexDefinitions;
+
+    private static readonly CreateIndexModel<BsonDocument>[] BaseIndexDefinitions =
     [
         new(
             Builders<BsonDocument>.IndexKeys
@@ -881,6 +1032,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
             {
                 await RegularIndexes.EnsureAsync(_collection, IndexDefinitions, IndexFeature, cancellationToken)
                     .ConfigureAwait(false);
+                await _files.EnsureStoreAsync(cancellationToken).ConfigureAwait(false);
                 _indexCheck.MarkPresent();
             },
             static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
@@ -893,9 +1045,53 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
             MongoDBTelemetryFeature.SessionStore,
             MongoDBTelemetryOperation.ValidateIndex,
             mode: null,
-            () => RegularIndexes.ValidateAsync(_collection, IndexDefinitions, IndexFeature, cancellationToken),
+            async () =>
+            {
+                await RegularIndexes.ValidateAsync(_collection, IndexDefinitions, IndexFeature, cancellationToken)
+                    .ConfigureAwait(false);
+                await _files.ValidateStoreAsync(cancellationToken).ConfigureAwait(false);
+            },
             static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
             cancellationToken);
+
+    /// <summary>
+    /// Deletes the files in <see cref="MongoDBAgentSessionStoreOptions.Attachments"/> that no session of this collection
+    /// refers to, and returns how many. Sessions that expire leave their files behind, and so can a process that stops
+    /// during a save, so an application that keeps files runs this from time to time.
+    /// </summary>
+    /// <remarks>
+    /// It covers the whole collection, every application, agent, tenant and user. Files of other collections that share the
+    /// store are left alone. A copy of the collection (a restored backup, say) takes the original's files for its own, so do
+    /// not run it from a copy against a store the original still uses. An upload that has not finished is left for a day,
+    /// whatever <paramref name="olderThan"/> says. No deadline bounds the whole call.
+    /// </remarks>
+    /// <param name="olderThan">
+    /// How long ago a file must have been stored, one day by default. A save stores its files before its session, so use a
+    /// short time only when nothing is saving.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <exception cref="MongoDBConfigurationException">No <c>Attachments</c> is set.</exception>
+    public Task<int> DeleteUnreferencedAttachmentsAsync(
+        TimeSpan? olderThan = null,
+        CancellationToken cancellationToken = default)
+    {
+        TimeSpan age = _files.RequireAge(olderThan);
+        return MongoDBTelemetry.TrackAsync(
+            _logger,
+            MongoDBTelemetryFeature.SessionStore,
+            MongoDBTelemetryOperation.Delete,
+            mode: null,
+            async () =>
+            {
+                await _indexCheck.RequireAsync(write: true, cancellationToken).ConfigureAwait(false);
+                return await _files.DeleteUnreferencedAsync(age, cancellationToken).ConfigureAwait(false);
+            },
+            static count => new MongoDBTelemetryResult(
+                count > 0 ? MongoDBTelemetryOutcome.Success : MongoDBTelemetryOutcome.Empty,
+                count,
+                CandidateBucket: null),
+            cancellationToken);
+    }
 
     private BsonDocument OwnerScope(string? tenantId, string? userId) =>
         new()
@@ -920,7 +1116,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
     // a set results in.
     private static BsonDocument SessionDocument(
         BsonDocument scope,
-        JsonPayload payload,
+        Snapshot snapshot,
         string saveId,
         DateTimeOffset now,
         DateTimeOffset? effectiveExpiresAt)
@@ -928,7 +1124,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
         var document = new BsonDocument
         {
             { "_id", ScopedId(scope) },
-            { "schema_version", SchemaVersion },
+            { "schema_version", snapshot.Files.Any ? AttachmentSchemaVersion : SchemaVersion },
             { "version", 1L },
             { "save_id", saveId },
             { "created_at", now.UtcDateTime },
@@ -939,11 +1135,81 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
                     ? expires.UtcDateTime
                     : BsonNull.Value
             },
-            { "session", payload.Stored },
+            { "session", snapshot.Payload.Stored },
         };
         document.AddRange(scope);
+        if (snapshot.Files.Any)
+        {
+            document.Add(AttachmentFiles.Field, snapshot.Files.Entries);
+            document.Add(ContentHashField, snapshot.ContentHash);
+        }
+
         return document;
     }
+
+    // The fields that only a session with files has.
+    private static readonly string[] FileFields = [AttachmentFiles.Field, ContentHashField];
+
+    /// <summary>What a save stores.</summary>
+    /// <param name="Json">The session as the agent serialized it.</param>
+    /// <param name="Payload">The same without the files that are kept apart.</param>
+    /// <param name="Files">Those files.</param>
+    private sealed record Snapshot(byte[] Json, JsonPayload Payload, AttachmentFiles.Taken Files)
+    {
+        private string? _contentHash;
+
+        public string ContentHash => _contentHash ??= JsonPayload.ContentHash(Json);
+    }
+
+    /// <summary>What a write tells <see cref="WithFilesAsync"/>, which decides from it which files can go.</summary>
+    private sealed class FileWrite
+    {
+        /// <summary>
+        /// False when it is certain that the session was not stored. A write that was sent and got no answer may have been.
+        /// </summary>
+        public bool MayBeStored { get; set; }
+
+        /// <summary>The files of the session that this write replaced.</summary>
+        public IEnumerable<string> Replaced { get; set; } = [];
+
+        /// <summary>A write that returns whether it stored the session.</summary>
+        public async Task<bool> TryAsync(Func<Task<bool>> write)
+        {
+            MayBeStored = true;
+            return MayBeStored = await write().ConfigureAwait(false);
+        }
+    }
+
+    // Stores the snapshot's files, then the session. The files that nothing refers to after that are deleted: this save's
+    // when it stored nothing, those of the session it replaced when it did. When that is not known they all stay, for
+    // DeleteUnreferencedAttachmentsAsync. The write returns the session that is stored now.
+    private async Task<BsonDocument> WithFilesAsync(
+        Snapshot snapshot, Func<FileWrite, Task<BsonDocument>> writeAsync, CancellationToken cancellationToken)
+    {
+        var write = new FileWrite();
+        var uploaded = new List<string>();
+        BsonDocument? stored = null;
+        try
+        {
+            await _files.UploadAsync([snapshot.Files], uploaded, cancellationToken).ConfigureAwait(false);
+            stored = await writeAsync(write).ConfigureAwait(false);
+            return stored;
+        }
+        finally
+        {
+            if (stored is not null || !write.MayBeStored)
+            {
+                var kept = new HashSet<string>(
+                    stored is null ? [] : AttachmentFiles.Keys(stored), StringComparer.Ordinal);
+                await _files.DeleteUnusedAsync(
+                    uploaded.Concat(write.Replaced).Where(key => !kept.Contains(key)).ToArray()).ConfigureAwait(false);
+            }
+        }
+    }
+
+    // The content of a session that a save returned. One with files has the content that was saved, so nothing is read back.
+    private static JsonElement PayloadOf(BsonDocument stored, Snapshot snapshot) =>
+        HasFiles(stored) ? JsonPayload.ReadElement(snapshot.Json) : DeserializePayloadElement(stored);
 
     // Every save has its own id. A version starts again when a session is deleted and created again; this does not.
     private static string NewSaveId() => Guid.NewGuid().ToString("N");
@@ -956,12 +1222,12 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
     // R-049: a session is one document, which MongoDB limits to 16 MiB. The document is measured exactly before any
     // server call, so an oversized snapshot fails without one. The failure is not retryable: the same bytes fail again.
     // A snapshot that fits only as JSON text is changed to that.
-    private static void EnsureFits(BsonDocument document, JsonPayload payload)
+    private void EnsureFits(BsonDocument document, Snapshot snapshot)
     {
-        long size = payload.Fit(document, "session", []);
+        long size = snapshot.Payload.Fit(document, "session", []);
         if (size > BsonDocumentLimits.MaxDocumentBytes)
         {
-            throw BsonDocumentLimits.Oversized(OversizedSnapshot, size);
+            throw BsonDocumentLimits.Oversized(OversizedSnapshot, size, remedy: _files.Remedy);
         }
     }
 
@@ -1037,7 +1303,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
         CancellationToken cancellationToken)
     {
         FilterDefinition<BsonDocument> filter = IdentityFilter(scope) &
-            Builders<BsonDocument>.Filter.Eq("schema_version", SchemaVersion) &
+            Builders<BsonDocument>.Filter.Eq("schema_version", existing["schema_version"]) &
             Builders<BsonDocument>.Filter.Eq("version", existing["version"].ToInt64()) &
             Builders<BsonDocument>.Filter.Type("expires_at", BsonType.DateTime) &
             Builders<BsonDocument>.Filter.Lte("expires_at", now.UtcDateTime);
@@ -1105,7 +1371,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
             : null;
     }
 
-    private static async Task<JsonPayload> SerializePayloadAsync(
+    private async Task<Snapshot> SerializeAsync(
         AIAgent agent,
         AgentSession session,
         JsonSerializerOptions? serializerOptions,
@@ -1122,7 +1388,9 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
 
         try
         {
-            return JsonPayload.FromUtf8Json(Encoding.UTF8.GetBytes(element.GetRawText()));
+            byte[] json = Encoding.UTF8.GetBytes(element.GetRawText());
+            (byte[] stripped, AttachmentFiles.Taken files) = _files.TakeOut(json);
+            return new Snapshot(json, JsonPayload.FromUtf8Json(stripped), files);
         }
         catch (Exception exception) when (exception is FormatException or JsonException)
         {
@@ -1134,15 +1402,14 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
 
     private static async Task<MongoDBAgentSessionRecord> ToRecordAsync(
         BsonDocument document,
+        JsonElement payload,
         MongoDBSessionIdentity identity,
         AIAgent agent,
         JsonSerializerOptions? serializerOptions,
         CancellationToken cancellationToken,
         bool keepConversation = false)
     {
-        ValidateSchemaVersion(document);
-        JsonElement element = DeserializePayloadElement(document);
-        AgentSession session = await agent.DeserializeSessionAsync(element, serializerOptions, cancellationToken)
+        AgentSession session = await agent.DeserializeSessionAsync(payload, serializerOptions, cancellationToken)
             .ConfigureAwait(false);
         // Whoever stored the session may have set another identity on it: the caller's always wins.
         session.SetMongoDBIdentity(keepConversation ? ConversationOf(session, identity) : identity);
@@ -1175,17 +1442,23 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
         };
     }
 
+    private static readonly BsonValue[] SupportedVersions = [SchemaVersion, AttachmentSchemaVersion];
+
+    // Told by the version and not by the field: an older build that replaces a session leaves the field as it was.
+    private static bool HasFiles(BsonDocument document) =>
+        StoredVersion.IsSupported(document, AttachmentSchemaVersion);
+
     private static void ValidateSchemaVersion(BsonDocument document) =>
         StoredVersion.Require(
             document,
-            SchemaVersion,
+            HasFiles(document) ? AttachmentSchemaVersion : SchemaVersion,
             "The stored session",
             "Delete it with DeleteAsync, or replace it with SetAsync without an expected version.");
 
     private static bool HasCompatibleSchema(BsonDocument document) =>
-        StoredVersion.IsSupported(document, SchemaVersion);
+        HasFiles(document) || StoredVersion.IsSupported(document, SchemaVersion);
 
-    private static JsonElement DeserializePayloadElement(BsonDocument document)
+    private static JsonElement DeserializePayloadElement(BsonDocument document, Func<byte[], byte[]>? restore = null)
     {
         if (!document.TryGetValue("session", out BsonValue payload) ||
             payload is not (BsonDocument or BsonString))
@@ -1197,7 +1470,8 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
 
         try
         {
-            return JsonPayload.ReadElement(payload);
+            byte[] json = JsonPayload.ReadUtf8Json(payload);
+            return JsonPayload.ReadElement(restore is null ? json : restore(json));
         }
         catch (Exception exception) when (exception is JsonException or FormatException)
         {
@@ -1210,7 +1484,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
 
     /// <summary>
     /// Compares stored envelope state against a candidate write for idempotent-retry convergence. The
-    /// session payload's content must always match (see <see cref="JsonPayload.SameContent"/>). The expiration comparison
+    /// session payload's content must always match (see <see cref="SameSession"/>). The expiration comparison
     /// then depends on the
     /// candidate expiry's origin (see <see cref="ExpiresAtEquals"/>): an explicit caller-supplied
     /// <c>expiresAt</c> must match the stored value exactly (a retry that resends identical session content but
@@ -1222,13 +1496,18 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup
     /// </summary>
     private static bool ContentEquals(
         BsonDocument existing,
-        JsonPayload candidatePayload,
+        Snapshot candidate,
         DateTimeOffset? candidateExpiresAt,
         bool candidateExpiryIsDefaultDerived,
         DateTimeOffset now) =>
-        existing.TryGetValue("session", out BsonValue existingPayload) &&
-        JsonPayload.SameContent(existingPayload, candidatePayload.Stored) &&
+        SameSession(existing, candidate) &&
         ExpiresAtEquals(existing, candidateExpiresAt, candidateExpiryIsDefaultDerived, now);
+
+    // The whole content, whichever files each keeps apart, which depends on the settings of the time.
+    private static bool SameSession(BsonDocument existing, Snapshot candidate) =>
+        HasFiles(existing)
+            ? existing.GetValue(ContentHashField, BsonNull.Value) == candidate.ContentHash
+            : existing.TryGetValue("session", out BsonValue payload) && JsonPayload.SameContent(payload, candidate.Json);
 
     private static bool ExpiresAtEquals(
         BsonDocument existing,

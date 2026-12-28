@@ -82,7 +82,8 @@ public sealed class MongoDBPersistenceIndexUseTests : IAsyncLifetime
         {
             await AssertBoundedByIndexAsync(name, command, "session_recent", examinedAtMost);
             // The conversations themselves, which can be megabytes each, never leave the server for a listing.
-            Assert.Equal(new BsonDocument("session", 0), command["projection"].AsBsonDocument);
+            Assert.Equal(
+                new BsonDocument { { "session", 0 }, { "attachments", 0 } }, command["projection"].AsBsonDocument);
         }
     }
 

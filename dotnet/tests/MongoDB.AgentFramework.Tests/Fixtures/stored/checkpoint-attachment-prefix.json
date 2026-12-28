@@ -1,0 +1,9 @@
+{
+  "_id" : "checkpoint-attachment-prefix",
+  "tenant_id" : null,
+  "workflow_id" : "checkpoint-attachment-prefix",
+  "session_id" : "",
+  "_kind" : "attachment_prefix",
+  "schema_version" : { "$numberInt" : "3" },
+  "prefix" : "00000000000000000000000000000000"
+}

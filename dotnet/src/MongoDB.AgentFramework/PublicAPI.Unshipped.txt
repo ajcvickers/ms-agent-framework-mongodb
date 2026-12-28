@@ -43,6 +43,7 @@ MongoDB.AgentFramework.MongoDBAgentSessionStore
 MongoDB.AgentFramework.MongoDBAgentSessionStore.CreateAsync(MongoDB.AgentFramework.MongoDBSessionIdentity! identity, Microsoft.Agents.AI.AgentSession! session, Microsoft.Agents.AI.AIAgent! agent, System.DateTimeOffset? expiresAt = null, System.Text.Json.JsonSerializerOptions? serializerOptions = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBAgentSessionRecord!>!
 MongoDB.AgentFramework.MongoDBAgentSessionStore.DeleteAsync(MongoDB.AgentFramework.MongoDBSessionIdentity! identity, string? expectedVersion = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 override MongoDB.AgentFramework.MongoDBAgentSessionStore.DeleteSessionAsync(Microsoft.Agents.AI.AIAgent! agent, Microsoft.Agents.AI.AgentSessionStoreKey! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+MongoDB.AgentFramework.MongoDBAgentSessionStore.DeleteUnreferencedAttachmentsAsync(System.TimeSpan? olderThan = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
 MongoDB.AgentFramework.MongoDBAgentSessionStore.EnsureIndexesAsync(MongoDB.AgentFramework.MongoDBIndexSetupOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 MongoDB.AgentFramework.MongoDBAgentSessionStore.GetAsync(MongoDB.AgentFramework.MongoDBSessionIdentity! identity, Microsoft.Agents.AI.AIAgent! agent, System.Text.Json.JsonSerializerOptions? serializerOptions = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBAgentSessionRecord?>!
 override MongoDB.AgentFramework.MongoDBAgentSessionStore.GetOrCreateSessionAsync(Microsoft.Agents.AI.AIAgent! agent, Microsoft.Agents.AI.AgentSessionStoreKey! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Microsoft.Agents.AI.AgentSession!>
@@ -57,10 +58,14 @@ MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions.AgentId.get -> string?
 MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions.AgentId.set -> void
 MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions.ApplicationId.get -> string?
 MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions.ApplicationId.set -> void
+MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions.Attachments.get -> MongoDB.AgentFramework.MongoDBAttachmentStore?
+MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions.Attachments.set -> void
 MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions.CollectionName.get -> string!
 MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions.CollectionName.set -> void
 MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions.MapSessionKey.get -> System.Func<Microsoft.Agents.AI.AgentSessionStoreKey!, MongoDB.AgentFramework.MongoDBSessionIdentity!>?
 MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions.MapSessionKey.set -> void
+MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions.MaxInlineAttachmentBytes.get -> int
+MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions.MaxInlineAttachmentBytes.set -> void
 MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions.MongoDBAgentSessionStoreOptions() -> void
 MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions.PersistenceTimeout.get -> System.TimeSpan?
 MongoDB.AgentFramework.MongoDBAgentSessionStoreOptions.PersistenceTimeout.set -> void
@@ -129,6 +134,7 @@ MongoDB.AgentFramework.MongoDBCheckpointStore
 override MongoDB.AgentFramework.MongoDBCheckpointStore.CreateCheckpointAsync(string! sessionId, System.Text.Json.JsonElement value, Microsoft.Agents.AI.Workflows.CheckpointInfo? parent = null) -> System.Threading.Tasks.ValueTask<Microsoft.Agents.AI.Workflows.CheckpointInfo!>
 MongoDB.AgentFramework.MongoDBCheckpointStore.DeleteCheckpointsAsync(string! sessionId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<long>!
 MongoDB.AgentFramework.MongoDBCheckpointStore.DeleteAllCheckpointsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<long>!
+MongoDB.AgentFramework.MongoDBCheckpointStore.DeleteUnreferencedAttachmentsAsync(System.TimeSpan? olderThan = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
 MongoDB.AgentFramework.MongoDBCheckpointStore.EnsureIndexesAsync(MongoDB.AgentFramework.MongoDBIndexSetupOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 MongoDB.AgentFramework.MongoDBCheckpointStore.ForUser(string! userId, string? tenantId = null) -> MongoDB.AgentFramework.MongoDBCheckpointStore!
 MongoDB.AgentFramework.MongoDBCheckpointStore.MongoDBCheckpointStore(MongoDB.Driver.IMongoDatabase! database, MongoDB.AgentFramework.MongoDBCheckpointStoreOptions! options, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null) -> void
@@ -138,8 +144,12 @@ MongoDB.AgentFramework.MongoDBCheckpointStore.ValidateIndexesAsync(System.Thread
 MongoDB.AgentFramework.MongoDBCheckpointStoreOptions
 MongoDB.AgentFramework.MongoDBCheckpointStoreOptions.ApplicationId.get -> string?
 MongoDB.AgentFramework.MongoDBCheckpointStoreOptions.ApplicationId.set -> void
+MongoDB.AgentFramework.MongoDBCheckpointStoreOptions.Attachments.get -> MongoDB.AgentFramework.MongoDBAttachmentStore?
+MongoDB.AgentFramework.MongoDBCheckpointStoreOptions.Attachments.set -> void
 MongoDB.AgentFramework.MongoDBCheckpointStoreOptions.CollectionName.get -> string!
 MongoDB.AgentFramework.MongoDBCheckpointStoreOptions.CollectionName.set -> void
+MongoDB.AgentFramework.MongoDBCheckpointStoreOptions.MaxInlineAttachmentBytes.get -> int
+MongoDB.AgentFramework.MongoDBCheckpointStoreOptions.MaxInlineAttachmentBytes.set -> void
 MongoDB.AgentFramework.MongoDBCheckpointStoreOptions.MongoDBCheckpointStoreOptions() -> void
 MongoDB.AgentFramework.MongoDBCheckpointStoreOptions.PersistenceTimeout.get -> System.TimeSpan?
 MongoDB.AgentFramework.MongoDBCheckpointStoreOptions.PersistenceTimeout.set -> void

@@ -10,8 +10,8 @@ using System.Text.RegularExpressions;
 namespace MongoDB.AgentFramework;
 
 /// <summary>
-/// Keeps the large files of Chat History messages in GridFS, in two collections of its own. The files are named by their
-/// keys and are only written, read, listed and deleted by the library.
+/// Keeps the large files of Chat History messages, sessions and workflow checkpoints in GridFS, in two collections of its
+/// own. The files are named by their keys and are only written, read, listed and deleted by the library.
 /// </summary>
 public sealed class MongoDBGridFSAttachments : MongoDBAttachmentStore
 {
@@ -24,7 +24,7 @@ public sealed class MongoDBGridFSAttachments : MongoDBAttachmentStore
     private readonly IMongoCollection<BsonDocument> _files;
     private readonly IMongoCollection<BsonDocument> _chunks;
 
-    /// <summary>Creates the store. The caller keeps the database, which need not be the History's.</summary>
+    /// <summary>Creates the store. The caller keeps the database, which need not be that of the documents.</summary>
     /// <param name="database">The database of the two collections.</param>
     /// <param name="bucketName">What the two collections' names start with.</param>
     public MongoDBGridFSAttachments(IMongoDatabase database, string bucketName = DefaultBucketName)
@@ -138,7 +138,7 @@ public sealed class MongoDBGridFSAttachments : MongoDBAttachmentStore
             new CreateIndexOptions<BsonDocument> { Name = "files_id_1_n_1", Unique = true }),
     ];
 
-    private const string Feature = "History attachment";
+    private const string Feature = "attachment";
 
     internal override async Task EnsureAsync(CancellationToken cancellationToken)
     {

@@ -173,11 +173,15 @@ public sealed class ConstructorTests
             Retention = first, RetrievalTimeout = second, PersistenceTimeout = third,
             MapSessionKey = static _ => new MongoDBSessionIdentity("session"),
             AllowSessionsWithoutUser = true,
+            Attachments = new MongoDBGridFSAttachments(new MongoClient("mongodb://localhost").GetDatabase("d")),
+            MaxInlineAttachmentBytes = 9,
         });
         AllCopied(static o => o.Copy(), new MongoDBCheckpointStoreOptions
         {
             CollectionName = "c", TenantId = "tenant", ApplicationId = "app", WorkflowId = "workflow",
             Retention = first, RetrievalTimeout = second, PersistenceTimeout = third,
+            Attachments = new MongoDBGridFSAttachments(new MongoClient("mongodb://localhost").GetDatabase("d")),
+            MaxInlineAttachmentBytes = 9,
         });
         // StateFactory and the ids exclude each other, so it takes two to set everything.
         AllCopied(
