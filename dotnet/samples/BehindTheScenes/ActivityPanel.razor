@@ -1,4 +1,4 @@
-@* Shows what an agent's turn did. Each part that did nothing says so, because that is often the interesting part. *@
+@* Shows what an agent's turn did. It says so when nothing was remembered, called or written: that is often the interesting part. *@
 <div class="activity">
     <h2>Behind the scenes</h2>
     @if (Activity is null)
@@ -10,7 +10,11 @@
         @if (!WritesOnly)
         {
             <h3>Remembered</h3>
-            @if (Activity.Recalls.All(static recall => recall.Results.Count == 0))
+            @if (Activity.Recalls.Count == 0)
+            {
+                <p class="none">Memory was not searched, or the search failed.</p>
+            }
+            else if (Activity.Recalls.All(static recall => recall.Results.Count == 0))
             {
                 <p class="none">Nothing from earlier conversations.</p>
             }

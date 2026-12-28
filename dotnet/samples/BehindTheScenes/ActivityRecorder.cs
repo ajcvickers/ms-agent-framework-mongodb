@@ -15,6 +15,7 @@ namespace BehindTheScenes;
 /// response, and written documents from the driver's command events. Use one for the whole application.
 /// </summary>
 /// <remarks>
+/// It does not know the client's <c>BulkWriteAsync</c> or the stages <c>$merge</c> and <c>$out</c>, which these apps do not use.
 /// It shows people what is stored, which is the point of a demo. An application that keeps its customers' data to itself
 /// would show this to nobody but its developers.
 /// </remarks>
@@ -31,12 +32,13 @@ public sealed class ActivityRecorder
 
     /// <summary>
     /// Starts recording what the calling method does, and what the methods it calls do. Other turns that run at the same time
-    /// have their own. Call it in the method that reads the agent's updates: an iterator loses it at its first
+    /// have their own, and one inside another takes over the writes until it is disposed. Call it in the method that reads the agent's updates: an iterator loses it at its first
     /// <see langword="yield"/>.
     /// </summary>
     public ActivityRecording Start()
     {
-        var recording = new ActivityRecording(MongoDBRunReport.Start(), () => _current.Value = null);
+        ActivityRecording? outer = _current.Value;
+        var recording = new ActivityRecording(MongoDBRunReport.Start(), () => _current.Value = outer);
         _current.Value = recording;
         return recording;
     }

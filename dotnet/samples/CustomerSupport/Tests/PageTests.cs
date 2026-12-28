@@ -1,4 +1,5 @@
 using AngleSharp.Dom;
+using BehindTheScenes;
 using Bunit;
 using CustomerSupport.Stores;
 using CustomerSupport.Web;
@@ -8,6 +9,7 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using MongoDB.AgentFramework;
 using MongoDB.Driver;
 
 namespace CustomerSupport.Tests;
@@ -200,6 +202,17 @@ public sealed class PageTests(SupportDatabase database) : SupportStoreTest(datab
         chat.WaitForElement(".error", Patience);
 
         Assert.Equal("list_orders", chat.Find(".activity .tool code").TextContent);
+    }
+
+    [Fact]
+    public async Task ThePanelTellsNothingRememberedFromNotSearched()
+    {
+        await using var page = new BunitContext();
+        string Panel(params MongoDBMemoryRecall[] recalls) =>
+            page.Render<ActivityPanel>(panel => panel.Add(static shown => shown.Activity, new Activity(recalls, [], [], []))).Markup;
+
+        Assert.Contains("Nothing from earlier", Panel(new MongoDBMemoryRecall { Query = "bike", Results = [] }), StringComparison.Ordinal);
+        Assert.Contains("not searched", Panel(), StringComparison.Ordinal);
     }
 
     [Fact]

@@ -2097,8 +2097,29 @@ call. History's handling of a failing, stalling or slow store is now tested; no 
 
 - `samples/BehindTheScenes`: a recorder and a Razor panel that the planned sample apps share. Memories and passages come from
   `MongoDBRunReport`, tool calls from the response, documents from the driver's command events.
-- Writes are listed once the server confirms them: nothing for a duplicate, a write that changed nothing, or an aborted
-  transaction.
+- Writes are listed once the server replied: nothing for a duplicate, an update that changed nothing, or an aborted
+  transaction. A find-and-modify counts what it matched.
 - The recording starts in the page, not in `SupportConversation`: an async iterator loses an ambient value at its first `yield`.
 - The app no longer reads `_memory_score` from the messages sent to the model (follows L-167), and `ISupportStore` lost
   `AsRecalledMemory`.
+
+### L-187 · 2026-12-28 · change · What an independent review of L-186 found
+
+- After an unordered insert with duplicates, the panel showed a duplicate and hid the inserted document. Memory inserts that way.
+- "Nothing remembered" was also shown when Memory was not searched, or its search failed. An upsert's insert was an update.
+- Updates are shown with their filter, and emoji as they are. No way was found for one user's data to reach another's panel.
+
+### L-188 · 2026-12-28 · change · The support app renders answers as Markdown
+
+- With Markdig, a dependency of the sample only (agreed with the user). HTML stays text; images, and links that do not go to the
+  help centre, are removed: a planted instruction could use them to send a customer's words elsewhere.
+
+### L-189 · 2026-12-28 · decision · The support app is MongoDB only
+
+- The user's decision: `ISupportStore` goes and no Postgres store will be built here, so that readers see the library's own API.
+  Done in the next change to the app.
+
+### L-190 · 2026-12-28 · change · A test of the support app that could hang
+
+- `ATurnCanBeStopped` hung now and then: the scripted model completed a task whose waiter, the test, then ran inside the model
+  and blocked the turn it waited for. The waiter now runs on its own. The app was not at fault.

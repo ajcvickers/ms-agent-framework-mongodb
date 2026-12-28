@@ -99,15 +99,64 @@ public sealed class ActivityTests(SupportDatabase database) : SupportStoreTest(d
         await scratch.FindOneAndUpdateAsync(new BsonDocument("_id", "before"), new BsonDocument("$set", new BsonDocument("seen", true)));
         await scratch.UpdateOneAsync(
             new BsonDocument("_id", "upserted"), new BsonDocument("$set", new BsonDocument("seen", true)), new UpdateOptions { IsUpsert = true });
+        await scratch.FindOneAndUpdateAsync(
+            new BsonDocument("_id", "also upserted"), new BsonDocument("$set", new BsonDocument("seen", true)),
+            new FindOneAndUpdateOptions<BsonDocument> { IsUpsert = true });
         await scratch.FindOneAndDeleteAsync(new BsonDocument("_id", "before"));
         await scratch.DeleteManyAsync(new BsonDocument("_id", new BsonDocument("$in", new BsonArray { "upserted", "committed" })));
         recording.Dispose();
         await scratch.InsertOneAsync(new BsonDocument("_id", "after"));
 
         Assert.Equal(
-            [(WriteKind.Inserted, 1), (WriteKind.Updated, 1), (WriteKind.Updated, 1), (WriteKind.Deleted, 1), (WriteKind.Deleted, 2)],
+            [(WriteKind.Inserted, 1), (WriteKind.Updated, 1), (WriteKind.Inserted, 1), (WriteKind.Inserted, 1), (WriteKind.Deleted, 1), (WriteKind.Deleted, 2)],
             recording.Activity.Writes.Select(static write => (write.Kind, write.Count)));
         Assert.Contains("committed", Assert.Single(recording.Activity.Writes[0].Documents), StringComparison.Ordinal);
+        // An update alone does not say which document it changed.
+        Assert.All(recording.Activity.Writes.Skip(1).Take(3), static write => Assert.Contains("_id", Assert.Single(write.Documents), StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task OfSeveralDocumentsOnlyTheInsertedOnesAreListed()
+    {
+        IMongoCollection<BsonDocument> scratch = Collection("scratch");
+        await scratch.InsertOneAsync(new BsonDocument("_id", "a duplicate"));
+        BsonDocument[] documents = [new("_id", "a duplicate"), new("_id", "one"), new("_id", "a duplicate"), new("_id", "two")];
+        using ActivityRecording recording = Recorder.Start();
+
+        await Assert.ThrowsAsync<MongoBulkWriteException<BsonDocument>>(
+            () => scratch.InsertManyAsync(documents, new InsertManyOptions { IsOrdered = false }));
+        await Assert.ThrowsAsync<MongoBulkWriteException<BsonDocument>>(
+            () => scratch.InsertManyAsync([new("_id", "three"), new("_id", "one"), new("_id", "four")]));
+
+        Assert.Equal(["one", "two", "three"], recording.Activity.Writes.SelectMany(static write => write.Documents)
+            .Select(static document => BsonDocument.Parse(document)["_id"].AsString));
+        Assert.Equal([2, 1], recording.Activity.Writes.Select(static write => write.Count));
+    }
+
+    [Fact]
+    public async Task AfterARecordingInsideAnotherTheOuterOneGoesOn()
+    {
+        IMongoCollection<BsonDocument> scratch = Collection("scratch");
+        using ActivityRecording outer = Recorder.Start();
+        using (Recorder.Start())
+        {
+            await scratch.InsertOneAsync(new BsonDocument());
+        }
+
+        await scratch.InsertOneAsync(new BsonDocument("outer", true));
+
+        Assert.Contains("outer", Assert.Single(Assert.Single(outer.Activity.Writes).Documents), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task EmojiAreShownAsTheyAre()
+    {
+        using ActivityRecording recording = Recorder.Start();
+        await Collection("scratch").InsertOneAsync(new BsonDocument { { "text", "🚲 and \\ud83d\\udeb2" }, { "long", new string('x', 299) + "🚲" } });
+
+        string document = Assert.Single(Assert.Single(recording.Activity.Writes).Documents);
+        Assert.Contains("\"🚲 and \\\\ud83d\\\\udeb2\"", document, StringComparison.Ordinal);
+        Assert.Contains(new string('x', 299) + "… (301 characters)", document, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -141,6 +190,8 @@ public sealed class ActivityTests(SupportDatabase database) : SupportStoreTest(d
         Assert.InRange(document.Length, 1, 1000);
     }
 
+    // Not the counter in the history, which its first update inserts.
     private static IEnumerable<string> Inserted(Activity activity, string collection) =>
-        activity.Writes.Where(write => write.Collection == collection && write.Kind == WriteKind.Inserted).SelectMany(static write => write.Documents);
+        activity.Writes.Where(write => write.Collection == collection && write.Kind == WriteKind.Inserted).SelectMany(static write => write.Documents)
+            .Where(static document => !BsonDocument.Parse(document).Contains("filter"));
 }

@@ -18,9 +18,11 @@ One history provider, one memory provider and one session store serve every cust
 
 ## Behind the scenes
 
-Next to the conversation, the chat page shows what the latest turn did: the memories it recalled and how close they were, the tools the model called with their arguments and results, the passages a search found with their scores, and every document the turn wrote. The refunds page shows what a decision wrote.
+Next to the conversation, the chat page shows what the latest turn did: the memories it recalled and how close they were, the tools the model called with their arguments and results, the passages a search found with their scores, and what the turn wrote to each collection. The refunds page shows what a decision wrote.
 
 The panel is in [`BehindTheScenes`](../BehindTheScenes), which other sample apps can use too. Searches come from the library's `MongoDBRunReport`, tool calls from the agent's response, and documents from the MongoDB driver's command events, so nothing in the agent or the store knows about it. It shows people what is stored, so keep it out of a real shop's pages.
+
+Answers are Markdown, and what a model writes cannot be trusted: a text it read may have told it what to write. `Web/Answer.cs` leaves HTML as text and removes images and links, except links to the help centre, because an image's address can carry a customer's words to someone else.
 
 ## Run it
 

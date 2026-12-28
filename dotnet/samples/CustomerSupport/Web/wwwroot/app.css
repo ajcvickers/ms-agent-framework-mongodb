@@ -24,7 +24,9 @@ section { display: flex; flex-direction: column; min-height: 0; }
 .messages { margin-bottom: auto; padding: 1.25rem; display: flex; flex-direction: column; gap: .75rem; }
 .message { max-width: 42rem; padding: .6rem .9rem; border-radius: 10px; background: var(--soft); white-space: pre-wrap; overflow-wrap: anywhere; }
 .message.user { align-self: flex-end; background: var(--accent); color: var(--on-accent); }
-.message.assistant { align-self: flex-start; }
+.message.assistant { align-self: flex-start; white-space: normal; }
+.message.assistant > :first-child { margin-top: 0; }
+.message.assistant > :last-child { margin-bottom: 0; }
 .confirm { max-width: 42rem; padding: .9rem; border: 1px solid var(--accent); border-radius: 10px; }
 .confirm p { margin: 0 0 .75rem; }
 form { display: flex; gap: .6rem; padding: 1rem 1.25rem; border-top: 1px solid var(--line); }

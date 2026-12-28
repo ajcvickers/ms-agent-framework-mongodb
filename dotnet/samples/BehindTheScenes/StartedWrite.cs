@@ -9,6 +9,7 @@ internal sealed class StartedWrite
     private string _collection = "";
     private WriteKind _kind;
     private string[] _documents = [];
+    private bool _ordered;
 
     /// <summary>The transaction it is part of, or null.</summary>
     public BsonValue? Transaction { get; private init; }
@@ -24,9 +25,9 @@ internal sealed class StartedWrite
         (WriteKind Kind, IEnumerable<BsonValue> Documents)? write = started.CommandName switch
         {
             "insert" => (WriteKind.Inserted, command["documents"].AsBsonArray),
-            "update" => (WriteKind.Updated, command["updates"].AsBsonArray.Select(static update => update["u"])),
+            "update" => (WriteKind.Updated, command["updates"].AsBsonArray.Select(static update => Update(update["q"], update["u"]))),
             "delete" => (WriteKind.Deleted, command["deletes"].AsBsonArray.Select(static delete => delete["q"])),
-            "findAndModify" when command.TryGetValue("update", out BsonValue update) => (WriteKind.Updated, [update]),
+            "findAndModify" when command.TryGetValue("update", out BsonValue update) => (WriteKind.Updated, [Update(command["query"], update)]),
             "findAndModify" => (WriteKind.Deleted, [command["query"]]),
             _ => null,
         };
@@ -44,17 +45,39 @@ internal sealed class StartedWrite
             Ends = ends,
             _collection = write is null ? "" : command[started.CommandName].AsString,
             _kind = write?.Kind ?? default,
+            _ordered = command.GetValue("ordered", true).ToBoolean(),
             _documents = write is null ? [] : [.. write.Value.Documents.Select(ReadableJson.Write)],
         };
     }
 
-    /// <summary>Returns null when it changed nothing.</summary>
+    /// <summary>Returns null when it did nothing. A find-and-modify counts what it matched: its reply does not say more.</summary>
     public DatabaseWrite? Complete(BsonDocument reply)
     {
-        // An update counts what it matched, also when that was the same already.
-        int count = reply.TryGetValue("lastErrorObject", out BsonValue modified)
-            ? modified["n"].ToInt32()
-            : reply.GetValue("nModified", reply.GetValue("n", 0)).ToInt32() + (reply.TryGetValue("upserted", out BsonValue upserted) ? upserted.AsBsonArray.Count : 0);
-        return count == 0 ? null : new(_collection, _kind, count, _kind == WriteKind.Inserted ? [.. _documents.Take(count)] : _documents);
+        // An update that finds nothing can insert instead.
+        int upserted, changed;
+        if (reply.TryGetValue("lastErrorObject", out BsonValue one))
+        {
+            upserted = one.AsBsonDocument.Contains("upserted") ? 1 : 0;
+            changed = one["n"].ToInt32();
+        }
+        else
+        {
+            upserted = reply.TryGetValue("upserted", out BsonValue several) ? several.AsBsonArray.Count : 0;
+            changed = reply.GetValue("nModified", reply.GetValue("n", 0)).ToInt32() + upserted;
+        }
+
+        return changed == 0
+            ? null
+            : new(_collection, changed == upserted ? WriteKind.Inserted : _kind, changed, _kind == WriteKind.Inserted ? Inserted(reply) : _documents);
     }
+
+    // An ordered insert stops at the first document that fails, and an unordered one goes on with the next.
+    private string[] Inserted(BsonDocument reply)
+    {
+        int[] failed = reply.TryGetValue("writeErrors", out BsonValue errors) ? [.. errors.AsBsonArray.Select(static error => error["index"].ToInt32())] : [];
+        IEnumerable<string> tried = _ordered && failed.Length > 0 ? _documents.Take(failed[0]) : _documents;
+        return [.. tried.Where((_, index) => !failed.Contains(index))];
+    }
+
+    private static BsonDocument Update(BsonValue filter, BsonValue update) => new() { { "filter", filter }, { "update", update } };
 }

@@ -70,6 +70,7 @@
 
         _busy = true;
         _message = _error = null;
+        _activity = null;
         using (ActivityRecording recording = Recorder.Start())
         {
             await TryAsync(

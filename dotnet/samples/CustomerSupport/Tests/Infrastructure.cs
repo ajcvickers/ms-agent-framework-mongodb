@@ -174,7 +174,8 @@ public sealed class ScriptedModel(params ScriptedReply[] replies) : IChatClient
 {
     private readonly Queue<ScriptedReply> _replies = new(replies);
 
-    private readonly TaskCompletionSource _cancelled = new();
+    // Whoever waits for it must not run inside the model: a test that then blocks would keep the turn from ending.
+    private readonly TaskCompletionSource _cancelled = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public List<IReadOnlyList<ChatMessage>> Requests { get; } = [];
 

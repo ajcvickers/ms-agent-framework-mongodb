@@ -23,7 +23,7 @@ public sealed record ToolCall(string Name, string Arguments, string? Result, boo
 /// <param name="Kind">What was done to it.</param>
 /// <param name="Count">How many documents it added, changed or removed.</param>
 /// <param name="Documents">
-/// The inserted documents, the updates, or the filters of the deletes, as JSON to read. Embeddings and long texts are cut short.
+/// The inserted documents, the updates with their filters, or the filters of the deletes, as JSON to read. Embeddings and long texts are cut short.
 /// </param>
 public sealed record DatabaseWrite(string Collection, WriteKind Kind, int Count, IReadOnlyList<string> Documents);
 

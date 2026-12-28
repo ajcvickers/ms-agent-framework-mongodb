@@ -46,7 +46,7 @@
             }
             @foreach (Line line in _messages)
             {
-                <div class="message @line.Role"><MessageText Text="@line.Text" /></div>
+                <div class="message @line.Role"><MessageText Text="@line.Text" Markdown="@(line.Role == "assistant")" /></div>
             }
             @if (_turn is not null && _messages.LastOrDefault()?.Role != "assistant")
             {
@@ -140,6 +140,7 @@
 
     private Task ChangeCustomerAsync(ChangeEventArgs change) => _busy ? Task.CompletedTask : LoadAsync(() =>
     {
+        _activity = null;
         _customer = _customers.Single(customer => customer.Id == (string?)change.Value);
         return OpenLatestAsync();
     });
