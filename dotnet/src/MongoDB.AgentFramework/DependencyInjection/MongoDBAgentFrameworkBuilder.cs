@@ -50,7 +50,8 @@ public sealed class MongoDBAgentFrameworkBuilder
         AddChatHistory(name, configure, named: true);
 
     /// <summary>
-    /// Adds a <see cref="MongoDBMemoryProvider"/>. The embedding generator comes from the services.
+    /// Adds a <see cref="MongoDBMemoryProvider"/>. The embedding generator, which is not needed with
+    /// <see cref="MongoDBMemoryProviderOptions.AutoEmbedModel"/>, comes from the services.
     /// </summary>
     public MongoDBAgentFrameworkBuilder AddMemory(Action<MongoDBMemoryProviderOptions> configure) =>
         AddMemory(null, configure, named: false);
@@ -74,8 +75,8 @@ public sealed class MongoDBAgentFrameworkBuilder
         AddSessionStore(name, configure, named: true);
 
     /// <summary>
-    /// Adds a <see cref="MongoDBRetriever"/>. The embedding generator, which full-text search does not need, comes
-    /// from the services.
+    /// Adds a <see cref="MongoDBRetriever"/>. The embedding generator, which is not needed for full-text search or with
+    /// <see cref="MongoDBRetrieverOptions.AutoEmbedModel"/>, comes from the services.
     /// </summary>
     public MongoDBAgentFrameworkBuilder AddRetriever(Action<MongoDBRetrieverOptions> configure) =>
         AddRetriever(null, configure, named: false);
@@ -172,7 +173,9 @@ public sealed class MongoDBAgentFrameworkBuilder
         string? name, Action<MongoDBMemoryProviderOptions> configure, bool named) =>
         Add(name, configure, named, (services, options, loggers) => new MongoDBMemoryProvider(
             _database(services),
-            services.GetRequiredService<IEmbeddingGenerator<string, Embedding<float>>>(),
+            options.AutoEmbedModel is null
+                ? services.GetRequiredService<IEmbeddingGenerator<string, Embedding<float>>>()
+                : null,
             options,
             loggers));
 

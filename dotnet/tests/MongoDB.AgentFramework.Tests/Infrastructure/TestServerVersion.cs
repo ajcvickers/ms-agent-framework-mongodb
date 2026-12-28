@@ -46,6 +46,20 @@ public sealed class TestServerVersion
         }
     }
 
+    /// <summary>
+    /// Skips a test of automated embedding on a server without it. By version, not by trying: a stand-in that does not work
+    /// must fail the tests. Atlas Local 8.0.40 and 8.3.11 accept an <c>autoEmbed</c> index of any model and then have no
+    /// model to embed with; 9.0.9 embeds.
+    /// </summary>
+    public static async Task SkipWithoutAutomatedEmbeddingAsync()
+    {
+        TestServerVersion version = await GetAsync();
+        if (version.Major < 9)
+        {
+            Assert.Skip($"MongoDB {version} has no automated embedding (R-079).");
+        }
+    }
+
     private static async Task<bool> ProbeRankFusionAsync()
     {
         await AtlasLocalFixture.EnsureStartedAsync();

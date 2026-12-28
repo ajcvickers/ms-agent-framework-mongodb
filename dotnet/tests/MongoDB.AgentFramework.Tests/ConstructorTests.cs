@@ -102,6 +102,23 @@ public sealed class ConstructorTests
     }
 
     [Fact]
+    public void AutomatedEmbeddingNeedsNoEmbeddingGenerator()
+    {
+        _ = new MongoDBMemoryProvider(Database, null, Memory.With(static o => o.AutoEmbedModel = "voyage-4"));
+        _ = new MongoDBRetriever(Database, null, Rag.With(static o => o.AutoEmbedModel = "voyage-4"));
+
+        Assert.Contains("AutoEmbedModel", Invalid(
+            () => new MongoDBMemoryProvider(Database, null, Memory.With(static o => o.AutoEmbedModel = " "))));
+        Assert.Contains("AutoEmbedModel", Invalid(
+            () => new MongoDBRetriever(Database, null, Rag.With(static o => o.AutoEmbedModel = " "))));
+        Assert.Contains("positive", Invalid(() => new MongoDBMemoryProvider(
+            Database, null, Memory.With(static o => { o.AutoEmbedModel = "voyage-4"; o.VectorDimensions = 0; }))));
+        // There is no vector to search.
+        Assert.Contains("AutoEmbedModel", Invalid(() => new MongoDBRetriever(
+            Database, null, Rag.With(static o => { o.AutoEmbedModel = "voyage-4"; o.SearchMode = MongoDBSearchMode.FullText; }))));
+    }
+
+    [Fact]
     public async Task TheEmbeddingGeneratorSaysHowManyDimensionsThereAreUnlessTheOptionsDo()
     {
         var reports = new RecordingEmbeddingGenerator { ReportedDimensions = 4 };
@@ -189,6 +206,7 @@ public sealed class ConstructorTests
             new MongoDBMemoryProviderOptions
             {
                 ApplicationId = "app", AgentId = "agent", CollectionName = "c", VectorIndexName = "i", VectorFieldName = "f",
+                AutoEmbedModel = "voyage-4",
                 VectorDimensions = 4, MaxResults = 7, NumCandidates = 70, MinScore = 0.5, MaxMessageLength = 9, Exact = true,
                 Similarity = MongoDBVectorSimilarity.Euclidean, ContextPrompt = "p", IncludeCurrentSession = true,
                 SearchInputMessageFilter = a, StorageInputRequestMessageFilter = b, StorageInputResponseMessageFilter = c,
@@ -200,7 +218,7 @@ public sealed class ConstructorTests
         AllCopied(static o => o.Copy(), new MongoDBRetrieverOptions
         {
             CollectionName = "c", SearchMode = MongoDBSearchMode.HybridRrf, VectorIndexName = "v", SearchIndexName = "s",
-            VectorFieldName = "f", VectorDimensions = 4, SearchTextFieldNames = ["t"], IdFieldName = "id",
+            VectorFieldName = "f", AutoEmbedModel = "voyage-4", VectorDimensions = 4, SearchTextFieldNames = ["t"], IdFieldName = "id",
             ChunkTextFieldName = "chunk", SourceIdFieldName = "sid", SourceNameFieldName = "name", SourceUrlFieldName = "url", MetadataFieldNames = ["m"],
             MaxResults = 7, NumCandidates = 80, VectorWeight = 2, TextWeight = 3, VectorCandidateLimit = 60,
             TextCandidateLimit = 61, EnableReranking = true, RerankModel = "rerank-3", RerankCandidateCount = 50,

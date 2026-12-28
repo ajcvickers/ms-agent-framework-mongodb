@@ -51,6 +51,30 @@ public sealed class MongoDBRetrieverOptions
     public string VectorFieldName { get; set; } = "embedding";
 
     /// <summary>
+    /// Gets or sets the model that MongoDB embeds chunks with, such as <c>voyage-4</c>. The default,
+    /// <see langword="null"/>, uses the embedding generator you give the retriever.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// With a model, index setup creates an index that embeds <see cref="ChunkTextFieldName"/> itself, which MongoDB calls
+    /// automated embedding. A search sends its text instead of a vector, no vector is stored, and no embedding generator
+    /// is needed. <see cref="VectorFieldName"/> is not used. The index has the model's own number of dimensions
+    /// unless <see cref="VectorDimensions"/> is set.
+    /// </para>
+    /// <para>
+    /// <b>MongoDB sends the text of every chunk and every search to Voyage AI's models, and bills for it.</b> Creating the
+    /// index embeds everything that is in the collection, and setup waits for that: a large collection needs a longer
+    /// <see cref="MongoDBIndexSetupOptions.Timeout"/>. Of a longer text only the first 32,000 tokens are embedded, and a
+    /// longer search fails.
+    /// </para>
+    /// <para>
+    /// A collection that has vectors of your own needs another <see cref="VectorIndexName"/>: an existing index is never
+    /// changed. The other way around, what was stored with a model has no vector, and a generator's index does not find it.
+    /// </para>
+    /// </remarks>
+    public string? AutoEmbedModel { get; set; }
+
+    /// <summary>
     /// Gets or sets how many dimensions the embeddings have. The default, <see langword="null"/>, takes the number that the
     /// embedding generator reports; set it when the generator reports none.
     /// </summary>
@@ -58,7 +82,8 @@ public sealed class MongoDBRetrieverOptions
 
     /// <summary>
     /// Gets or sets how the Vector Search index compares vectors. When set, setup creates the index with it and
-    /// validation requires it. Unset, setup creates a cosine index and validation accepts any.
+    /// validation requires it. Unset, setup creates a cosine index, or with <see cref="AutoEmbedModel"/> leaves it to the
+    /// server, and validation accepts any.
     /// </summary>
     public MongoDBVectorSimilarity? Similarity { get; set; }
 
@@ -295,6 +320,11 @@ public sealed class MongoDBRetrieverOptions
                 break;
             case MongoDBSearchMode.FullText:
                 ValidateSearchConfiguration();
+                if (AutoEmbedModel is not null)
+                {
+                    throw new MongoDBConfigurationException($"{nameof(AutoEmbedModel)} is not used with FullText search.");
+                }
+
                 if (NumCandidates is not null)
                 {
                     throw new MongoDBConfigurationException(
@@ -338,6 +368,7 @@ public sealed class MongoDBRetrieverOptions
             VectorIndexName = VectorIndexName,
             SearchIndexName = SearchIndexName,
             VectorFieldName = VectorFieldName,
+            AutoEmbedModel = AutoEmbedModel,
             VectorDimensions = VectorDimensions,
             Similarity = Similarity,
             SearchAnalyzer = SearchAnalyzer,
@@ -373,6 +404,11 @@ public sealed class MongoDBRetrieverOptions
     {
         Internal.IndexName.Validate(VectorIndexName, nameof(VectorIndexName));
         Internal.FieldPath.Validate(VectorFieldName, nameof(VectorFieldName));
+        if (AutoEmbedModel is not null)
+        {
+            OptionChecks.RequireText(AutoEmbedModel, nameof(AutoEmbedModel));
+        }
+
         if (VectorDimensions is { } dimensions)
         {
             EmbeddingValidator.ValidateDimensions(dimensions);

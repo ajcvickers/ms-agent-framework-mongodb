@@ -79,7 +79,8 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
     private readonly IMongoCollection<BsonDocument> _collection;
     private readonly IEmbeddingGenerator<string, Embedding<float>>? _embeddingGenerator;
     private readonly MongoDBRetrieverOptions _options;
-    private readonly int _vectorDimensions;
+    // Null when there is no vector index, or it leaves the number to the model it embeds with.
+    private readonly int? _vectorDimensions;
     private readonly string[] _filterFieldPaths;
     private readonly ILogger<MongoDBRetriever> _logger;
     private (DateTimeOffset ValidatedAt, bool RequireReady)? _searchIndexValidation;
@@ -111,8 +112,8 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
     /// </summary>
     /// <param name="database">The database that has the collection.</param>
     /// <param name="embeddingGenerator">
-    /// Embeds what is searched for. It can be <see langword="null"/> for <see cref="MongoDBSearchMode.FullText"/>, which
-    /// does not use it.
+    /// Embeds chunks and what is searched for. It can be <see langword="null"/> for <see cref="MongoDBSearchMode.FullText"/>
+    /// and with <see cref="MongoDBRetrieverOptions.AutoEmbedModel"/>, which do not use it.
     /// </param>
     /// <param name="options">What to search, and how.</param>
     /// <param name="loggerFactory">Creates the logger.</param>
@@ -140,10 +141,15 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
         ArgumentNullException.ThrowIfNull(options);
         _options = options.Copy();
         _collection = collection ?? throw new ArgumentNullException(nameof(collection));
-        if (_options.SearchMode != MongoDBSearchMode.FullText)
+        if (_options.AutoEmbedModel is not null)
+        {
+            _vectorDimensions = _options.VectorDimensions;
+        }
+        else if (_options.SearchMode != MongoDBSearchMode.FullText)
         {
             _embeddingGenerator = embeddingGenerator ?? throw new ArgumentNullException(
-                nameof(embeddingGenerator), $"{_options.SearchMode} needs an embedding generator. Only FullText does not.");
+                nameof(embeddingGenerator),
+                $"{_options.SearchMode} needs an embedding generator, unless AutoEmbedModel is set. FullText does not.");
             _vectorDimensions = EmbeddingValidator.ResolveDimensions(_options.VectorDimensions, embeddingGenerator);
         }
 
@@ -163,16 +169,21 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
     /// validate against -- similarity is intentionally not compared (see <see cref="MongoDBVectorSearchIndexDefinition.Similarity"/>'s
     /// remarks) because <c>$rankFusion</c> combines rank order across branches rather than raw similarity scores.
     /// Not valid to evaluate for a <see cref="MongoDBSearchMode.FullText"/>-only constructed provider (<see cref="_vectorDimensions"/>
-    /// is <c>0</c> in that case); every caller must call <see cref="RequireHybridCapabilityMode"/> first, which
+    /// is null in that case); every caller must call <see cref="RequireHybridCapabilityMode"/> first, which
     /// rejects that construction mode before this is ever evaluated.
     /// </summary>
     private MongoDBVectorSearchIndexDefinition VectorIndexDefinition =>
         new(
             _options.VectorIndexName,
-            _options.VectorFieldName,
+            SearchedVectorField,
             _vectorDimensions,
             _options.Similarity?.ToIndexValue(),
-            filterFieldPaths: _filterFieldPaths);
+            _filterFieldPaths,
+            _options.AutoEmbedModel);
+
+    /// <summary>What <c>$vectorSearch</c> searches: the vectors, or the text of an index that embeds it itself.</summary>
+    private string SearchedVectorField =>
+        _options.AutoEmbedModel is null ? _options.VectorFieldName : _options.ChunkTextFieldName;
 
     /// <summary>
     /// The Search index definition <see cref="ValidateSearchIndexAsync"/> and Hybrid's text branch/
@@ -287,7 +298,8 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
     private Exception MapCreateException(MongoException exception) =>
         MongoDBSearchIndexes.IsUnauthorized(exception)
             ? new MongoDBIndexPrivilegeException("Not authorized to create Search/Vector Search indexes.", exception)
-            : DriverFailure.Persistence("MongoDB RAG index creation failed.", exception);
+            : VectorSearchIndexEquivalence.UnsupportedModel(exception, _options.AutoEmbedModel) ??
+              DriverFailure.Persistence("MongoDB RAG index creation failed.", exception);
 
     private Exception MapListException(MongoException exception) =>
         MongoDBSearchIndexes.IsUnauthorized(exception)
@@ -572,7 +584,8 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
     /// <see cref="MongoDBRetrieverOptions.MinScore"/> are left out.
     /// </summary>
     /// <param name="query">
-    /// The natural-language query. Embedded through the caller-provided generator for
+    /// The natural-language query. Embedded through the caller-provided generator, or by MongoDB with
+    /// <see cref="MongoDBRetrieverOptions.AutoEmbedModel"/>, for
     /// <see cref="MongoDBSearchMode.VectorAnn"/>/<see cref="MongoDBSearchMode.VectorEnn"/>/
     /// <see cref="MongoDBSearchMode.HybridRrf"/>; used as-is as the <c>$search</c> text query for
     /// <see cref="MongoDBSearchMode.FullText"/> (and, in addition to embedding, for <see cref="MongoDBSearchMode.HybridRrf"/>'s
@@ -643,8 +656,9 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
 
     /// <summary>
     /// Embeds chunks and stores them, in the fields that the options name. A chunk with an id that is stored replaces it,
-    /// whole. A retriever without an embedding generator (<see cref="MongoDBSearchMode.FullText"/>) writes no vector, so
-    /// vector searches do not find what it adds. An id names one chunk in the collection, whichever tenant has it. With an
+    /// whole. A <see cref="MongoDBSearchMode.FullText"/> retriever writes no vector, so vector searches do not find what it
+    /// adds. With <see cref="MongoDBRetrieverOptions.AutoEmbedModel"/> MongoDB embeds the chunks after they are stored. An
+    /// id names one chunk in the collection, whichever tenant has it. With an
     /// <see cref="MongoDBRetrieverOptions.IdFieldName"/> other than <c>_id</c> that holds only if it has a unique index.
     /// Splitting documents into chunks is the application's part. All chunks are embedded before any is written, so a
     /// failing embedding model leaves the collection as it was; a failing write can leave some chunks written, and adding
@@ -1218,12 +1232,18 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
     private static bool IsUnsupportedRerankError(MongoCommandException exception) =>
         exception.Code is 40324 or 115 || IsUnsupportedRerankMessage(exception);
 
+    // The text itself when the index embeds it.
+    private async Task<QueryVector> QueryVectorAsync(string query, CancellationToken cancellationToken) =>
+        _options.AutoEmbedModel is null
+            ? new((await EmbedAsync([query], cancellationToken).ConfigureAwait(false))[0])
+            : new(query);
+
     private async Task<BsonDocument[]> BuildVectorSearchStagesAsync(
         string query,
         IReadOnlyList<MongoDBSearchFilter> filters,
         CancellationToken cancellationToken)
     {
-        float[] vector = (await EmbedAsync([query], cancellationToken).ConfigureAwait(false))[0];
+        QueryVector vector = await QueryVectorAsync(query, cancellationToken).ConfigureAwait(false);
         bool exact = _options.SearchMode == MongoDBSearchMode.VectorEnn;
         RAGPipelineBuilder.RerankSpec? rerankSpec = CreateRerankSpec(query);
         int? numCandidates = exact
@@ -1237,7 +1257,7 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
             // which $vectorSearch requires.
             return RAGPipelineBuilder.BuildVectorSearchPipeline(
                 _options.VectorIndexName,
-                _options.VectorFieldName,
+                SearchedVectorField,
                 vector,
                 _options.MaxResults,
                 exact,
@@ -1248,7 +1268,7 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
 
         return RAGPipelineBuilder.BuildVectorSearchPipeline(
             _options.VectorIndexName,
-            _options.VectorFieldName,
+            SearchedVectorField,
             vector,
             _options.MaxResults,
             exact,
@@ -1291,7 +1311,7 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
         IReadOnlyList<MongoDBSearchFilter> filters,
         CancellationToken cancellationToken)
     {
-        float[] vector = (await EmbedAsync([query], cancellationToken).ConfigureAwait(false))[0];
+        QueryVector vector = await QueryVectorAsync(query, cancellationToken).ConfigureAwait(false);
         int vectorCandidateLimit = _options.EffectiveVectorCandidateLimit();
         int vectorNumCandidates = _options.NumCandidates ?? AnnCandidates.Default(vectorCandidateLimit);
         int textCandidateLimit = _options.EffectiveTextCandidateLimit();
@@ -1302,7 +1322,7 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
         {
             return RAGPipelineBuilder.BuildHybridRankFusionPipeline(
                 _options.VectorIndexName,
-                _options.VectorFieldName,
+                SearchedVectorField,
                 vector,
                 vectorNumCandidates,
                 vectorCandidateLimit,
@@ -1322,7 +1342,7 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
 
         return RAGPipelineBuilder.BuildHybridRankFusionPipeline(
             _options.VectorIndexName,
-            _options.VectorFieldName,
+            SearchedVectorField,
             vector,
             vectorNumCandidates,
             vectorCandidateLimit,
@@ -1662,7 +1682,7 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
             IReadOnlyList<ReadOnlyMemory<float>> normalized = EmbeddingValidator.Normalize(
                 generated.Select(static embedding => embedding.Vector),
                 inputs.Length,
-                _vectorDimensions);
+                _vectorDimensions!.Value);
             return [.. normalized.Select(static vector => vector.ToArray())];
         }
         // An HTTP client whose own timeout passes also throws this, and then nobody cancelled.

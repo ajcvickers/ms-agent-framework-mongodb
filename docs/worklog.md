@@ -2074,3 +2074,21 @@ call. History's handling of a failing, stalling or slow store is now tested; no 
   Session writes wait for a majority when files are kept.
 - A file deleted while it was being read failed the load, where a missing one made it read the session or checkpoint again.
 - Deleting the replaced session's files could use up the save's deadline before its result was made.
+
+### L-184 · 2026-12-28 · decision · MongoDB makes the embeddings when asked (ADR 0037, ABX-107, R-079)
+
+- Approved by the user: an opt-in `AutoEmbedModel` on Memory and the retriever, and `VoyageStandIn`, a new double for the paid
+  service. Upstream's version (their #58) is not used.
+- Changed from the approved design: setup waits for READY, and does not take a search that answers for ready. The design rested
+  on an index that stayed BUILDING for 55 s. It does become READY, 3 to 5 s or about 61 s after it was created, and while it is
+  BUILDING a search finds only part of the documents.
+- Changed from the approved design: no preview image and no CI job of its own. `latest` (9.0.9) and the pinned image embed too
+  once they have a key and an endpoint, so these are ordinary integration tests.
+- Tried: a deleted document's embedding leaves MongoDB's internal database at once, and dropping the index drops them all.
+
+### L-185 · 2026-12-28 · change · `AutoEmbedModel`
+
+- The vector index definition has a model or a number of dimensions. Its comparison names the model, and an index that leaves
+  dimensions or similarity to the model differs from options that set them.
+- A model that the server refuses is a `MongoDBCapabilityException` with the model's name.
+- Memory's constructor takes a null embedding generator, and `AddMemory` asks for one only without a model.

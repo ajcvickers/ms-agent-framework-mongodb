@@ -59,12 +59,19 @@ clones. With Docker unavailable they fail fast with a clear message;
 setting `MONGODB_URI` points them at an existing deployment instead (CI's weekly real-Atlas job does this).
 Per-feature `--filter` category values: `integration-memory`, `integration-history`, `integration-rag` (the
 `integration-rag-vector` job in `.github/workflows/dotnet-integration.yml`), `integration-rag-search`,
-`integration-rag-hybrid`, `integration-index-management`, `integration-persistence`.
+`integration-rag-hybrid`, `integration-index-management`, `integration-persistence`, `integration-auto-embed`.
 
 Parallelism: a test process runs at most 16 tests at once (`Infrastructure/TestRunSetup.cs`), or one per logical CPU when
 there are fewer. xUnit's own default is one per CPU, which on a 64-CPU machine made so many tests wait for a search index at
 once that they ran into their timeouts, and was not faster (R-084). `-- xUnit.MaxParallelThreads=<n>` overrides it for a run.
 If index waits time out again, look for `Queued initial syncs` and `numConcurrentInitialSyncs` in the container's log first.
+
+Automated embedding: the container of every run gets its embeddings from `VoyageStandIn`, a local HTTP endpoint that the
+fixture starts and the container calls as `host.docker.internal`. The tests (category `integration-auto-embed`) skip
+themselves below MongoDB 9, where Atlas Local accepts an `autoEmbed` index and never builds it. The weekly real-Atlas job does
+not run them, because there they would call the paid service. `AF_TEST_VOYAGE_API_KEY=<key>` makes the container use the real
+service, for all of these tests (never tried: we have no key). An index over documents that are already there can be reported
+READY a minute after it is complete, so one of these tests takes over a minute.
 
 TTL tests set the server-wide `ttlMonitorSleepSecs` through `FastTtlMonitor` (serialised; the previous value is restored
 whether or not the wait succeeds, and a failed restore never hides a failed wait). While
@@ -256,7 +263,8 @@ A vulnerable floor fails restore (NuGetAudit, NU1901-NU1904, as errors) and the 
 
 - Leave `MONGODB_URI` unset when running tests; each test process starts its own container.
 - No test doubles unless testing against the real dependency is extremely hard: use Atlas Local. The only allowed
-  wrappers are `FaultInjector` and its siblings `LostCommitReply` and `AttachmentFaultInjector`, all in `Infrastructure/`. `FaultInjector` is a
+  doubles beyond those under "Where things live" are `FaultInjector`, its siblings `LostCommitReply` and
+  `AttachmentFaultInjector`, and `VoyageStandIn`, all in `Infrastructure/`. `FaultInjector` is a
   forwarding proxy over a real collection that can fail, hang or hook the nth call (before it with `FailBefore`/`OnCall`,
   or after it has completed with `FailAfter`/`OnCallCompleted`), with hooks that can see the call's arguments, and can
   replace a call's result (`ReplaceResult`, `ReplaceResultFromCall`). It also covers search-index calls
@@ -275,7 +283,9 @@ A vulnerable floor fails restore (NuGetAudit, NU1901-NU1904, as errors) and the 
   `LostCommitReply` wraps a collection, and the client and sessions reached through it, so a transaction commits on the
   server but the caller sees a connection failure; it composes with `FaultInjector`. `AttachmentFaultInjector` (approved
   2026-12-28) is the same for a `MongoDBAttachmentStore`: it forwards to a real GridFS store and can fail, hang, hook or
-  break off the nth call, as an application's own blob store would. A new double needs the user's
+  break off the nth call, as an application's own blob store would. `VoyageStandIn` (approved 2026-12-28) answers for
+  Voyage AI, the paid service that MongoDB's search service calls for an `autoEmbed` index: the server, the index and the
+  search stay real. A new double needs the user's
   approval.
 - Don't commit with failing tests, or with newly `Skip`ped tests. Every `Skip` cites an `R-NNN` from
   `docs/review-feedback.md`.

@@ -1,4 +1,6 @@
+using System.Globalization;
 using MongoDB.Bson;
+using MongoDB.Driver;
 
 namespace MongoDB.AgentFramework.Internal.IndexManagement;
 
@@ -29,8 +31,9 @@ internal static class VectorSearchIndexEquivalence
         BsonDocument[] fields = [.. definition.GetValue("fields", new BsonArray())
             .AsBsonArray.Where(static value => value.IsBsonDocument)
             .Select(static value => value.AsBsonDocument)];
+        string fieldType = FieldType(expected);
         BsonDocument? vectorField = fields.FirstOrDefault(
-            field => field.GetValue("type", "") == "vector" &&
+            field => field.GetValue("type", "") == fieldType &&
                      field.GetValue("path", "").AsString == expected.VectorFieldName);
 
         var mismatches = new List<string>();
@@ -38,25 +41,36 @@ internal static class VectorSearchIndexEquivalence
         {
             mismatches.Add(
                 $"Vector Search index '{expected.IndexName}' does not map configured field " +
-                $"'{expected.VectorFieldName}' as type 'vector'.");
+                $"'{expected.VectorFieldName}' as type '{fieldType}'.");
         }
         else if (!filterFieldsOnly && vectorField is not null)
         {
-            int dimensions = vectorField.GetValue("numDimensions", 0).ToInt32();
-            if (dimensions != expected.VectorDimensions)
+            // Only an index that embeds may leave these two out, and then the model decides.
+            string dimensions = vectorField.TryGetValue("numDimensions", out BsonValue? declared)
+                ? declared.ToInt32().ToString(CultureInfo.InvariantCulture)
+                : "default";
+            if (expected.VectorDimensions is { } required &&
+                dimensions != required.ToString(CultureInfo.InvariantCulture))
             {
                 mismatches.Add(
                     $"Vector Search index '{expected.IndexName}' field '{expected.VectorFieldName}' has " +
-                    $"{dimensions} dimensions; expected {expected.VectorDimensions}.");
+                    $"{dimensions} dimensions; expected {required}.");
             }
 
-            if (expected.Similarity is not null &&
-                vectorField.GetValue("similarity", "") != expected.Similarity)
+            string similarity = vectorField.GetValue("similarity", "default").AsString;
+            if (expected.Similarity is not null && similarity != expected.Similarity)
             {
                 mismatches.Add(
                     $"Vector Search index '{expected.IndexName}' field '{expected.VectorFieldName}' has " +
-                    $"similarity '{vectorField.GetValue("similarity", "").AsString}'; expected " +
-                    $"'{expected.Similarity}'.");
+                    $"similarity '{similarity}'; expected '{expected.Similarity}'.");
+            }
+
+            string model = vectorField.GetValue("model", "").ToString()!;
+            if (expected.AutoEmbedModel is not null && model != expected.AutoEmbedModel)
+            {
+                mismatches.Add(
+                    $"Vector Search index '{expected.IndexName}' embeds field '{expected.VectorFieldName}' with the " +
+                    $"model '{model}'; expected '{expected.AutoEmbedModel}'.");
             }
         }
 
@@ -139,6 +153,24 @@ internal static class VectorSearchIndexEquivalence
         return comparison;
     }
 
+    private static string FieldType(MongoDBVectorSearchIndexDefinition definition) =>
+        definition.AutoEmbedModel is null ? "vector" : "autoEmbed";
+
+    /// <summary>
+    /// What to report when the server refuses to create an index because of <paramref name="model"/>, or
+    /// <see langword="null"/> when it refuses for another reason.
+    /// </summary>
+    public static MongoDBCapabilityException? UnsupportedModel(MongoException exception, string? model) =>
+        model is not null &&
+        exception is MongoCommandException { ErrorMessage: { } message } &&
+        (message.Contains(model, StringComparison.OrdinalIgnoreCase) ||
+         message.Contains("autoEmbed", StringComparison.OrdinalIgnoreCase))
+            ? new MongoDBCapabilityException(
+                $"The deployment cannot embed with the model '{model}' of AutoEmbedModel: automated embedding has to be " +
+                "available there, with that model. See the inner exception.",
+                exception)
+            : null;
+
     /// <summary>
     /// Builds the Vector Search index definition document (the <c>fields</c> array only; the caller wraps this in
     /// a <c>CreateSearchIndexModel</c>/passes it to <c>UpdateAsync</c>) for <paramref name="definition"/>. Used by
@@ -148,16 +180,23 @@ internal static class VectorSearchIndexEquivalence
     public static BsonDocument BuildDefinition(MongoDBVectorSearchIndexDefinition definition)
     {
         ArgumentNullException.ThrowIfNull(definition);
-        var fields = new BsonArray
+        var field = new BsonDocument("type", FieldType(definition));
+        if (definition.AutoEmbedModel is { } model)
         {
-            new BsonDocument
-            {
-                { "type", "vector" },
-                { "path", definition.VectorFieldName },
-                { "numDimensions", definition.VectorDimensions },
-                { "similarity", definition.Similarity ?? "cosine" },
-            },
-        };
+            field.Add("modality", "text");
+            field.Add("path", definition.VectorFieldName);
+            field.Add("model", model);
+            field.Add("numDimensions", definition.VectorDimensions ?? 0, definition.VectorDimensions is not null);
+            field.Add("similarity", definition.Similarity, definition.Similarity is not null);
+        }
+        else
+        {
+            field.Add("path", definition.VectorFieldName);
+            field.Add("numDimensions", definition.VectorDimensions!.Value);
+            field.Add("similarity", definition.Similarity ?? "cosine");
+        }
+
+        var fields = new BsonArray { field };
         fields.AddRange(definition.FilterFieldPaths.Select(
             path => new BsonDocument { { "type", "filter" }, { "path", path } }));
         return new BsonDocument("fields", fields);

@@ -18,6 +18,8 @@ establish a public API compatibility baseline in the SemVer sense -- see
 
 ### Added
 
+- `AutoEmbedModel` on Memory and the retriever: MongoDB makes the embeddings, with a Voyage AI model, and no embedding
+  generator is needed. Off by default, because MongoDB then sends the text to that service and bills for it.
 - Large attachments: `Attachments = new MongoDBGridFSAttachments(database)` on Chat History (`StoreAttachmentsInGridFS()`
   in DI) keeps files over `MaxInlineAttachmentBytes` in GridFS, or in a `MongoDBAttachmentStore` of the application's own,
   and `DeleteUnreferencedAttachmentsAsync` removes files that no message names. Without it, a run whose files are too

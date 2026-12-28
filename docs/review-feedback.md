@@ -1273,6 +1273,9 @@ RAG context is one `User` message whose text holds the chunk text; the source na
 
 Upstream #58 adds Atlas `autoEmbed` vector indexes and text queries for Memory and RAG. Assessed 2026-12-17: a legitimate feature, take later with rework. The feature commit complies with ADR 0006 (no provisioning from provider hooks), but the PR head merges upstream's #56 `AutoCreateIndexes` (reverted in #49), which with an `autoEmbed` index would start a billed Voyage embedding of a whole collection from a provider hook; it adds 8 public constructors (R-040), does not compile on `net472` (`IReadOnlySet`, `Enumerable.Order`), has public model and dimension allowlists that will go stale, edits `docs/spec/` for a .NET-only change, and its tests depend on the removed doubles. **It becomes a take when:** #49 is merged, the API shape is decided with R-040 (an option or embedding-source type, not a constructor family), an experiment shows whether Atlas Local accepts an `autoEmbed` definition without a Voyage key, `net472`, definition equality and allowlist problems are fixed, the docs are corrected (data egress and billing, eventual consistency, the Atlas policy that can disable the feature), and a key-gated test path is decided (an approved CI environment holding a Voyage key, or the real-Atlas job). **User decisions open:** whether automated embedding is in scope for the first release (the original spec excluded it; .NET-only versus Python needs an ADR 0009 rationale), and whether to write a short ADR on the data-egress and billing decision. The upstream PR is closed with a pointer to this item; its diff stays on GitHub.
 
+**Resolved 2026-12-28 (L-184, L-185, ADR 0037):** an option, `AutoEmbedModel`, on Memory and the retriever. Upstream's code is not used. Open: a run on real
+Atlas with the real service.
+
 ### R-080: Every History clear scanned the collection for legacy reservations
 
 **Severity:** minor

@@ -65,9 +65,9 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
 
     private readonly IMongoCollection<BsonDocument> _collection;
     private readonly FirstUseIndexCheck _indexCheck = FirstUseIndexCheck.None;
-    private readonly IEmbeddingGenerator<string, Embedding<float>> _embeddingGenerator;
+    // Null when the index embeds the text itself.
+    private readonly IEmbeddingGenerator<string, Embedding<float>>? _embeddingGenerator;
     private readonly MongoDBMemoryProviderOptions _options;
-    private readonly int _vectorDimensions;
     private readonly MongoDBVectorSearchIndexDefinition _indexDefinition;
     private readonly ILogger<MongoDBMemoryProvider> _logger;
 
@@ -92,9 +92,16 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
     }
 
     /// <summary>Creates the provider. The caller keeps the database and the embedding generator: nothing here is disposed.</summary>
+    /// <param name="database">The database that has the collection.</param>
+    /// <param name="embeddingGenerator">
+    /// Embeds the memories and what is searched for. It can be <see langword="null"/> when
+    /// <see cref="MongoDBMemoryProviderOptions.AutoEmbedModel"/> is set, which does not use it.
+    /// </param>
+    /// <param name="options">Whose memories to use, and how.</param>
+    /// <param name="loggerFactory">Creates the logger.</param>
     public MongoDBMemoryProvider(
         IMongoDatabase database,
-        IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
+        IEmbeddingGenerator<string, Embedding<float>>? embeddingGenerator,
         MongoDBMemoryProviderOptions options,
         ILoggerFactory? loggerFactory = null)
         : this(
@@ -110,7 +117,7 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
     /// <summary>For tests, which wrap the collection. It ignores <see cref="MongoDBMemoryProviderOptions.CollectionName"/>.</summary>
     internal MongoDBMemoryProvider(
         IMongoCollection<BsonDocument> collection,
-        IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
+        IEmbeddingGenerator<string, Embedding<float>>? embeddingGenerator,
         MongoDBMemoryProviderOptions options,
         ILogger<MongoDBMemoryProvider>? logger = null)
         : base(
@@ -121,15 +128,21 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
     {
         _options = options.Copy();
         _collection = collection ?? throw new ArgumentNullException(nameof(collection));
-        _embeddingGenerator = embeddingGenerator ??
-            throw new ArgumentNullException(nameof(embeddingGenerator));
-        _vectorDimensions = EmbeddingValidator.ResolveDimensions(_options.VectorDimensions, embeddingGenerator);
+        int? dimensions = _options.VectorDimensions;
+        if (_options.AutoEmbedModel is null)
+        {
+            _embeddingGenerator = embeddingGenerator ?? throw new ArgumentNullException(
+                nameof(embeddingGenerator), "Memory needs an embedding generator, unless AutoEmbedModel is set.");
+            dimensions = EmbeddingValidator.ResolveDimensions(dimensions, embeddingGenerator);
+        }
+
         _indexDefinition = new MongoDBVectorSearchIndexDefinition(
             _options.VectorIndexName,
-            _options.VectorFieldName,
-            _vectorDimensions,
+            _options.AutoEmbedModel is null ? _options.VectorFieldName : "content",
+            dimensions,
             _options.Similarity.ToIndexValue(),
-            ["tenant_id", "application_id", "agent_id", "user_id", "session_id"]);
+            ["tenant_id", "application_id", "agent_id", "user_id", "session_id"],
+            _options.AutoEmbedModel);
         _logger = logger ?? NullLogger<MongoDBMemoryProvider>.Instance;
     }
 
@@ -142,7 +155,10 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
     /// <inheritdoc />
     public override IReadOnlyList<string> StateKeys => [];
 
-    /// <summary>Batch-embeds and stores eligible messages under an explicit scope.</summary>
+    /// <summary>
+    /// Batch-embeds and stores eligible messages under an explicit scope. With
+    /// <see cref="MongoDBMemoryProviderOptions.AutoEmbedModel"/> MongoDB embeds them after they are stored.
+    /// </summary>
     /// <remarks>
     /// A message is stored once in a scope: by its <see cref="ChatMessage.MessageId"/>, or without one by its role, author
     /// and text. Storing it again changes nothing but <c>expires_at</c>, which moves to a full
@@ -210,9 +226,12 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
         }
 
         await _indexCheck.RequireAsync(write: true, cancellationToken).ConfigureAwait(false);
-        float[][] vectors = await EmbedAsync(
-            memories.Select(static memory => memory.Message.Text!),
-            cancellationToken).ConfigureAwait(false);
+        float[][]? vectors = _embeddingGenerator is null
+            ? null
+            : await EmbedAsync(
+                _embeddingGenerator,
+                memories.Select(static memory => memory.Message.Text!),
+                cancellationToken).ConfigureAwait(false);
         DateTimeOffset now = DateTimeOffset.UtcNow;
         DateTime? expiresAt = _options.Retention is { } retention ? now.Add(retention).UtcDateTime : null;
         var documents = new BsonDocument[memories.Count];
@@ -228,7 +247,11 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
                 { "created_at", now.UtcDateTime },
             };
             AddScope(document, scopeFields);
-            SetFieldPath(document, _options.VectorFieldName, new BsonArray(vectors[index]));
+            if (vectors is not null)
+            {
+                SetFieldPath(document, _options.VectorFieldName, new BsonArray(vectors[index]));
+            }
+
             if (!string.IsNullOrWhiteSpace(message.MessageId))
             {
                 document.Add("message_id", message.MessageId);
@@ -354,7 +377,10 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
         CancellationToken cancellationToken)
     {
         await _indexCheck.RequireAsync(write: false, cancellationToken).ConfigureAwait(false);
-        float[] vector = (await EmbedAsync([query], cancellationToken).ConfigureAwait(false))[0];
+        BsonElement searchedFor = _embeddingGenerator is null
+            ? new("query", new BsonDocument("text", query))
+            : new("queryVector", new BsonArray(
+                (await EmbedAsync(_embeddingGenerator, [query], cancellationToken).ConfigureAwait(false))[0]));
         BsonDocument filter = ScopeDocument(scope);
         if (excludedSessionId is not null)
         {
@@ -365,8 +391,8 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
         var vectorSearch = new BsonDocument
         {
             { "index", _options.VectorIndexName },
-            { "path", _options.VectorFieldName },
-            { "queryVector", new BsonArray(vector) },
+            { "path", _indexDefinition.VectorFieldName },
+            searchedFor,
             { "limit", limit },
             { "filter", filter },
         };
@@ -962,6 +988,7 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
     }
 
     private async Task<float[][]> EmbedAsync(
+        IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
         IEnumerable<string> values,
         CancellationToken cancellationToken)
     {
@@ -969,7 +996,7 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
         try
         {
             GeneratedEmbeddings<Embedding<float>> generated =
-                await _embeddingGenerator.GenerateAsync(
+                await embeddingGenerator.GenerateAsync(
                     inputs,
                     cancellationToken: cancellationToken).ConfigureAwait(false);
             Embedding<float>[] embeddings = generated.ToArray();
@@ -982,11 +1009,11 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
             return embeddings.Select(embedding =>
             {
                 float[] vector = embedding.Vector.ToArray();
-                if (vector.Length != _vectorDimensions ||
+                if (vector.Length != _indexDefinition.VectorDimensions ||
                     vector.Any(static value => !float.IsFinite(value)))
                 {
                     throw new MongoDBEmbeddingException(
-                        $"Each embedding must contain {_vectorDimensions} finite values.");
+                        $"Each embedding must contain {_indexDefinition.VectorDimensions} finite values.");
                 }
 
                 return vector;
@@ -1079,7 +1106,8 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
         MongoDBSearchIndexes.IsUnauthorized(exception)
             ? new MongoDBIndexPrivilegeException(
                 $"Not authorized to create Vector Search index '{_options.VectorIndexName}'.", exception)
-            : DriverFailure.Persistence("MongoDB Memory index creation failed.", exception);
+            : VectorSearchIndexEquivalence.UnsupportedModel(exception, _options.AutoEmbedModel) ??
+              DriverFailure.Persistence("MongoDB Memory index creation failed.", exception);
 
     private static bool IsEligible(ChatMessage message) =>
         message is not null &&

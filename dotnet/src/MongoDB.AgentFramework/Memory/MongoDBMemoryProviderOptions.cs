@@ -58,6 +58,30 @@ public sealed class MongoDBMemoryProviderOptions
     public string VectorFieldName { get; set; } = "content_embedding";
 
     /// <summary>
+    /// Gets or sets the model that MongoDB embeds memories with, such as <c>voyage-4</c>. The default,
+    /// <see langword="null"/>, uses the embedding generator you give the provider.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// With a model, index setup creates an index that embeds <c>content</c> itself, which MongoDB calls
+    /// automated embedding. A search sends its text instead of a vector, no vector is stored, and no embedding generator
+    /// is needed. <see cref="VectorFieldName"/> is not used. The index has the model's own number of dimensions
+    /// unless <see cref="VectorDimensions"/> is set.
+    /// </para>
+    /// <para>
+    /// <b>MongoDB sends the text of every memory and every search to Voyage AI's models, and bills for it.</b> Creating the
+    /// index embeds everything that is in the collection, and setup waits for that: a large collection needs a longer
+    /// <see cref="MongoDBIndexSetupOptions.Timeout"/>. Of a longer text only the first 32,000 tokens are embedded, and a
+    /// longer search fails.
+    /// </para>
+    /// <para>
+    /// A collection that has vectors of your own needs another <see cref="VectorIndexName"/>: an existing index is never
+    /// changed. The other way around, what was stored with a model has no vector, and a generator's index does not find it.
+    /// </para>
+    /// </remarks>
+    public string? AutoEmbedModel { get; set; }
+
+    /// <summary>
     /// Gets or sets how many dimensions the embeddings have. The default, <see langword="null"/>, takes the number that the
     /// embedding generator reports; set it when the generator reports none.
     /// </summary>
@@ -211,6 +235,12 @@ public sealed class MongoDBMemoryProviderOptions
             throw new MongoDBConfigurationException(
                 "VectorFieldName must not overlap a canonical Memory document field.");
         }
+
+        if (AutoEmbedModel is not null)
+        {
+            OptionChecks.RequireText(AutoEmbedModel, nameof(AutoEmbedModel));
+        }
+
         if (MaxResults is < 1 or > 100)
         {
             throw new MongoDBConfigurationException("MaxResults must be between 1 and 100.");
@@ -259,6 +289,7 @@ public sealed class MongoDBMemoryProviderOptions
             CollectionName = CollectionName,
             VectorIndexName = VectorIndexName,
             VectorFieldName = VectorFieldName,
+            AutoEmbedModel = AutoEmbedModel,
             VectorDimensions = VectorDimensions,
             MaxResults = MaxResults,
             MaxMessageLength = MaxMessageLength,

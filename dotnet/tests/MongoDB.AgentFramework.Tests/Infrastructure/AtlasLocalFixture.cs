@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Configurations;
@@ -40,7 +41,11 @@ namespace MongoDB.AgentFramework.Tests.Infrastructure;
 /// <see cref="WarmUpVariable"/>=<c>0</c> skips that.
 /// </para>
 /// <para>
-/// This file, <see cref="MongoTestEnvironment"/> and <see cref="TestRunSetup"/> are also compiled into
+/// The search service embeds for an <c>autoEmbed</c> index by calling Voyage AI, which costs money. Here it calls
+/// <see cref="VoyageStandIn"/> instead, unless <see cref="VoyageKeyVariable"/> holds a key for the real service.
+/// </para>
+/// <para>
+/// This file, <see cref="VoyageStandIn"/>, <see cref="MongoTestEnvironment"/> and <see cref="TestRunSetup"/> are also compiled into
 /// IngestionSamples.Tests (linked in its project file), so each test assembly has its own fixture and its own container.
 /// Keep them self-contained (MongoDB.Driver, Testcontainers and xUnit only).
 /// </para>
@@ -54,6 +59,9 @@ public sealed class AtlasLocalFixture : IAsyncLifetime
 
     /// <summary><c>0</c> or <c>false</c> skips the mongot warm-up; see <see cref="IsWarmUpRequested"/>.</summary>
     internal const string WarmUpVariable = "AF_TEST_WARMUP_ATLAS";
+
+    /// <summary>A Voyage AI key, to run the automated embedding tests against the real service.</summary>
+    internal const string VoyageKeyVariable = "AF_TEST_VOYAGE_API_KEY";
 
     private const int IndexBuildsAtOnce = 16;
 
@@ -84,6 +92,7 @@ public sealed class AtlasLocalFixture : IAsyncLifetime
     private static readonly object s_startLock = new();
     private static Task? s_start;
     private static IContainer? s_container;
+    private static VoyageStandIn? s_voyage;
 
     /// <summary>
     /// How long the warm-up's vector index took to become queryable on this process's own container, or null when no
@@ -235,6 +244,8 @@ public sealed class AtlasLocalFixture : IAsyncLifetime
         {
             await container.DisposeAsync().ConfigureAwait(false);
         }
+
+        Interlocked.Exchange(ref s_voyage, null)?.Dispose();
     }
 
     private static async Task StartAsync(CancellationToken cancellationToken, TimeSpan warmUpBound)
@@ -396,10 +407,28 @@ public sealed class AtlasLocalFixture : IAsyncLifetime
         }
     }
 
+    private static ContainerBuilder WithEmbeddingService(ContainerBuilder builder)
+    {
+        string? key = Environment.GetEnvironmentVariable(VoyageKeyVariable);
+        if (!string.IsNullOrWhiteSpace(key))
+        {
+            return builder.WithEnvironment("VOYAGE_API_KEY", key!.Trim());
+        }
+
+        s_voyage ??= new VoyageStandIn();
+        builder = builder
+            .WithEnvironment("VOYAGE_API_KEY", "stand-in")
+            .WithEnvironment("EMBEDDING_PROVIDER_ENDPOINT", s_voyage.Endpoint);
+        // Docker Desktop knows the name; on Linux it has to be given.
+        return RuntimeInformation.IsOSPlatform(OSPlatform.Linux)
+            ? builder.WithExtraHost(VoyageStandIn.HostName, "host-gateway")
+            : builder;
+    }
+
     private static IContainer Build(string image, bool pullAlways) =>
         // Testcontainers 4.17 obsoletes the parameterless ContainerBuilder() + WithImage(...) form.
         // The container has no authentication, so publish its port on the loopback interface only.
-        new ContainerBuilder(image)
+        WithEmbeddingService(new ContainerBuilder(image))
             .WithImagePullPolicy(pullAlways ? PullPolicy.Always : PullPolicy.Missing)
             .WithPortBinding(27017, assignRandomHostPort: true)
             .WithResourceMapping(

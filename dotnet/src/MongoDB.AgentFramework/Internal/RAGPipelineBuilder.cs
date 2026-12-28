@@ -50,7 +50,7 @@ internal static class RAGPipelineBuilder
     /// </summary>
     /// <param name="indexName">The configured Vector Search index name.</param>
     /// <param name="vectorFieldName">The configured embedding field path.</param>
-    /// <param name="queryVector">The embedded query vector.</param>
+    /// <param name="queryVector">The embedded query, or its text for an index that embeds it.</param>
     /// <param name="limit">The final result limit (<c>topK</c>).</param>
     /// <param name="exact">
     /// <see langword="true"/> for <see cref="MongoDBSearchMode.VectorEnn"/> exact search; <see langword="false"/>
@@ -67,7 +67,7 @@ internal static class RAGPipelineBuilder
     public static BsonDocument[] BuildVectorSearchPipeline(
         string indexName,
         string vectorFieldName,
-        float[] queryVector,
+        QueryVector queryVector,
         int limit,
         bool exact,
         int? numCandidates,
@@ -78,7 +78,7 @@ internal static class RAGPipelineBuilder
         ];
 
     /// <summary>
-    /// The <see cref="BuildVectorSearchPipeline(string, string, float[], int, bool, int?, BsonDocument?)"/>
+    /// The <see cref="BuildVectorSearchPipeline(string, string, QueryVector, int, bool, int?, BsonDocument?)"/>
     /// variant with native reranking: <paramref name="rerank"/> widens the <c>$vectorSearch</c> stage's own
     /// <c>limit</c> to the rerank candidate count (over-fetching so <c>$rerank</c> re-sorts a real candidate
     /// pool), then the vector score is captured under both reserved score aliases, <c>$rerank</c> reorders the
@@ -89,7 +89,7 @@ internal static class RAGPipelineBuilder
     public static BsonDocument[] BuildVectorSearchPipeline(
         string indexName,
         string vectorFieldName,
-        float[] queryVector,
+        QueryVector queryVector,
         int limit,
         bool exact,
         int? numCandidates,
@@ -179,7 +179,7 @@ internal static class RAGPipelineBuilder
     /// </summary>
     /// <param name="vectorIndexName">The configured Vector Search index name.</param>
     /// <param name="vectorFieldName">The configured embedding field path.</param>
-    /// <param name="queryVector">The embedded query vector.</param>
+    /// <param name="queryVector">The embedded query, or its text for an index that embeds it.</param>
     /// <param name="vectorNumCandidates">The vector input's ANN candidate count (<c>$vectorSearch.numCandidates</c>).</param>
     /// <param name="vectorCandidateLimit">
     /// The vector input's own <c>$vectorSearch.limit</c>: the candidate count handed to <c>$rankFusion</c>,
@@ -210,7 +210,7 @@ internal static class RAGPipelineBuilder
     public static BsonDocument[] BuildHybridRankFusionPipeline(
         string vectorIndexName,
         string vectorFieldName,
-        float[] queryVector,
+        QueryVector queryVector,
         int vectorNumCandidates,
         int vectorCandidateLimit,
         BsonDocument? vectorFilter,
@@ -266,7 +266,7 @@ internal static class RAGPipelineBuilder
     }
 
     /// <summary>
-    /// The <see cref="BuildHybridRankFusionPipeline(string, string, float[], int, int, BsonDocument?, string, IReadOnlyList{string}, string, int, BsonArray?, double, double, bool, int, BsonDocument?)"/> variant with native reranking. Per rag.md's hybrid rules
+    /// The <see cref="BuildHybridRankFusionPipeline(string, string, QueryVector, int, int, BsonDocument?, string, IReadOnlyList{string}, string, int, BsonArray?, double, double, bool, int, BsonDocument?)"/> variant with native reranking. Per rag.md's hybrid rules
     /// the retrieval input branches are unchanged (they already over-fetch to their own candidate limits, so
     /// <c>$rankFusion</c>'s fused output pool is at least <see cref="RerankSpec.CandidateCount"/> deep); the
     /// trailing <c>$limit</c> widens to that candidate count, <c>$rankFusion</c>'s score is preserved under
@@ -279,7 +279,7 @@ internal static class RAGPipelineBuilder
     public static BsonDocument[] BuildHybridRankFusionPipeline(
         string vectorIndexName,
         string vectorFieldName,
-        float[] queryVector,
+        QueryVector queryVector,
         int vectorNumCandidates,
         int vectorCandidateLimit,
         BsonDocument? vectorFilter,
@@ -355,7 +355,7 @@ internal static class RAGPipelineBuilder
     private static BsonDocument BuildVectorSearchStage(
         string indexName,
         string vectorFieldName,
-        float[] queryVector,
+        QueryVector queryVector,
         int limit,
         bool exact,
         int? numCandidates,
@@ -377,7 +377,7 @@ internal static class RAGPipelineBuilder
         PipelineStageDefinition<BsonDocument, BsonDocument> vectorSearchStage =
             PipelineStageDefinitionBuilder.VectorSearch<BsonDocument>(
                 new StringFieldDefinition<BsonDocument>(vectorFieldName),
-                new QueryVector(queryVector),
+                queryVector,
                 limit,
                 options);
 

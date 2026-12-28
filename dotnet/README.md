@@ -228,7 +228,8 @@ await memory.EnsureIndexesAsync(); // Once, at deployment. See Index Management.
 ```
 
 The vector index needs to know how many dimensions the embeddings have. That comes from the embedding generator; set
-`VectorDimensions` when it does not report the number, or when you want another one.
+`VectorDimensions` when it does not report the number, or when you want another one. MongoDB can also make the embeddings:
+see [Without an embedding generator](#without-an-embedding-generator).
 
 A run searches what its user said in any conversation, and stores under the current one. The user comes from the
 [session's identity](#whose-conversation-is-it). Recall leaves out the current conversation, because chat history already
@@ -285,6 +286,32 @@ StorageInputRequestMessageFilter = static messages => messages
 
 Recalled memories and retrieved passages are never stored, and the filter is not given them. If you also remember
 replies, which can repeat what the user said, change them in `StorageInputResponseMessageFilter` too.
+
+### Without an embedding generator
+
+MongoDB can embed the text itself, for Memory and for a [retriever](#rag-contracts-typed-filters-vector-search-annenn-fulltext-and-hybridrrf).
+Name a model and leave out the generator:
+
+```csharp
+var memory = new MongoDBMemoryProvider(database, embeddingGenerator: null, new MongoDBMemoryProviderOptions
+{
+    ApplicationId = "my-app",
+    AutoEmbedModel = "voyage-4",
+});
+await memory.EnsureIndexesAsync();   // creates an index that embeds the text
+```
+
+- **MongoDB sends every memory or chunk, and every search, to Voyage AI's models, and bills for it.** Nothing is sent unless
+  you set `AutoEmbedModel`. Creating the index embeds everything that is in the collection.
+- MongoDB's [Automated Embedding](https://www.mongodb.com/docs/vector-search/crud-embeddings/automated-embedding/) page says
+  where it is available, which models there are and what they cost. A dedicated Atlas cluster needs storage auto-scaling
+  turned on. A deployment that refuses the model fails setup with a
+  `MongoDBCapabilityException`. Atlas Local 8 accepts the index and never builds it, so setup times out there.
+- Setup waits until everything is embedded, and up to a minute more until the server says so. Give a large collection a
+  longer `MongoDBIndexSetupOptions.Timeout`.
+- To change a collection over from your own vectors, set another `VectorIndexName`. What is stored afterwards has no vector,
+  so the old index does not find it.
+- It works with every search mode but `FullText`, which embeds nothing.
 
 ### Running samples with `.env`
 
@@ -854,7 +881,8 @@ embedding generator and Search index/field configuration; `ValidateIndexesAsync`
 accepts `$rankFusion`, and both indexes, and `SearchAsync` checks the version and the indexes before a hybrid search.
 A MongoDB 8.0 server can have `$rankFusion` switched off (Atlas Local 8.0.40 does): Hybrid search then fails with
 `MongoDBCapabilityException`.
-`FullText` never invokes the embedding generator, so it can be `null` there. `CollectionName` is required. The number of
+`FullText` never invokes the embedding generator, so it can be `null` there, and with `AutoEmbedModel` MongoDB
+[makes the embeddings](#without-an-embedding-generator). `CollectionName` is required. The number of
 dimensions comes from the embedding generator; set `VectorDimensions` when it does not report one.
 
 ```csharp

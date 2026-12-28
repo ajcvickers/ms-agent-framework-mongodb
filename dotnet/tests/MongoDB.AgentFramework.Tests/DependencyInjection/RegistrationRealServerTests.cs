@@ -118,6 +118,21 @@ public sealed class RegistrationRealServerTests : IAsyncLifetime
     }
 
     [Fact]
+    public void MemoryNeedsAnEmbeddingGeneratorUnlessTheIndexEmbeds()
+    {
+        var services = new ServiceCollection();
+        services.AddMongoDBAgentFramework(_ => Db.Database)
+            .AddMemory("own", Memory)
+            .AddMemory("automated", static o => { o.ApplicationId = "app"; o.AutoEmbedModel = "voyage-4"; });
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        Assert.NotNull(provider.GetRequiredKeyedService<MongoDBMemoryProvider>("automated"));
+        InvalidOperationException missing = Assert.Throws<InvalidOperationException>(
+            () => provider.GetRequiredKeyedService<MongoDBMemoryProvider>("own"));
+        Assert.Contains("IEmbeddingGenerator", missing.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task TheDatabaseCanComeFromAFunction()
     {
         CancellationToken token = TestContext.Current.CancellationToken;

@@ -238,7 +238,7 @@ MongoDB.AgentFramework.MongoDBMemoryProvider.DeleteByMessageIdAsync(System.Colle
 MongoDB.AgentFramework.MongoDBMemoryProvider.DeleteByIdAsync(string! memoryId, MongoDB.AgentFramework.MongoDBMemoryScope! scope, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 MongoDB.AgentFramework.MongoDBMemoryProvider.EnsureIndexesAsync(MongoDB.AgentFramework.MongoDBIndexSetupOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 MongoDB.AgentFramework.MongoDBMemoryProvider.ListAsync(MongoDB.AgentFramework.MongoDBMemoryScope! scope, int limit = 50, string? continuationToken = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBMemoryPage!>!
-MongoDB.AgentFramework.MongoDBMemoryProvider.MongoDBMemoryProvider(MongoDB.Driver.IMongoDatabase! database, Microsoft.Extensions.AI.IEmbeddingGenerator<string!, Microsoft.Extensions.AI.Embedding<float>!>! embeddingGenerator, MongoDB.AgentFramework.MongoDBMemoryProviderOptions! options, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null) -> void
+MongoDB.AgentFramework.MongoDBMemoryProvider.MongoDBMemoryProvider(MongoDB.Driver.IMongoDatabase! database, Microsoft.Extensions.AI.IEmbeddingGenerator<string!, Microsoft.Extensions.AI.Embedding<float>!>? embeddingGenerator, MongoDB.AgentFramework.MongoDBMemoryProviderOptions! options, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null) -> void
 MongoDB.AgentFramework.MongoDBMemoryProvider.SearchAsync(string! query, MongoDB.AgentFramework.MongoDBMemoryScope! scope, int? maxResults = null, bool? exact = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<MongoDB.AgentFramework.MongoDBMemorySearchResult!>!>!
 MongoDB.AgentFramework.MongoDBMemoryProvider.State
 MongoDB.AgentFramework.MongoDBMemoryProvider.State.SearchScope.get -> MongoDB.AgentFramework.MongoDBMemoryScope!
@@ -252,6 +252,8 @@ MongoDB.AgentFramework.MongoDBMemoryProviderOptions.AgentId.get -> string?
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.AgentId.set -> void
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.ApplicationId.get -> string?
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.ApplicationId.set -> void
+MongoDB.AgentFramework.MongoDBMemoryProviderOptions.AutoEmbedModel.get -> string?
+MongoDB.AgentFramework.MongoDBMemoryProviderOptions.AutoEmbedModel.set -> void
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.CollectionName.get -> string!
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.CollectionName.set -> void
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.ContextPrompt.get -> string!
@@ -401,6 +403,8 @@ MongoDB.AgentFramework.MongoDBRetrieverOptions.RerankModel.get -> string?
 MongoDB.AgentFramework.MongoDBRetrieverOptions.RerankModel.set -> void
 MongoDB.AgentFramework.MongoDBRetrieverOptions.RetrievalTimeout.get -> System.TimeSpan?
 MongoDB.AgentFramework.MongoDBRetrieverOptions.RetrievalTimeout.set -> void
+MongoDB.AgentFramework.MongoDBRetrieverOptions.AutoEmbedModel.get -> string?
+MongoDB.AgentFramework.MongoDBRetrieverOptions.AutoEmbedModel.set -> void
 MongoDB.AgentFramework.MongoDBRetrieverOptions.SearchAnalyzer.get -> string?
 MongoDB.AgentFramework.MongoDBRetrieverOptions.SearchAnalyzer.set -> void
 MongoDB.AgentFramework.MongoDBRetrieverOptions.SearchIndexName.get -> string!

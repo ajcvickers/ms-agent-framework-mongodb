@@ -684,9 +684,9 @@ public sealed class RAGPipelineBuilderTests
         BsonDocument[][] hybrid =
         [
             RAGPipelineBuilder.BuildHybridRankFusionPipeline(
-                "v", "embedding", [1f], 100, 50, null, "s", ["text"], "q", 50, null, 1, 1, false, 5, guard),
+                "v", "embedding", (float[])[1f], 100, 50, null, "s", ["text"], "q", 50, null, 1, 1, false, 5, guard),
             RAGPipelineBuilder.BuildHybridRankFusionPipeline(
-                "v", "embedding", [1f], 100, 50, null, "s", ["text"], "q", 50, null, 1, 1, false, 5, rerank, guard),
+                "v", "embedding", (float[])[1f], 100, 50, null, "s", ["text"], "q", 50, null, 1, 1, false, 5, rerank, guard),
         ];
 
         Assert.All(full, stages => Assert.Equal(expected, stages[1]));
