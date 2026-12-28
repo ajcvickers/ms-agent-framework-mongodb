@@ -2130,3 +2130,13 @@ call. History's handling of a failing, stalling or slow store is now tested; no 
   library's providers and stores; `Core/CustomerSupportServices.cs` has all of their configuration.
 - `Shop` keeps orders and refunds with the driver alone. `DatabaseSetup` creates indexes, embeds again for a new model, and resets.
 - No change in behaviour intended. A reset still deletes refunds before their paused workflows.
+
+### L-192 · 2026-12-28 · change · Customers of the support app see and delete their data
+
+- A "Your data" page lists a customer's memories, forgets one, and deletes everything the agent keeps about them. The customer
+  chosen in the chat is now kept for the browser window.
+- The user's decision: nothing is deleted while a refund is unfinished, because its paused workflow would go and nobody could
+  decide it.
+- Refund checkpoints are saved through `ForUser`. A refund that was waiting before this change can no longer be decided; reset the
+  demo data.
+- `ListAsync` returns memories in the order of their ids, so the app reads them all and sorts them by date.

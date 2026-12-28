@@ -1,0 +1,126 @@
+@page "/your-data"
+@inject SignedIn SignedIn
+@inject CustomerData Data
+@inject ActivityRecorder Recorder
+@inject ILogger<YourData> Logger
+
+<div class="page">
+    <h1>Your data</h1>
+    @if (_customer is not null)
+    {
+        <p>Signed in as @_customer.Name.</p>
+    }
+    @if (_message is not null)
+    {
+        <p class="notice" role="status">@_message</p>
+    }
+    @if (_error is not null)
+    {
+        <p class="error">@_error</p>
+    }
+    <h2>What we remember</h2>
+    <p>The assistant looks here for what you told it in earlier conversations. Forgetting a line does not change the conversation it is from.</p>
+    @if (_memories is { Count: 0 })
+    {
+        <p>Nothing is remembered about you.</p>
+    }
+    else if (_memories is not null)
+    {
+        <table class="memories">
+            <thead><tr><th>You said</th><th>When</th><th></th></tr></thead>
+            <tbody>
+                @foreach (MongoDBMemoryEntry memory in _memories)
+                {
+                    <tr @key="memory.MemoryId">
+                        <td>@memory.Text</td>
+                        <td>@memory.CreatedAt.ToLocalTime().ToString("d MMM, HH:mm")</td>
+                        <td><button class="secondary" @onclick="() => ForgetAsync(memory)" disabled="@_busy">Forget</button></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+    <h2>Delete my data</h2>
+    <p>This deletes everything we remember about you and all of your conversations. Your orders and refunds stay, because they are the shop's records.</p>
+    @if (_confirmDelete)
+    {
+        <p>Delete all of it? This cannot be undone.</p>
+        <button @onclick="DeleteAllAsync" disabled="@_busy">Delete everything</button>
+        <button class="secondary" @onclick="() => _confirmDelete = false" disabled="@_busy">Keep</button>
+    }
+    else
+    {
+        <button class="secondary" @onclick="() => _confirmDelete = true" disabled="@(_busy || _customer is null)">Delete my data</button>
+    }
+    @if (_activity is not null)
+    {
+        <ActivityPanel Activity="_activity" Notes="Collections.Notes" WritesOnly="true" />
+    }
+</div>
+
+@code {
+    private Customer? _customer;
+    private IReadOnlyList<MongoDBMemoryEntry>? _memories;
+    private string? _message;
+    private string? _error;
+    private bool _busy;
+    private bool _confirmDelete;
+    private Activity? _activity;
+
+    protected override Task OnInitializedAsync() => ShowMemoriesAsync();
+
+    private Task ForgetAsync(MongoDBMemoryEntry memory) => ChangeAsync(
+        "This could not be deleted. Please try again.",
+        async customer =>
+        {
+            // False means that it was gone already, which is as good.
+            await Data.DeleteMemoryAsync(customer.Id, memory.MemoryId);
+            return "Forgotten.";
+        });
+
+    private Task DeleteAllAsync() => ChangeAsync(
+        "Not everything could be deleted. Please try again.",
+        async customer => await Data.TryDeleteAllAsync(customer.Id)
+            ? "Your data is deleted."
+            : "Nothing was deleted, because one of your refunds is not finished. Please try again once it is.");
+
+    private async Task ChangeAsync(string error, Func<Customer, Task<string>> change)
+    {
+        if (_busy || _customer is not { } customer)
+        {
+            return;
+        }
+
+        _busy = true;
+        _confirmDelete = false;
+        _message = _error = null;
+        _activity = null;
+        using (ActivityRecording recording = Recorder.Start())
+        {
+            await TryAsync(error, async () => _message = await change(customer));
+            _activity = recording.Activity;
+        }
+
+        await ShowMemoriesAsync();
+        _busy = false;
+    }
+
+    private Task ShowMemoriesAsync() => TryAsync("Your data could not be loaded. Please try again.", async () =>
+    {
+        _customer ??= await SignedIn.GetCustomerAsync();
+        _memories = await Data.GetMemoriesAsync(_customer.Id);
+    });
+
+    private async Task TryAsync(string error, Func<Task> action)
+    {
+        try
+        {
+            await action();
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "The page about the customer's data failed.");
+            _error ??= error;
+        }
+    }
+}

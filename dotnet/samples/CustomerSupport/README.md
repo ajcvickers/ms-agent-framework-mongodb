@@ -7,6 +7,7 @@ A support assistant for a fictional bicycle parts shop, built on Microsoft Agent
 | Answers questions from help articles, with citations | `MongoDBRetriever`, hybrid vector and full-text search, as a tool the model calls (`CreateTextSearchProvider`) |
 | Remembers what a customer said in earlier conversations | `MongoDBMemoryProvider`, scoped to the customer |
 | Continues a conversation after a restart | `MongoDBChatHistoryProvider` and `MongoDBAgentSessionStore` |
+| Shows customers what it remembers about them, and deletes one memory or all of their data | the same stores, asked for one user (`Core/CustomerData.cs`) |
 | Pauses a large refund until a manager decides, even days later | a MAF workflow over `MongoDBCheckpointStore` |
 | Looks up orders and refunds | ordinary collections in the same database |
 
@@ -18,6 +19,7 @@ Where to look:
 | --- | --- |
 | `Core/CustomerSupportServices.cs` | How each part of the library is registered and configured |
 | `Core/SupportAgent.cs` | The agent with its history, memory, search and tools, and a turn from loading the session to saving it |
+| `Core/CustomerData.cs` | Listing and deleting what is kept about one customer |
 | `Core/RefundWorkflow.cs` | A workflow that pauses in the database and goes on in another process |
 | `Core/DatabaseSetup.cs` | Creating the indexes, and embedding everything again for a new model |
 | `Core/Shop.cs` | Orders and refunds, with the MongoDB driver alone |
@@ -31,6 +33,16 @@ Next to the conversation, the chat page shows what the latest turn did: the memo
 The panel is in [`BehindTheScenes`](../BehindTheScenes), which other sample apps can use too. Searches come from the library's `MongoDBRunReport`, tool calls from the agent's response, and documents from the MongoDB driver's command events, so nothing in the agent knows about it. It shows people what is stored, so keep it out of a real shop's pages.
 
 Answers are Markdown, and what a model writes cannot be trusted: a text it read may have told it what to write. `Web/Answer.cs` leaves HTML as text and removes images and links, except links to the help centre, because an image's address can carry a customer's words to someone else.
+
+## Your data
+
+The "Your data" page lists what the assistant remembers about the customer, who can delete one line or everything. Deleting everything removes the customer's memories, conversations, sessions and refund workflows. Orders and refunds stay, because they are the shop's records, and a refund keeps the reason the customer gave.
+
+- Forgetting one line does not change the conversation it is from.
+- Nothing is deleted while one of the customer's refunds is unfinished: without its paused workflow, nobody could decide it.
+- The workflow saves its checkpoints through `MongoDBCheckpointStore.ForUser`. Checkpoints saved without it belong to nobody, and deleting a customer's data would not find them.
+- A turn or a refund that is still running can store again. A real app would keep the customer from starting one, or delete again later.
+- Backups, logs and the model service are not reached.
 
 ## Run it
 
@@ -51,8 +63,8 @@ Things to try as Ines:
 3. Stop the app and start it again. The conversation is still there, and the refund is still waiting under Refund approvals. Approve it.
 4. Say "My gravel bike has an 11-speed cassette". Start a new conversation and ask "What chain fits my bike?". The panel shows what was remembered and how close it was.
 5. Open the `customer_support` database in Compass. The conversation in `chat_history`, its session in `agent_sessions` and the refund workflow in `workflow_checkpoints` are ordinary documents. `{ "message.contents.text": /warranty/ }` finds the question you asked.
-
 6. Open the same conversation in a second window and write in both.
+7. Open "Your data", forget one line, and then delete everything. The page shows what was deleted from each collection.
 
 **Reset demo data** on the chat page deletes every conversation, memory and refund, and dates the orders from today again. The database container keeps running between starts.
 

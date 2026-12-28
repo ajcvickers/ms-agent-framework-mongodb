@@ -60,6 +60,8 @@ public sealed class SupportApp(IMongoClient client, WordEmbeddings embeddings, C
 
     public Shop Shop => _services.GetRequiredService<Shop>();
 
+    public CustomerData CustomerData => _services.GetRequiredService<CustomerData>();
+
     public DatabaseSetup Database => _services.GetRequiredService<DatabaseSetup>();
 
     public MongoDBAgentSessionStore Sessions => _services.GetRequiredService<MongoDBAgentSessionStore>();
@@ -94,6 +96,8 @@ public abstract class SupportAppTest(SupportDatabase database) : IClassFixture<S
 
     /// <summary>A customer no other test has talked to, for tests about conversations and memories.</summary>
     protected static Customer NewCustomer(string name) => new($"c-{Guid.NewGuid():N}", name);
+
+    protected static string NewId() => Guid.NewGuid().ToString("N");
 
     protected static SupportConversation Open(SupportApp app, IChatClient model, Customer customer, string id) =>
         app.Agent(model, Refunds(app)).Open(customer, id);

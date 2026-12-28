@@ -13,7 +13,6 @@ public static class CustomerSupportServices
     /// </summary>
     public static IServiceCollection AddCustomerSupport(this IServiceCollection services, CustomerSupportOptions options)
     {
-        const string applicationId = "customer-support";
         services.AddMongoDBAgentFramework(options.DatabaseName)
             .AddRetriever(rag =>
             {
@@ -33,7 +32,7 @@ public static class CustomerSupportServices
             .AddChatHistory(history =>
             {
                 history.CollectionName = "chat_history";
-                history.ApplicationId = applicationId;
+                history.ApplicationId = SupportAgent.ApplicationId;
                 history.AgentId = SupportAgent.Id;
                 history.Retention = options.ConversationRetention;
             })
@@ -41,7 +40,7 @@ public static class CustomerSupportServices
             {
                 memory.CollectionName = "memories";
                 memory.VectorDimensions = options.EmbeddingDimensions;
-                memory.ApplicationId = applicationId;
+                memory.ApplicationId = SupportAgent.ApplicationId;
                 memory.Retention = TimeSpan.FromDays(365);
                 memory.MinScore = options.MinMemoryScore;
                 memory.VectorIndexName = DatabaseSetup.MemoryVectorIndex;
@@ -49,7 +48,7 @@ public static class CustomerSupportServices
             })
             .AddSessionStore(sessions =>
             {
-                sessions.ApplicationId = applicationId;
+                sessions.ApplicationId = SupportAgent.ApplicationId;
                 sessions.AgentId = SupportAgent.Id;
                 sessions.Retention = options.ConversationRetention;
             });
@@ -69,6 +68,7 @@ public static class CustomerSupportServices
             .AddSingleton<Shop>()
             .AddSingleton<RefundService>()
             .AddSingleton<SupportAgent>()
+            .AddSingleton<CustomerData>()
             .AddSingleton<DatabaseSetup>();
     }
 }

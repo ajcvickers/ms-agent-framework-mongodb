@@ -16,6 +16,7 @@ public sealed class SupportAgent(
     Shop shop,
     RefundService refunds)
 {
+    internal const string ApplicationId = "customer-support";
     internal const string Id = "support";
 
     private const string Instructions =

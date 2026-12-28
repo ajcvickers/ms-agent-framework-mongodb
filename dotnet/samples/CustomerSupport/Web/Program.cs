@@ -34,6 +34,7 @@ builder.Services.AddCustomerSupport(new CustomerSupportOptions
     EmbeddingDimensions = models.GetValue<int>("EmbeddingDimensions"),
     MinMemoryScore = models.GetValue<double?>("MinMemoryScore"),
 });
+builder.Services.AddScoped<SignedIn>();
 builder.Services.AddSingleton<SetupService>();
 builder.Services.AddHostedService(static services => services.GetRequiredService<SetupService>());
 

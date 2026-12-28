@@ -38,11 +38,10 @@ public sealed class RefundService(
     // Longer than a refund takes, so one that is being processed right now is left alone.
     private static readonly TimeSpan StuckAfter = TimeSpan.FromMinutes(1);
 
+    private static readonly JsonSerializerOptions CheckpointJson = new() { TypeInfoResolver = new DefaultJsonTypeInfoResolver() };
+
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
     private readonly ILogger _logger = logger ?? NullLogger<RefundService>.Instance;
-    private readonly CheckpointManager _checkpoints = CheckpointManager.CreateJson(
-        checkpoints,
-        new JsonSerializerOptions { TypeInfoResolver = new DefaultJsonTypeInfoResolver() });
 
     public async Task<RefundResult> RequestAsync(
         string customerId, string orderNumber, string reason, CancellationToken cancellationToken = default)
@@ -92,7 +91,7 @@ public sealed class RefundService(
         }
 
         await using Run run = await InProcessExecution
-            .ResumeAsync(BuildWorkflow(), new CheckpointInfo(sessionId, checkpointId), _checkpoints, cancellationToken)
+            .ResumeAsync(BuildWorkflow(), new CheckpointInfo(sessionId, checkpointId), CheckpointsOf(refund), cancellationToken)
             .ConfigureAwait(false);
         ExternalRequest request = run.OutgoingEvents.OfType<RequestInfoEvent>().Single().Request;
         await run.ResumeAsync([request.CreateResponse(new RefundDecision(refundId, approved, manager))], cancellationToken)
@@ -162,7 +161,7 @@ public sealed class RefundService(
             .RunAsync(
                 BuildWorkflow(),
                 new RefundToAssess(refund.Id, refund.OrderNumber, refund.Amount, refund.Reason),
-                _checkpoints,
+                CheckpointsOf(refund),
                 sessionId: Guid.NewGuid().ToString("N"),
                 cancellationToken)
             .ConfigureAwait(false);
@@ -176,6 +175,10 @@ public sealed class RefundService(
             await shop.PauseRefundAsync(refund.Id, paused.SessionId, paused.CheckpointId, cancellationToken).ConfigureAwait(false);
         }
     }
+
+    // Saved as the customer's, so that they can be deleted with everything else about the customer.
+    private CheckpointManager CheckpointsOf(Refund refund) =>
+        CheckpointManager.CreateJson(checkpoints.ForUser(refund.CustomerId), CheckpointJson);
 
     private Workflow BuildWorkflow()
     {

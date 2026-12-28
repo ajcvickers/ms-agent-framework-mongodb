@@ -244,6 +244,7 @@ public sealed class PageTests(SupportDatabase database) : SupportAppTest(databas
 
         page.Render<Chat>().WaitForElement(".error", Patience);
         page.Render<Refunds>().WaitForElement(".error", Patience);
+        page.Render<YourData>().WaitForElement(".error", Patience);
     }
 
     [Fact]
@@ -285,6 +286,52 @@ public sealed class PageTests(SupportDatabase database) : SupportAppTest(databas
         await setup.StopAsync(CancellationToken.None);
     }
 
+    [Fact]
+    public async Task TheCustomerChosenInTheChatSeesWhatIsRememberedAndCanForgetIt()
+    {
+        await Open(App, new ScriptedModel(new TextContent("ok")), Ines, NewId()).SendAsync("I have a tandem").ToAgentResponseAsync();
+        await Open(App, new ScriptedModel(new TextContent("ok")), Tomasz, NewId()).SendAsync("Nobody is home before six").ToAgentResponseAsync();
+        await using BunitContext page = await PageAsync(new ScriptedModel());
+        IRenderedComponent<Chat> chat = OpenChat(page);
+        await chat.Find("#customer").ChangeAsync(Tomasz.Id);
+        WaitUntilIdle(chat);
+
+        IRenderedComponent<YourData> data = page.Render<YourData>();
+        data.WaitForAssertion(() => Assert.Contains("Nobody is home", Assert.Single(data.FindAll("tbody tr")).TextContent, StringComparison.Ordinal), Patience);
+        await Button(data, "Forget").ClickAsync();
+
+        data.WaitForAssertion(() => Assert.Contains("Nothing is remembered", data.Markup, StringComparison.Ordinal), Patience);
+        Assert.Contains("memories", data.Find(".activity .write").TextContent, StringComparison.Ordinal);
+        Assert.NotEmpty(await App.CustomerData.GetMemoriesAsync(Ines.Id));
+        // The chat is shown anew when the customer goes back to it.
+        IRenderedComponent<Chat> again = OpenChat(page);
+        Assert.Equal(Tomasz.Id, again.Find("#customer").GetAttribute("value"));
+    }
+
+    [Fact]
+    public async Task ACustomerDeletesTheirDataOnceNoRefundIsWaiting()
+    {
+        await Open(App, new ScriptedModel(new TextContent("ok")), Ines, NewId()).SendAsync("I have a tandem").ToAgentResponseAsync();
+        Refund waiting = (await Refunds(App).RequestAsync(Ines.Id, "SW-1002", "broken spokes")).Refund!;
+        await using BunitContext page = Context(App, new ScriptedModel(), Refunds(App));
+        IRenderedComponent<YourData> data = page.Render<YourData>();
+        data.WaitForElement("tbody tr", Patience);
+
+        await Button(data, "Delete my data").ClickAsync();
+        Assert.NotEmpty(await App.CustomerData.GetMemoriesAsync(Ines.Id));
+        await Button(data, "Delete everything").ClickAsync();
+        data.WaitForAssertion(() => Assert.Contains("not finished", data.Find("[role=status]").TextContent, StringComparison.Ordinal), Patience);
+        Assert.NotEmpty(data.FindAll("tbody tr"));
+
+        await Refunds(App).DecideAsync(waiting.Id, approved: false, "maja");
+        await Button(data, "Delete my data").ClickAsync();
+        await Button(data, "Delete everything").ClickAsync();
+
+        data.WaitForAssertion(() => Assert.Contains("is deleted", data.Find("[role=status]").TextContent, StringComparison.Ordinal), Patience);
+        Assert.Empty(data.FindAll("tbody tr"));
+        Assert.Empty((await App.Sessions.ListAsync(Ines.Id)).Items);
+    }
+
     private async Task<BunitContext> PageAsync(ScriptedModel model)
     {
         foreach (string collection in (string[])["chat_history", "agent_sessions"])
@@ -300,7 +347,7 @@ public sealed class PageTests(SupportDatabase database) : SupportAppTest(databas
         var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddLogging().AddSingleton(Recorder).AddSingleton(refunds)
-            .AddSingleton(app.Shop).AddSingleton(app.Database).AddSingleton(app.Sessions).AddSingleton(app.Agent(model, refunds));
+            .AddSingleton(app.Shop).AddSingleton(app.CustomerData).AddScoped<SignedIn>().AddSingleton(app.Database).AddSingleton(app.Sessions).AddSingleton(app.Agent(model, refunds));
         return context;
     }
 

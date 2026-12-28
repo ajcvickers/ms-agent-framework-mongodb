@@ -1,6 +1,7 @@
 @page "/"
 @implements IDisposable
 @inject Shop Shop
+@inject SignedIn SignedIn
 @inject SupportAgent Agent
 @inject MongoDBAgentSessionStore Sessions
 @inject DatabaseSetup Database
@@ -9,7 +10,6 @@
 
 <div class="chat">
     <aside>
-        @* Choosing a customer stands in for signing in. A real app takes the customer from its authentication. *@
         <label for="customer">Signed in as</label>
         <select id="customer" value="@_customer?.Id" @onchange="ChangeCustomerAsync" disabled="@_busy">
             @foreach (Customer customer in _customers)
@@ -118,7 +118,7 @@
     protected override Task OnInitializedAsync() => LoadAsync(async () =>
     {
         _customers = await Shop.GetCustomersAsync();
-        _customer = _customers[0];
+        _customer = await SignedIn.GetCustomerAsync();
         await OpenLatestAsync();
     });
 
@@ -143,6 +143,7 @@
     {
         _activity = null;
         _customer = _customers.Single(customer => customer.Id == (string?)change.Value);
+        SignedIn.Change(_customer);
         return OpenLatestAsync();
     });
 

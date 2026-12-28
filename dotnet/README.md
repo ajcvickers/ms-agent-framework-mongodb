@@ -132,7 +132,8 @@ a run that is still going can store again. They do not reach logs, telemetry, a 
 Shared memories and RAG chunks that mention the user are not the user's and stay.
 
 To show a user what is remembered about them, `memory.ListAsync(scope)` returns each memory's text, a page at a time,
-and `DeleteByIdAsync` removes the one they pick.
+and `DeleteByIdAsync` removes the one they pick. The [support app](samples/CustomerSupport/Core/CustomerData.cs) has a page
+for both.
 
 ## Errors
 

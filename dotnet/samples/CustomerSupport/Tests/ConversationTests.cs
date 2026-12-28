@@ -387,8 +387,6 @@ public sealed class ConversationTests(SupportDatabase database) : SupportAppTest
         Assert.DoesNotContain("wheel-warranty", result, StringComparison.Ordinal);
     }
 
-    private static string NewId() => Guid.NewGuid().ToString("N");
-
     private static string ToolResult(IReadOnlyList<ChatMessage> request) =>
         request.SelectMany(static message => message.Contents).OfType<FunctionResultContent>().Last().Result!.ToString()!;
 
