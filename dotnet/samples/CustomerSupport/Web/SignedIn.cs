@@ -1,7 +1,8 @@
 namespace CustomerSupport.Web;
 
 /// <summary>
-/// The customer who uses this browser window. It stands in for signing in: a real app takes the customer from its authentication.
+/// The customer chosen in the chat, for as long as the page is not reloaded: then it is the first one again. It stands in for
+/// signing in: a real app takes the customer from its authentication.
 /// </summary>
 public sealed class SignedIn(Shop shop)
 {

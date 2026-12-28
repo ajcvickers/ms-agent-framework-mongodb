@@ -82,6 +82,20 @@ public sealed class CustomerDataTests(SupportDatabase database) : SupportAppTest
     }
 
     [Fact]
+    public async Task EveryConversationIsDeletedHoweverManyThereAre()
+    {
+        Customer ines = NewCustomer("Ines");
+        await Task.WhenAll(Enumerable.Range(0, 60).Select(number => SayAsync(ines, $"Hello {number}")));
+        // More than one page, or this shows nothing.
+        Assert.NotNull((await App.Sessions.ListAsync(ines.Id)).ContinuationToken);
+
+        Assert.True(await App.CustomerData.TryDeleteAllAsync(ines.Id));
+
+        long[] left = await Task.WhenAll(AgentCollections.Select(collection => CountNamingAsync(collection, ines)));
+        Assert.All(left, static count => Assert.Equal(0, count));
+    }
+
+    [Fact]
     public async Task NothingIsDeletedWhileARefundWaitsAndItCanStillBeDecided()
     {
         await SayAsync(Ines, "My bike is a Tarn 3");

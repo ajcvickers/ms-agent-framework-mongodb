@@ -82,7 +82,7 @@
         </div></div>
         <form @onsubmit="SendAsync">
             <input @ref="_input" @bind="_text" @bind:event="oninput" aria-label="Message" placeholder="Write a message" autocomplete="off"
-                   disabled="@(_busy || _confirmations.Count > 0)" />
+                   disabled="@(_busy || _conversation is null || _confirmations.Count > 0)" />
             @if (_turn is not null)
             {
                 <button type="button" class="secondary" @onclick="() => _turn?.Cancel()">Stop</button>
@@ -141,7 +141,9 @@
 
     private Task ChangeCustomerAsync(ChangeEventArgs change) => _busy ? Task.CompletedTask : LoadAsync(() =>
     {
-        _activity = null;
+        // Before anything can fail: the other customer's conversation must not stay open under this one's name.
+        Close();
+        _conversations = [];
         _customer = _customers.Single(customer => customer.Id == (string?)change.Value);
         SignedIn.Change(_customer);
         return OpenLatestAsync();
@@ -181,10 +183,18 @@
 
     private Task OpenAsync(string conversationId)
     {
+        Close();
         _conversationId = conversationId;
-        _activity = null;
         _conversation = Agent.Open(_customer!, conversationId);
         return ShowTranscriptAsync();
+    }
+
+    private void Close()
+    {
+        _conversation = null;
+        _messages.Clear();
+        _confirmations = [];
+        _activity = null;
     }
 
     // The disabled attributes reach the browser with the next render, so an event can still arrive while a turn runs.

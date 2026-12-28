@@ -309,6 +309,31 @@ public sealed class PageTests(SupportDatabase database) : SupportAppTest(databas
     }
 
     [Fact]
+    public async Task AChangeOfCustomerThatFailsDoesNotLeaveTheOtherCustomersConversationOpen()
+    {
+        MongoClientSettings settings = Collection("orders").Database.Client.Settings.Clone();
+        // Another name gives the client connections of its own, so closing it does not close those of the other tests.
+        settings.ApplicationName = nameof(AChangeOfCustomerThatFailsDoesNotLeaveTheOtherCustomersConversationOpen);
+        using var client = new MongoClient(settings);
+        SupportApp app = Reopen(client);
+        var model = new ScriptedModel(new TextContent("Hello"), new TextContent("never sent"));
+        await using BunitContext page = Context(app, model, Refunds(app));
+        IRenderedComponent<Chat> chat = OpenChat(page);
+        await Button(chat, "New conversation").ClickAsync();
+        WaitUntilIdle(chat);
+        Send(chat, "Good morning");
+        chat.WaitForAssertion(() => Assert.Equal(["Good morning", "Hello"], Messages(chat)), Patience);
+        WaitUntilIdle(chat);
+
+        client.Dispose();
+        await chat.Find("#customer").ChangeAsync(Tomasz.Id);
+
+        chat.WaitForElement(".error", Patience);
+        Assert.Empty(Messages(chat));
+        Assert.True(chat.Find("form input").HasAttribute("disabled"));
+    }
+
+    [Fact]
     public async Task ACustomerDeletesTheirDataOnceNoRefundIsWaiting()
     {
         await Open(App, new ScriptedModel(new TextContent("ok")), Ines, NewId()).SendAsync("I have a tandem").ToAgentResponseAsync();
@@ -318,6 +343,7 @@ public sealed class PageTests(SupportDatabase database) : SupportAppTest(databas
         data.WaitForElement("tbody tr", Patience);
 
         await Button(data, "Delete my data").ClickAsync();
+        Assert.Contains("about Ines", data.Find(".confirm-delete").TextContent, StringComparison.Ordinal);
         Assert.NotEmpty(await App.CustomerData.GetMemoriesAsync(Ines.Id));
         await Button(data, "Delete everything").ClickAsync();
         data.WaitForAssertion(() => Assert.Contains("not finished", data.Find("[role=status]").TextContent, StringComparison.Ordinal), Patience);

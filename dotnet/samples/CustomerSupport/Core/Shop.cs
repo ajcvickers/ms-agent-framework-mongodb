@@ -81,7 +81,7 @@ public sealed class Shop(IMongoDatabase database)
     public Task PauseRefundAsync(
         string refundId, string workflowSessionId, string checkpointId, CancellationToken cancellationToken = default) =>
         _refunds.UpdateOneAsync(
-            refund => refund.Id == refundId && refund.Status == RefundStatus.Requested,
+            refund => refund.Id == refundId && (refund.Status == RefundStatus.Requested || refund.Status == RefundStatus.AwaitingApproval),
             Builders<Refund>.Update
                 .Set(refund => refund.Status, RefundStatus.AwaitingApproval)
                 .Set(refund => refund.WorkflowSessionId, workflowSessionId)

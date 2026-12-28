@@ -79,25 +79,43 @@ public sealed class RefundService(
         return await DescribeAsync(refund.Id, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Resumes the paused workflow with a manager's decision.</summary>
+    /// <summary>Resumes the paused workflow with a manager's decision, and starts it again first when it is gone.</summary>
     public async Task<RefundResult> DecideAsync(
         string refundId, bool approved, string manager, CancellationToken cancellationToken = default)
     {
-        Refund refund = await shop.GetRefundAsync(refundId, cancellationToken).ConfigureAwait(false)
-            ?? throw new ArgumentException($"There is no refund '{refundId}'.", nameof(refundId));
-        if (refund is not { Status: RefundStatus.AwaitingApproval, WorkflowSessionId: { } sessionId, CheckpointId: { } checkpointId })
+        for (bool restarted = false; ; restarted = true)
         {
-            return new(refund, Describe(refund));
-        }
+            Refund refund = await shop.GetRefundAsync(refundId, cancellationToken).ConfigureAwait(false)
+                ?? throw new ArgumentException($"There is no refund '{refundId}'.", nameof(refundId));
+            if (refund is not { Status: RefundStatus.AwaitingApproval, WorkflowSessionId: { } sessionId, CheckpointId: { } checkpointId })
+            {
+                return new(refund, Describe(refund));
+            }
 
+            try
+            {
+                return await ResumeAsync(refund, new CheckpointInfo(sessionId, checkpointId), new(refundId, approved, manager), cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (KeyNotFoundException) when (!restarted)
+            {
+                // The customer's data was deleted while this refund was being requested. The refund itself says all that the
+                // workflow needs, so it starts again, pauses, and takes the decision then.
+                _logger.LogWarning("The workflow of refund {RefundId} is gone and starts again.", refundId);
+                await StartAsync(refund, cancellationToken).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async Task<RefundResult> ResumeAsync(
+        Refund refund, CheckpointInfo paused, RefundDecision decision, CancellationToken cancellationToken)
+    {
         await using Run run = await InProcessExecution
-            .ResumeAsync(BuildWorkflow(), new CheckpointInfo(sessionId, checkpointId), CheckpointsOf(refund), cancellationToken)
-            .ConfigureAwait(false);
+            .ResumeAsync(BuildWorkflow(), paused, CheckpointsOf(refund), cancellationToken).ConfigureAwait(false);
         ExternalRequest request = run.OutgoingEvents.OfType<RequestInfoEvent>().Single().Request;
-        await run.ResumeAsync([request.CreateResponse(new RefundDecision(refundId, approved, manager))], cancellationToken)
-            .ConfigureAwait(false);
+        await run.ResumeAsync([request.CreateResponse(decision)], cancellationToken).ConfigureAwait(false);
         ThrowIfFailed(run);
-        return await DescribeAsync(refundId, cancellationToken).ConfigureAwait(false);
+        return await DescribeAsync(refund.Id, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

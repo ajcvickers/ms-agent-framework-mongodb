@@ -61,6 +61,41 @@ public sealed class RefundTests(SupportDatabase database) : SupportAppTest(datab
         }
     }
 
+    [Theory]
+    [InlineData(true, RefundStatus.Refunded)]
+    [InlineData(false, RefundStatus.Rejected)]
+    public async Task ARefundThatLostItsPausedWorkflowCanStillBeDecided(bool approved, RefundStatus expected)
+    {
+        var paid = new ConcurrentQueue<string>();
+        string id = (await Refunds(App).RequestAsync(Ines.Id, "SW-1002", "spokes keep breaking")).Refund!.Id;
+        await App.Checkpoints.ForUser(Ines.Id).DeleteAllCheckpointsAsync();
+
+        RefundResult decided = await Service(paid).DecideAsync(id, approved, "maja");
+
+        Assert.Equal((expected, "maja"), (decided.Refund!.Status, decided.Refund.DecidedBy));
+        Assert.Equal(approved ? [id] : [], paid);
+    }
+
+    [Fact]
+    public async Task TwoManagersDecidingAtOnceAboutALostWorkflowGiveOneDecisionAndAtMostOnePayment()
+    {
+        for (int round = 0; round < 8; round++)
+        {
+            var paid = new ConcurrentQueue<string>();
+            string id = (await Refunds(App).RequestAsync(Ines.Id, "SW-1002", "spokes keep breaking")).Refund!.Id;
+            await App.Checkpoints.ForUser(Ines.Id).DeleteAllCheckpointsAsync();
+
+            await Task.WhenAll(
+                Service(paid).DecideAsync(id, approved: true, "maja"),
+                Service(paid).DecideAsync(id, approved: false, "piotr"));
+
+            Refund decided = (await App.Shop.GetRefundAsync(id))!;
+            Assert.Equal(decided.Status == RefundStatus.Refunded ? "maja" : "piotr", decided.DecidedBy);
+            Assert.Equal(decided.Status == RefundStatus.Refunded ? [id] : [], paid);
+            await Collection("refunds").DeleteManyAsync(new BsonDocument());
+        }
+    }
+
     [Fact]
     public async Task ADecisionIsFinalBeforeTheMoneyMoves()
     {

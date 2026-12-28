@@ -24,10 +24,10 @@ public sealed class SupportDatabase(AtlasLocal atlas) : IAsyncLifetime
     }
 
     /// <summary>Opens the app as a restarted process would: only the database is shared with earlier instances.</summary>
-    public SupportApp Reopen(WordEmbeddings? embeddings = null, string model = "words")
+    public SupportApp Reopen(WordEmbeddings? embeddings = null, string model = "words", IMongoClient? client = null)
     {
         embeddings ??= new WordEmbeddings();
-        return new SupportApp(atlas.Client, embeddings, new CustomerSupportOptions
+        return new SupportApp(client ?? atlas.Client, embeddings, new CustomerSupportOptions
         {
             DatabaseName = _name,
             EmbeddingModel = model,
@@ -93,6 +93,8 @@ public abstract class SupportAppTest(SupportDatabase database) : IClassFixture<S
     protected IMongoCollection<BsonDocument> Collection(string name) => database.Collection(name);
 
     protected SupportApp Reopen(WordEmbeddings? embeddings = null, string model = "words") => database.Reopen(embeddings, model);
+
+    protected SupportApp Reopen(IMongoClient client) => database.Reopen(client: client);
 
     /// <summary>A customer no other test has talked to, for tests about conversations and memories.</summary>
     protected static Customer NewCustomer(string name) => new($"c-{Guid.NewGuid():N}", name);

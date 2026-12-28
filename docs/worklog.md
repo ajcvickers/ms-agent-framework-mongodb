@@ -2140,3 +2140,13 @@ call. History's handling of a failing, stalling or slow store is now tested; no 
 - Refund checkpoints are saved through `ForUser`. A refund that was waiting before this change can no longer be decided; reset the
   demo data.
 - `ListAsync` returns memories in the order of their ids, so the app reads them all and sorts them by date.
+
+### L-193 · 2026-12-28 · fix · Review of the support app's "Your data" page (L-191, L-192)
+
+- A refund requested while its customer's data was being deleted lost its paused workflow, and nobody could decide it any more. The
+  manager's decision now starts the workflow again when it is gone, and the deletion takes the checkpoints first.
+- The rule of L-192 stays: nothing is deleted while a refund is unfinished.
+- A change of customer that fails no longer leaves the other customer's conversation open under the new name.
+- The page names the customer whose data it is about to delete. L-192 was wrong to say that the choice is kept for the browser window:
+  a reload goes back to the first customer.
+- A test covers deleting more conversations than one page of the session list.

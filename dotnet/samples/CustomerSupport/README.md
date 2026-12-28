@@ -39,9 +39,10 @@ Answers are Markdown, and what a model writes cannot be trusted: a text it read 
 The "Your data" page lists what the assistant remembers about the customer, who can delete one line or everything. Deleting everything removes the customer's memories, conversations, sessions and refund workflows. Orders and refunds stay, because they are the shop's records, and a refund keeps the reason the customer gave.
 
 - Forgetting one line does not change the conversation it is from.
-- Nothing is deleted while one of the customer's refunds is unfinished: without its paused workflow, nobody could decide it.
+- Nothing is deleted while one of the customer's refunds is unfinished, because its paused workflow is still needed.
 - The workflow saves its checkpoints through `MongoDBCheckpointStore.ForUser`. Checkpoints saved without it belong to nobody, and deleting a customer's data would not find them.
 - A turn or a refund that is still running can store again. A real app would keep the customer from starting one, or delete again later.
+- A refund requested in another window during the deletion can lose its paused workflow. The refund stays, and the manager's decision starts the workflow again (`RefundService.DecideAsync`).
 - Backups, logs and the model service are not reached.
 
 ## Run it

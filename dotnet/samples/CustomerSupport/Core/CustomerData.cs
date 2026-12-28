@@ -39,11 +39,10 @@ public sealed class CustomerData(
     /// records. When it fails part way, calling it again deletes the rest.
     /// </summary>
     /// <remarks>
-    /// Call it when nothing of the customer's is running: a turn or a refund that is still going can store again.
+    /// Call it when nothing of the customer's is running: a turn or a refund that is still going can store again. A refund that
+    /// is requested during the deletion can lose its paused workflow; <see cref="RefundService.DecideAsync"/> starts it again.
     /// </remarks>
-    /// <returns>
-    /// False, and nothing is deleted, while a refund is unfinished: without its paused workflow nobody could decide it.
-    /// </returns>
+    /// <returns>False, and nothing is deleted, while a refund is unfinished: its paused workflow is still needed.</returns>
     public async Task<bool> TryDeleteAllAsync(string customerId, CancellationToken cancellationToken = default)
     {
         IReadOnlyList<Refund> refunds = await shop.GetCustomerRefundsAsync(customerId, cancellationToken).ConfigureAwait(false);
@@ -52,9 +51,10 @@ public sealed class CustomerData(
             return false;
         }
 
+        // First, so that a refund requested in the meantime has the least time to lose its workflow.
+        await checkpoints.ForUser(customerId).DeleteAllCheckpointsAsync(cancellationToken).ConfigureAwait(false);
         await memory.ClearAsync(Memories(customerId), cancellationToken: cancellationToken).ConfigureAwait(false);
         await history.ClearUserMessagesAsync(customerId, cancellationToken: cancellationToken).ConfigureAwait(false);
-        await checkpoints.ForUser(customerId).DeleteAllCheckpointsAsync(cancellationToken).ConfigureAwait(false);
 
         string? next = null;
         do

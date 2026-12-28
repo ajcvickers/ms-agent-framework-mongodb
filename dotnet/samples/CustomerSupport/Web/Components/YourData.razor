@@ -44,7 +44,7 @@
     <p>This deletes everything we remember about you and all of your conversations. Your orders and refunds stay, because they are the shop's records.</p>
     @if (_confirmDelete)
     {
-        <p>Delete all of it? This cannot be undone.</p>
+        <p class="confirm-delete">Delete everything we keep about @_customer?.Name? This cannot be undone.</p>
         <button @onclick="DeleteAllAsync" disabled="@_busy">Delete everything</button>
         <button class="secondary" @onclick="() => _confirmDelete = false" disabled="@_busy">Keep</button>
     }
