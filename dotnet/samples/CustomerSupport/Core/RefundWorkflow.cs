@@ -249,7 +249,7 @@ internal sealed class AssessExecutor() : Executor<RefundToAssess>("assess")
         RefundToAssess message, IWorkflowContext context, CancellationToken cancellationToken = default) =>
         message.Amount <= RefundService.AutomaticLimit
             ? context.SendMessageAsync(
-                new RefundDecision(message.RefundId, Approved: true, "automatic"), PayExecutor.ExecutorId, cancellationToken)
+                new RefundDecision(message.RefundId, Approved: true, Refund.Automatic), PayExecutor.ExecutorId, cancellationToken)
             : context.SendMessageAsync(
                 new ApprovalNeeded(message.RefundId, message.OrderNumber, message.Amount, message.Reason), ApprovalPort, cancellationToken);
 }

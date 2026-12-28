@@ -2159,3 +2159,12 @@ call. History's handling of a failing, stalling or slow store is now tested; no 
   the stream is opened anew.
 - A deleted refund is reported for everyone, because its event does not say whose it was.
 - The notice is not stored in the conversation. The model sees the state of a refund through the order tools.
+
+### L-195 · 2026-12-28 · fix · Review of the support app's live refunds (L-194)
+
+- A refund that another manager decides keeps its row on the approvals page, without buttons, until the manager's own next decision.
+  Before, the rows below moved up, and a click could approve the wrong refund.
+- L-194 was wrong that a missed event does no harm: when the read after the last event failed, the page stayed outdated. `Refresher`
+  now reads one at a time and tries again until a read succeeds. Both pages use it, also for their first read of the refunds.
+- A manager's decision is announced when it is new since the page's last read, also when the page never showed the refund as waiting.
+- New tests cover a feed that fails, a page that is closed, and a read that ends after the customer was changed.

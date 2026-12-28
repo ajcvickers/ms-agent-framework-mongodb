@@ -36,14 +36,24 @@ public sealed class RefundFeedTests(SupportDatabase database) : SupportAppTest(d
         await feed.StopAsync(CancellationToken.None);
     }
 
-    [Fact]
-    public async Task TheFeedGoesOnAfterItsStreamEnded()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheFeedGoesOnAfterItsStreamEndedOrFailed(bool failed)
     {
         using RefundFeed feed = await StartFeedAsync(App);
         ConcurrentQueue<string?> reported = Report(feed);
 
-        // Ends every change stream on the collection.
-        await Collection("refunds").Database.DropCollectionAsync("refunds");
+        if (failed)
+        {
+            // Not a refund that can be read, so following the changes throws.
+            await Collection("refunds").InsertOneAsync(new BsonDocument { { "_id", "unreadable" }, { "Amount", "a lot" } });
+        }
+        else
+        {
+            // Ends every change stream on the collection.
+            await Collection("refunds").Database.DropCollectionAsync("refunds");
+        }
 
         int number = 0;
         await EventuallyAsync(

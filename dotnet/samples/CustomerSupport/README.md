@@ -53,7 +53,9 @@ The chat lists the customer's refunds. When a manager decides one, the list chan
 
 - `RefundFeed` follows the refunds with a MongoDB change stream, so it does not matter which process made the change.
 - There is one stream for each running app, not one for each browser window, because every stream keeps a connection to the database busy.
-- An event only says whose refunds to read again. A page that missed one, or gets it twice, still shows the current state.
+- An event only says whose refunds to read again, so it does no harm when it comes late or twice. When the stream has to be opened again, every page reads again.
+- A page reads one at a time and tries again until a read succeeds (`Web/Refresher.cs`). Until then it can show an older state.
+- On the approvals page, a refund that another manager decided keeps its row, without buttons. If the rows below moved up, a click could approve the wrong refund.
 - The notice is not part of the conversation. The assistant learns about a decision when it looks the order up.
 - Change streams need a replica set or a sharded cluster. Atlas and Atlas Local are one.
 

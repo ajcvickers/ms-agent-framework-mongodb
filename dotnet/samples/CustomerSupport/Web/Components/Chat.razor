@@ -29,7 +29,7 @@
                 </li>
             }
         </ul>
-        @if (_refunds.Count > 0)
+        @if (_refunds is { Count: > 0 })
         {
             <h2>Refunds</h2>
             <ul class="refunds">
@@ -82,7 +82,7 @@
                     </div>
                 }
             }
-            @foreach (Refund refund in _refunds.Where(refund => _decided.Contains(refund.Id)))
+            @foreach (Refund refund in _refunds?.Where(refund => _decided.Contains(refund.Id)) ?? [])
             {
                 <p class="notice decided" role="status">@RefundService.Describe(refund)</p>
             }
@@ -118,8 +118,9 @@
     private IReadOnlyList<ToolApprovalRequestContent> _confirmations = [];
     // Those a manager decided while this conversation was open, to say so in it.
     private readonly HashSet<string> _decided = [];
-    private IReadOnlyList<Refund> _refunds = [];
-    private int _refundReads;
+    // Null until they are read for the first time.
+    private IReadOnlyList<Refund>? _refunds;
+    private Refresher? _refunded;
     private Customer? _customer;
     private SupportConversation? _conversation;
     private string _conversationId = "";
@@ -136,6 +137,7 @@
 
     protected override Task OnInitializedAsync()
     {
+        _refunded = new Refresher(ReadRefundsAsync, Logger);
         // Before the first read, so that no change falls between the two.
         Feed.Changed += OnRefundChanged;
         return LoadAsync(async () =>
@@ -161,6 +163,7 @@
     {
         _disposed = true;
         Feed.Changed -= OnRefundChanged;
+        _refunded?.Dispose();
         _turn?.Cancel();
     }
 
@@ -169,8 +172,7 @@
         // Before anything can fail: the other customer's conversation must not stay open under this one's name.
         Close();
         _conversations = [];
-        _refunds = [];
-        _refundReads++;
+        _refunds = null;
         _customer = _customers.Single(customer => customer.Id == (string?)change.Value);
         SignedIn.Change(_customer);
         return OpenLatestAsync();
@@ -204,8 +206,9 @@
 
     private async Task OpenLatestAsync()
     {
+        // Not waited for: the customer can write before they are there.
+        _ = _refunded!.RefreshAsync();
         _conversations = (await Sessions.ListAsync(_customer!.Id)).Items;
-        await ShowRefundsAsync();
         await OpenAsync(_conversations.Count > 0 ? _conversations[0].SessionId : NewId());
     }
 
@@ -227,43 +230,31 @@
     }
 
     // The feed calls this on its own thread, about every customer.
-    private void OnRefundChanged(string? customerId) => _ = InvokeAsync(async () =>
+    private void OnRefundChanged(string? customerId) =>
+        _ = InvokeAsync(() => customerId is null || customerId == _customer?.Id ? _refunded!.RefreshAsync() : Task.CompletedTask);
+
+    private async Task ReadRefundsAsync()
     {
-        if (_disposed || _customer is null || (customerId is not null && customerId != _customer.Id))
+        if (_customer is not { } customer)
         {
             return;
         }
 
-        try
+        IReadOnlyList<Refund> refunds = await Shop.GetCustomerRefundsAsync(customer.Id);
+        if (customer != _customer)
         {
-            await ShowRefundsAsync();
-            StateHasChanged();
-        }
-        catch (Exception exception)
-        {
-            Logger.LogWarning(exception, "A changed refund could not be loaded.");
-        }
-    });
-
-    private async Task ShowRefundsAsync()
-    {
-        int read = ++_refundReads;
-        IReadOnlyList<Refund> refunds = await Shop.GetCustomerRefundsAsync(_customer!.Id);
-        if (read != _refundReads)
-        {
-            // Another read started since, and knows more.
+            // Changed in the meantime, which asks for another read.
             return;
         }
 
-        foreach (Refund waited in _refunds.Where(static refund => refund.Status == RefundStatus.AwaitingApproval))
+        if (_refunds is { } before)
         {
-            if (refunds.Any(refund => refund.Id == waited.Id && refund.Status != RefundStatus.AwaitingApproval))
-            {
-                _decided.Add(waited.Id);
-            }
+            _decided.UnionWith(refunds.Where(static refund => refund.IsDecidedByManager).Select(static refund => refund.Id)
+                .Except(before.Where(static refund => refund.IsDecidedByManager).Select(static refund => refund.Id)));
         }
 
         _refunds = refunds;
+        StateHasChanged();
     }
 
     // The disabled attributes reach the browser with the next render, so an event can still arrive while a turn runs.
@@ -361,8 +352,8 @@
         {
             await ShowTranscriptAsync();
             _conversations = (await Sessions.ListAsync(_customer!.Id)).Items;
-            await ShowRefundsAsync();
         });
+        _ = _refunded!.RefreshAsync();
         _error ??= error;
         _notice = conversation.ContinuedElsewhere ? "This conversation was also continued in another window. Both are shown here." : null;
         _focusInput = true;

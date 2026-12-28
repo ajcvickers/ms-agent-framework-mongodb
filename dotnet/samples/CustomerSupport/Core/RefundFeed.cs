@@ -9,8 +9,8 @@ namespace CustomerSupport;
 /// all, because each stream keeps a connection to the database busy.
 /// </summary>
 /// <remarks>
-/// It only says whose refunds to read again. A page that reads the current state is right whatever it missed, and however
-/// often it is told.
+/// It only says whose refunds to read again, so it does no harm to be told late or twice. When changes may have been missed,
+/// it says so for everyone.
 /// </remarks>
 public sealed class RefundFeed(Shop shop, ILogger<RefundFeed> logger) : BackgroundService
 {

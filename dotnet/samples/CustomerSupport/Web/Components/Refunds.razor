@@ -17,16 +17,16 @@
     {
         <p class="error">@_error</p>
     }
-    @if (_waiting is { Count: 0 })
+    @if (_rows is { Count: 0 })
     {
         <p>No refunds are waiting.</p>
     }
-    else if (_waiting is not null)
+    else if (_rows is not null)
     {
         <table>
             <thead><tr><th>Order</th><th>Customer</th><th class="number">Amount</th><th>Reason</th><th>Requested</th><th></th></tr></thead>
             <tbody>
-                @foreach (Refund refund in _waiting)
+                @foreach (Refund refund in _rows)
                 {
                     <tr @key="refund.Id">
                         <td>@refund.OrderNumber</td>
@@ -35,13 +35,25 @@
                         <td>@refund.Reason</td>
                         <td>@refund.RequestedAt.ToLocalTime().ToString("d MMM, HH:mm")</td>
                         <td>
-                            <button @onclick="() => DecideAsync(refund, true)" disabled="@_busy">Approve</button>
-                            <button class="secondary" @onclick="() => DecideAsync(refund, false)" disabled="@_busy">Reject</button>
+                            @if (_waiting.Contains(refund.Id))
+                            {
+                                <button @onclick="() => DecideAsync(refund, true)" disabled="@_busy">Approve</button>
+                                <button class="secondary" @onclick="() => DecideAsync(refund, false)" disabled="@_busy">Reject</button>
+                            }
+                            else
+                            {
+                                <span>No longer waiting</span>
+                            }
                         </td>
                     </tr>
                 }
             </tbody>
         </table>
+    }
+    @* Below the table, so that it does not move the buttons when it comes and goes. *@
+    @if (_loadFailed)
+    {
+        <p class="error">The refunds could not be loaded. Trying again.</p>
     }
     @if (_activity is not null)
     {
@@ -50,50 +62,59 @@
 </div>
 
 @code {
-    private IReadOnlyList<Refund>? _waiting;
+    // A refund that someone else decides keeps its row, without buttons, until this manager decides one. If the rows below moved
+    // up, a click could land on another refund.
+    private IReadOnlyList<Refund>? _rows;
+    private HashSet<string> _waiting = [];
     private Dictionary<string, string> _customers = [];
     private string? _message;
     private string? _error;
     private bool _busy;
-    private bool _disposed;
-    private int _reads;
+    private bool _loadFailed;
+    private Refresher? _refresher;
     private Activity? _activity;
 
     protected override Task OnInitializedAsync()
     {
+        _refresher = new Refresher(ReadAsync, Logger);
         // Before the first read, so that no change falls between the two.
         Feed.Changed += OnRefundChanged;
-        return TryAsync("The refunds could not be loaded. Please try again.", async () =>
-        {
-            _customers = (await Shop.GetCustomersAsync()).ToDictionary(static customer => customer.Id, static customer => customer.Name);
-            await ShowWaitingAsync();
-        });
+        return _refresher.RefreshAsync();
     }
 
     public void Dispose()
     {
-        _disposed = true;
         Feed.Changed -= OnRefundChanged;
+        _refresher?.Dispose();
     }
 
     // The feed calls this on its own thread.
-    private void OnRefundChanged(string? customerId) => _ = InvokeAsync(async () =>
-    {
-        if (_disposed)
-        {
-            return;
-        }
+    private void OnRefundChanged(string? customerId) => _ = InvokeAsync(_refresher!.RefreshAsync);
 
+    private async Task ReadAsync()
+    {
         try
         {
-            await ShowWaitingAsync();
+            if (_customers.Count == 0)
+            {
+                _customers = (await Shop.GetCustomersAsync()).ToDictionary(static customer => customer.Id, static customer => customer.Name);
+            }
+
+            IReadOnlyList<Refund> waiting = await Shop.GetRefundsAsync(RefundStatus.AwaitingApproval);
+            _waiting = [.. waiting.Select(static refund => refund.Id)];
+            _rows = [.. (_rows ?? []).UnionBy(waiting, static refund => refund.Id)];
+            _loadFailed = false;
+        }
+        catch
+        {
+            _loadFailed = true;
+            throw;
+        }
+        finally
+        {
             StateHasChanged();
         }
-        catch (Exception exception)
-        {
-            Logger.LogWarning(exception, "The changed refunds could not be loaded.");
-        }
-    });
+    }
 
     private async Task DecideAsync(Refund refund, bool approved)
     {
@@ -113,19 +134,9 @@
             _activity = recording.Activity;
         }
 
-        await TryAsync("The refunds could not be loaded. Please try again.", ShowWaitingAsync);
+        await _refresher!.RefreshAsync();
+        _rows = [.. (_rows ?? []).Where(row => _waiting.Contains(row.Id))];
         _busy = false;
-    }
-
-    private async Task ShowWaitingAsync()
-    {
-        int read = ++_reads;
-        IReadOnlyList<Refund> waiting = await Shop.GetRefundsAsync(RefundStatus.AwaitingApproval);
-        // Unless another read started since, which knows more.
-        if (read == _reads)
-        {
-            _waiting = waiting;
-        }
     }
 
     private async Task TryAsync(string error, Func<Task> action)

@@ -39,4 +39,10 @@ public sealed record Refund(
     string? DecidedBy = null,
     string? WorkflowSessionId = null,
     string? CheckpointId = null,
-    DateTimeOffset? DecidedAt = null);
+    DateTimeOffset? DecidedAt = null)
+{
+    /// <summary>What <see cref="DecidedBy"/> is for a refund that was small enough to be paid at once.</summary>
+    public const string Automatic = "automatic";
+
+    public bool IsDecidedByManager => DecidedBy is not (null or Automatic);
+}
