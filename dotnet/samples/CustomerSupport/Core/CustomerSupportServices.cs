@@ -69,6 +69,8 @@ public static class CustomerSupportServices
             .AddSingleton<RefundService>()
             .AddSingleton<SupportAgent>()
             .AddSingleton<CustomerData>()
-            .AddSingleton<DatabaseSetup>();
+            .AddSingleton<DatabaseSetup>()
+            .AddSingleton<RefundFeed>()
+            .AddHostedService(static provider => provider.GetRequiredService<RefundFeed>());
     }
 }

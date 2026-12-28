@@ -5,6 +5,7 @@
 @inject SupportAgent Agent
 @inject MongoDBAgentSessionStore Sessions
 @inject DatabaseSetup Database
+@inject RefundFeed Feed
 @inject ActivityRecorder Recorder
 @inject ILogger<Chat> Logger
 
@@ -28,6 +29,16 @@
                 </li>
             }
         </ul>
+        @if (_refunds.Count > 0)
+        {
+            <h2>Refunds</h2>
+            <ul class="refunds">
+                @foreach (Refund refund in _refunds)
+                {
+                    <li @key="refund.Id">@refund.OrderNumber: @StatusOf(refund)</li>
+                }
+            </ul>
+        }
         @if (_confirmReset)
         {
             <p>Delete every conversation, memory and refund of all customers, and date the orders from today?</p>
@@ -71,6 +82,10 @@
                     </div>
                 }
             }
+            @foreach (Refund refund in _refunds.Where(refund => _decided.Contains(refund.Id)))
+            {
+                <p class="notice decided" role="status">@RefundService.Describe(refund)</p>
+            }
             @if (_notice is not null)
             {
                 <p class="notice" role="status">@_notice</p>
@@ -101,6 +116,10 @@
     private IReadOnlyList<Customer> _customers = [];
     private IReadOnlyList<MongoDBAgentSessionSummary> _conversations = [];
     private IReadOnlyList<ToolApprovalRequestContent> _confirmations = [];
+    // Those a manager decided while this conversation was open, to say so in it.
+    private readonly HashSet<string> _decided = [];
+    private IReadOnlyList<Refund> _refunds = [];
+    private int _refundReads;
     private Customer? _customer;
     private SupportConversation? _conversation;
     private string _conversationId = "";
@@ -115,12 +134,17 @@
     private CancellationTokenSource? _turn;
     private Activity? _activity;
 
-    protected override Task OnInitializedAsync() => LoadAsync(async () =>
+    protected override Task OnInitializedAsync()
     {
-        _customers = await Shop.GetCustomersAsync();
-        _customer = await SignedIn.GetCustomerAsync();
-        await OpenLatestAsync();
-    });
+        // Before the first read, so that no change falls between the two.
+        Feed.Changed += OnRefundChanged;
+        return LoadAsync(async () =>
+        {
+            _customers = await Shop.GetCustomersAsync();
+            _customer = await SignedIn.GetCustomerAsync();
+            await OpenLatestAsync();
+        });
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -136,6 +160,7 @@
     public void Dispose()
     {
         _disposed = true;
+        Feed.Changed -= OnRefundChanged;
         _turn?.Cancel();
     }
 
@@ -144,6 +169,8 @@
         // Before anything can fail: the other customer's conversation must not stay open under this one's name.
         Close();
         _conversations = [];
+        _refunds = [];
+        _refundReads++;
         _customer = _customers.Single(customer => customer.Id == (string?)change.Value);
         SignedIn.Change(_customer);
         return OpenLatestAsync();
@@ -178,6 +205,7 @@
     private async Task OpenLatestAsync()
     {
         _conversations = (await Sessions.ListAsync(_customer!.Id)).Items;
+        await ShowRefundsAsync();
         await OpenAsync(_conversations.Count > 0 ? _conversations[0].SessionId : NewId());
     }
 
@@ -194,7 +222,48 @@
         _conversation = null;
         _messages.Clear();
         _confirmations = [];
+        _decided.Clear();
         _activity = null;
+    }
+
+    // The feed calls this on its own thread, about every customer.
+    private void OnRefundChanged(string? customerId) => _ = InvokeAsync(async () =>
+    {
+        if (_disposed || _customer is null || (customerId is not null && customerId != _customer.Id))
+        {
+            return;
+        }
+
+        try
+        {
+            await ShowRefundsAsync();
+            StateHasChanged();
+        }
+        catch (Exception exception)
+        {
+            Logger.LogWarning(exception, "A changed refund could not be loaded.");
+        }
+    });
+
+    private async Task ShowRefundsAsync()
+    {
+        int read = ++_refundReads;
+        IReadOnlyList<Refund> refunds = await Shop.GetCustomerRefundsAsync(_customer!.Id);
+        if (read != _refundReads)
+        {
+            // Another read started since, and knows more.
+            return;
+        }
+
+        foreach (Refund waited in _refunds.Where(static refund => refund.Status == RefundStatus.AwaitingApproval))
+        {
+            if (refunds.Any(refund => refund.Id == waited.Id && refund.Status != RefundStatus.AwaitingApproval))
+            {
+                _decided.Add(waited.Id);
+            }
+        }
+
+        _refunds = refunds;
     }
 
     // The disabled attributes reach the browser with the next render, so an event can still arrive while a turn runs.
@@ -241,6 +310,7 @@
         _busy = true;
         _error = _notice = null;
         _activity = null;
+        _decided.Clear();
         using (var stop = new CancellationTokenSource())
         using (ActivityRecording recording = Recorder.Start())
         {
@@ -291,6 +361,7 @@
         {
             await ShowTranscriptAsync();
             _conversations = (await Sessions.ListAsync(_customer!.Id)).Items;
+            await ShowRefundsAsync();
         });
         _error ??= error;
         _notice = conversation.ContinuedElsewhere ? "This conversation was also continued in another window. Both are shown here." : null;
@@ -313,6 +384,15 @@
         _answers.Clear();
         _confirmations = await _conversation.GetPendingConfirmationsAsync();
     }
+
+    private static string StatusOf(Refund refund) => refund.Status switch
+    {
+        RefundStatus.AwaitingApproval => "waiting for a manager",
+        RefundStatus.Approved => "approved",
+        RefundStatus.Refunded => "refunded",
+        RefundStatus.Rejected => "declined",
+        _ => "being processed",
+    };
 
     private static string NewId() => Guid.NewGuid().ToString("N");
 

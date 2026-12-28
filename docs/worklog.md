@@ -2150,3 +2150,12 @@ call. History's handling of a failing, stalling or slow store is now tested; no 
 - The page names the customer whose data it is about to delete. L-192 was wrong to say that the choice is kept for the browser window:
   a reload goes back to the first customer.
 - A test covers deleting more conversations than one page of the session list.
+
+### L-194 · 2026-12-28 · change · The support app shows refund decisions live
+
+- `RefundFeed` follows the refunds with one change stream per process and tells the open pages whose refunds changed. The chat lists
+  the customer's refunds and says when a manager decided one; the approvals page gains and loses rows by itself.
+- An event carries no state: a page reads the refunds again. A missed or repeated event does no harm, and every page reads again when
+  the stream is opened anew.
+- A deleted refund is reported for everyone, because its event does not say whose it was.
+- The notice is not stored in the conversation. The model sees the state of a refund through the order tools.

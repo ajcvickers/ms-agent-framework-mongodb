@@ -16,6 +16,7 @@ aside { display: flex; flex-direction: column; gap: .6rem; padding: 1.25rem; bor
 aside.scenes { border-right: 0; border-left: 1px solid var(--line); }
 aside:not(.scenes) h2 { margin: .75rem 0 0; font-size: 1rem; }
 aside:not(.scenes) ul { list-style: none; margin: 0; padding: 0; }
+.refunds li { padding: .3rem .5rem; }
 button.link { width: 100%; text-align: left; border: 0; background: transparent; color: inherit; padding: .3rem .5rem; }
 button.link.current { background: var(--soft); }
 section { display: flex; flex-direction: column; min-height: 0; }
@@ -27,6 +28,7 @@ section { display: flex; flex-direction: column; min-height: 0; }
 .message.assistant { align-self: flex-start; white-space: normal; }
 .message.assistant > :first-child { margin-top: 0; }
 .message.assistant > :last-child { margin-bottom: 0; }
+.notice.decided { margin: 0; align-self: center; padding: .4rem .9rem; border: 1px solid var(--accent); border-radius: 10px; }
 .confirm { max-width: 42rem; padding: .9rem; border: 1px solid var(--accent); border-radius: 10px; }
 .confirm p { margin: 0 0 .75rem; }
 form { display: flex; gap: .6rem; padding: 1rem 1.25rem; border-top: 1px solid var(--line); }

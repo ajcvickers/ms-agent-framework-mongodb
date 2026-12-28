@@ -53,6 +53,7 @@ public sealed class SupportDatabase(AtlasLocal atlas) : IAsyncLifetime
 public sealed class SupportApp(IMongoClient client, WordEmbeddings embeddings, CustomerSupportOptions options)
 {
     private readonly IServiceProvider _services = new ServiceCollection()
+        .AddLogging()
         .AddSingleton(client)
         .AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(embeddings)
         .AddCustomerSupport(options)
@@ -61,6 +62,9 @@ public sealed class SupportApp(IMongoClient client, WordEmbeddings embeddings, C
     public Shop Shop => _services.GetRequiredService<Shop>();
 
     public CustomerData CustomerData => _services.GetRequiredService<CustomerData>();
+
+    /// <summary>Not started: nothing here runs hosted services.</summary>
+    public RefundFeed Feed => _services.GetRequiredService<RefundFeed>();
 
     public DatabaseSetup Database => _services.GetRequiredService<DatabaseSetup>();
 
@@ -107,6 +111,18 @@ public abstract class SupportAppTest(SupportDatabase database) : IClassFixture<S
     protected static RefundService Refunds(
         SupportApp app, TimeProvider? clock = null, Func<Refund, CancellationToken, Task>? pay = null) =>
         new(app.Shop, app.Checkpoints, clock, pay);
+
+    /// <summary>Starts the app's feed, and returns when it sees every change that comes after.</summary>
+    protected static async Task<RefundFeed> StartFeedAsync(SupportApp app)
+    {
+        var opened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Opened(string? customerId) => opened.TrySetResult();
+        app.Feed.Changed += Opened;
+        await app.Feed.StartAsync(CancellationToken.None);
+        await opened.Task.WaitAsync(TimeSpan.FromSeconds(20));
+        app.Feed.Changed -= Opened;
+        return app.Feed;
+    }
 
     /// <summary>Runs a turn as the chat page does, and returns what the page would show about it.</summary>
     protected async Task<Activity> RecordAsync(IAsyncEnumerable<AgentResponseUpdate> turn)

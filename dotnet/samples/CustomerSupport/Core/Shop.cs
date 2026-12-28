@@ -77,6 +77,10 @@ public sealed class Shop(IMongoDatabase database)
         await _refunds.Find(refund => refund.CustomerId == customerId).SortByDescending(refund => refund.RequestedAt)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
+    /// <summary>Reports every change to a refund from now on, with the refund as it is when the change is read.</summary>
+    public Task<IChangeStreamCursor<ChangeStreamDocument<Refund>>> WatchRefundsAsync(CancellationToken cancellationToken = default) =>
+        _refunds.WatchAsync(new ChangeStreamOptions { FullDocument = ChangeStreamFullDocumentOption.UpdateLookup }, cancellationToken);
+
     /// <summary>Records where the refund's workflow paused. Does nothing once the refund has been decided.</summary>
     public Task PauseRefundAsync(
         string refundId, string workflowSessionId, string checkpointId, CancellationToken cancellationToken = default) =>

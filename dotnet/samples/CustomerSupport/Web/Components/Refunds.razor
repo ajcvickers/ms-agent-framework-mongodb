@@ -1,6 +1,8 @@
 @page "/refunds"
+@implements IDisposable
 @inject Shop Shop
 @inject RefundService Service
+@inject RefundFeed Feed
 @inject ActivityRecorder Recorder
 @inject ILogger<Refunds> Logger
 
@@ -53,12 +55,44 @@
     private string? _message;
     private string? _error;
     private bool _busy;
+    private bool _disposed;
+    private int _reads;
     private Activity? _activity;
 
-    protected override Task OnInitializedAsync() => TryAsync("The refunds could not be loaded. Please try again.", async () =>
+    protected override Task OnInitializedAsync()
     {
-        _customers = (await Shop.GetCustomersAsync()).ToDictionary(static customer => customer.Id, static customer => customer.Name);
-        await ShowWaitingAsync();
+        // Before the first read, so that no change falls between the two.
+        Feed.Changed += OnRefundChanged;
+        return TryAsync("The refunds could not be loaded. Please try again.", async () =>
+        {
+            _customers = (await Shop.GetCustomersAsync()).ToDictionary(static customer => customer.Id, static customer => customer.Name);
+            await ShowWaitingAsync();
+        });
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        Feed.Changed -= OnRefundChanged;
+    }
+
+    // The feed calls this on its own thread.
+    private void OnRefundChanged(string? customerId) => _ = InvokeAsync(async () =>
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            await ShowWaitingAsync();
+            StateHasChanged();
+        }
+        catch (Exception exception)
+        {
+            Logger.LogWarning(exception, "The changed refunds could not be loaded.");
+        }
     });
 
     private async Task DecideAsync(Refund refund, bool approved)
@@ -83,7 +117,16 @@
         _busy = false;
     }
 
-    private async Task ShowWaitingAsync() => _waiting = await Shop.GetRefundsAsync(RefundStatus.AwaitingApproval);
+    private async Task ShowWaitingAsync()
+    {
+        int read = ++_reads;
+        IReadOnlyList<Refund> waiting = await Shop.GetRefundsAsync(RefundStatus.AwaitingApproval);
+        // Unless another read started since, which knows more.
+        if (read == _reads)
+        {
+            _waiting = waiting;
+        }
+    }
 
     private async Task TryAsync(string error, Func<Task> action)
     {

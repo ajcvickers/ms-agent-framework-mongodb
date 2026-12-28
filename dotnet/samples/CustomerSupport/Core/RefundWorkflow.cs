@@ -217,7 +217,8 @@ public sealed class RefundService(
         return new(refund, Describe(refund));
     }
 
-    internal static string Describe(Refund refund) => refund.Status switch
+    /// <summary>What a customer is told about the refund.</summary>
+    public static string Describe(Refund refund) => refund.Status switch
     {
         RefundStatus.Refunded => $"{refund.Amount:0.00} for order {refund.OrderNumber} has been refunded.",
         RefundStatus.Approved => $"The refund of {refund.Amount:0.00} for order {refund.OrderNumber} is approved and will be paid shortly.",

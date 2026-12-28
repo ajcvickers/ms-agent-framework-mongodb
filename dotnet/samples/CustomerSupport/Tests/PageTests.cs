@@ -358,14 +358,72 @@ public sealed class PageTests(SupportDatabase database) : SupportAppTest(databas
         Assert.Empty((await App.Sessions.ListAsync(Ines.Id)).Items);
     }
 
-    private async Task<BunitContext> PageAsync(ScriptedModel model)
+    [Fact]
+    public async Task AManagersDecisionShowsUpInTheCustomersOpenChat()
+    {
+        string id = (await Refunds(App).RequestAsync(Ines.Id, "SW-1002", "broken spokes")).Refund!.Id;
+        await Refunds(App).RequestAsync(Tomasz.Id, "SW-1004", "wrong size");
+        SupportApp app = Reopen();
+        using RefundFeed feed = await StartFeedAsync(app);
+        await using BunitContext page = await PageAsync(new ScriptedModel(new TextContent("You are welcome")), app);
+        IRenderedComponent<Chat> chat = OpenChat(page);
+        Assert.Equal("SW-1002: waiting for a manager", Assert.Single(chat.FindAll(".refunds li")).TextContent.Trim());
+        Assert.Empty(chat.FindAll(".decided"));
+
+        await Refunds(App).DecideAsync(id, approved: true, "maja");
+
+        chat.WaitForAssertion(() => Assert.Contains("SW-1002 has been refunded", chat.Find(".decided").TextContent, StringComparison.Ordinal), Patience);
+        Assert.Equal("SW-1002: refunded", Assert.Single(chat.FindAll(".refunds li")).TextContent.Trim());
+
+        // The conversation goes on without it. The list keeps it.
+        Send(chat, "Thank you");
+        WaitUntilIdle(chat);
+        Assert.Empty(chat.FindAll(".decided"));
+        Assert.Single(chat.FindAll(".refunds li"));
+        await feed.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ARefundThatNoManagerDecidedIsListedButNotAnnounced()
+    {
+        SupportApp app = Reopen();
+        using RefundFeed feed = await StartFeedAsync(app);
+        await using BunitContext page = await PageAsync(new ScriptedModel(), app);
+        IRenderedComponent<Chat> chat = OpenChat(page);
+        Assert.Empty(chat.FindAll(".refunds li"));
+
+        await Refunds(App).RequestAsync(Ines.Id, "SW-1001", "wrong size");
+
+        chat.WaitForAssertion(() => Assert.Equal("SW-1001: refunded", Assert.Single(chat.FindAll(".refunds li")).TextContent.Trim()), Patience);
+        Assert.Empty(chat.FindAll(".decided"));
+        await feed.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task RefundsComeAndGoOnAManagersOpenPage()
+    {
+        SupportApp app = Reopen();
+        using RefundFeed feed = await StartFeedAsync(app);
+        await using BunitContext page = Context(app, new ScriptedModel(), Refunds(app));
+        IRenderedComponent<Refunds> refunds = page.Render<Refunds>();
+        refunds.WaitForAssertion(() => Assert.Contains("No refunds are waiting", refunds.Markup, StringComparison.Ordinal), Patience);
+
+        string id = (await Refunds(App).RequestAsync(Ines.Id, "SW-1002", "broken spokes")).Refund!.Id;
+        refunds.WaitForAssertion(() => Assert.Contains("SW-1002", Assert.Single(refunds.FindAll("tbody tr")).TextContent, StringComparison.Ordinal), Patience);
+
+        await Refunds(App).DecideAsync(id, approved: false, "piotr");
+        refunds.WaitForAssertion(() => Assert.Contains("No refunds are waiting", refunds.Markup, StringComparison.Ordinal), Patience);
+        await feed.StopAsync(CancellationToken.None);
+    }
+
+    private async Task<BunitContext> PageAsync(ScriptedModel model, SupportApp? app = null)
     {
         foreach (string collection in (string[])["chat_history", "agent_sessions"])
         {
             await Collection(collection).DeleteManyAsync(new MongoDB.Bson.BsonDocument());
         }
 
-        return Context(App, model, Refunds(App));
+        return Context(app ?? App, model, Refunds(app ?? App));
     }
 
     private BunitContext Context(SupportApp app, ScriptedModel model, RefundService refunds)
@@ -373,7 +431,7 @@ public sealed class PageTests(SupportDatabase database) : SupportAppTest(databas
         var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddLogging().AddSingleton(Recorder).AddSingleton(refunds)
-            .AddSingleton(app.Shop).AddSingleton(app.CustomerData).AddScoped<SignedIn>().AddSingleton(app.Database).AddSingleton(app.Sessions).AddSingleton(app.Agent(model, refunds));
+            .AddSingleton(app.Shop).AddSingleton(app.CustomerData).AddSingleton(app.Feed).AddScoped<SignedIn>().AddSingleton(app.Database).AddSingleton(app.Sessions).AddSingleton(app.Agent(model, refunds));
         return context;
     }
 

@@ -10,6 +10,7 @@ A support assistant for a fictional bicycle parts shop, built on Microsoft Agent
 | Shows customers what it remembers about them, and deletes one memory or all of their data | the same stores, asked for one user (`Core/CustomerData.cs`) |
 | Pauses a large refund until a manager decides, even days later | a MAF workflow over `MongoDBCheckpointStore` |
 | Looks up orders and refunds | ordinary collections in the same database |
+| Shows a manager's decision in the customer's open chat | a change stream on the refunds (`Core/RefundFeed.cs`) |
 
 One history provider, one memory provider and one session store serve every customer. The app puts the customer and the conversation on the agent's session, and the providers read them from there.
 
@@ -21,6 +22,7 @@ Where to look:
 | `Core/SupportAgent.cs` | The agent with its history, memory, search and tools, and a turn from loading the session to saving it |
 | `Core/CustomerData.cs` | Listing and deleting what is kept about one customer |
 | `Core/RefundWorkflow.cs` | A workflow that pauses in the database and goes on in another process |
+| `Core/RefundFeed.cs` | Following changes that any process makes, with one change stream for all open pages |
 | `Core/DatabaseSetup.cs` | Creating the indexes, and embedding everything again for a new model |
 | `Core/Shop.cs` | Orders and refunds, with the MongoDB driver alone |
 
@@ -45,6 +47,16 @@ The "Your data" page lists what the assistant remembers about the customer, who 
 - A refund requested in another window during the deletion can lose its paused workflow. The refund stays, and the manager's decision starts the workflow again (`RefundService.DecideAsync`).
 - Backups, logs and the model service are not reached.
 
+## Live refunds
+
+The chat lists the customer's refunds. When a manager decides one, the list changes at once and the conversation says so. New refunds appear on the "Refund approvals" page in the same way.
+
+- `RefundFeed` follows the refunds with a MongoDB change stream, so it does not matter which process made the change.
+- There is one stream for each running app, not one for each browser window, because every stream keeps a connection to the database busy.
+- An event only says whose refunds to read again. A page that missed one, or gets it twice, still shows the current state.
+- The notice is not part of the conversation. The assistant learns about a decision when it looks the order up.
+- Change streams need a replica set or a sharded cluster. Atlas and Atlas Local are one.
+
 ## Run it
 
 You need Docker, and a server with an OpenAI-compatible API for a chat model that can call tools and an embedding model. The defaults in `Web/appsettings.json` are for LM Studio on this machine. To use another server, set `Models__Endpoint`, `Models__ApiKey`, `Models__Chat`, `Models__Embedding` and `Models__EmbeddingDimensions`, and `Models__EmbeddingEndpoint` if embeddings come from a different one.
@@ -61,7 +73,7 @@ Things to try as Ines:
 
 1. Ask whether the wheel warranty covers broken spokes. The answer links the article it used.
 2. Ask for a refund of SW-1002 and confirm it. At 489.00 it needs a manager.
-3. Stop the app and start it again. The conversation is still there, and the refund is still waiting under Refund approvals. Approve it.
+3. Stop the app and start it again. The conversation is still there, and the refund is still waiting. Open Refund approvals in a second window and approve it there: the chat shows it at once.
 4. Say "My gravel bike has an 11-speed cassette". Start a new conversation and ask "What chain fits my bike?". The panel shows what was remembered and how close it was.
 5. Open the `customer_support` database in Compass. The conversation in `chat_history`, its session in `agent_sessions` and the refund workflow in `workflow_checkpoints` are ordinary documents. `{ "message.contents.text": /warranty/ }` finds the question you asked.
 6. Open the same conversation in a second window and write in both.
