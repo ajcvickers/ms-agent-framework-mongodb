@@ -641,6 +641,8 @@ History. Vector and Search filters do not use the collation.
 simple collation. In such a collection those cannot use the string keys of its indexes, so they examine more. Open: the
 rest, or a refusal to use such a collection.
 
+**Resolved 2026-12-28 (L-181):** the four stores refuse a collection with any collation. One that heeds case merges users too.
+
 ## Session and checkpoint persistence
 
 ### R-018: Session GetAsync returns expired sessions

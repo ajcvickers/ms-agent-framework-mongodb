@@ -985,6 +985,10 @@ await MongoDBIndexSetup.ValidateIndexesAsync([history, memory, sessions, checkpo
 
 - An existing index is never changed. One that differs is a `MongoDBIndexException` (reason `Mismatch`) that says how: change it
   yourself, or drop it and run setup again.
+- History, Memory, Sessions and Checkpoints refuse a collection that was created with a collation, with
+  `MongoDBConfigurationException`: under any collation MongoDB takes some different names for the same one (`Alice` for
+  `alice`, or a name with an invisible character in it), so one user could reach another's data. `EnsureIndexesAsync`
+  creates a collection without one.
 - History, Memory, Sessions and Checkpoints that were never set up fail at their first use with
   `MongoDBIndexException` (reason `Missing`).
 - A search against a missing search index finds nothing and raises no error. Memory and RAG then warn in the log

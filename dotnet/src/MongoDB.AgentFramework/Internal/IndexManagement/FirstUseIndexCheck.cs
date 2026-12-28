@@ -6,7 +6,8 @@ namespace MongoDB.AgentFramework.Internal.IndexManagement;
 /// <summary>
 /// Makes a store that was never set up say so at its first use. Without its ordinary indexes nothing is unique and
 /// nothing expires, and nothing else would say a word. Only their presence by name is checked, once: definitions are
-/// for <see cref="IMongoDBIndexSetup.ValidateIndexesAsync"/>.
+/// for <see cref="IMongoDBIndexSetup.ValidateIndexesAsync"/>. The same listing shows a collection that cannot be used
+/// (<see cref="ExactCollection"/>).
 /// </summary>
 internal sealed class FirstUseIndexCheck
 {
@@ -38,7 +39,7 @@ internal sealed class FirstUseIndexCheck
     /// <summary>Called once the indexes have been created.</summary>
     public void MarkPresent() => _present = true;
 
-    /// <summary>Throws when an index is missing.</summary>
+    /// <summary>Throws when an index is missing, or the collection has a collation.</summary>
     /// <param name="write">Whether a failed listing is reported as a failure to store or to read.</param>
     /// <param name="cancellationToken">Cancels the listing.</param>
     public async Task RequireAsync(bool write, CancellationToken cancellationToken)
@@ -48,14 +49,14 @@ internal sealed class FirstUseIndexCheck
             return;
         }
 
-        var names = new HashSet<string>(StringComparer.Ordinal);
+        var indexes = new List<BsonDocument>();
         try
         {
             using IAsyncCursor<BsonDocument> cursor =
                 await _collection.Indexes.ListAsync(cancellationToken).ConfigureAwait(false);
             while (await cursor.MoveNextAsync(cancellationToken).ConfigureAwait(false))
             {
-                names.UnionWith(cursor.Current.Select(static index => index.GetValue("name", "").AsString));
+                indexes.AddRange(cursor.Current);
             }
         }
         catch (OperationCanceledException)
@@ -76,6 +77,9 @@ internal sealed class FirstUseIndexCheck
                 : DriverFailure.Retrieval(message, exception);
         }
 
+        ExactCollection.Require(_collection, indexes, _feature);
+        var names = new HashSet<string>(
+            indexes.Select(static index => index.GetValue("name", "").AsString), StringComparer.Ordinal);
         foreach (CreateIndexModel<BsonDocument> index in _required())
         {
             if (!names.Contains(index.Options.Name))

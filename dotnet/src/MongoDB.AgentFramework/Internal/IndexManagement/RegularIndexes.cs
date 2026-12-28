@@ -21,6 +21,7 @@ internal static class RegularIndexes
         cancellationToken.ThrowIfCancellationRequested();
         try
         {
+            await RequireExactAsync(collection, feature, cancellationToken).ConfigureAwait(false);
             return (await collection.Indexes.CreateManyAsync(definitions, cancellationToken).ConfigureAwait(false))
                 .ToArray();
         }
@@ -42,15 +43,10 @@ internal static class RegularIndexes
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var indexes = new List<BsonDocument>();
+        List<BsonDocument> indexes;
         try
         {
-            using IAsyncCursor<BsonDocument> cursor =
-                await collection.Indexes.ListAsync(cancellationToken).ConfigureAwait(false);
-            while (await cursor.MoveNextAsync(cancellationToken).ConfigureAwait(false))
-            {
-                indexes.AddRange(cursor.Current);
-            }
+            indexes = await ListAsync(collection, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -61,6 +57,7 @@ internal static class RegularIndexes
             throw DriverFailure.Retrieval($"MongoDB {feature} index validation failed.", exception);
         }
 
+        ExactCollection.Require(collection, indexes, feature);
         foreach (CreateIndexModel<BsonDocument> definition in definitions)
         {
             string name = definition.Options.Name;
@@ -73,6 +70,32 @@ internal static class RegularIndexes
                     $"Regular index '{name}' does not match the required {feature} definition: {difference}.");
             }
         }
+    }
+
+    // Before anything is created. A collection that does not exist yet has no indexes to list.
+    private static async Task RequireExactAsync(
+        IMongoCollection<BsonDocument> collection, string feature, CancellationToken cancellationToken)
+    {
+        List<BsonDocument> indexes;
+        try
+        {
+            indexes = await ListAsync(collection, cancellationToken).ConfigureAwait(false);
+        }
+        catch (MongoException exception) when (MongoDBSearchIndexes.IsUnauthorized(exception))
+        {
+            // An identity that may create indexes but not list them is left to work, as at first use.
+            return;
+        }
+
+        ExactCollection.Require(collection, indexes, feature);
+    }
+
+    private static async Task<List<BsonDocument>> ListAsync(
+        IMongoCollection<BsonDocument> collection, CancellationToken cancellationToken)
+    {
+        using IAsyncCursor<BsonDocument> cursor =
+            await collection.Indexes.ListAsync(cancellationToken).ConfigureAwait(false);
+        return await cursor.ToListAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>The first property of the index that is not as defined, by its name in MongoDB.</summary>

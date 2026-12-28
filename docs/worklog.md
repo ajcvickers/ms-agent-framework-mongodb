@@ -2046,3 +2046,13 @@ Memory's list and deletes and the Checkpoint Store's deletes pass the simple col
 
 Approved by the user. `AttachmentFaultInjector` forwards to a real GridFS store and can fail, hang, hook or break off a
 call. History's handling of a failing, stalling or slow store is now tested; no defect was found.
+
+### L-181 · 2026-12-28 · decision · A collection with a collation is refused (R-121)
+
+- The user's choice for a case-insensitive collection: refuse it. History, Memory, the Session Store and the Checkpoint
+  Store do, at setup, at validation and at first use, with `MongoDBConfigurationException`.
+- Widened to every collation: on the server, strength 3 to 5 also take two different names for one (an invisible
+  character, `1` and `01` with numeric ordering, two spellings of an accent).
+- The check reads the `_id_` index in the listing that the first-use check already makes, so it costs no request there. An
+  identity that may not list indexes is not checked, so the exact comparisons of L-176 stay.
+- The retriever's collection is the application's, and its writes and deletes already compare exactly: not refused.
