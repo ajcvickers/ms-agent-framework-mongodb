@@ -34,9 +34,8 @@ public sealed class EmbeddingModelTests(SupportDatabase database) : SupportStore
             async () =>
             {
                 SupportConversation asking = Open(store, new ScriptedModel(new TextContent("ok")), customer, Guid.NewGuid().ToString("N"));
-                await asking.SendAsync("Which cassette do I need a chain for?").ToAgentResponseAsync();
-                return asking.Recalled;
+                return await RecordAsync(asking.SendAsync("Which cassette do I need a chain for?"));
             },
-            static recalled => recalled.Any(static memory => memory.Text.Contains("11-speed cassette", StringComparison.Ordinal)));
+            static activity => activity.Recalls.SelectMany(static recall => recall.Results).Any(static memory => memory.Message.Text.Contains("11-speed cassette", StringComparison.Ordinal)));
     }
 }

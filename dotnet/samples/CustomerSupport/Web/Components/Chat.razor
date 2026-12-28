@@ -3,6 +3,7 @@
 @inject ISupportStore Store
 @inject IChatClient ChatClient
 @inject RefundService Refunds
+@inject ActivityRecorder Recorder
 @inject ILogger<Chat> Logger
 
 <div class="chat">
@@ -51,18 +52,6 @@
             {
                 <div class="message assistant">Thinking…</div>
             }
-            @if (!_busy && _conversation?.Recalled is { Count: > 0 } recalled)
-            {
-                <details class="recalled">
-                    <summary>Remembered from earlier conversations (@recalled.Count)</summary>
-                    <ul>
-                        @foreach (RecalledMemory memory in recalled)
-                        {
-                            <li>@memory.Text <span class="score">@memory.Score.ToString("0.00")</span></li>
-                        }
-                    </ul>
-                </details>
-            }
             @if (!_busy)
             {
                 @foreach (ToolApprovalRequestContent request in _confirmations)
@@ -100,6 +89,7 @@
             <button type="submit" disabled="@(_busy || _confirmations.Count > 0 || string.IsNullOrWhiteSpace(_text))">Send</button>
         </form>
     </section>
+    <aside class="scenes"><ActivityPanel Activity="_activity" Notes="Collections.Notes" /></aside>
 </div>
 
 @code {
@@ -122,6 +112,7 @@
     private bool _confirmReset;
     private bool _disposed;
     private CancellationTokenSource? _turn;
+    private Activity? _activity;
 
     protected override Task OnInitializedAsync() => LoadAsync(async () =>
     {
@@ -188,6 +179,7 @@
     private Task OpenAsync(string conversationId)
     {
         _conversationId = conversationId;
+        _activity = null;
         _conversation = new SupportConversation(ChatClient, Store, Refunds, _customer!, conversationId);
         return ShowTranscriptAsync();
     }
@@ -235,7 +227,9 @@
         string? error = null;
         _busy = true;
         _error = _notice = null;
+        _activity = null;
         using (var stop = new CancellationTokenSource())
+        using (ActivityRecording recording = Recorder.Start())
         {
             _turn = stop;
             try
@@ -243,6 +237,7 @@
                 string reply = "";
                 await foreach (var update in turn(stop.Token))
                 {
+                    recording.Add(update);
                     if (update.Text.Length == 0)
                     {
                         continue;
@@ -269,6 +264,8 @@
             }
 
             _turn = null;
+            // Also after a failure: it shows how far the turn got.
+            _activity = recording.Activity;
         }
 
         if (_disposed)

@@ -1,0 +1,9 @@
+.activity { display: flex; flex-direction: column; gap: .4rem; font-size: .875rem; overflow-wrap: anywhere; }
+h2 { margin: 0; font-size: 1rem; }
+h3 { margin: .75rem 0 0; font-size: .875rem; }
+p { margin: 0; }
+.none { opacity: .75; }
+.score { font-variant-numeric: tabular-nums; opacity: .75; margin-right: .3rem; }
+summary { cursor: pointer; }
+details p { margin: .4rem 0 0; }
+pre { margin: .4rem 0 0; padding: .6rem; border-radius: 6px; background: var(--soft, light-dark(#eef2f0, #232b29)); font-size: .75rem; line-height: 1.4; white-space: pre-wrap; max-height: 24rem; overflow-y: auto; }

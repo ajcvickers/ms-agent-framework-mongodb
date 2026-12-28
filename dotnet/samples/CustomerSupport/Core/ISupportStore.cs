@@ -62,9 +62,6 @@ public interface ISupportStore
     /// <summary>What each customer said in any conversation, recalled by meaning.</summary>
     AIContextProvider Memory { get; }
 
-    /// <summary>Reads a part of a message to the model back as a memory, if <see cref="Memory"/> put it there.</summary>
-    RecalledMemory? AsRecalledMemory(AIContent content);
-
     /// <summary>
     /// Gives the model the tool <c>search_help</c>, which finds help-centre passages by meaning and by keyword.
     /// </summary>
@@ -88,8 +85,5 @@ public interface ISupportStore
     Task<IReadOnlyList<ConversationSummary>> GetConversationsAsync(
         string customerId, CancellationToken cancellationToken = default);
 }
-
-/// <summary>Something the customer said earlier, as the model read it, and how close it is to what they just said.</summary>
-public sealed record RecalledMemory(string Text, double Score);
 
 public sealed record ConversationSummary(string Id, DateTimeOffset UpdatedAt);

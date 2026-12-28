@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using BehindTheScenes;
 using CustomerSupport.Stores;
 using CustomerSupport.Tests;
 using DotNet.Testcontainers.Builders;
@@ -22,11 +23,14 @@ public sealed class AtlasLocal : IAsyncLifetime
 
     public MongoClient Client { get; private set; } = null!;
 
+    /// <summary>Sees the writes of <see cref="Client"/>, as in the app.</summary>
+    public ActivityRecorder Recorder { get; } = new();
+
     public async ValueTask InitializeAsync()
     {
         if (Environment.GetEnvironmentVariable("CUSTOMER_SUPPORT_TESTS_URI") is { Length: > 0 } running)
         {
-            Client = new MongoClient(running);
+            Client = Connect(running);
             return;
         }
 
@@ -36,8 +40,15 @@ public sealed class AtlasLocal : IAsyncLifetime
             .WithWaitStrategy(Wait.ForUnixContainer().UntilContainerIsHealthy())
             .Build();
         await _container.StartAsync();
-        Client = new MongoClient($"mongodb://127.0.0.1:{_container.GetMappedPublicPort(27017)}/?directConnection=true");
+        Client = Connect($"mongodb://127.0.0.1:{_container.GetMappedPublicPort(27017)}/?directConnection=true");
         await WaitForSearchAsync();
+    }
+
+    private MongoClient Connect(string uri)
+    {
+        var settings = MongoClientSettings.FromConnectionString(uri);
+        Recorder.Watch(settings);
+        return new MongoClient(settings);
     }
 
     // On a busy machine the container is healthy before its search service accepts connections.

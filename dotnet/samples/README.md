@@ -15,6 +15,7 @@ These projects complement the existing quickstarts under `dotnet/samples`. Each 
 | `RAGReranking` | native `$rerank` reranking after hybrid retrieval, side by side with non-reranked results | scoped chunk writes, own ensured indexes | retains its chunks and indexes |
 
 `CustomerSupport` is a larger reference app, not a scenario sample: see [its README](CustomerSupport/README.md).
+`BehindTheScenes` is the panel it uses to show what a turn searched, called and wrote.
 
 ## Native reranking quickstart
 

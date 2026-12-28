@@ -1,3 +1,4 @@
+using BehindTheScenes;
 using CustomerSupport.Stores;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
@@ -62,7 +63,6 @@ public sealed class ConversationTests(SupportDatabase database) : SupportStoreTe
         SupportConversation earlier = Open(Store, new ScriptedModel(new TextContent("ok"), new TextContent("ok")), ines, "a");
         await earlier.SendAsync("Nobody home before six").ToAgentResponseAsync();
         await earlier.SendAsync("My gravel bike has an 11-speed cassette").ToAgentResponseAsync();
-        Assert.Empty(earlier.Recalled);
 
         // Not through a conversation: what it asks would become a memory too. With only two, both would fit in the answer, so
         // only the minimum score can leave one out.
@@ -71,10 +71,10 @@ public sealed class ConversationTests(SupportDatabase database) : SupportStoreTe
             static found => found.Count == 2);
 
         SupportConversation asking = Open(Store, new ScriptedModel(new TextContent("ok")), ines, "asking");
-        await asking.SendAsync("Which cassette do I need a chain for?").ToAgentResponseAsync();
+        Activity activity = await RecordAsync(asking.SendAsync("Which cassette do I need a chain for?"));
 
-        RecalledMemory recalled = Assert.Single(asking.Recalled);
-        Assert.EndsWith("] user: My gravel bike has an 11-speed cassette", recalled.Text, StringComparison.Ordinal);
+        MongoDBMemorySearchResult recalled = Assert.Single(Assert.Single(activity.Recalls).Results);
+        Assert.Equal("My gravel bike has an 11-speed cassette", recalled.Message.Text);
         Assert.InRange(recalled.Score, 0.55, 1);
     }
 

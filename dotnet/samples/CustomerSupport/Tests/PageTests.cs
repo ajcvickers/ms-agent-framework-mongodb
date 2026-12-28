@@ -172,6 +172,54 @@ public sealed class PageTests(SupportDatabase database) : SupportStoreTest(datab
     }
 
     [Fact]
+    public async Task ThePageShowsWhatTheTurnDidUntilAnotherConversationIsOpened()
+    {
+        await using BunitContext page = await PageAsync(new ScriptedModel(new FunctionCallContent("call-1", "list_orders"), new TextContent("Three orders")));
+        IRenderedComponent<Chat> chat = OpenChat(page);
+        Assert.Contains("Send a message", chat.Find(".activity").TextContent, StringComparison.Ordinal);
+
+        Send(chat, "What did I order?");
+        WaitUntilIdle(chat);
+
+        Assert.Equal("list_orders", chat.Find(".activity .tool code").TextContent);
+        IElement history = chat.FindAll(".activity .write").Single(static write => write.QuerySelector("code")!.TextContent == "chat_history");
+        Assert.Contains("word for word", history.TextContent, StringComparison.Ordinal);
+        Assert.Contains("What did I order?", history.TextContent, StringComparison.Ordinal);
+
+        await Button(chat, "New conversation").ClickAsync();
+        chat.WaitForAssertion(() => Assert.Empty(chat.FindAll(".activity .write")), Patience);
+    }
+
+    [Fact]
+    public async Task ATurnThatFailsStillShowsHowFarItGot()
+    {
+        await using BunitContext page = await PageAsync(new ScriptedModel(new FunctionCallContent("call-1", "list_orders"), new HttpRequestException("The model server is gone.")));
+        IRenderedComponent<Chat> chat = OpenChat(page);
+
+        Send(chat, "What did I order?");
+        chat.WaitForElement(".error", Patience);
+
+        Assert.Equal("list_orders", chat.Find(".activity .tool code").TextContent);
+    }
+
+    [Fact]
+    public async Task ADecisionShowsWhatTheWorkflowWrote()
+    {
+        await new RefundService(Store).RequestAsync(Ines.Id, "SW-1002", "broken spokes");
+        await using BunitContext page = Context(Store, new ScriptedModel(), new RefundService(Store));
+        IRenderedComponent<Refunds> refunds = page.Render<Refunds>();
+        refunds.WaitForElement("tbody button", Patience);
+
+        await Button(refunds, "Approve").ClickAsync();
+
+        refunds.WaitForElement(".activity", Patience);
+        string[] written = [.. refunds.FindAll(".activity .write code").Select(static code => code.TextContent)];
+        Assert.Contains("workflow_checkpoints", written);
+        Assert.Contains("refunds", written);
+        Assert.DoesNotContain("Remembered", refunds.Find(".activity").TextContent, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task APageWithoutADatabaseSaysSo()
     {
         using var gone = new MongoClient("mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=200");
@@ -235,11 +283,11 @@ public sealed class PageTests(SupportDatabase database) : SupportStoreTest(datab
         return Context(Store, model, new RefundService(Store));
     }
 
-    private static BunitContext Context(ISupportStore store, ScriptedModel model, RefundService refunds)
+    private BunitContext Context(ISupportStore store, ScriptedModel model, RefundService refunds)
     {
         var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
-        context.Services.AddLogging().AddSingleton(store).AddSingleton(refunds).AddSingleton<IChatClient>(model);
+        context.Services.AddLogging().AddSingleton(store).AddSingleton(refunds).AddSingleton(Recorder).AddSingleton<IChatClient>(model);
         return context;
     }
 

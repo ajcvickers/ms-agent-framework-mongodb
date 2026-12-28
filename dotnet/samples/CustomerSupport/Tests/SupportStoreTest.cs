@@ -1,3 +1,4 @@
+using BehindTheScenes;
 using CustomerSupport.Stores;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
@@ -12,6 +13,8 @@ public sealed class SupportDatabase(AtlasLocal atlas) : IAsyncLifetime
     private readonly string _name = $"support_{Guid.NewGuid():N}";
 
     public MongoSupportStore Store { get; private set; } = null!;
+
+    public ActivityRecorder Recorder => atlas.Recorder;
 
     public async ValueTask InitializeAsync()
     {
@@ -43,6 +46,8 @@ public abstract class SupportStoreTest(SupportDatabase database) : IClassFixture
 
     protected MongoSupportStore Store => database.Store;
 
+    protected ActivityRecorder Recorder => database.Recorder;
+
     public async ValueTask InitializeAsync() => await database.ClearRefundsAsync();
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
@@ -56,6 +61,18 @@ public abstract class SupportStoreTest(SupportDatabase database) : IClassFixture
 
     protected static SupportConversation Open(ISupportStore store, IChatClient model, Customer customer, string id) =>
         new(model, store, new RefundService(store), customer, id);
+
+    /// <summary>Runs a turn as the chat page does, and returns what the page would show about it.</summary>
+    protected async Task<Activity> RecordAsync(IAsyncEnumerable<AgentResponseUpdate> turn)
+    {
+        using ActivityRecording recording = Recorder.Start();
+        await foreach (AgentResponseUpdate update in turn)
+        {
+            recording.Add(update);
+        }
+
+        return recording.Activity;
+    }
 
     protected static FunctionCallContent RefundCall(string callId, string orderNumber) => new(
         callId, "request_refund", new Dictionary<string, object?> { ["orderNumber"] = orderNumber, ["reason"] = "broken spokes" });

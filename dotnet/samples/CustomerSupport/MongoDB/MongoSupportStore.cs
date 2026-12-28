@@ -127,12 +127,6 @@ public sealed class MongoSupportStore : ISupportStore
 
     public AIContextProvider Memory => _memory;
 
-    public RecalledMemory? AsRecalledMemory(AIContent content) =>
-        content is TextContent { AdditionalProperties: { } properties } text &&
-        properties.TryGetValue("_memory_score", out object? score) && score is double value
-            ? new RecalledMemory(text.Text.TrimStart('\n', '-', ' '), value)
-            : null;
-
     public AIContextProvider Help { get; }
 
     public async Task InitializeAsync(CancellationToken cancellationToken = default)

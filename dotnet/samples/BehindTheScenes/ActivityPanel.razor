@@ -1,0 +1,102 @@
+@* Shows what an agent's turn did. Each part that did nothing says so, because that is often the interesting part. *@
+<div class="activity">
+    <h2>Behind the scenes</h2>
+    @if (Activity is null)
+    {
+        <p class="none">@Empty</p>
+    }
+    else
+    {
+        @if (!WritesOnly)
+        {
+            <h3>Remembered</h3>
+            @if (Activity.Recalls.All(static recall => recall.Results.Count == 0))
+            {
+                <p class="none">Nothing from earlier conversations.</p>
+            }
+            @foreach (MongoDBMemorySearchResult memory in Activity.Recalls.SelectMany(static recall => recall.Results))
+            {
+                <p class="memory"><span class="score">@memory.Score.ToString("0.00")</span> @memory.Message.Text</p>
+            }
+
+            <h3>Tools the model called</h3>
+            @if (Activity.ToolCalls.Count == 0)
+            {
+                <p class="none">None.</p>
+            }
+            @foreach (ToolCall call in Activity.ToolCalls)
+            {
+                <details class="tool">
+                    <summary><code>@call.Name</code> @(call.NeedsApproval ? "waits for a person to allow it" : null)</summary>
+                    <pre>@call.Arguments</pre>
+                    @if (call.Result is not null)
+                    {
+                        <pre>@call.Result</pre>
+                    }
+                </details>
+            }
+
+            @foreach (MongoDBRetrieval retrieval in Activity.Retrievals)
+            {
+                <h3>Found in <code>@retrieval.CollectionName</code></h3>
+                <p class="none">@Describe(retrieval.SearchMode) for “@retrieval.Query”</p>
+                @if (retrieval.Results.Count == 0)
+                {
+                    <p class="none">No passages.</p>
+                }
+                @foreach (MongoDBSearchResult passage in retrieval.Results)
+                {
+                    <details class="passage">
+                        <summary><span class="score">@((passage.RerankScore ?? passage.Score).ToString("0.000"))</span> @(passage.SourceName ?? passage.Id)</summary>
+                        <p>@passage.Text</p>
+                    </details>
+                }
+            }
+        }
+
+        <h3>Written to MongoDB</h3>
+        @if (Activity.Writes.Count == 0)
+        {
+            <p class="none">Nothing.</p>
+        }
+        @foreach (IGrouping<string, DatabaseWrite> collection in Activity.Writes.GroupBy(static write => write.Collection))
+        {
+            <details class="write">
+                <summary><code>@collection.Key</code> @string.Join(", ", collection.GroupBy(static write => write.Kind).Select(static kind => $"{kind.Sum(static write => write.Count)} {kind.Key.ToString().ToLowerInvariant()}"))</summary>
+                @if (Notes?.GetValueOrDefault(collection.Key) is { } note)
+                {
+                    <p class="none">@note</p>
+                }
+                @foreach (string document in collection.SelectMany(static write => write.Documents))
+                {
+                    <pre>@document</pre>
+                }
+            </details>
+        }
+    }
+</div>
+
+@code {
+    /// <summary>The turn to show, or null before the first one.</summary>
+    [Parameter, EditorRequired]
+    public Activity? Activity { get; set; }
+
+    /// <summary>What to say when there is no turn to show.</summary>
+    [Parameter]
+    public string Empty { get; set; } = "Send a message to see what the agent searched, called and stored.";
+
+    /// <summary>Whether to leave out searches and tools, for something that is not a turn of an agent.</summary>
+    [Parameter]
+    public bool WritesOnly { get; set; }
+
+    /// <summary>What each collection is for, by its name.</summary>
+    [Parameter]
+    public IReadOnlyDictionary<string, string>? Notes { get; set; }
+
+    private static string Describe(MongoDBSearchMode mode) => mode switch
+    {
+        MongoDBSearchMode.FullText => "Full-text search",
+        MongoDBSearchMode.HybridRrf => "Vector and full-text search together",
+        _ => "Vector search",
+    };
+}

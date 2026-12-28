@@ -1,4 +1,5 @@
 using System.ClientModel;
+using BehindTheScenes;
 using CustomerSupport;
 using CustomerSupport.Stores;
 using CustomerSupport.Web;
@@ -19,8 +20,15 @@ builder.Services.AddChatClient(Connect(null).GetChatClient(models["Chat"]!).AsIC
 builder.Services.AddEmbeddingGenerator(
     Connect(models["EmbeddingEndpoint"]).GetEmbeddingClient(models["Embedding"]!).AsIEmbeddingGenerator());
 
-builder.Services.AddSingleton<IMongoClient>(_ => new MongoClient(
-    builder.Configuration.GetConnectionString("mongodb") ?? throw new InvalidOperationException("Set ConnectionStrings:mongodb.")));
+// Shows on the pages what each turn searched, called and wrote.
+builder.Services.AddSingleton<ActivityRecorder>();
+builder.Services.AddSingleton<IMongoClient>(services =>
+{
+    var settings = MongoClientSettings.FromConnectionString(
+        builder.Configuration.GetConnectionString("mongodb") ?? throw new InvalidOperationException("Set ConnectionStrings:mongodb."));
+    services.GetRequiredService<ActivityRecorder>().Watch(settings);
+    return new MongoClient(settings);
+});
 builder.Services.AddMongoSupportStore(new MongoSupportStoreOptions
 {
     EmbeddingModel = models["Embedding"]!,

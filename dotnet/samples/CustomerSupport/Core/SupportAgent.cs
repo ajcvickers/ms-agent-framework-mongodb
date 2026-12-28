@@ -30,14 +30,7 @@ public sealed class SupportConversation
         _customerId = customer.Id;
         // The same key a web host of the framework makes for a signed-in caller.
         _key = new AgentSessionStoreKey(conversationId).WithPartition("isolation", customer.Id);
-        // Reads the memories from what is sent to the model, so the app shows exactly what the model saw.
-        IChatClient observed = chatClient.AsBuilder().Use(async (messages, options, next, token) =>
-        {
-            ChatMessage[] sent = [.. messages];
-            Recalled = [.. sent.SelectMany(static message => message.Contents).Select(store.AsRecalledMemory).OfType<RecalledMemory>()];
-            await next(sent, options, token).ConfigureAwait(false);
-        }).Build();
-        _agent = new ChatClientAgent(observed, new ChatClientAgentOptions
+        _agent = new ChatClientAgent(chatClient, new ChatClientAgentOptions
         {
             Id = "support",
             Name = "Support",
@@ -59,9 +52,6 @@ public sealed class SupportConversation
 
     /// <summary>Whether the messages of the latest turn are stored. When a turn fails or is stopped, usually none are.</summary>
     public bool Stored { get; private set; }
-
-    /// <summary>What the latest turn recalled from the customer's other conversations.</summary>
-    public IReadOnlyList<RecalledMemory> Recalled { get; private set; } = [];
 
     public Task<IReadOnlyList<ChatMessage>> GetTranscriptAsync(CancellationToken cancellationToken = default) =>
         _store.GetTranscriptAsync(_customerId, _key.SessionId, cancellationToken);
@@ -135,7 +125,6 @@ public sealed class SupportConversation
     private async IAsyncEnumerable<AgentResponseUpdate> RunAsync(
         ChatMessage message, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        Recalled = [];
         ContinuedElsewhere = Stored = false;
         // Loaded for each turn, as a web host does: another window may have continued the conversation since the last one.
         AgentSession session = await _store.Sessions.GetOrCreateSessionAsync(_agent, _key, cancellationToken).ConfigureAwait(false);

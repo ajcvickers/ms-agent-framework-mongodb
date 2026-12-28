@@ -1,6 +1,7 @@
 @page "/refunds"
 @inject ISupportStore Store
 @inject RefundService Service
+@inject ActivityRecorder Recorder
 @inject ILogger<Refunds> Logger
 
 <div class="page">
@@ -40,6 +41,10 @@
             </tbody>
         </table>
     }
+    @if (_activity is not null)
+    {
+        <ActivityPanel Activity="_activity" Notes="Collections.Notes" WritesOnly="true" />
+    }
 </div>
 
 @code {
@@ -48,6 +53,7 @@
     private string? _message;
     private string? _error;
     private bool _busy;
+    private Activity? _activity;
 
     protected override Task OnInitializedAsync() => TryAsync("The refunds could not be loaded. Please try again.", async () =>
     {
@@ -64,9 +70,14 @@
 
         _busy = true;
         _message = _error = null;
-        await TryAsync(
-            $"The decision about order {refund.OrderNumber} was not carried out completely. If the refund is not listed any more, it was decided and will be finished shortly.",
-            async () => _message = (await Service.DecideAsync(refund.Id, approved, "Duty manager")).Message);
+        using (ActivityRecording recording = Recorder.Start())
+        {
+            await TryAsync(
+                $"The decision about order {refund.OrderNumber} was not carried out completely. If the refund is not listed any more, it was decided and will be finished shortly.",
+                async () => _message = (await Service.DecideAsync(refund.Id, approved, "Duty manager")).Message);
+            _activity = recording.Activity;
+        }
+
         await TryAsync("The refunds could not be loaded. Please try again.", ShowWaitingAsync);
         _busy = false;
     }

@@ -2092,3 +2092,13 @@ call. History's handling of a failing, stalling or slow store is now tested; no 
   dimensions or similarity to the model differs from options that set them.
 - A model that the server refuses is a `MongoDBCapabilityException` with the model's name.
 - Memory's constructor takes a null embedding generator, and `AddMemory` asks for one only without a model.
+
+### L-186 · 2026-12-28 · change · The support app shows what a turn did
+
+- `samples/BehindTheScenes`: a recorder and a Razor panel that the planned sample apps share. Memories and passages come from
+  `MongoDBRunReport`, tool calls from the response, documents from the driver's command events.
+- Writes are listed once the server confirms them: nothing for a duplicate, a write that changed nothing, or an aborted
+  transaction.
+- The recording starts in the page, not in `SupportConversation`: an async iterator loses an ambient value at its first `yield`.
+- The app no longer reads `_memory_score` from the messages sent to the model (follows L-167), and `ISupportStore` lost
+  `AsRecalledMemory`.

@@ -1,4 +1,5 @@
 <Solution>
+  <Project Path="../BehindTheScenes/BehindTheScenes.csproj" />
   <Project Path="AppHost/CustomerSupport.AppHost.csproj" />
   <Project Path="Core/CustomerSupport.Core.csproj" />
   <Project Path="MongoDB/CustomerSupport.MongoDB.csproj" />
