@@ -237,6 +237,27 @@ stored session unchanged (R-049, L-081). The message names the size and the limi
 insert itself, but it never rejects an oversized update: the server refuses the resulting document, and refuses a command over about
 32 MiB, which is why `SetAsync` checks first.
 
+### Attachments
+
+With `MongoDBAgentSessionStoreOptions.Attachments`, large base64 data URIs leave the session as they leave a
+[History message](../history/dotnet-history.md#attachments), and the document gets `schema_version` 3, `attachments` and
+`content_sha256` ([ADR 0036](../../decisions/0036-keep-large-attachments-apart-from-their-messages.md)).
+The field is absent without files, and the version stays as it was. Whether a document has files is read from its version,
+not from the field: an older build that replaces a session sets its own version and leaves the field.
+
+- `content_sha256` is the hash of the whole session's normalized JSON. A retried save is compared by it, whichever files each
+  attempt took out.
+- Files are stored first. When it is certain that the session was not stored (a conflict, equal content already there),
+  the save deletes its own files. When the write was sent and got no answer, they stay for
+  `DeleteUnreferencedAttachmentsAsync`.
+- With a store, `SetAsync` asks for the document as it was before, without its content, to learn which files it replaced, and
+  deletes them. If that fails it is logged and the save succeeds. `DeleteAsync` deletes the session first, then its files,
+  because one that another version still holds must keep them; it reports a file it could not delete.
+- With a store, writes and deletes of sessions wait for a majority whatever the database is set to: a failover that undid one
+  would bring back a session whose files are deleted.
+- A load that finds a file missing, or fails while it reads one, reads the session again from the primary, because a save may have replaced it meanwhile. Only
+  when the same version still lists a missing file does a note take its place.
+
 ## Verification and operations
 
 Offline public-seam tests under

@@ -124,6 +124,9 @@ while (page is not null);
 await checkpoints.ForUser(userId, tenantId).DeleteAllCheckpointsAsync();
 ```
 
+With [large attachments](#large-attachments) these delete the files too. Files of messages, sessions and checkpoints that
+expired go with the next `DeleteUnreferencedAttachmentsAsync`.
+
 Repeat the calls for every agent and workflow your application has, and run them when nothing of the user's is running:
 a run that is still going can store again. They do not reach logs, telemetry, a `MongoDBRunReport` or the model service.
 Shared memories and RAG chunks that mention the user are not the user's and stay.
@@ -387,12 +390,27 @@ With [dependency injection](#dependency-injection), add `.StoreAttachmentsInGrid
 - Clearing a session or a user deletes its files, if the provider that clears has the same `Attachments`. Expired messages (`Retention`), and a process that stops during a save,
   leave files behind: run `DeleteUnreferencedAttachmentsAsync()` from time to time, or add
   `.DeleteUnreferencedAttachmentsOnStartup()`. It deletes files that no message names and that are over a day old.
-- A copy of a History collection (a restored backup, say) takes the original's files for its own: do not clean up from the
-  copy against a store the original still uses.
+- A copy of a collection (a restored backup, say) takes the original's files for its own: do not clean up from the copy
+  against a store the original still uses.
 - A file that is no longer in the store is replaced in the loaded message by a text that says so.
 - To use a blob service instead, derive from `MongoDBAttachmentStore`: save, open, delete and list by key.
 - Files count towards `RetrievalTimeout` and `PersistenceTimeout`, and loading a history downloads every file in it.
-- Only Chat History does this. A session or a workflow checkpoint is still one document.
+
+**Sessions and checkpoints** have the same two options, and `StoreAttachmentsInGridFS()` turns them on too. They need it when
+the files are in them: a session holds the whole conversation when the agent has no `MongoDBChatHistoryProvider`, and a
+workflow's checkpoint holds the messages on their way, once for each agent they go to. A workflow of three agents that is
+sent one 2 MB photo writes checkpoints of almost 11 MiB. What differs:
+
+- A file is a base64 data URI in the JSON, which is how Agent Framework writes the files of messages. A `byte[]` of your own
+  state is not recognized and stays.
+- A file that is several times in one session or checkpoint is stored once. Every save stores its files again, though, as it
+  stores everything else again: ten checkpoints of a workflow with a 20 MB video hold ten copies. Set `Retention`, or delete
+  checkpoints once a workflow is done.
+- Saving a session deletes the files of the one it replaces. `DeleteAsync`, `DeleteCheckpointsAsync` and
+  `DeleteAllCheckpointsAsync` delete files as well, and each store has its own `DeleteUnreferencedAttachmentsAsync`.
+- A checkpoint that has lost a file cannot be loaded, because the workflow would go on from a state it was never in. A
+  session gets a text in the file's place, as a message does.
+- An earlier build cannot read a session or checkpoint with files kept apart. Update every instance before turning it on.
 
 `EnsureIndexesAsync` is the only mutating provisioning operation. Runtime history
 does not use MongoDB Search or the Memory collection. Unknown stored versions

@@ -93,8 +93,8 @@ internal sealed class FakeSessionAgent : AIAgent
         JsonElement serializedSession,
         JsonSerializerOptions? jsonSerializerOptions,
         CancellationToken cancellationToken) =>
-        DeserializeFailure is { } failure
-            ? throw failure
+        cancellationToken.IsCancellationRequested ? throw new OperationCanceledException(cancellationToken)
+            : DeserializeFailure is { } failure ? throw failure
             : ValueTask.FromResult<AgentSession>(new TestSession(AgentSessionStateBag.Deserialize(serializedSession)));
 
     protected override Task<AgentResponse> RunCoreAsync(

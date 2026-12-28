@@ -374,8 +374,17 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
                             return DeserializePayloadElement(document);
                         }
 
-                        IReadOnlyDictionary<string, AttachmentPayload.Restored> files =
-                            await _files.ReadAsync(document, token).ConfigureAwait(false);
+                        IReadOnlyDictionary<string, AttachmentPayload.Restored> files;
+                        try
+                        {
+                            files = await _files.ReadAsync(document, token).ConfigureAwait(false);
+                        }
+                        catch (MongoDBRetrievalException) when (!again)
+                        {
+                            // As when a file is deleted while it is read: look whether the checkpoint is still there.
+                            continue;
+                        }
+
                         if (files.Values.All(static file => file.Content is not null))
                         {
                             return DeserializePayloadElement(

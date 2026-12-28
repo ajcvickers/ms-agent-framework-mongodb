@@ -110,6 +110,11 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup, IKeep
 
     bool IKeepsAttachments.KeepsAttachments => _files.IsOn;
 
+    // Files are deleted once a write says that nothing refers to them. A write that a failover could undo would then bring
+    // back a session without its files.
+    private IMongoCollection<BsonDocument> Writes =>
+        _files.IsOn ? _collection.WithWriteConcern(WriteConcern.WMajority) : _collection;
+
     /// <summary>
     /// Loads the authorized session snapshot, or <see langword="null"/> if absent or logically expired (its
     /// <c>expires_at</c> is not in the future), even when the TTL index has not yet deleted the document. A
@@ -204,9 +209,18 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup, IKeep
                     JsonElement payload;
                     if (HasFiles(document))
                     {
-                        IReadOnlyDictionary<string, AttachmentPayload.Restored> files =
-                            await _files.ReadAsync(document, token).ConfigureAwait(false);
-                        if (files.Values.Any(static file => file.Content is null) && Version(document) != incomplete)
+                        IReadOnlyDictionary<string, AttachmentPayload.Restored>? files = null;
+                        try
+                        {
+                            files = await _files.ReadAsync(document, token).ConfigureAwait(false);
+                        }
+                        catch (MongoDBRetrievalException) when (Version(document) != incomplete)
+                        {
+                            // As when a file is deleted while it is read.
+                        }
+
+                        if (files is null ||
+                            (files.Values.Any(static file => file.Content is null) && Version(document) != incomplete))
                         {
                             incomplete = Version(document);
                             continue;
@@ -298,13 +312,13 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup, IKeep
                 bool expiryIsDefaultDerived = expiresAt is null && effectiveExpiresAt is not null;
                 BsonDocument candidate = SessionDocument(scope, snapshot, saveId, now, effectiveExpiresAt);
                 EnsureFits(candidate, snapshot);
-                BsonDocument stored = await WithFilesAsync(
+                return await WithFilesAsync(
                     snapshot,
                     write => InsertAsync(
                         scope, candidate, snapshot, now, effectiveExpiresAt, expiryIsDefaultDerived, write, token),
+                    stored => ToRecordAsync(
+                        stored, PayloadOf(stored, snapshot), identity, agent, serializerOptions, token),
                     token).ConfigureAwait(false);
-                return await ToRecordAsync(
-                    stored, PayloadOf(stored, snapshot), identity, agent, serializerOptions, token).ConfigureAwait(false);
             },
             _options.PersistenceTimeout,
             "MongoDB Session Store persistence deadline exceeded.",
@@ -325,7 +339,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup, IKeep
         try
         {
             write.MayBeStored = true;
-            await _collection.InsertOneAsync(candidate, cancellationToken: cancellationToken)
+            await Writes.InsertOneAsync(candidate, cancellationToken: cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (FormatException exception) when (
@@ -517,14 +531,14 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup, IKeep
                     filter &= Builders<BsonDocument>.Filter.In("save_id", expectedSaves) & NotExpiredFilter(now);
                 }
 
-                BsonDocument stored = await WithFilesAsync(
+                return await WithFilesAsync(
                     snapshot,
                     async write =>
                         await UpdateAsync(scope, filter, resulting, isUpsert, now, write, token).ConfigureAwait(false) ??
                         await FindSameAsync().ConfigureAwait(false),
+                    stored => ToRecordAsync(
+                        stored, PayloadOf(stored, snapshot), identity, agent, serializerOptions, token),
                     token).ConfigureAwait(false);
-                return await ToRecordAsync(
-                    stored, PayloadOf(stored, snapshot), identity, agent, serializerOptions, token).ConfigureAwait(false);
 
                 // Nothing matched: what is there may be this very session, stored by an attempt whose reply was lost.
                 async Task<BsonDocument> FindSameAsync()
@@ -625,7 +639,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup, IKeep
                 try
                 {
                     write.MayBeStored = true;
-                    BsonDocument? found = await _collection.FindOneAndUpdateAsync(
+                    BsonDocument? found = await Writes.FindOneAndUpdateAsync(
                         filter,
                         update,
                         options,
@@ -742,7 +756,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup, IKeep
                 {
                     if (_files.IsOn)
                     {
-                        BsonDocument? removed = await _collection.FindOneAndDeleteAsync(
+                        BsonDocument? removed = await Writes.FindOneAndDeleteAsync(
                             filter,
                             new FindOneAndDeleteOptions<BsonDocument, BsonDocument>
                             {
@@ -1182,9 +1196,13 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup, IKeep
 
     // Stores the snapshot's files, then the session. The files that nothing refers to after that are deleted: this save's
     // when it stored nothing, those of the session it replaced when it did. When that is not known they all stay, for
-    // DeleteUnreferencedAttachmentsAsync. The write returns the session that is stored now.
-    private async Task<BsonDocument> WithFilesAsync(
-        Snapshot snapshot, Func<FileWrite, Task<BsonDocument>> writeAsync, CancellationToken cancellationToken)
+    // DeleteUnreferencedAttachmentsAsync. The write returns the session that is stored now. The record is made of it before
+    // files are deleted, because a slow store could use up the time of the save.
+    private async Task<MongoDBAgentSessionRecord> WithFilesAsync(
+        Snapshot snapshot,
+        Func<FileWrite, Task<BsonDocument>> writeAsync,
+        Func<BsonDocument, Task<MongoDBAgentSessionRecord>> toRecordAsync,
+        CancellationToken cancellationToken)
     {
         var write = new FileWrite();
         var uploaded = new List<string>();
@@ -1193,7 +1211,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup, IKeep
         {
             await _files.UploadAsync([snapshot.Files], uploaded, cancellationToken).ConfigureAwait(false);
             stored = await writeAsync(write).ConfigureAwait(false);
-            return stored;
+            return await toRecordAsync(stored).ConfigureAwait(false);
         }
         finally
         {
@@ -1270,7 +1288,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup, IKeep
     {
         try
         {
-            await _collection.InsertOneAsync(document, cancellationToken: cancellationToken).ConfigureAwait(false);
+            await Writes.InsertOneAsync(document, cancellationToken: cancellationToken).ConfigureAwait(false);
             return true;
         }
         catch (MongoException exception) when (IsDuplicateKey(exception))
@@ -1309,7 +1327,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup, IKeep
             Builders<BsonDocument>.Filter.Lte("expires_at", now.UtcDateTime);
         try
         {
-            ReplaceOneResult result = await _collection.ReplaceOneAsync(
+            ReplaceOneResult result = await Writes.ReplaceOneAsync(
                 filter,
                 replacement,
                 new ReplaceOptions { IsUpsert = false },

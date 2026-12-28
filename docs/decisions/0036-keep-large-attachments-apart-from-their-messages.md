@@ -39,7 +39,17 @@ base64 data URI it takes a third more. The save fails after the model has answer
   collection keeps its files and one of the same name, here or elsewhere, leaves them alone. Uploads that never finished
   cannot be told apart by collection, so they are removed only after a day.
 - A message in which a JSON object repeats a name keeps its files, because a path would not say which value is meant.
-- Sessions and checkpoints do not get this yet.
+- Sessions and checkpoints have it too, off by default and with the same options (2026-12-28). They differ from messages:
+  - A session is replaced in place, so a save deletes the files of the session it replaced, and a load that misses a file
+    looks whether the session was replaced meanwhile before it puts a note in the file's place.
+  - A checkpoint that lost a file is refused. A note in a conversation is harmless; a workflow would go on from a state it
+    was never in.
+  - Equal files within one document are stored once, for messages too. A workflow's checkpoint has a photo once for each
+    agent.
+  - Every save has files of its own here as well. Sharing a file between checkpoints that hold the same one would save
+    space, but then no save, delete or clean-up could know that a file is not about to be used again.
+  - Session writes wait for a majority when files are kept, because the files of a replaced session are deleted for good.
+  - Documents with files have `schema_version` 3 (session) and 4 (checkpoint). The others keep theirs.
 
 ### Consequences
 
@@ -47,6 +57,7 @@ base64 data URI it takes a third more. The save fails after the model has answer
 - Good, because the message documents stay small.
 - Neutral: files count towards `RetrievalTimeout` and `PersistenceTimeout`, and loading a history downloads them all.
 - Bad, because an application that keeps files has one more thing to run from time to time.
+- Bad, because each checkpoint of a workflow, and each save of a session, stores its files again, as it does its other state.
 - Bad, because a copy of a History collection takes the original's files for its own: cleaning up from the copy against a
   store the original still uses deletes them.
 - Bad, because only a provider with `Attachments` set deletes files: one without clears the messages and leaves the files
@@ -54,4 +65,5 @@ base64 data URI it takes a third more. The save fails after the model has answer
 
 ## Validation
 
-`MongoDBChatHistoryAttachmentTests`, `StoredFormatTests` and `RegistrationRealServerTests`.
+`MongoDBChatHistoryAttachmentTests`, `MongoDBChatHistoryAttachmentFaultTests`, `MongoDBAgentSessionStoreAttachmentTests`,
+`MongoDBCheckpointStoreAttachmentTests`, `StoredFormatTests` and `RegistrationRealServerTests`.

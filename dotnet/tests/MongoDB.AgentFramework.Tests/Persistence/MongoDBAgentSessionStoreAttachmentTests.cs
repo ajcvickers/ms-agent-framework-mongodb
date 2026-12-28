@@ -118,7 +118,7 @@ public sealed class MongoDBAgentSessionStoreAttachmentTests : AttachmentTestBase
 
         string kept = Assert.Single(await FileKeysAsync());
         Assert.NotEqual(old, kept);
-        Assert.Equal([kept], KeysOf(await StoredAsync()));
+        Assert.Equal([kept], KeysOf(await StoredAsync()).AsEnumerable());
         MongoDBAgentSessionRecord loaded = (await store.GetAsync(Identity, Agent))!;
         Assert.Equal(DataUri(100, 2), loaded.Session.StateBag.GetValue<string>("photo"));
         Assert.Equal((loaded.Version, loaded.CreatedAt, loaded.UpdatedAt), (second.Version, second.CreatedAt, second.UpdatedAt));
@@ -179,8 +179,8 @@ public sealed class MongoDBAgentSessionStoreAttachmentTests : AttachmentTestBase
             : await again.CreateAsync(Identity, Photo(1), Agent);
 
         Assert.Equal(DataUri(100, by == "set" ? 2 : 1), record.Session.StateBag.GetValue<string>("photo"));
-        Assert.Equal([stored], await FileKeysAsync());
-        Assert.Equal([stored], KeysOf(await StoredAsync()));
+        Assert.Equal([stored], (await FileKeysAsync()).AsEnumerable());
+        Assert.Equal([stored], KeysOf(await StoredAsync()).AsEnumerable());
     }
 
     [Fact]
@@ -208,7 +208,7 @@ public sealed class MongoDBAgentSessionStoreAttachmentTests : AttachmentTestBase
             ? store.SetAsync(Identity, Photo(3), Agent, first.Version)
             : store.CreateAsync(Identity, Photo(3), Agent));
 
-        Assert.Equal([winner], await FileKeysAsync());
+        Assert.Equal([winner], (await FileKeysAsync()).AsEnumerable());
         Assert.Equal(DataUri(100, 2), await LoadPhotoAsync(store));
     }
 
@@ -249,6 +249,91 @@ public sealed class MongoDBAgentSessionStoreAttachmentTests : AttachmentTestBase
         Assert.Equal(DataUri(100, 3), await LoadPhotoAsync(Create(files)));
 
         Assert.Equal(3, files.KeysOf("OpenReadAsync").Count);
+    }
+
+    // The file is there when it is opened and gone before it is read.
+    [Fact]
+    public async Task ALoadThatIsOvertakenWhileItReadsAFileReturnsTheNewSession()
+    {
+        await Create().CreateAsync(Identity, Photo(1), Agent);
+        AttachmentFaultInjector files = Store()
+            .FailWhileReading(1, new IOException("no more chunks"), () => Create().SetAsync(Identity, Photo(2), Agent));
+
+        Assert.Equal(DataUri(100, 2), await LoadPhotoAsync(Create(files)));
+    }
+
+    [Fact]
+    public async Task AFileThatCannotBeReadFailsTheLoadAndIsNotReplacedByANote()
+    {
+        await Create().CreateAsync(Identity, Photo(1), Agent);
+        AttachmentFaultInjector files = Store()
+            .FailWhileReading(1, new IOException("the blob service"))
+            .FailWhileReading(2, new IOException("the blob service"));
+
+        MongoDBRetrievalException failed =
+            await Assert.ThrowsAsync<MongoDBRetrievalException>(() => Create(files).GetAsync(Identity, Agent));
+
+        Assert.IsType<IOException>(failed.InnerException);
+    }
+
+    // Files are deleted for good, so what says that nothing refers to them must not be undone by a failover.
+    [Fact]
+    public async Task WritesThatDecideAboutFilesWaitForAMajorityWhateverTheDatabaseIsSetTo()
+    {
+        var recorder = new CommandRecorder { DatabaseName = Db.Name };
+        using MongoClient recording = RecordingClients.Create(MongoTestEnvironment.Uri, recorder);
+        IMongoCollection<BsonDocument> collection = recording.GetDatabase(Db.Name)
+            .GetCollection<BsonDocument>(CollectionName).WithWriteConcern(WriteConcern.W1);
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        MongoDBAgentSessionStore store = Create(clock: () => now, collection: collection);
+
+        await store.CreateAsync(Identity, Photo(1), Agent, expiresAt: now.AddMinutes(1));
+        now = now.AddHours(1);
+        await store.CreateAsync(Identity, Photo(2), Agent);
+        await store.SetAsync(Identity, Photo(3), Agent);
+        await store.DeleteAsync(Identity);
+
+        BsonDocument[] writes = [.. recorder.Documents.Where(static command =>
+            command.GetElement(0) is { Name: "insert" or "update" or "findAndModify", Value: var name } && name == CollectionName)];
+        Assert.True(writes.Length >= 5, $"Only {writes.Length} writes were sent.");
+        Assert.All(writes, static write => Assert.Equal("majority", write["writeConcern"]["w"].ToString()));
+    }
+
+    // The TTL index removes the expired session between the read and the swap.
+    [Fact]
+    public async Task ACreateThatFindsTheExpiredSessionGoneKeepsItsFiles()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        await Create(clock: () => now).CreateAsync(Identity, Photo(1), Agent, expiresAt: now.AddMinutes(1));
+        now = now.AddHours(1);
+        FaultInjector injector = FaultInjector.Over(Collection).OnCall("ReplaceOneAsync", 1, () =>
+            Collection.DeleteOneAsync(Builders<BsonDocument>.Filter.Eq("session_id", "session")));
+
+        await Create(clock: () => now, collection: injector.Collection).CreateAsync(Identity, Photo(2), Agent);
+
+        Assert.Equal(DataUri(100, 2), await LoadPhotoAsync(Create(clock: () => now)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ASaveCancelledBeforeItsWriteLeavesNoFile(bool duringUpload)
+    {
+        using var cancellation = new CancellationTokenSource();
+        AttachmentFaultInjector files = Store();
+        FaultInjector injector = FaultInjector.Over(Collection);
+        Task Cancel()
+        {
+            cancellation.Cancel();
+            return Task.CompletedTask;
+        }
+
+        _ = duringUpload ? (object)files.OnCall("SaveAsync", 1, Cancel) : injector.OnCall("FindOneAndUpdateAsync", 1, Cancel);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Create(files, collection: injector.Collection)
+            .SetAsync(Identity, Photo(1), Agent, cancellationToken: cancellation.Token));
+
+        Assert.Empty(await FileKeysAsync());
     }
 
     [Fact]

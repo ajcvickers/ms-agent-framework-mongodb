@@ -40,9 +40,12 @@ internal sealed class AttachmentFaultInjector(MongoDBAttachmentStore inner) : Mo
     public AttachmentFaultInjector OnCall(string method, int nth, Func<Task> hook) =>
         Add(new Rule(method, nth, Before: _ => hook(), After: null));
 
-    /// <summary>The stream of the nth <c>OpenReadAsync</c> gives some of the file and then fails.</summary>
-    public AttachmentFaultInjector FailWhileReading(int nth, Exception exception) =>
-        Add(new Rule(nameof(OpenReadAsync), nth, Before: null, After: null, WhileReading: exception));
+    /// <summary>
+    /// The stream of the nth <c>OpenReadAsync</c> gives some of the file and then fails. <paramref name="opened"/> runs once
+    /// the file is open.
+    /// </summary>
+    public AttachmentFaultInjector FailWhileReading(int nth, Exception exception, Func<Task>? opened = null) =>
+        Add(new Rule(nameof(OpenReadAsync), nth, Before: null, After: null, WhileReading: exception, Opened: opened));
 
     /// <summary>Completes when the nth call to the method has started.</summary>
     public async Task WaitUntilReachedAsync(string method, int nth, Task operation)
@@ -77,6 +80,11 @@ internal sealed class AttachmentFaultInjector(MongoDBAttachmentStore inner) : Mo
         Rule? rule = await StartAsync(nameof(OpenReadAsync), key, cancellationToken);
         Stream? stream = await inner.OpenReadAsync(key, cancellationToken);
         rule?.After?.Invoke();
+        if (rule?.Opened is { } opened)
+        {
+            await opened();
+        }
+
         return rule?.WhileReading is { } failure ? new BreakingStream(stream!, failure) : stream;
     }
 
@@ -155,7 +163,12 @@ internal sealed class AttachmentFaultInjector(MongoDBAttachmentStore inner) : Mo
     }
 
     private sealed record Rule(
-        string Method, int Nth, Func<CancellationToken, Task>? Before, Action? After, Exception? WhileReading = null);
+        string Method,
+        int Nth,
+        Func<CancellationToken, Task>? Before,
+        Action? After,
+        Exception? WhileReading = null,
+        Func<Task>? Opened = null);
 
     // Gives the first bytes of the file, then fails, as a connection that breaks does.
     private sealed class BreakingStream(Stream inner, Exception failure) : Stream

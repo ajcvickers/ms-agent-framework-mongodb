@@ -2056,3 +2056,21 @@ call. History's handling of a failing, stalling or slow store is now tested; no 
 - The check reads the `_id_` index in the listing that the first-use check already makes, so it costs no request there. An
   identity that may not list indexes is not checked, so the exact comparisons of L-176 stay.
 - The retriever's collection is the application's, and its writes and deletes already compare exactly: not refused.
+
+### L-182 · 2026-12-28 · decision · Sessions and checkpoints keep large files apart too (ADR 0036, ABX-122)
+
+- The user's decision: now, not after a measurement. Same two options as History, `DeleteUnreferencedAttachmentsAsync` on both
+  stores, and `StoreAttachmentsInGridFS()` covers all three.
+- Every save has files of its own. Sharing equal files between checkpoints was considered and dropped: a clean-up could then
+  delete a file that a save is about to reuse.
+- A checkpoint that lost a file is refused, where a message or session gets a note.
+- `AttachmentFiles` holds what the three components share. History's own behaviour is unchanged.
+- Measured: three agents in sequence and one 2 MB photo give checkpoints of 10.7 MiB (5.3 MiB with one agent), so a photo of
+  about 3 MB was over the limit. Equal files within a document now share a key.
+
+### L-183 · 2026-12-28 · change · What an independent review of L-180 to L-182 found
+
+- With a write concern of 1, a failover could undo a session's replacement after the old session's files were deleted.
+  Session writes wait for a majority when files are kept.
+- A file deleted while it was being read failed the load, where a missing one made it read the session or checkpoint again.
+- Deleting the replaced session's files could use up the save's deadline before its result was made.

@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using MongoDB.AgentFramework.Internal.Observability;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using System.Security.Cryptography;
 
 namespace MongoDB.AgentFramework.Internal;
 
@@ -47,26 +48,42 @@ internal sealed class AttachmentFiles(
     internal sealed record Owner(
         string Component, string Document, string OptionsType, BsonDocument PrefixFilter, int SchemaVersion);
 
-    /// <summary>The files taken out of one document.</summary>
+    /// <summary>
+    /// The files taken out of one document. One that is in it several times, as a workflow's checkpoint has a photo once for
+    /// each agent, is stored once.
+    /// </summary>
     internal sealed class Taken
     {
-        private readonly AttachmentPayload.Attachment[] _files;
+        // By the part of the key that is not the prefix.
+        private readonly Dictionary<string, AttachmentPayload.Attachment> _files = new(StringComparer.Ordinal);
 
         public Taken(IReadOnlyList<AttachmentPayload.Attachment> files)
         {
-            _files = [.. files];
-            Entries = new BsonArray(files.Select(static file => new BsonDocument
+            Entries = [];
+            var names = new Dictionary<(string MediaType, string Hash), string>();
+            foreach (AttachmentPayload.Attachment file in files)
             {
-                { "path", file.Path },
-                { "key", PrefixPlaceholder + Guid.NewGuid().ToString("N") },
-                { "media_type", file.MediaType },
-                { "size", (long)file.Content.Length },
-            }));
+                (string, string) content = (file.MediaType, Convert.ToHexString(SHA256.HashData(file.Content)));
+                if (!names.TryGetValue(content, out string? name))
+                {
+                    name = Guid.NewGuid().ToString("N");
+                    names.Add(content, name);
+                    _files.Add(name, file);
+                }
+
+                Entries.Add(new BsonDocument
+                {
+                    { "path", file.Path },
+                    { "key", PrefixPlaceholder + name },
+                    { "media_type", file.MediaType },
+                    { "size", (long)file.Content.Length },
+                });
+            }
         }
 
         public static Taken None { get; } = new([]);
 
-        public bool Any => _files.Length > 0;
+        public bool Any => _files.Count > 0;
 
         /// <summary>
         /// The value of <see cref="Field"/>. The keys in it are final once the files are uploaded, so put this very array
@@ -74,9 +91,10 @@ internal sealed class AttachmentFiles(
         /// </summary>
         public BsonArray Entries { get; }
 
-        public IEnumerable<string> Keys => Entries.Select(static entry => entry["key"].AsString);
+        public IEnumerable<string> Keys => Entries.Select(static entry => entry["key"].AsString).Distinct();
 
-        internal IEnumerable<(string Key, AttachmentPayload.Attachment File)> Files => Keys.Zip(_files, static (key, file) => (key, file));
+        internal IEnumerable<(string Key, AttachmentPayload.Attachment File)> Files =>
+            Keys.Select(key => (key, _files[key.Substring(PrefixPlaceholder.Length)]));
 
         internal void UsePrefix(string prefix)
         {
@@ -97,6 +115,7 @@ internal sealed class AttachmentFiles(
                 .Select(static file => file.GetValue("key", BsonNull.Value))
                 .OfType<BsonString>()
                 .Select(static key => key.Value)
+                .Distinct()
             : [];
 
     public static FilterDefinition<BsonDocument> HasFiles(bool exist = true) =>
@@ -280,6 +299,7 @@ internal sealed class AttachmentFiles(
         }
 
         var files = new Dictionary<string, AttachmentPayload.Restored>(StringComparer.Ordinal);
+        var contents = new Dictionary<string, byte[]?>(StringComparer.Ordinal);
         foreach (BsonValue entry in entries)
         {
             if (entry is not BsonDocument file ||
@@ -290,8 +310,13 @@ internal sealed class AttachmentFiles(
                 throw InvalidList();
             }
 
-            files[path.Value] = new AttachmentPayload.Restored(
-                mediaType.Value, await ReadFileAsync(key.Value, cancellationToken).ConfigureAwait(false));
+            if (!contents.TryGetValue(key.Value, out byte[]? content))
+            {
+                content = await ReadFileAsync(key.Value, cancellationToken).ConfigureAwait(false);
+                contents.Add(key.Value, content);
+            }
+
+            files[path.Value] = new AttachmentPayload.Restored(mediaType.Value, content);
         }
 
         return files;

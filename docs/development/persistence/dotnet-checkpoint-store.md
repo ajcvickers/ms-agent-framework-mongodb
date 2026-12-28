@@ -186,6 +186,19 @@ inherently .NET-framework-serializer-defined.
 A save measures the checkpoint document before its transaction and rejects one over MongoDB's 16 MiB limit without any
 server call (R-049, L-081). The message names the size and the limit, never the content.
 
+### Attachments
+
+With `MongoDBCheckpointStoreOptions.Attachments`, large base64 data URIs leave the checkpoint as they leave a
+[History message](../history/dotnet-history.md#attachments), and the document gets `schema_version` 4 and `attachments`
+([ADR 0036](../../decisions/0036-keep-large-attachments-apart-from-their-messages.md)). The version stays 3 without files.
+
+- Files are stored before the transaction, and deleted again if it fails without a commit having been sent.
+- A delete takes checkpoints with files in batches of 100, each file before the checkpoint that lists it, so one that fails
+  can be run again. A checkpoint with files that is saved while the last ones are deleted remains, with its files.
+- Several equal files in one checkpoint share a key.
+- A checkpoint whose file is gone, or breaks off while it is read, is looked for once more on the primary. If it is still there it is refused: a workflow must
+  not go on from a state it was never in.
+
 ## Verification and operations
 
 The tests under `dotnet/tests/MongoDB.AgentFramework.Tests/Persistence` run against a real server, with faults injected

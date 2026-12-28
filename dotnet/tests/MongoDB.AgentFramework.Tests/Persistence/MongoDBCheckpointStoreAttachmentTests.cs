@@ -141,6 +141,66 @@ public sealed class MongoDBCheckpointStoreAttachmentTests : AttachmentTestBase
     }
 
     [Fact]
+    public async Task ACheckpointDeletedWhileAFileOfItIsReadIsNotFound()
+    {
+        CheckpointInfo saved = await Create().CreateCheckpointAsync("run", Photo(1));
+        AttachmentFaultInjector files = Store()
+            .FailWhileReading(1, new IOException("no more chunks"), () => Create().DeleteCheckpointsAsync("run"));
+
+        await Assert.ThrowsAsync<KeyNotFoundException>(
+            async () => await Create(files).RetrieveCheckpointAsync("run", saved));
+    }
+
+    [Fact]
+    public async Task AFileThatCannotBeReadFailsTheLoad()
+    {
+        CheckpointInfo saved = await Create().CreateCheckpointAsync("run", Photo(1));
+        AttachmentFaultInjector files = Store()
+            .FailWhileReading(1, new IOException("the blob service"))
+            .FailWhileReading(2, new IOException("the blob service"));
+
+        MongoDBRetrievalException failed = await Assert.ThrowsAsync<MongoDBRetrievalException>(
+            async () => await Create(files).RetrieveCheckpointAsync("run", saved));
+
+        Assert.IsType<IOException>(failed.InnerException);
+    }
+
+    // A checkpoint holds a photo once for each agent that is to see it.
+    [Fact]
+    public async Task AFileThatIsInACheckpointSeveralTimesIsStoredAndReadOnce()
+    {
+        AttachmentFaultInjector files = Store();
+        MongoDBCheckpointStore store = Create(files);
+        string photo = DataUri(100, 1), sameBytes = photo.Replace("image/png", "image/webp");
+        JsonElement payload = Element($$"""{"a":"{{photo}}","b":["{{photo}}",{"c":"{{photo}}"}],"d":"{{sameBytes}}"}""");
+
+        CheckpointInfo saved = await store.CreateCheckpointAsync("run", payload);
+
+        Assert.Equal(4, KeysOf(Assert.Single(await CheckpointsAsync())).Length);
+        Assert.Equal(2, (await FileKeysAsync()).Length);
+        Assert.Equal(payload.GetRawText(), (await store.RetrieveCheckpointAsync("run", saved)).GetRawText());
+        Assert.Equal(2, files.KeysOf("OpenReadAsync").Count);
+        Assert.Equal(1, await store.DeleteCheckpointsAsync("run"));
+        Assert.Equal(2, files.KeysOf("DeleteAsync").Count);
+        Assert.Empty(await FileKeysAsync());
+    }
+
+    // The driver runs the transaction again, and the files of the first attempt are those of the second.
+    [Fact]
+    public async Task ATransactionThatIsRunAgainKeepsItsFiles()
+    {
+        var transient = new MongoException("a transient error");
+        transient.AddErrorLabel("TransientTransactionError");
+        FaultInjector injector = FaultInjector.Over(Collection).FailAfter("InsertOneAsync", 1, transient);
+
+        CheckpointInfo saved = await Create(collection: injector.Collection).CreateCheckpointAsync("run", Photo(1));
+
+        Assert.Equal(2, injector.CallCount("InsertOneAsync"));
+        Assert.Single(await FileKeysAsync());
+        Assert.Equal(Photo(1).GetRawText(), (await Create().RetrieveCheckpointAsync("run", saved)).GetRawText());
+    }
+
+    [Fact]
     public async Task ReadingFilesNeedsAttachmentsToBeSet()
     {
         CheckpointInfo saved = await Create().CreateCheckpointAsync("run", Photo(1));
