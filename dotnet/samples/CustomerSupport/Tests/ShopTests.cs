@@ -1,4 +1,3 @@
-using CustomerSupport.Stores;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using MongoDB.Bson;
@@ -6,7 +5,7 @@ using MongoDB.Driver;
 
 namespace CustomerSupport.Tests;
 
-public sealed class StoreTests(SupportDatabase database) : SupportStoreTest(database)
+public sealed class ShopTests(SupportDatabase database) : SupportAppTest(database)
 {
     [Fact]
     public async Task HelpSearchFindsTheArticleThatAnswersTheQuestion()
@@ -34,12 +33,12 @@ public sealed class StoreTests(SupportDatabase database) : SupportStoreTest(data
     [Fact]
     public async Task InitializingAgainKeepsTheData()
     {
-        IReadOnlyList<Order> before = await Store.GetOrdersAsync(Ines.Id);
+        IReadOnlyList<Order> before = await App.Shop.GetOrdersAsync(Ines.Id);
 
-        MongoSupportStore restarted = Reopen();
-        await restarted.InitializeAsync();
+        SupportApp restarted = Reopen();
+        await restarted.Database.InitializeAsync();
 
-        IReadOnlyList<Order> after = await restarted.GetOrdersAsync(Ines.Id);
+        IReadOnlyList<Order> after = await restarted.Shop.GetOrdersAsync(Ines.Id);
         Assert.Equal(["SW-1001", "SW-1002", "SW-1003"], after.Select(static order => order.Number));
         Assert.Equal(before.Select(static order => order.PlacedAt), after.Select(static order => order.PlacedAt));
         Assert.Equal(54.00m, after[0].Total);
@@ -48,17 +47,17 @@ public sealed class StoreTests(SupportDatabase database) : SupportStoreTest(data
     [Fact]
     public async Task ARestartWithTheSameModelEmbedsNothing()
     {
-        MongoSupportStore restarted = Reopen(new WordEmbeddings(failure: new HttpRequestException("The embedding server is gone.")));
+        SupportApp restarted = Reopen(new WordEmbeddings(failure: new HttpRequestException("The embedding server is gone.")));
 
-        await restarted.InitializeAsync();
+        await restarted.Database.InitializeAsync();
     }
 
     [Fact]
     public async Task ResettingTheDemoStartsItOver()
     {
         var model = new ScriptedModel(new TextContent("ok"));
-        await Open(Store, model, Ines, "before-the-reset").SendAsync("My gravel bike has an 11-speed cassette").ToAgentResponseAsync();
-        await new RefundService(Store).RequestAsync(Ines.Id, "SW-1002", "broken spokes");
+        await Open(App, model, Ines, "before-the-reset").SendAsync("My gravel bike has an 11-speed cassette").ToAgentResponseAsync();
+        await Refunds(App).RequestAsync(Ines.Id, "SW-1002", "broken spokes");
         await Collection("orders").UpdateManyAsync(new BsonDocument(), new BsonDocument("$set", new BsonDocument("PlacedAt", DateTime.UtcNow.AddDays(-300))));
         string[] emptied = ["refunds", "workflow_checkpoints", "chat_history", "agent_sessions", "memories"];
         foreach (string collection in emptied)
@@ -66,24 +65,24 @@ public sealed class StoreTests(SupportDatabase database) : SupportStoreTest(data
             Assert.NotEqual(0, await Collection(collection).CountDocumentsAsync(new BsonDocument()));
         }
 
-        await Store.ResetAsync();
+        await App.Database.ResetAsync();
 
         foreach (string collection in emptied)
         {
             Assert.Equal(0, await Collection(collection).CountDocumentsAsync(new BsonDocument()));
         }
 
-        Assert.Equal(RefundStatus.AwaitingApproval, (await new RefundService(Store).RequestAsync(Ines.Id, "SW-1002", "again")).Refund!.Status);
+        Assert.Equal(RefundStatus.AwaitingApproval, (await Refunds(App).RequestAsync(Ines.Id, "SW-1002", "again")).Refund!.Status);
     }
 
     [Fact]
     public async Task ACustomerCannotSeeOrRefundAnotherCustomersOrder()
     {
-        Assert.Null(await Store.GetOrderAsync(Ines.Id, "SW-1004"));
+        Assert.Null(await App.Shop.GetOrderAsync(Ines.Id, "SW-1004"));
 
-        RefundResult result = await new RefundService(Store).RequestAsync(Ines.Id, "SW-1004", "mine now");
+        RefundResult result = await Refunds(App).RequestAsync(Ines.Id, "SW-1004", "mine now");
 
         Assert.Null(result.Refund);
-        Assert.NotNull(await Store.GetOrderAsync(Tomasz.Id, "SW-1004"));
+        Assert.NotNull(await App.Shop.GetOrderAsync(Tomasz.Id, "SW-1004"));
     }
 }

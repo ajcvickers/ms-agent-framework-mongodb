@@ -8,7 +8,7 @@ using MongoDB.Driver;
 namespace CustomerSupport.Tests;
 
 /// <summary>What the "behind the scenes" panel is given about a turn.</summary>
-public sealed class ActivityTests(SupportDatabase database) : SupportStoreTest(database)
+public sealed class ActivityTests(SupportDatabase database) : SupportAppTest(database)
 {
     [Fact]
     public async Task ATurnListsItsToolCallAndThePassagesItFound()
@@ -18,7 +18,7 @@ public sealed class ActivityTests(SupportDatabase database) : SupportStoreTest(d
             new FunctionCallContent("call-1", "search_help", new Dictionary<string, object?> { ["userQuestion"] = "broken spokes" }),
             new TextContent("Yes [Wheel warranty]"));
 
-        Activity activity = await RecordAsync(Open(Store, model, NewCustomer("Ines"), "a").SendAsync("Does the warranty cover broken spokes?"));
+        Activity activity = await RecordAsync(Open(App, model, NewCustomer("Ines"), "a").SendAsync("Does the warranty cover broken spokes?"));
 
         ToolCall call = Assert.Single(activity.ToolCalls);
         Assert.Equal(("search_help", false), (call.Name, call.NeedsApproval));
@@ -33,7 +33,7 @@ public sealed class ActivityTests(SupportDatabase database) : SupportStoreTest(d
     public async Task ATurnListsTheDocumentsItWrote()
     {
         Activity activity = await RecordAsync(
-            Open(Store, new ScriptedModel(new TextContent("Hello Inès")), NewCustomer("Inès"), "a").SendAsync("My bike is a “Tarn 3”"));
+            Open(App, new ScriptedModel(new TextContent("Hello Inès")), NewCustomer("Inès"), "a").SendAsync("My bike is a “Tarn 3”"));
 
         string[] history = [.. Inserted(activity, "chat_history")];
         Assert.Equal(2, history.Length);
@@ -47,7 +47,7 @@ public sealed class ActivityTests(SupportDatabase database) : SupportStoreTest(d
     public async Task ARefundIsListedAsWaitingAndThenWithItsResultAndItsWorkflow()
     {
         var model = new ScriptedModel(RefundCall("call-1", "SW-1002"), new TextContent("A manager will look at it."));
-        SupportConversation conversation = Open(Store, model, Ines, Guid.NewGuid().ToString("N"));
+        SupportConversation conversation = Open(App, model, Ines, Guid.NewGuid().ToString("N"));
 
         ToolCall asked = Assert.Single((await RecordAsync(conversation.SendAsync("Please refund my wheels"))).ToolCalls);
         string request = Assert.Single(await conversation.GetPendingConfirmationsAsync()).RequestId;
@@ -66,8 +66,8 @@ public sealed class ActivityTests(SupportDatabase database) : SupportStoreTest(d
     {
         var release = new TaskCompletionSource();
         Task<Activity> first = RecordAsync(Open(
-            Store, new ScriptedModel(new ScriptedReply([new TextContent("ok")], after: release.Task)), NewCustomer("Ines"), "a").SendAsync("from Ines"));
-        Activity second = await RecordAsync(Open(Store, new ScriptedModel(new TextContent("ok")), NewCustomer("Tomasz"), "a").SendAsync("from Tomasz"));
+            App, new ScriptedModel(new ScriptedReply([new TextContent("ok")], after: release.Task)), NewCustomer("Ines"), "a").SendAsync("from Ines"));
+        Activity second = await RecordAsync(Open(App, new ScriptedModel(new TextContent("ok")), NewCustomer("Tomasz"), "a").SendAsync("from Tomasz"));
         release.SetResult();
 
         Assert.Contains("from Tomasz", Inserted(second, "chat_history").First(), StringComparison.Ordinal);

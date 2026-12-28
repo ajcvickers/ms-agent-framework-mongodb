@@ -1,7 +1,6 @@
 using System.ClientModel;
 using BehindTheScenes;
 using CustomerSupport;
-using CustomerSupport.Stores;
 using CustomerSupport.Web;
 using CustomerSupport.Web.Components;
 using Microsoft.Extensions.AI;
@@ -29,17 +28,14 @@ builder.Services.AddSingleton<IMongoClient>(services =>
     services.GetRequiredService<ActivityRecorder>().Watch(settings);
     return new MongoClient(settings);
 });
-builder.Services.AddMongoSupportStore(new MongoSupportStoreOptions
+builder.Services.AddCustomerSupport(new CustomerSupportOptions
 {
     EmbeddingModel = models["Embedding"]!,
     EmbeddingDimensions = models.GetValue<int>("EmbeddingDimensions"),
     MinMemoryScore = models.GetValue<double?>("MinMemoryScore"),
 });
-builder.Services.AddSingleton<ISupportStore>(static services => services.GetRequiredService<MongoSupportStore>());
-builder.Services.AddSingleton(services => new RefundService(
-    services.GetRequiredService<ISupportStore>(), logger: services.GetRequiredService<ILogger<RefundService>>()));
-builder.Services.AddSingleton<StoreSetup>();
-builder.Services.AddHostedService(static services => services.GetRequiredService<StoreSetup>());
+builder.Services.AddSingleton<SetupService>();
+builder.Services.AddHostedService(static services => services.GetRequiredService<SetupService>());
 
 var app = builder.Build();
 app.UseAntiforgery();

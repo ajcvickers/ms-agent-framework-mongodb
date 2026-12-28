@@ -1,8 +1,9 @@
 @page "/"
 @implements IDisposable
-@inject ISupportStore Store
-@inject IChatClient ChatClient
-@inject RefundService Refunds
+@inject Shop Shop
+@inject SupportAgent Agent
+@inject MongoDBAgentSessionStore Sessions
+@inject DatabaseSetup Database
 @inject ActivityRecorder Recorder
 @inject ILogger<Chat> Logger
 
@@ -19,11 +20,11 @@
         <button @onclick="() => SelectAsync(NewId())" disabled="@_busy">New conversation</button>
         <h2>Conversations</h2>
         <ul>
-            @foreach (ConversationSummary conversation in _conversations)
+            @foreach (MongoDBAgentSessionSummary conversation in _conversations)
             {
                 <li>
-                    <button class="link @(conversation.Id == _conversationId ? "current" : null)" disabled="@_busy"
-                            @onclick="() => SelectAsync(conversation.Id)">@conversation.UpdatedAt.ToLocalTime().ToString("d MMM, HH:mm:ss")</button>
+                    <button class="link @(conversation.SessionId == _conversationId ? "current" : null)" disabled="@_busy"
+                            @onclick="() => SelectAsync(conversation.SessionId)">@conversation.UpdatedAt.ToLocalTime().ToString("d MMM, HH:mm:ss")</button>
                 </li>
             }
         </ul>
@@ -98,7 +99,7 @@
     private readonly List<Line> _messages = [];
     private readonly Dictionary<string, bool> _answers = [];
     private IReadOnlyList<Customer> _customers = [];
-    private IReadOnlyList<ConversationSummary> _conversations = [];
+    private IReadOnlyList<MongoDBAgentSessionSummary> _conversations = [];
     private IReadOnlyList<ToolApprovalRequestContent> _confirmations = [];
     private Customer? _customer;
     private SupportConversation? _conversation;
@@ -116,7 +117,7 @@
 
     protected override Task OnInitializedAsync() => LoadAsync(async () =>
     {
-        _customers = await Store.GetCustomersAsync();
+        _customers = await Shop.GetCustomersAsync();
         _customer = _customers[0];
         await OpenLatestAsync();
     });
@@ -150,7 +151,7 @@
     private Task ResetAsync() => _busy ? Task.CompletedTask : LoadAsync(async () =>
     {
         _confirmReset = false;
-        await Store.ResetAsync();
+        await Database.ResetAsync();
         await OpenLatestAsync();
     });
 
@@ -173,15 +174,15 @@
 
     private async Task OpenLatestAsync()
     {
-        _conversations = await Store.GetConversationsAsync(_customer!.Id);
-        await OpenAsync(_conversations.Count > 0 ? _conversations[0].Id : NewId());
+        _conversations = (await Sessions.ListAsync(_customer!.Id)).Items;
+        await OpenAsync(_conversations.Count > 0 ? _conversations[0].SessionId : NewId());
     }
 
     private Task OpenAsync(string conversationId)
     {
         _conversationId = conversationId;
         _activity = null;
-        _conversation = new SupportConversation(ChatClient, Store, Refunds, _customer!, conversationId);
+        _conversation = Agent.Open(_customer!, conversationId);
         return ShowTranscriptAsync();
     }
 
@@ -278,7 +279,7 @@
         await LoadAsync(async () =>
         {
             await ShowTranscriptAsync();
-            _conversations = await Store.GetConversationsAsync(_customer!.Id);
+            _conversations = (await Sessions.ListAsync(_customer!.Id)).Items;
         });
         _error ??= error;
         _notice = conversation.ContinuedElsewhere ? "This conversation was also continued in another window. Both are shown here." : null;

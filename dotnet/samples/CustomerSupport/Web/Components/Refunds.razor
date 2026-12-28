@@ -1,5 +1,5 @@
 @page "/refunds"
-@inject ISupportStore Store
+@inject Shop Shop
 @inject RefundService Service
 @inject ActivityRecorder Recorder
 @inject ILogger<Refunds> Logger
@@ -57,7 +57,7 @@
 
     protected override Task OnInitializedAsync() => TryAsync("The refunds could not be loaded. Please try again.", async () =>
     {
-        _customers = (await Store.GetCustomersAsync()).ToDictionary(static customer => customer.Id, static customer => customer.Name);
+        _customers = (await Shop.GetCustomersAsync()).ToDictionary(static customer => customer.Id, static customer => customer.Name);
         await ShowWaitingAsync();
     });
 
@@ -83,7 +83,7 @@
         _busy = false;
     }
 
-    private async Task ShowWaitingAsync() => _waiting = await Store.GetRefundsAsync(RefundStatus.AwaitingApproval);
+    private async Task ShowWaitingAsync() => _waiting = await Shop.GetRefundsAsync(RefundStatus.AwaitingApproval);
 
     private async Task TryAsync(string error, Func<Task> action)
     {

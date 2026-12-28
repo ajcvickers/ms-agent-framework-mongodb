@@ -12,7 +12,15 @@ A support assistant for a fictional bicycle parts shop, built on Microsoft Agent
 
 One history provider, one memory provider and one session store serve every customer. The app puts the customer and the conversation on the agent's session, and the providers read them from there.
 
-`Core` holds the agent, the refund workflow and `ISupportStore`, and knows nothing about MongoDB. `MongoDB` implements that interface.
+Where to look:
+
+| File | What it shows |
+| --- | --- |
+| `Core/CustomerSupportServices.cs` | How each part of the library is registered and configured |
+| `Core/SupportAgent.cs` | The agent with its history, memory, search and tools, and a turn from loading the session to saving it |
+| `Core/RefundWorkflow.cs` | A workflow that pauses in the database and goes on in another process |
+| `Core/DatabaseSetup.cs` | Creating the indexes, and embedding everything again for a new model |
+| `Core/Shop.cs` | Orders and refunds, with the MongoDB driver alone |
 
 `Web` is the Blazor UI. `AppHost` starts it and the database with Aspire.
 
@@ -20,7 +28,7 @@ One history provider, one memory provider and one session store serve every cust
 
 Next to the conversation, the chat page shows what the latest turn did: the memories it recalled and how close they were, the tools the model called with their arguments and results, the passages a search found with their scores, and what the turn wrote to each collection. The refunds page shows what a decision wrote.
 
-The panel is in [`BehindTheScenes`](../BehindTheScenes), which other sample apps can use too. Searches come from the library's `MongoDBRunReport`, tool calls from the agent's response, and documents from the MongoDB driver's command events, so nothing in the agent or the store knows about it. It shows people what is stored, so keep it out of a real shop's pages.
+The panel is in [`BehindTheScenes`](../BehindTheScenes), which other sample apps can use too. Searches come from the library's `MongoDBRunReport`, tool calls from the agent's response, and documents from the MongoDB driver's command events, so nothing in the agent knows about it. It shows people what is stored, so keep it out of a real shop's pages.
 
 Answers are Markdown, and what a model writes cannot be trusted: a text it read may have told it what to write. `Web/Answer.cs` leaves HTML as text and removes images and links, except links to the help centre, because an image's address can carry a customer's words to someone else.
 
@@ -53,10 +61,6 @@ No money moves: `RefundService` takes a function that calls a payment service, a
 When `Models__Embedding` or its dimensions change, the next start embeds the help articles and the memories again. `Models__MinMemoryScore` still has to be chosen for the new model.
 
 Choosing a customer stands in for signing in; the app has no authentication.
-
-## Status
-
-The Postgres store is not built yet.
 
 ## Tests
 

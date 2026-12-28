@@ -1,7 +1,6 @@
 using AngleSharp.Dom;
 using BehindTheScenes;
 using Bunit;
-using CustomerSupport.Stores;
 using CustomerSupport.Web;
 using CustomerSupport.Web.Components;
 using Microsoft.Agents.AI;
@@ -15,7 +14,7 @@ using MongoDB.Driver;
 namespace CustomerSupport.Tests;
 
 /// <summary>What the pages do when something happens twice, late, elsewhere or not at all.</summary>
-public sealed class PageTests(SupportDatabase database) : SupportStoreTest(database)
+public sealed class PageTests(SupportDatabase database) : SupportAppTest(database)
 {
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(20);
 
@@ -34,7 +33,7 @@ public sealed class PageTests(SupportDatabase database) : SupportStoreTest(datab
 
         chat.WaitForAssertion(() => Assert.Equal("Done", chat.FindAll(".message").Last().TextContent.Trim()), Patience);
         Assert.Empty(chat.FindAll(".confirm"));
-        Assert.Equal("SW-1002", Assert.Single(await Store.GetCustomerRefundsAsync(Ines.Id)).OrderNumber);
+        Assert.Equal("SW-1002", Assert.Single(await App.Shop.GetCustomerRefundsAsync(Ines.Id)).OrderNumber);
     }
 
     [Fact]
@@ -126,8 +125,8 @@ public sealed class PageTests(SupportDatabase database) : SupportStoreTest(datab
         IRenderedComponent<Chat> chat = OpenChat(page);
         Send(chat, "Good morning");
         WaitUntilIdle(chat);
-        string id = Assert.Single(await Store.GetConversationsAsync(Ines.Id)).Id;
-        await Open(Store, new ScriptedModel(RefundCall("call-1", "SW-1002")), Ines, id).SendAsync("Please refund my wheels").ToAgentResponseAsync();
+        string id = Assert.Single((await App.Sessions.ListAsync(Ines.Id)).Items).SessionId;
+        await Open(App, new ScriptedModel(RefundCall("call-1", "SW-1002")), Ines, id).SendAsync("Please refund my wheels").ToAgentResponseAsync();
 
         Send(chat, "Anything else?");
 
@@ -144,10 +143,10 @@ public sealed class PageTests(SupportDatabase database) : SupportStoreTest(datab
         IRenderedComponent<Chat> chat = OpenChat(page);
         Send(chat, "Good morning");
         WaitUntilIdle(chat);
-        string id = Assert.Single(await Store.GetConversationsAsync(Ines.Id)).Id;
+        string id = Assert.Single((await App.Sessions.ListAsync(Ines.Id)).Items).SessionId;
 
         Send(chat, "Are you there?");
-        await Open(Store, new ScriptedModel(new TextContent("In both")), Ines, id).SendAsync("Here too?").ToAgentResponseAsync();
+        await Open(App, new ScriptedModel(new TextContent("In both")), Ines, id).SendAsync("Here too?").ToAgentResponseAsync();
         answer.SetResult();
 
         chat.WaitForAssertion(() => Assert.Contains("another window", chat.Find("[role=status]").TextContent, StringComparison.Ordinal), Patience);
@@ -158,19 +157,19 @@ public sealed class PageTests(SupportDatabase database) : SupportStoreTest(datab
     [Fact]
     public async Task TheDemoCanBeResetFromTheChatPage()
     {
-        await new RefundService(Store).RequestAsync(Ines.Id, "SW-1002", "broken spokes");
+        await Refunds(App).RequestAsync(Ines.Id, "SW-1002", "broken spokes");
         await using BunitContext page = await PageAsync(new ScriptedModel(new TextContent("Hello")));
         IRenderedComponent<Chat> chat = OpenChat(page);
         Send(chat, "Good morning");
         WaitUntilIdle(chat);
 
         await Button(chat, "Reset demo data").ClickAsync();
-        Assert.Single(await Store.GetCustomerRefundsAsync(Ines.Id));
+        Assert.Single(await App.Shop.GetCustomerRefundsAsync(Ines.Id));
         await Button(chat, "Delete everything").ClickAsync();
 
         chat.WaitForAssertion(() => Assert.Empty(chat.FindAll(".message")), Patience);
-        Assert.Empty(await Store.GetCustomerRefundsAsync(Ines.Id));
-        Assert.Empty(await Store.GetConversationsAsync(Ines.Id));
+        Assert.Empty(await App.Shop.GetCustomerRefundsAsync(Ines.Id));
+        Assert.Empty((await App.Sessions.ListAsync(Ines.Id)).Items);
     }
 
     [Fact]
@@ -218,8 +217,8 @@ public sealed class PageTests(SupportDatabase database) : SupportStoreTest(datab
     [Fact]
     public async Task ADecisionShowsWhatTheWorkflowWrote()
     {
-        await new RefundService(Store).RequestAsync(Ines.Id, "SW-1002", "broken spokes");
-        await using BunitContext page = Context(Store, new ScriptedModel(), new RefundService(Store));
+        await Refunds(App).RequestAsync(Ines.Id, "SW-1002", "broken spokes");
+        await using BunitContext page = Context(App, new ScriptedModel(), Refunds(App));
         IRenderedComponent<Refunds> refunds = page.Render<Refunds>();
         refunds.WaitForElement("tbody button", Patience);
 
@@ -236,12 +235,12 @@ public sealed class PageTests(SupportDatabase database) : SupportStoreTest(datab
     public async Task APageWithoutADatabaseSaysSo()
     {
         using var gone = new MongoClient("mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=200");
-        var store = AtlasLocal.OpenStore(gone, new WordEmbeddings(), new MongoSupportStoreOptions
+        var app = new SupportApp(gone, new WordEmbeddings(), new CustomerSupportOptions
         {
             EmbeddingModel = "words",
             EmbeddingDimensions = 256,
         });
-        await using BunitContext page = Context(store, new ScriptedModel(), new RefundService(store));
+        await using BunitContext page = Context(app, new ScriptedModel(), Refunds(app));
 
         page.Render<Chat>().WaitForElement(".error", Patience);
         page.Render<Refunds>().WaitForElement(".error", Patience);
@@ -250,9 +249,9 @@ public sealed class PageTests(SupportDatabase database) : SupportStoreTest(datab
     [Fact]
     public async Task AManagerSeesWhenAPaymentFailed()
     {
-        await new RefundService(Store).RequestAsync(Ines.Id, "SW-1002", "broken spokes");
+        await Refunds(App).RequestAsync(Ines.Id, "SW-1002", "broken spokes");
         await using BunitContext page = Context(
-            Store, new ScriptedModel(), new RefundService(Store, pay: static (_, _) => throw new HttpRequestException("The payment service is down.")));
+            App, new ScriptedModel(), Refunds(App, pay: static (_, _) => throw new HttpRequestException("The payment service is down.")));
         IRenderedComponent<Refunds> refunds = page.Render<Refunds>();
         refunds.WaitForElement("tbody button", Patience);
 
@@ -267,20 +266,20 @@ public sealed class PageTests(SupportDatabase database) : SupportStoreTest(datab
     {
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow.AddHours(1));
         var refund = new Refund("r-1", Ines.Id, "SW-1001", 54m, "crashed", RefundStatus.Requested, DateTimeOffset.UtcNow);
-        await Store.TryAddRefundAsync(refund);
+        await App.Shop.TryAddRefundAsync(refund);
         int payments = 0;
         // The first attempt fails, which must not keep the app from starting.
-        var service = new RefundService(Store, clock, (_, _) => ++payments == 1 ? throw new HttpRequestException("The payment service is down.") : Task.CompletedTask);
-        using var setup = new StoreSetup(Store, service, NullLogger<StoreSetup>.Instance, clock);
+        var service = Refunds(App, clock, (_, _) => ++payments == 1 ? throw new HttpRequestException("The payment service is down.") : Task.CompletedTask);
+        using var setup = new SetupService(App.Database, service, NullLogger<SetupService>.Instance, clock);
         await setup.StartAsync(CancellationToken.None);
         await setup.Ready.WaitAsync(Patience);
-        await EventuallyAsync(() => Store.GetRefundAsync("r-1"), static stuck => stuck!.Status == RefundStatus.Approved);
+        await EventuallyAsync(() => App.Shop.GetRefundAsync("r-1"), static stuck => stuck!.Status == RefundStatus.Approved);
 
         await EventuallyAsync(
             () =>
             {
                 clock.Advance(TimeSpan.FromMinutes(1));
-                return Store.GetRefundAsync("r-1");
+                return App.Shop.GetRefundAsync("r-1");
             },
             static finished => finished!.Status == RefundStatus.Refunded);
         await setup.StopAsync(CancellationToken.None);
@@ -293,14 +292,15 @@ public sealed class PageTests(SupportDatabase database) : SupportStoreTest(datab
             await Collection(collection).DeleteManyAsync(new MongoDB.Bson.BsonDocument());
         }
 
-        return Context(Store, model, new RefundService(Store));
+        return Context(App, model, Refunds(App));
     }
 
-    private BunitContext Context(ISupportStore store, ScriptedModel model, RefundService refunds)
+    private BunitContext Context(SupportApp app, ScriptedModel model, RefundService refunds)
     {
         var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
-        context.Services.AddLogging().AddSingleton(store).AddSingleton(refunds).AddSingleton(Recorder).AddSingleton<IChatClient>(model);
+        context.Services.AddLogging().AddSingleton(Recorder).AddSingleton(refunds)
+            .AddSingleton(app.Shop).AddSingleton(app.Database).AddSingleton(app.Sessions).AddSingleton(app.Agent(model, refunds));
         return context;
     }
 

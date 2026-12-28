@@ -1,6 +1,5 @@
 using System.Runtime.CompilerServices;
 using BehindTheScenes;
-using CustomerSupport.Stores;
 using CustomerSupport.Tests;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
@@ -78,25 +77,6 @@ public sealed class AtlasLocal : IAsyncLifetime
             await _container.DisposeAsync();
         }
     }
-
-    /// <summary>The store as the app gets it: from the services that <c>AddMongoSupportStore</c> registers.</summary>
-    public static MongoSupportStore OpenStore(
-        IMongoClient client, IEmbeddingGenerator<string, Embedding<float>> embeddings, MongoSupportStoreOptions options) =>
-        new ServiceCollection()
-            .AddSingleton(client)
-            .AddSingleton(embeddings)
-            .AddMongoSupportStore(options)
-            .BuildServiceProvider()
-            .GetRequiredService<MongoSupportStore>();
-
-    public MongoSupportStore OpenStore(string databaseName, WordEmbeddings embeddings, string model) => OpenStore(Client, embeddings, new MongoSupportStoreOptions
-    {
-        DatabaseName = databaseName,
-        EmbeddingModel = model,
-        EmbeddingDimensions = embeddings.Dimensions,
-        // One shared word is enough for the stand-in embedder; none scores 0.5.
-        MinMemoryScore = 0.55,
-    });
 
     private static string FindUp(string name)
     {

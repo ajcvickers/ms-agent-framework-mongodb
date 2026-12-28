@@ -1,11 +1,11 @@
 namespace CustomerSupport.Web;
 
 /// <summary>
-/// Prepares the store in the background, retrying while the database or the model server is still starting. After that it
+/// Prepares the database in the background, retrying while it or the model server is still starting. After that it
 /// finishes refunds that got stuck, once a minute.
 /// </summary>
-public sealed class StoreSetup(
-    ISupportStore store, RefundService refunds, ILogger<StoreSetup> logger, TimeProvider? clock = null) : BackgroundService
+public sealed class SetupService(
+    DatabaseSetup database, RefundService refunds, ILogger<SetupService> logger, TimeProvider? clock = null) : BackgroundService
 {
     private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -19,13 +19,13 @@ public sealed class StoreSetup(
         {
             try
             {
-                await store.InitializeAsync(stoppingToken);
+                await database.InitializeAsync(stoppingToken);
                 _ready.SetResult();
             }
             catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
             {
                 LastError = exception.Message;
-                logger.LogWarning(exception, "The store is not ready yet.");
+                logger.LogWarning(exception, "The database is not ready yet.");
                 await Task.Delay(TimeSpan.FromSeconds(3), stoppingToken);
             }
         }

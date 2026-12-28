@@ -2123,3 +2123,10 @@ call. History's handling of a failing, stalling or slow store is now tested; no 
 
 - `ATurnCanBeStopped` hung now and then: the scripted model completed a task whose waiter, the test, then ran inside the model
   and blocked the turn it waited for. The waiter now runs on its own. The app was not at fault.
+
+### L-191 · 2026-12-28 · change · The support app uses the library's own types
+
+- `ISupportStore` and the `CustomerSupport.MongoDB` project are gone (L-189). The agent, the refund workflow and the pages take the
+  library's providers and stores; `Core/CustomerSupportServices.cs` has all of their configuration.
+- `Shop` keeps orders and refunds with the driver alone. `DatabaseSetup` creates indexes, embeds again for a new model, and resets.
+- No change in behaviour intended. A reset still deletes refunds before their paused workflows.

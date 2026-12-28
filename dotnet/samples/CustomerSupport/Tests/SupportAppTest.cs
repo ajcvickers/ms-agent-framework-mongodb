@@ -1,7 +1,8 @@
 using BehindTheScenes;
-using CustomerSupport.Stores;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.DependencyInjection;
+using MongoDB.AgentFramework;
 using MongoDB.Bson;
 using MongoDB.Driver;
 
@@ -12,19 +13,29 @@ public sealed class SupportDatabase(AtlasLocal atlas) : IAsyncLifetime
 {
     private readonly string _name = $"support_{Guid.NewGuid():N}";
 
-    public MongoSupportStore Store { get; private set; } = null!;
+    public SupportApp App { get; private set; } = null!;
 
     public ActivityRecorder Recorder => atlas.Recorder;
 
     public async ValueTask InitializeAsync()
     {
-        Store = Reopen();
-        await Store.InitializeAsync();
+        App = Reopen();
+        await App.Database.InitializeAsync();
     }
 
-    /// <summary>Opens the store as a restarted process would: only the database is shared with earlier instances.</summary>
-    public MongoSupportStore Reopen(WordEmbeddings? embeddings = null, string model = "words") =>
-        atlas.OpenStore(_name, embeddings ?? new WordEmbeddings(), model);
+    /// <summary>Opens the app as a restarted process would: only the database is shared with earlier instances.</summary>
+    public SupportApp Reopen(WordEmbeddings? embeddings = null, string model = "words")
+    {
+        embeddings ??= new WordEmbeddings();
+        return new SupportApp(atlas.Client, embeddings, new CustomerSupportOptions
+        {
+            DatabaseName = _name,
+            EmbeddingModel = model,
+            EmbeddingDimensions = embeddings.Dimensions,
+            // One shared word is enough for the stand-in embedder; none scores 0.5.
+            MinMemoryScore = 0.55,
+        });
+    }
 
     /// <summary>The collection itself, as someone with a database tool sees it.</summary>
     public IMongoCollection<BsonDocument> Collection(string name) => atlas.Client.GetDatabase(_name).GetCollection<BsonDocument>(name);
@@ -38,13 +49,38 @@ public sealed class SupportDatabase(AtlasLocal atlas) : IAsyncLifetime
     }
 }
 
+/// <summary>The parts of the app, from the services that <c>AddCustomerSupport</c> registers.</summary>
+public sealed class SupportApp(IMongoClient client, WordEmbeddings embeddings, CustomerSupportOptions options)
+{
+    private readonly IServiceProvider _services = new ServiceCollection()
+        .AddSingleton(client)
+        .AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(embeddings)
+        .AddCustomerSupport(options)
+        .BuildServiceProvider();
+
+    public Shop Shop => _services.GetRequiredService<Shop>();
+
+    public DatabaseSetup Database => _services.GetRequiredService<DatabaseSetup>();
+
+    public MongoDBAgentSessionStore Sessions => _services.GetRequiredService<MongoDBAgentSessionStore>();
+
+    public MongoDBMemoryProvider Memory => _services.GetRequiredService<MongoDBMemoryProvider>();
+
+    public MongoDBCheckpointStore Checkpoints => _services.GetRequiredService<MongoDBCheckpointStore>();
+
+    public TextSearchProvider Help => _services.GetRequiredService<TextSearchProvider>();
+
+    public SupportAgent Agent(IChatClient model, RefundService refunds) =>
+        ActivatorUtilities.CreateInstance<SupportAgent>(_services, model, refunds);
+}
+
 /// <summary>What the app promises, on a real server. The classes run in parallel; the tests in a class share a database.</summary>
-public abstract class SupportStoreTest(SupportDatabase database) : IClassFixture<SupportDatabase>, IAsyncLifetime
+public abstract class SupportAppTest(SupportDatabase database) : IClassFixture<SupportDatabase>, IAsyncLifetime
 {
     protected static readonly Customer Ines = DemoData.Customers[0];
     protected static readonly Customer Tomasz = DemoData.Customers[1];
 
-    protected MongoSupportStore Store => database.Store;
+    protected SupportApp App => database.App;
 
     protected ActivityRecorder Recorder => database.Recorder;
 
@@ -54,13 +90,17 @@ public abstract class SupportStoreTest(SupportDatabase database) : IClassFixture
 
     protected IMongoCollection<BsonDocument> Collection(string name) => database.Collection(name);
 
-    protected MongoSupportStore Reopen(WordEmbeddings? embeddings = null, string model = "words") => database.Reopen(embeddings, model);
+    protected SupportApp Reopen(WordEmbeddings? embeddings = null, string model = "words") => database.Reopen(embeddings, model);
 
     /// <summary>A customer no other test has talked to, for tests about conversations and memories.</summary>
     protected static Customer NewCustomer(string name) => new($"c-{Guid.NewGuid():N}", name);
 
-    protected static SupportConversation Open(ISupportStore store, IChatClient model, Customer customer, string id) =>
-        new(model, store, new RefundService(store), customer, id);
+    protected static SupportConversation Open(SupportApp app, IChatClient model, Customer customer, string id) =>
+        app.Agent(model, Refunds(app)).Open(customer, id);
+
+    protected static RefundService Refunds(
+        SupportApp app, TimeProvider? clock = null, Func<Refund, CancellationToken, Task>? pay = null) =>
+        new(app.Shop, app.Checkpoints, clock, pay);
 
     /// <summary>Runs a turn as the chat page does, and returns what the page would show about it.</summary>
     protected async Task<Activity> RecordAsync(IAsyncEnumerable<AgentResponseUpdate> turn)
@@ -82,7 +122,7 @@ public abstract class SupportStoreTest(SupportDatabase database) : IClassFixture
     {
         ChatClientAgent agent = new(new ScriptedModel());
 #pragma warning disable MAAI001 // For evaluation purposes only, like the rest of the context-provider plumbing.
-        AIContext context = await Store.Help.InvokingAsync(new AIContextProvider.InvokingContext(agent, null, new AIContext()));
+        AIContext context = await App.Help.InvokingAsync(new AIContextProvider.InvokingContext(agent, null, new AIContext()));
 #pragma warning restore MAAI001
         AIFunction search = Assert.IsAssignableFrom<AIFunction>(Assert.Single(context.Tools!));
         return (await search.InvokeAsync(new AIFunctionArguments { ["userQuestion"] = question }))!.ToString()!;

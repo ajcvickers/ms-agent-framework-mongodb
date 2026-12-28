@@ -3,6 +3,7 @@ using System.Text.Json.Serialization.Metadata;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using MongoDB.AgentFramework;
 
 namespace CustomerSupport;
 
@@ -14,9 +15,10 @@ public sealed record RefundDecision(string RefundId, bool Approved, string Decid
 
 /// <summary>
 /// Refunds up to <see cref="AutomaticLimit"/> are paid at once. Larger ones pause until a manager decides, which can be days
-/// later and in another process: the paused workflow lives in the store's checkpoints, not in memory.
+/// later and in another process: the paused workflow lives in the database, not in memory.
 /// </summary>
-/// <param name="store">Where refunds and their paused workflows are kept.</param>
+/// <param name="shop">Where orders and refunds are kept.</param>
+/// <param name="checkpoints">Where paused workflows are kept.</param>
 /// <param name="clock">What time it is.</param>
 /// <param name="pay">
 /// Calls the payment service. It can run more than once for a refund, so it must use the refund's id as its idempotency key.
@@ -24,7 +26,8 @@ public sealed record RefundDecision(string RefundId, bool Approved, string Decid
 /// </param>
 /// <param name="logger">Where failures go that the customer is not told about.</param>
 public sealed class RefundService(
-    ISupportStore store,
+    Shop shop,
+    MongoDBCheckpointStore checkpoints,
     TimeProvider? clock = null,
     Func<Refund, CancellationToken, Task>? pay = null,
     ILogger<RefundService>? logger = null)
@@ -38,13 +41,13 @@ public sealed class RefundService(
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
     private readonly ILogger _logger = logger ?? NullLogger<RefundService>.Instance;
     private readonly CheckpointManager _checkpoints = CheckpointManager.CreateJson(
-        store.RefundCheckpoints,
+        checkpoints,
         new JsonSerializerOptions { TypeInfoResolver = new DefaultJsonTypeInfoResolver() });
 
     public async Task<RefundResult> RequestAsync(
         string customerId, string orderNumber, string reason, CancellationToken cancellationToken = default)
     {
-        Order? order = await store.GetOrderAsync(customerId, orderNumber, cancellationToken).ConfigureAwait(false);
+        Order? order = await shop.GetOrderAsync(customerId, orderNumber, cancellationToken).ConfigureAwait(false);
         if (order is null)
         {
             return new(null, "There is no such order on this account.");
@@ -57,9 +60,9 @@ public sealed class RefundService(
 
         var refund = new Refund(
             Guid.NewGuid().ToString("N"), customerId, order.Number, order.Total, reason, RefundStatus.Requested, _clock.GetUtcNow());
-        if (!await store.TryAddRefundAsync(refund, cancellationToken).ConfigureAwait(false))
+        if (!await shop.TryAddRefundAsync(refund, cancellationToken).ConfigureAwait(false))
         {
-            Refund? existing = (await store.GetCustomerRefundsAsync(customerId, cancellationToken).ConfigureAwait(false))
+            Refund? existing = (await shop.GetCustomerRefundsAsync(customerId, cancellationToken).ConfigureAwait(false))
                 .FirstOrDefault(other => other.OrderNumber == order.Number && other.Status != RefundStatus.Rejected);
             return new(null, $"Order {order.Number} already has a refund. {(existing is null ? null : Describe(existing))}");
         }
@@ -81,7 +84,7 @@ public sealed class RefundService(
     public async Task<RefundResult> DecideAsync(
         string refundId, bool approved, string manager, CancellationToken cancellationToken = default)
     {
-        Refund refund = await store.GetRefundAsync(refundId, cancellationToken).ConfigureAwait(false)
+        Refund refund = await shop.GetRefundAsync(refundId, cancellationToken).ConfigureAwait(false)
             ?? throw new ArgumentException($"There is no refund '{refundId}'.", nameof(refundId));
         if (refund is not { Status: RefundStatus.AwaitingApproval, WorkflowSessionId: { } sessionId, CheckpointId: { } checkpointId })
         {
@@ -109,7 +112,7 @@ public sealed class RefundService(
         foreach ((RefundStatus status, Func<Refund, CancellationToken, Task> finish) in new (RefundStatus, Func<Refund, CancellationToken, Task>)[]
                  { (RefundStatus.Approved, PayAsync), (RefundStatus.Requested, StartAsync) })
         {
-            foreach (Refund refund in await store.GetRefundsAsync(status, cancellationToken).ConfigureAwait(false))
+            foreach (Refund refund in await shop.GetRefundsAsync(status, cancellationToken).ConfigureAwait(false))
             {
                 // An approved refund has waited since its decision, which can be days after it was asked for.
                 if (_clock.GetUtcNow() - (refund.DecidedAt ?? refund.RequestedAt) < StuckAfter)
@@ -138,10 +141,10 @@ public sealed class RefundService(
     {
         // The decision is stored before any money moves. When two managers decide at once only one of them gets true here, so a
         // refund that reads as rejected was never paid.
-        if (await store.TryDecideRefundAsync(decision.RefundId, decision.Approved, decision.DecidedBy, _clock.GetUtcNow(), cancellationToken).ConfigureAwait(false) &&
+        if (await shop.TryDecideRefundAsync(decision.RefundId, decision.Approved, decision.DecidedBy, _clock.GetUtcNow(), cancellationToken).ConfigureAwait(false) &&
             decision.Approved)
         {
-            await PayAsync((await store.GetRefundAsync(decision.RefundId, cancellationToken).ConfigureAwait(false))!, cancellationToken)
+            await PayAsync((await shop.GetRefundAsync(decision.RefundId, cancellationToken).ConfigureAwait(false))!, cancellationToken)
                 .ConfigureAwait(false);
         }
     }
@@ -150,7 +153,7 @@ public sealed class RefundService(
     private async Task PayAsync(Refund refund, CancellationToken cancellationToken)
     {
         await (pay?.Invoke(refund, cancellationToken) ?? Task.CompletedTask).ConfigureAwait(false);
-        await store.CompleteRefundAsync(refund.Id, cancellationToken).ConfigureAwait(false);
+        await shop.CompleteRefundAsync(refund.Id, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task StartAsync(Refund refund, CancellationToken cancellationToken)
@@ -170,7 +173,7 @@ public sealed class RefundService(
                 .OfType<SuperStepCompletedEvent>()
                 .Select(static step => step.CompletionInfo?.Checkpoint)
                 .Last(static checkpoint => checkpoint is not null)!;
-            await store.PauseRefundAsync(refund.Id, paused.SessionId, paused.CheckpointId, cancellationToken).ConfigureAwait(false);
+            await shop.PauseRefundAsync(refund.Id, paused.SessionId, paused.CheckpointId, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -189,7 +192,7 @@ public sealed class RefundService(
 
     private async Task<RefundResult> DescribeAsync(string refundId, CancellationToken cancellationToken)
     {
-        Refund refund = (await store.GetRefundAsync(refundId, cancellationToken).ConfigureAwait(false))!;
+        Refund refund = (await shop.GetRefundAsync(refundId, cancellationToken).ConfigureAwait(false))!;
         return new(refund, Describe(refund));
     }
 

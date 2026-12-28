@@ -2,12 +2,22 @@ using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
+using MongoDB.AgentFramework;
 
 namespace CustomerSupport;
 
-/// <summary>One customer's conversation with the support agent. It can be reopened later, in this process or another.</summary>
-public sealed class SupportConversation
+/// <summary>The support agent. What it remembers is in MongoDB, so any process can open any conversation.</summary>
+public sealed class SupportAgent(
+    IChatClient chatClient,
+    MongoDBChatHistoryProvider history,
+    MongoDBMemoryProvider memory,
+    TextSearchProvider help,
+    MongoDBAgentSessionStore sessions,
+    Shop shop,
+    RefundService refunds)
 {
+    internal const string Id = "support";
+
     private const string Instructions =
         """
         You are the support assistant of Spokewright, an online shop for bicycle parts and workshop tools.
@@ -18,30 +28,72 @@ public sealed class SupportConversation
         Be brief and friendly.
         """;
 
-    private readonly ISupportStore _store;
-    private readonly string _customerId;
-    private readonly AgentSessionStoreKey _key;
-    private readonly AIAgent _agent;
-
-    public SupportConversation(
-        IChatClient chatClient, ISupportStore store, RefundService refunds, Customer customer, string conversationId)
+    /// <summary>Opens a new conversation, or one the customer had earlier.</summary>
+    public SupportConversation Open(Customer customer, string conversationId)
     {
-        _store = store;
-        _customerId = customer.Id;
-        // The same key a web host of the framework makes for a signed-in caller.
-        _key = new AgentSessionStoreKey(conversationId).WithPartition("isolation", customer.Id);
-        _agent = new ChatClientAgent(chatClient, new ChatClientAgentOptions
+        var agent = new ChatClientAgent(chatClient, new ChatClientAgentOptions
         {
-            Id = "support",
+            Id = Id,
             Name = "Support",
             ChatOptions = new ChatOptions
             {
                 Instructions = $"{Instructions}\nYou are talking to {customer.Name}.",
-                Tools = Tools(store, refunds, customer.Id),
+                Tools = Tools(customer.Id),
             },
-            ChatHistoryProvider = store.History,
-            AIContextProviders = [store.Memory, store.Help],
+            // The messages of the conversation, sent to the model on every turn.
+            ChatHistoryProvider = history,
+            // What the customer said in any conversation, recalled by meaning, and the tool that searches the help centre.
+            AIContextProviders = [memory, help],
         });
+        return new SupportConversation(agent, history, sessions, new MongoDBSessionIdentity(conversationId, customer.Id));
+    }
+
+    // The customer id is captured here and is never a tool argument, so the model cannot reach another customer's data.
+    private List<AITool> Tools(string customerId) =>
+    [
+        AIFunctionFactory.Create(
+            async (CancellationToken cancellationToken) =>
+            {
+                IReadOnlyList<Refund> refunded = await shop.GetCustomerRefundsAsync(customerId, cancellationToken).ConfigureAwait(false);
+                return (await shop.GetOrdersAsync(customerId, cancellationToken).ConfigureAwait(false)).Select(order => WithRefund(order, refunded));
+            },
+            "list_orders", "Lists the customer's orders and what happened to their refunds."),
+        AIFunctionFactory.Create(
+            async ([Description("The order number, for example SW-1001.")] string orderNumber, CancellationToken cancellationToken) =>
+                await shop.GetOrderAsync(customerId, orderNumber, cancellationToken).ConfigureAwait(false) is { } order
+                    ? (object)WithRefund(order, await shop.GetCustomerRefundsAsync(customerId, cancellationToken).ConfigureAwait(false))
+                    : "There is no such order on this account.",
+            "get_order", "Gets one of the customer's orders and what happened to its refund."),
+        new ApprovalRequiredAIFunction(AIFunctionFactory.Create(
+            async (string orderNumber, [Description("Why the customer wants the refund.")] string reason, CancellationToken cancellationToken) =>
+                (await refunds.RequestAsync(customerId, orderNumber, reason, cancellationToken).ConfigureAwait(false)).Message,
+            "request_refund", "Requests a refund of a whole order. The customer confirms it before it runs.")),
+    ];
+
+    private static OrderDetails WithRefund(Order order, IReadOnlyList<Refund> newestFirst) =>
+        new(order, newestFirst.FirstOrDefault(refund => refund.OrderNumber == order.Number) is { } refund ? RefundService.Describe(refund) : null);
+
+    private sealed record OrderDetails(Order Order, string? Refund);
+}
+
+/// <summary>One customer's conversation with the support agent. It can be reopened later, in this process or another.</summary>
+public sealed class SupportConversation
+{
+    private readonly AIAgent _agent;
+    private readonly MongoDBChatHistoryProvider _history;
+    private readonly MongoDBAgentSessionStore _sessions;
+    private readonly MongoDBSessionIdentity _identity;
+    private readonly AgentSessionStoreKey _key;
+
+    internal SupportConversation(
+        AIAgent agent, MongoDBChatHistoryProvider history, MongoDBAgentSessionStore sessions, MongoDBSessionIdentity identity)
+    {
+        _agent = agent;
+        _history = history;
+        _sessions = sessions;
+        _identity = identity;
+        // The same key a web host of the framework makes for a signed-in caller.
+        _key = new AgentSessionStoreKey(identity.SessionId).WithPartition("isolation", identity.UserId!);
     }
 
     /// <summary>
@@ -54,7 +106,7 @@ public sealed class SupportConversation
     public bool Stored { get; private set; }
 
     public Task<IReadOnlyList<ChatMessage>> GetTranscriptAsync(CancellationToken cancellationToken = default) =>
-        _store.GetTranscriptAsync(_customerId, _key.SessionId, cancellationToken);
+        _history.GetMessagesAsync(_identity, cancellationToken);
 
     /// <summary>
     /// Refund confirmations the customer can still answer, including ones asked before a restart. One whose session was not
@@ -72,7 +124,7 @@ public sealed class SupportConversation
         }
 
         // The framework accepts an answer only with a session that remembers the question, so that is where to look.
-        AgentSession session = await _store.Sessions.GetOrCreateSessionAsync(_agent, _key, cancellationToken).ConfigureAwait(false);
+        AgentSession session = await _sessions.GetOrCreateSessionAsync(_agent, _key, cancellationToken).ConfigureAwait(false);
         string remembered = session.StateBag.Serialize().GetRawText();
         return [.. unanswered.Where(request => remembered.Contains($"\"{request.RequestId}\"", StringComparison.Ordinal))];
     }
@@ -127,7 +179,7 @@ public sealed class SupportConversation
     {
         ContinuedElsewhere = Stored = false;
         // Loaded for each turn, as a web host does: another window may have continued the conversation since the last one.
-        AgentSession session = await _store.Sessions.GetOrCreateSessionAsync(_agent, _key, cancellationToken).ConfigureAwait(false);
+        AgentSession session = await _sessions.GetOrCreateSessionAsync(_agent, _key, cancellationToken).ConfigureAwait(false);
         HashSet<string?> before = [.. (await GetTranscriptAsync(cancellationToken).ConfigureAwait(false)).Select(static m => m.MessageId)];
         message.MessageId ??= Guid.NewGuid().ToString("N");
         bool asked = false;
@@ -142,36 +194,31 @@ public sealed class SupportConversation
         // Not cancelled, because the messages are stored by now. When another window saved another session first, that one
         // stays, unless this turn asked for a confirmation: the framework accepts an answer only with the session that
         // remembers the question.
-        bool saved = await _store.TrySaveSessionAsync(_agent, _key, session, replace: asked, CancellationToken.None).ConfigureAwait(false);
+        bool saved = await TrySaveAsync(session, replace: asked).ConfigureAwait(false);
         // Two windows usually save the same session, which is no conflict, so the History is what tells of another one.
         ContinuedElsewhere = !saved || (await GetTranscriptAsync(CancellationToken.None).ConfigureAwait(false))
             .Any(m => m.Role == ChatRole.User && m.MessageId != message.MessageId && !before.Contains(m.MessageId));
     }
 
-    // The customer id is captured here and is never a tool argument, so the model cannot reach another customer's data.
-    private static List<AITool> Tools(ISupportStore store, RefundService refunds, string customerId) =>
-    [
-        AIFunctionFactory.Create(
-            async (CancellationToken cancellationToken) =>
+    /// <summary>
+    /// Saves the session that this turn loaded. Returns false when someone else saved it since. What they saved is then kept,
+    /// or replaced if <paramref name="replace"/> is true.
+    /// </summary>
+    private async Task<bool> TrySaveAsync(AgentSession session, bool replace)
+    {
+        try
+        {
+            await _sessions.SaveSessionAsync(_agent, _key, session, CancellationToken.None).ConfigureAwait(false);
+            return true;
+        }
+        catch (MongoDBConcurrencyException)
+        {
+            if (replace)
             {
-                IReadOnlyList<Refund> refunded = await store.GetCustomerRefundsAsync(customerId, cancellationToken).ConfigureAwait(false);
-                return (await store.GetOrdersAsync(customerId, cancellationToken).ConfigureAwait(false)).Select(order => WithRefund(order, refunded));
-            },
-            "list_orders", "Lists the customer's orders and what happened to their refunds."),
-        AIFunctionFactory.Create(
-            async ([Description("The order number, for example SW-1001.")] string orderNumber, CancellationToken cancellationToken) =>
-                await store.GetOrderAsync(customerId, orderNumber, cancellationToken).ConfigureAwait(false) is { } order
-                    ? (object)WithRefund(order, await store.GetCustomerRefundsAsync(customerId, cancellationToken).ConfigureAwait(false))
-                    : "There is no such order on this account.",
-            "get_order", "Gets one of the customer's orders and what happened to its refund."),
-        new ApprovalRequiredAIFunction(AIFunctionFactory.Create(
-            async (string orderNumber, [Description("Why the customer wants the refund.")] string reason, CancellationToken cancellationToken) =>
-                (await refunds.RequestAsync(customerId, orderNumber, reason, cancellationToken).ConfigureAwait(false)).Message,
-            "request_refund", "Requests a refund of a whole order. The customer confirms it before it runs.")),
-    ];
+                await _sessions.SetAsync(_identity, session, _agent, cancellationToken: CancellationToken.None).ConfigureAwait(false);
+            }
 
-    private static OrderDetails WithRefund(Order order, IReadOnlyList<Refund> newestFirst) =>
-        new(order, newestFirst.FirstOrDefault(refund => refund.OrderNumber == order.Number) is { } refund ? RefundService.Describe(refund) : null);
-
-    private sealed record OrderDetails(Order Order, string? Refund);
+            return false;
+        }
+    }
 }

@@ -2,7 +2,6 @@
   <Project Path="../BehindTheScenes/BehindTheScenes.csproj" />
   <Project Path="AppHost/CustomerSupport.AppHost.csproj" />
   <Project Path="Core/CustomerSupport.Core.csproj" />
-  <Project Path="MongoDB/CustomerSupport.MongoDB.csproj" />
   <Project Path="Tests/CustomerSupport.Tests.csproj" />
   <Project Path="Web/CustomerSupport.Web.csproj" />
 </Solution>

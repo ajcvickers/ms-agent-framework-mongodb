@@ -8,6 +8,6 @@
     <PackageReference Include="Markdig" />
     <PackageReference Include="Microsoft.Extensions.AI.OpenAI" />
     <ProjectReference Include="../../BehindTheScenes/BehindTheScenes.csproj" />
-    <ProjectReference Include="../MongoDB/CustomerSupport.MongoDB.csproj" />
+    <ProjectReference Include="../Core/CustomerSupport.Core.csproj" />
   </ItemGroup>
 </Project>
