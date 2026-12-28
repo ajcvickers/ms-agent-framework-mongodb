@@ -220,7 +220,12 @@ public sealed class MongoDBCheckpointStoreAttachmentTests : AttachmentTestBase
     public async Task DeletingASessionsCheckpointsDeletesTheirFilesAndNoOthers()
     {
         MongoDBCheckpointStore store = Create();
-        await Task.WhenAll(Enumerable.Range(0, 103).Select(i => store.CreateCheckpointAsync("run", Photo(i)).AsTask()));
+        // One at a time: they would all wait for the session's sequence counter.
+        for (int i = 0; i < 103; i++)
+        {
+            await store.CreateCheckpointAsync("run", Photo(i));
+        }
+
         await store.CreateCheckpointAsync("run", Element("""{"step":1}"""));
         CheckpointInfo kept = await store.CreateCheckpointAsync("other", Photo(1));
 
