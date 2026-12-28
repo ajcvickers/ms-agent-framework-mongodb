@@ -19,7 +19,7 @@ namespace MongoDB.AgentFramework;
 /// <see cref="MongoDBSessionIdentity"/> on its session. A run without one fails with a
 /// <see cref="MongoDBConfigurationException"/>.
 /// </remarks>
-public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIndexSetup
+public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIndexSetup, IKeepsAttachments
 {
     /// <summary>The stored MongoDB envelope schema version.</summary>
     internal const int SchemaVersion = 6;
@@ -27,17 +27,13 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
     /// <summary>The version of a message whose files are kept apart: a reader that does not know of them cannot read it.</summary>
     internal const int AttachmentSchemaVersion = 7;
 
-    private const string AttachmentsField = "attachments";
-
-    private const string AttachmentKeyField = "attachments.key";
-
-    private const int KeyBatchSize = 1000;
-
-    // The one document that says what the keys of this collection's files start with.
-    private const string PrefixId = "attachment-prefix";
-
-    // An upload that has not finished may be a save in progress, here or in another collection that shares the store.
-    private static readonly TimeSpan IncompleteUploadAge = TimeSpan.FromDays(1);
+    // The document that says what the keys of this collection's files start with. Its scope is that of no session.
+    private static readonly BsonDocument AttachmentPrefix = new()
+    {
+        { "_id", "attachment-prefix" },
+        { "scope_discriminator", "attachment-prefix" },
+        { "session_id", string.Empty },
+    };
 
     /// <summary>
     /// Test-only seam for the clock that bounds operation deadlines; defaults to <see cref="TimeProvider.System"/>
@@ -54,6 +50,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
     private readonly IMongoCollection<BsonDocument> _collection;
     private readonly FirstUseIndexCheck _indexCheck = FirstUseIndexCheck.None;
     private readonly MongoDBChatHistoryProviderOptions _options;
+    private readonly AttachmentFiles _files;
     private readonly ILogger<MongoDBChatHistoryProvider> _logger;
 
     /// <summary>Creates the provider. The caller keeps the database: nothing here is disposed.</summary>
@@ -83,9 +80,18 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
         _options = options.Copy();
         _collection = collection ?? throw new ArgumentNullException(nameof(collection));
         _logger = logger ?? NullLogger<MongoDBChatHistoryProvider>.Instance;
+        _files = new AttachmentFiles(
+            _collection,
+            _options.Attachments,
+            _options.MaxInlineAttachmentBytes,
+            _options.PersistenceTimeout,
+            new AttachmentFiles.Owner(
+                "MongoDB History", "message", nameof(MongoDBChatHistoryProviderOptions), AttachmentPrefix, SchemaVersion),
+            () => TimeProvider,
+            _logger);
     }
 
-    internal bool KeepsAttachments => _options.Attachments is not null;
+    bool IKeepsAttachments.KeepsAttachments => _files.IsOn;
 
     /// <inheritdoc />
     public override IReadOnlyList<string> StateKeys => [UnansweredCalls.StateKey];
@@ -297,26 +303,14 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
                 { "message", payload.Stored },
             };
             document.AddRange(scope);
-            var files = new List<(string Key, AttachmentPayload.Attachment File)>();
-            if (_options.Attachments is not null)
+            // After the identity, which is that of the message as the application gave it.
+            (byte[] stripped, AttachmentFiles.Taken files) = _files.TakeOut(payload.Json);
+            if (files.Any)
             {
-                // After the identity, which is that of the message as the application gave it.
-                (byte[] stripped, IReadOnlyList<AttachmentPayload.Attachment> taken) =
-                    AttachmentPayload.TakeOut(payload.Json, _options.MaxInlineAttachmentBytes);
-                if (taken.Count > 0)
-                {
-                    payload = JsonPayload.FromUtf8Json(stripped);
-                    files.AddRange(taken.Select(static file => (Guid.NewGuid().ToString("N"), file)));
-                    document["schema_version"] = AttachmentSchemaVersion;
-                    document["message"] = payload.Stored;
-                    document.Add(AttachmentsField, new BsonArray(files.Select(static attachment => new BsonDocument
-                    {
-                        { "path", attachment.File.Path },
-                        { "key", attachment.Key },
-                        { "media_type", attachment.File.MediaType },
-                        { "size", (long)attachment.File.Content.Length },
-                    })));
-                }
+                payload = JsonPayload.FromUtf8Json(stripped);
+                document["schema_version"] = AttachmentSchemaVersion;
+                document["message"] = payload.Stored;
+                document.Add(AttachmentFiles.Field, files.Entries);
             }
 
             candidates.Add(new Candidate(document, payload, hasMessageId, files));
@@ -446,7 +440,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
 
         // Files go before the messages that name them: a clear that fails can then be run again.
         var deletedFiles = new HashSet<string>(StringComparer.Ordinal);
-        if (_options.Attachments is not null)
+        if (_files.IsOn)
         {
             List<string> keys = await WithDeadlineAsync(
                 async token =>
@@ -464,7 +458,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
                 _options.PersistenceTimeout,
                 "MongoDB History persistence deadline exceeded.",
                 cancellationToken).ConfigureAwait(false);
-            await DeleteFilesAsync(keys, cancellationToken).ConfigureAwait(false);
+            await _files.DeleteAsync(keys, ClearAgain, cancellationToken).ConfigureAwait(false);
             deletedFiles.UnionWith(keys);
         }
 
@@ -494,7 +488,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
                                         Builders<BsonDocument>.Filter.Eq("_kind", "sequence") &
                                         ScopeFilter(scope),
                                     cancellationToken: transactionToken).ConfigureAwait(false);
-                                if (_options.Attachments is not null)
+                                if (_files.IsOn)
                                 {
                                     savedMeanwhile = (await FileKeysAsync(scope, transaction, transactionToken)
                                             .ConfigureAwait(false))
@@ -561,9 +555,12 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
             _options.PersistenceTimeout,
             "MongoDB History persistence deadline exceeded.",
             cancellationToken).ConfigureAwait(false);
-        await DeleteFilesAsync(savedMeanwhile, cancellationToken).ConfigureAwait(false);
+        await _files.DeleteAsync(savedMeanwhile, ClearAgain, cancellationToken).ConfigureAwait(false);
         return deleted;
     }
+
+    private const string ClearAgain =
+        "Clear the session again; if it is empty, DeleteUnreferencedAttachmentsAsync removes what is left.";
 
     // A clear deletes messages in batches of this size outside a transaction; one transaction holding a very large
     // session exceeds the server's transaction limits (the oldest-pinned-ID error, transactionLifetimeLimitSeconds).
@@ -705,17 +702,9 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
                     }));
         }
 
-        if (_options.Attachments is not null)
+        if (_files.IsOn)
         {
-            models.Add(
-                new CreateIndexModel<BsonDocument>(
-                    Builders<BsonDocument>.IndexKeys.Ascending(AttachmentKeyField),
-                    new CreateIndexOptions<BsonDocument>
-                    {
-                        Name = "history_attachment_key",
-                        PartialFilterExpression =
-                            new BsonDocument(AttachmentKeyField, new BsonDocument("$exists", true)),
-                    }));
+            models.Add(AttachmentFiles.Index("history_attachment_key"));
         }
 
         return models;
@@ -734,11 +723,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
             {
                 await RegularIndexes.EnsureAsync(_collection, IndexDefinitions(), IndexFeature, cancellationToken)
                     .ConfigureAwait(false);
-                if (_options.Attachments is { } store)
-                {
-                    await store.EnsureAsync(cancellationToken).ConfigureAwait(false);
-                }
-
+                await _files.EnsureStoreAsync(cancellationToken).ConfigureAwait(false);
                 _indexCheck.MarkPresent();
             },
             static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
@@ -755,10 +740,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
             {
                 await RegularIndexes.ValidateAsync(_collection, IndexDefinitions(), IndexFeature, cancellationToken)
                     .ConfigureAwait(false);
-                if (_options.Attachments is { } store)
-                {
-                    await store.ValidateAsync(cancellationToken).ConfigureAwait(false);
-                }
+                await _files.ValidateStoreAsync(cancellationToken).ConfigureAwait(false);
             },
             static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
             cancellationToken);
@@ -784,20 +766,17 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
         TimeSpan? olderThan = null,
         CancellationToken cancellationToken = default)
     {
-        MongoDBAttachmentStore store = _options.Attachments ?? throw new MongoDBConfigurationException(
-            "MongoDB History has no files to delete: MongoDBChatHistoryProviderOptions.Attachments is not set.");
-        TimeSpan age = olderThan ?? TimeSpan.FromDays(1);
-        if (age < TimeSpan.Zero)
-        {
-            throw new ArgumentOutOfRangeException(nameof(olderThan), age, "The age cannot be negative.");
-        }
-
+        TimeSpan age = _files.RequireAge(olderThan);
         return MongoDBTelemetry.TrackAsync(
             _logger,
             MongoDBTelemetryFeature.History,
             MongoDBTelemetryOperation.Delete,
             mode: null,
-            () => DeleteUnreferencedInnerAsync(store, age, cancellationToken),
+            async () =>
+            {
+                await _indexCheck.RequireAsync(write: true, cancellationToken).ConfigureAwait(false);
+                return await _files.DeleteUnreferencedAsync(age, cancellationToken).ConfigureAwait(false);
+            },
             static count => new MongoDBTelemetryResult(
                 count > 0 ? MongoDBTelemetryOutcome.Success : MongoDBTelemetryOutcome.Empty,
                 count,
@@ -805,237 +784,34 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
             cancellationToken);
     }
 
-    private async Task<int> DeleteUnreferencedInnerAsync(
-        MongoDBAttachmentStore store,
-        TimeSpan age,
-        CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        DateTimeOffset before = DateTimeOffset.UtcNow - age;
-        try
-        {
-            await _indexCheck.RequireAsync(write: true, cancellationToken).ConfigureAwait(false);
-            DateTimeOffset incompleteBefore = DateTimeOffset.UtcNow - IncompleteUploadAge;
-            await store.DeleteIncompleteAsync(before < incompleteBefore ? before : incompleteBefore, cancellationToken)
-                .ConfigureAwait(false);
-            if (await ReadKeyPrefixAsync(cancellationToken).ConfigureAwait(false) is not { } prefix)
-            {
-                return 0;
-            }
-
-            int deleted = 0;
-            var keys = new List<string>(KeyBatchSize);
-            await foreach (string key in store.ListAsync(prefix, before, cancellationToken).ConfigureAwait(false))
-            {
-                keys.Add(key);
-                if (keys.Count == KeyBatchSize)
-                {
-                    deleted += await DeleteUnreferencedAsync(store, keys, cancellationToken).ConfigureAwait(false);
-                    keys.Clear();
-                }
-            }
-
-            return deleted + await DeleteUnreferencedAsync(store, keys, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception exception) when (IsAttachmentFailure(exception, cancellationToken))
-        {
-            throw DriverFailure.Persistence("MongoDB History could not delete unreferenced files.", exception);
-        }
-    }
-
-    private async Task<int> DeleteUnreferencedAsync(
-        MongoDBAttachmentStore store,
-        IReadOnlyCollection<string> keys,
-        CancellationToken cancellationToken)
-    {
-        if (keys.Count == 0)
-        {
-            return 0;
-        }
-
-        using IAsyncCursor<BsonDocument> cursor = await PrimaryReads.FindAsync(
-            Builders<BsonDocument>.Filter.Eq("_kind", "message") &
-                Builders<BsonDocument>.Filter.Exists(AttachmentKeyField) &
-                Builders<BsonDocument>.Filter.In(AttachmentKeyField, keys),
-            new FindOptions<BsonDocument, BsonDocument>
-            {
-                Collation = Collation.Simple,
-                Projection = Builders<BsonDocument>.Projection.Include(AttachmentKeyField),
-            },
-            cancellationToken).ConfigureAwait(false);
-        var referenced = new HashSet<string>(
-            (await cursor.ToListAsync(cancellationToken).ConfigureAwait(false)).SelectMany(Keys),
-            StringComparer.Ordinal);
-        int deleted = 0;
-        foreach (string key in keys.Where(key => !referenced.Contains(key)))
-        {
-            await store.DeleteAsync(key, cancellationToken).ConfigureAwait(false);
-            deleted++;
-        }
-
-        return deleted;
-    }
-
-    // Held by the collection, not made from its name: a renamed collection keeps its files, and a new one of the old name,
-    // or one of the same name elsewhere, leaves them alone. The scope fields are those of no session; they are there for a
-    // sharded collection, which targets an upsert by its shard key.
-    private static FilterDefinition<BsonDocument> PrefixFilter =>
-        new BsonDocumentFilterDefinition<BsonDocument>(
-            new BsonDocument { { "_id", PrefixId }, { "scope_discriminator", PrefixId }, { "session_id", string.Empty } });
-
-    private async Task<string?> ReadKeyPrefixAsync(CancellationToken cancellationToken)
-    {
-        using IAsyncCursor<BsonDocument> cursor = await PrimaryReads.FindAsync(
-            PrefixFilter, new FindOptions<BsonDocument, BsonDocument> { Limit = 1 }, cancellationToken)
-            .ConfigureAwait(false);
-        BsonDocument? named = (await cursor.ToListAsync(cancellationToken).ConfigureAwait(false)).FirstOrDefault();
-        return named is null ? null : named["prefix"].AsString + "/";
-    }
-
-    private async Task<string> CreateKeyPrefixAsync(CancellationToken cancellationToken)
-    {
-        UpdateDefinition<BsonDocument> update = Builders<BsonDocument>.Update
-            .SetOnInsert("_kind", "attachment_prefix")
-            .SetOnInsert("schema_version", SchemaVersion)
-            .SetOnInsert("prefix", Guid.NewGuid().ToString("N"));
-        IMongoCollection<BsonDocument> majority = _collection.WithWriteConcern(WriteConcern.WMajority);
-        for (int attempt = 0; ; attempt++)
-        {
-            try
-            {
-                BsonDocument named = await majority.FindOneAndUpdateAsync(
-                    PrefixFilter,
-                    update,
-                    new FindOneAndUpdateOptions<BsonDocument, BsonDocument>
-                    {
-                        IsUpsert = true,
-                        ReturnDocument = ReturnDocument.After,
-                    },
-                    cancellationToken).ConfigureAwait(false);
-                return named["prefix"].AsString + "/";
-            }
-            catch (MongoException exception) when (attempt < 2 && IsDuplicateKey(exception))
-            {
-                // Another save made it first.
-            }
-        }
-    }
-
-    private static IEnumerable<string> Keys(BsonDocument message) =>
-        message.TryGetValue(AttachmentsField, out BsonValue files) && files is BsonArray array
-            ? array.OfType<BsonDocument>()
-                .Select(static file => file.GetValue("key", BsonNull.Value))
-                .OfType<BsonString>()
-                .Select(static key => key.Value)
-            : [];
-
-    // A store of the application's own can fail with anything, a cancellation of its own among it (an HTTP timeout).
-    private static bool IsAttachmentFailure(Exception exception, CancellationToken cancellationToken) =>
-        exception is not MongoDBAgentFrameworkException &&
-        !(exception is OperationCanceledException && cancellationToken.IsCancellationRequested);
-
     /// <summary>The keys of the files of the session's messages.</summary>
     private async Task<List<string>> FileKeysAsync(
         BsonDocument scope, IClientSessionHandle? session, CancellationToken cancellationToken)
     {
         FilterDefinition<BsonDocument> filter = ScopeFilter(scope) &
             Builders<BsonDocument>.Filter.Eq("_kind", "message") &
-            Builders<BsonDocument>.Filter.Exists(AttachmentKeyField);
-        var options = new FindOptions<BsonDocument, BsonDocument>
-        {
-            Projection = Builders<BsonDocument>.Projection.Include(AttachmentKeyField),
-        };
+            AttachmentFiles.HasFiles();
+        var options = new FindOptions<BsonDocument, BsonDocument> { Projection = AttachmentFiles.KeysOnly };
         using IAsyncCursor<BsonDocument> cursor = session is null
             ? await PrimaryReads.FindAsync(filter, options, cancellationToken).ConfigureAwait(false)
             : await _collection.FindAsync(session, filter, options, cancellationToken).ConfigureAwait(false);
-        return (await cursor.ToListAsync(cancellationToken).ConfigureAwait(false)).SelectMany(Keys).ToList();
-    }
-
-    // Each with a deadline of its own: a session with many files in a slow store would otherwise never get to its end.
-    private async Task DeleteFilesAsync(IEnumerable<string> keys, CancellationToken cancellationToken)
-    {
-        foreach (string key in keys)
-        {
-            await WithDeadlineAsync(
-                async token =>
-                {
-                    try
-                    {
-                        await _options.Attachments!.DeleteAsync(key, token).ConfigureAwait(false);
-                    }
-                    catch (Exception exception) when (IsAttachmentFailure(exception, token))
-                    {
-                        throw DriverFailure.Persistence(
-                            "MongoDB History could not delete an attached file. Clear the session again; if it is " +
-                            "empty, DeleteUnreferencedAttachmentsAsync removes what is left.",
-                            exception);
-                    }
-                },
-                _options.PersistenceTimeout,
-                "MongoDB History persistence deadline exceeded.",
-                cancellationToken).ConfigureAwait(false);
-        }
+        return (await cursor.ToListAsync(cancellationToken).ConfigureAwait(false))
+            .SelectMany(AttachmentFiles.Keys)
+            .ToList();
     }
 
     private async Task<ChatMessage> ReadMessageAsync(BsonDocument document, CancellationToken cancellationToken)
     {
-        if (!document.Contains(AttachmentsField))
+        if (!document.Contains(AttachmentFiles.Field))
         {
             return DeserializeMessage(document);
         }
 
         RequireVersion(document);
-        MongoDBAttachmentStore store = _options.Attachments ?? throw new MongoDBConfigurationException(
-            "A stored History message has files that are kept apart from it: set " +
-            "MongoDBChatHistoryProviderOptions.Attachments to the store they were saved in.");
-        var files = new Dictionary<string, AttachmentPayload.Restored>(StringComparer.Ordinal);
-        if (document[AttachmentsField] is not BsonArray entries)
-        {
-            throw InvalidPayload();
-        }
-
-        foreach (BsonValue entry in entries)
-        {
-            if (entry is not BsonDocument file ||
-                file.GetValue("path", BsonNull.Value) is not BsonString path ||
-                file.GetValue("key", BsonNull.Value) is not BsonString key ||
-                file.GetValue("media_type", BsonNull.Value) is not BsonString mediaType)
-            {
-                throw InvalidPayload();
-            }
-
-            byte[]? content = await ReadFileAsync(store, key.Value, cancellationToken).ConfigureAwait(false);
-            if (content is null)
-            {
-                _logger.LogWarning(
-                    "MongoDB History put a note in place of an attached file that is no longer in the attachment store.");
-            }
-
-            files[path.Value] = new AttachmentPayload.Restored(mediaType.Value, content);
-        }
-
+        IReadOnlyDictionary<string, AttachmentPayload.Restored> files =
+            await _files.ReadAsync(document, cancellationToken).ConfigureAwait(false);
+        _files.WarnOfNotes(files);
         return DeserializeMessage(document, json => AttachmentPayload.PutBack(json, files));
-    }
-
-    private static async Task<byte[]?> ReadFileAsync(
-        MongoDBAttachmentStore store, string key, CancellationToken cancellationToken)
-    {
-        try
-        {
-            using Stream? stream = await store.OpenReadAsync(key, cancellationToken).ConfigureAwait(false);
-            if (stream is null)
-            {
-                return null;
-            }
-
-            using var content = new MemoryStream();
-            await stream.CopyToAsync(content, 81920, cancellationToken).ConfigureAwait(false);
-            return content.ToArray();
-        }
-        catch (Exception exception) when (IsAttachmentFailure(exception, cancellationToken))
-        {
-            throw DriverFailure.Retrieval("MongoDB History could not read an attached file.", exception);
-        }
     }
 
     /// <summary>Loads the history a run sends to the model.</summary>
@@ -1047,7 +823,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
         InvokingContext context,
         CancellationToken cancellationToken)
     {
-        if (_options.Attachments is null)
+        if (!_files.IsOn)
         {
             RefuseFilesTooLargeToKeep(context.RequestMessages);
         }
@@ -1078,7 +854,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
                 throw BsonDocumentLimits.Oversized(
                     "A message of this run",
                     size,
-                    remedy: "The model was not called. " + AttachmentsRemedy);
+                    remedy: "The model was not called. " + _files.Remedy);
             }
         }
     }
@@ -1092,9 +868,6 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
             FunctionResultContent { Result: IEnumerable<AIContent> results } => FileCharacters(results),
             _ => 0L,
         });
-
-    private const string AttachmentsRemedy =
-        "Set MongoDBChatHistoryProviderOptions.Attachments to keep large files apart from their messages, or send less.";
 
     /// <inheritdoc />
     protected override async ValueTask StoreChatHistoryAsync(
@@ -1299,7 +1072,8 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
         IReadOnlyList<Candidate>? stored = null;
         try
         {
-            await UploadAsync(pending, uploaded, cancellationToken).ConfigureAwait(false);
+            await _files.UploadAsync(pending.ConvertAll(static candidate => candidate.Files), uploaded, cancellationToken)
+                .ConfigureAwait(false);
             stored = await InsertPendingAsync(scope, pending, commitSent, cancellationToken).ConfigureAwait(false);
         }
         finally
@@ -1307,69 +1081,10 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
             if (stored is not null || !commitSent.Value)
             {
                 var kept = new HashSet<string>(
-                    stored?.SelectMany(static candidate => candidate.Files.Select(static file => file.Key)) ?? [],
+                    stored?.SelectMany(static candidate => candidate.Files.Keys) ?? [],
                     StringComparer.Ordinal);
-                await DeleteUnusedAsync(uploaded.Where(key => !kept.Contains(key)).ToArray()).ConfigureAwait(false);
+                await _files.DeleteUnusedAsync(uploaded.Where(key => !kept.Contains(key)).ToArray()).ConfigureAwait(false);
             }
-        }
-    }
-
-    private async Task UploadAsync(
-        IReadOnlyList<Candidate> candidates, List<string> uploaded, CancellationToken cancellationToken)
-    {
-        if (candidates.All(static candidate => candidate.Files.Count == 0))
-        {
-            return;
-        }
-
-        string prefix = await CreateKeyPrefixAsync(cancellationToken).ConfigureAwait(false);
-        foreach (Candidate candidate in candidates)
-        {
-            candidate.UsePrefix(prefix);
-        }
-
-        foreach ((string key, AttachmentPayload.Attachment file) in candidates.SelectMany(static c => c.Files))
-        {
-            // Listed first: a call that fails may still have stored the file.
-            uploaded.Add(key);
-            try
-            {
-                await _options.Attachments!.SaveAsync(key, file.Content, file.MediaType, cancellationToken)
-                    .ConfigureAwait(false);
-            }
-            catch (Exception exception) when (IsAttachmentFailure(exception, cancellationToken))
-            {
-                throw DriverFailure.Persistence(
-                    "MongoDB History could not store an attached file; no message was written.", exception);
-            }
-        }
-    }
-
-    // With a deadline of its own: the save's may have passed, and its cancellation must not stop this.
-    private async Task DeleteUnusedAsync(IReadOnlyCollection<string> keys)
-    {
-        if (keys.Count == 0)
-        {
-            return;
-        }
-
-        using CancellationTokenSource deadline =
-            TimeProvider.CreateDeadlineSource(_options.PersistenceTimeout ?? TimeSpan.FromMinutes(1));
-        try
-        {
-            foreach (string key in keys)
-            {
-                await _options.Attachments!.DeleteAsync(key, deadline.Token).ConfigureAwait(false);
-            }
-        }
-        catch (Exception exception)
-        {
-            // Never in place of the failure that is being reported.
-            _logger.LogWarning(
-                "MongoDB History left {Count} file(s) of an unsaved message ({Reason}); " +
-                "DeleteUnreferencedAttachmentsAsync removes them.",
-                keys.Count,
-                FailureReason.Describe(exception));
         }
     }
 
@@ -1526,7 +1241,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
                 throw BsonDocumentLimits.Oversized(
                     OversizedMessage,
                     size,
-                    remedy: _options.Attachments is null ? AttachmentsRemedy : null);
+                    remedy: _files.Remedy);
             }
         }
     }
@@ -1705,7 +1420,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
     }
 
     private static int VersionOf(BsonDocument message) =>
-        message.Contains(AttachmentsField) ? AttachmentSchemaVersion : SchemaVersion;
+        message.Contains(AttachmentFiles.Field) ? AttachmentSchemaVersion : SchemaVersion;
 
     private static void RequireVersion(BsonDocument document) =>
         StoredVersion.Require(
@@ -1779,7 +1494,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
             candidate.GetValue("message_id", BsonNull.Value) &&
         // With files taken out of either, what is left depends on the settings of the time. The stable id, which holds
         // the hash of the message as it was given, already says whether the content is the same.
-        (existing.Contains(AttachmentsField) || candidate.Contains(AttachmentsField) ||
+        (existing.Contains(AttachmentFiles.Field) || candidate.Contains(AttachmentFiles.Field) ||
             JsonPayload.SameContent(existing.GetValue("message", BsonNull.Value), candidate["message"]));
 
     private async Task<T> WithDeadlineAsync<T>(
@@ -1828,18 +1543,8 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
         BsonDocument Document,
         JsonPayload Payload,
         bool HasMessageId,
-        List<(string Key, AttachmentPayload.Attachment File)> Files)
+        AttachmentFiles.Taken Files)
     {
         public string Id => Document["_id"].AsString;
-
-        /// <summary>Puts the prefix in front of each file's key, here and in the document.</summary>
-        public void UsePrefix(string prefix)
-        {
-            for (int index = 0; index < Files.Count; index++)
-            {
-                Files[index] = (prefix + Files[index].Key, Files[index].File);
-                Document[AttachmentsField][index]["key"] = Files[index].Key;
-            }
-        }
     }
 }
