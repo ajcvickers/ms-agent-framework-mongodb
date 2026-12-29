@@ -301,10 +301,11 @@ public sealed class MongoDBMemoryProviderOfflineTests
     [Fact]
     public async Task ListLetsCancellationThroughUnmapped()
     {
-        (MongoDBMemoryProvider provider, _, _) =
-            Create(rules: rules => rules.FailBefore(Find, 1, new OperationCanceledException()));
+        using var cancel = new CancellationTokenSource();
+        (MongoDBMemoryProvider provider, _, _) = Create(rules: rules => rules.OnCall(Find, 1, () => CancelledBy(cancel)));
 
-        await Assert.ThrowsAsync<OperationCanceledException>(() => provider.ListAsync(Scope));
+        await Assert.ThrowsAsync<OperationCanceledException>(
+            () => provider.ListAsync(Scope, cancellationToken: cancel.Token));
     }
 
     [Theory]
@@ -362,10 +363,19 @@ public sealed class MongoDBMemoryProviderOfflineTests
     [Fact]
     public async Task DeleteLetsCancellationThroughUnmapped()
     {
+        using var cancel = new CancellationTokenSource();
         (MongoDBMemoryProvider provider, _, _) =
-            Create(rules: rules => rules.FailBefore(DeleteMany, 1, new OperationCanceledException()));
+            Create(rules: rules => rules.OnCall(DeleteMany, 1, () => CancelledBy(cancel)));
 
-        await Assert.ThrowsAsync<OperationCanceledException>(() => provider.ClearAsync(Scope.WithSession("s1")));
+        await Assert.ThrowsAsync<OperationCanceledException>(
+            () => provider.ClearAsync(Scope.WithSession("s1"), cancellationToken: cancel.Token));
+    }
+
+    // The caller cancels while the driver works. A cancellation that nobody asked for would be the deadline passing.
+    private static Task CancelledBy(CancellationTokenSource caller)
+    {
+        caller.Cancel();
+        throw new OperationCanceledException(caller.Token);
     }
 
     // ---- Failed writes keep their ids for the next attempt ----

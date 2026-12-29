@@ -251,6 +251,14 @@ public sealed class MongoDBRetrieverOptions
     public TimeSpan? RetrievalTimeout { get; set; } = TimeSpan.FromSeconds(5);
 
     /// <summary>
+    /// Gets or sets the deadline of each step of a write, one minute by default: embedding a batch of 100 chunks, storing a
+    /// batch of 1,000, or replacing or deleting what is stored of a source. Adding many chunks can therefore take longer
+    /// altogether. Set it to <see langword="null"/> for none. A write that passes it may still have been made; it is safe to
+    /// run it again.
+    /// </summary>
+    public TimeSpan? PersistenceTimeout { get; set; } = TimeSpan.FromMinutes(1);
+
+    /// <summary>
     /// Gets or sets whether a search that returns no results also inspects the index or indexes the configured
     /// <see cref="SearchMode"/> queries (the Vector Search index for the vector modes, the Search index for FullText,
     /// both for HybridRrf), once each, and logs a warning for an index that is missing, not yet queryable (the listing's
@@ -355,6 +363,7 @@ public sealed class MongoDBRetrieverOptions
         ValidateWeight(TextWeight, nameof(TextWeight));
 
         OptionChecks.RequirePositive(RetrievalTimeout, nameof(RetrievalTimeout));
+        OptionChecks.RequirePositive(PersistenceTimeout, nameof(PersistenceTimeout));
     }
 
     /// <summary>Validates this instance and returns an independent, immutable snapshot copy.</summary>
@@ -396,6 +405,7 @@ public sealed class MongoDBRetrieverOptions
             TrustStoredIdentity = TrustStoredIdentity,
             MinScore = MinScore,
             RetrievalTimeout = RetrievalTimeout,
+            PersistenceTimeout = PersistenceTimeout,
             DiagnoseEmptySearch = DiagnoseEmptySearch,
         };
     }

@@ -677,7 +677,12 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
             MongoDBTelemetryFeature.Memory,
             MongoDBTelemetryOperation.List,
             mode: null,
-            () => ListInnerAsync(scope, limit, continuationToken, cancellationToken),
+            () => WithDeadlineAsync(
+                token => ListInnerAsync(scope, limit, continuationToken, token),
+                // Not the search's, which is short because an agent's turn waits for it.
+                _options.PersistenceTimeout,
+                "MongoDB Memory list deadline exceeded.",
+                cancellationToken),
             static page => new MongoDBTelemetryResult(
                 page.Items.Count > 0 ? MongoDBTelemetryOutcome.Success : MongoDBTelemetryOutcome.Empty,
                 page.Items.Count,
@@ -1099,7 +1104,11 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
             MongoDBTelemetryFeature.Memory,
             MongoDBTelemetryOperation.Delete,
             mode: null,
-            () => DeleteInnerAsync(filter, cancellationToken),
+            () => WithDeadlineAsync(
+                token => DeleteInnerAsync(filter, token),
+                _options.PersistenceTimeout,
+                "MongoDB Memory persistence deadline exceeded.",
+                cancellationToken),
             static count => new MongoDBTelemetryResult(
                 count > 0 ? MongoDBTelemetryOutcome.Success : MongoDBTelemetryOutcome.Empty,
                 (int)Math.Min(count, int.MaxValue),

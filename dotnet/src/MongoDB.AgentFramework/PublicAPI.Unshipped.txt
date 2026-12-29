@@ -402,6 +402,8 @@ MongoDB.AgentFramework.MongoDBRetrieverOptions.RerankCandidateCount.get -> int?
 MongoDB.AgentFramework.MongoDBRetrieverOptions.RerankCandidateCount.set -> void
 MongoDB.AgentFramework.MongoDBRetrieverOptions.RerankModel.get -> string?
 MongoDB.AgentFramework.MongoDBRetrieverOptions.RerankModel.set -> void
+MongoDB.AgentFramework.MongoDBRetrieverOptions.PersistenceTimeout.get -> System.TimeSpan?
+MongoDB.AgentFramework.MongoDBRetrieverOptions.PersistenceTimeout.set -> void
 MongoDB.AgentFramework.MongoDBRetrieverOptions.RetrievalTimeout.get -> System.TimeSpan?
 MongoDB.AgentFramework.MongoDBRetrieverOptions.RetrievalTimeout.set -> void
 MongoDB.AgentFramework.MongoDBRetrieverOptions.AutoEmbedModel.get -> string?

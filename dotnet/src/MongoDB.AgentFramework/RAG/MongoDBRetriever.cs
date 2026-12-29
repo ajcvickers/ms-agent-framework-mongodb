@@ -65,6 +65,9 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
     // Few enough for the request limits of the usual embedding services.
     private const int EmbeddingBatchSize = 100;
 
+    // Few enough to be sent within the deadline, which each batch has.
+    private const int WriteBatchSize = 1000;
+
     private const int MaxStoreAttempts = 3;
 
     private static readonly IReadOnlyDictionary<string, BsonValue> EmptyMetadata = new Dictionary<string, BsonValue>();
@@ -103,7 +106,7 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
     private DateTimeOffset? _rerankCapabilityValidatedAt;
 
     /// <summary>
-    /// Test-only seam controlling the clock behind this provider's <c>RetrievalTimeout</c> deadline and its
+    /// Test-only seam controlling the clock behind this provider's deadlines and its
     /// bounded Search-index, Hybrid and rerank capability caches; defaults to <see cref="TimeProvider.System"/>
     /// and is never part of the public construction surface.
     /// </summary>
@@ -676,7 +679,9 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
     /// A chunk lacks an id, source id or text, two have one id, a chunk's metadata would overwrite a field that the
     /// retriever writes, or <see cref="MongoDBRetrieverOptions.MandatoryFilter"/> would not find the chunk.
     /// </exception>
-    /// <exception cref="MongoDBUnavailableException">The deployment could not be reached.</exception>
+    /// <exception cref="MongoDBUnavailableException">
+    /// The deployment could not be reached, or <see cref="MongoDBRetrieverOptions.PersistenceTimeout"/> elapsed.
+    /// </exception>
     /// <exception cref="MongoDBAgentFrameworkException">
     /// Embedding generation failed, or the write did: among other things, when a chunk's id is taken by a chunk outside
     /// this retriever's tenant or <see cref="MongoDBRetrieverOptions.MandatoryFilter"/>.
@@ -697,7 +702,16 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
                 MongoDBTelemetryFeature.Rag,
                 MongoDBTelemetryOperation.Persist,
                 mode: null,
-                () => StoreAsync(all, documents, tenant, cancellationToken),
+                async () =>
+                {
+                    await EmbedAsync(all, documents, cancellationToken).ConfigureAwait(false);
+                    WriteModel<BsonDocument>[] writes = Upserts(all, documents, tenant);
+                    for (int start = 0; start < writes.Length; start += WriteBatchSize)
+                    {
+                        WriteModel<BsonDocument>[] batch = [.. writes.Skip(start).Take(WriteBatchSize)];
+                        await WriteAsync(token => StoreAsync(batch, token), cancellationToken).ConfigureAwait(false);
+                    }
+                },
                 () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, all.Length, null),
                 cancellationToken);
     }
@@ -751,7 +765,12 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
             MongoDBTelemetryFeature.Rag,
             MongoDBTelemetryOperation.Persist,
             mode: null,
-            () => ReplaceAsync(source, all, documents, tenant, cancellationToken),
+            async () =>
+            {
+                await EmbedAsync(all, documents, cancellationToken).ConfigureAwait(false);
+                await WriteAsync(token => ReplaceAsync(source, all, documents, tenant, token), cancellationToken)
+                    .ConfigureAwait(false);
+            },
             () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, all.Length, null),
             cancellationToken);
     }
@@ -767,7 +786,9 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
     /// </param>
     /// <param name="cancellationToken">A token used to cancel the call.</param>
     /// <returns>How many chunks were deleted.</returns>
-    /// <exception cref="MongoDBUnavailableException">The deployment could not be reached.</exception>
+    /// <exception cref="MongoDBUnavailableException">
+    /// The deployment could not be reached, or <see cref="MongoDBRetrieverOptions.PersistenceTimeout"/> elapsed.
+    /// </exception>
     /// <exception cref="MongoDBAgentFrameworkException">The delete failed.</exception>
     public Task<long> DeleteSourceAsync(
         string sourceId,
@@ -782,7 +803,7 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
             MongoDBTelemetryFeature.Rag,
             MongoDBTelemetryOperation.Delete,
             mode: null,
-            () => DeleteAsync(filter, cancellationToken),
+            () => WithPersistenceDeadlineAsync(token => DeleteAsync(filter, token), cancellationToken),
             static deleted => new MongoDBTelemetryResult(
                 deleted > 0 ? MongoDBTelemetryOutcome.Success : MongoDBTelemetryOutcome.Empty,
                 (int)Math.Min(deleted, int.MaxValue),
@@ -1663,11 +1684,8 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
             new($"The field '{path}' of a chunk would overwrite another field of it.", parameter);
     }
 
-    private async Task StoreAsync(
-        MongoDBChunk[] chunks, BsonDocument[] documents, string? tenant, CancellationToken cancellationToken)
+    private async Task StoreAsync(WriteModel<BsonDocument>[] writes, CancellationToken cancellationToken)
     {
-        await EmbedAsync(chunks, documents, cancellationToken).ConfigureAwait(false);
-        WriteModel<BsonDocument>[] writes = Upserts(chunks, documents, tenant);
         try
         {
             for (int attempt = 1; ; attempt++)
@@ -1705,7 +1723,6 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
         string? tenant,
         CancellationToken cancellationToken)
     {
-        await EmbedAsync(chunks, documents, cancellationToken).ConfigureAwait(false);
         WriteModel<BsonDocument>[] writes = Upserts(chunks, documents, tenant);
         FilterDefinition<BsonDocument> stored = Reachable(MongoDBSearchFilter.Equal(_options.SourceIdFieldName, source), tenant);
         FilterDefinition<BsonDocument> stale =
@@ -1831,9 +1848,11 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
         string[] path = _options.VectorFieldName.Split('.');
         for (int start = 0; start < chunks.Length; start += EmbeddingBatchSize)
         {
-            float[][] vectors = await EmbedAsync(
-                chunks.Skip(start).Take(EmbeddingBatchSize).Select(static chunk => WholeCharacters.Repair(chunk.Text)),
-                cancellationToken).ConfigureAwait(false);
+            // A deadline for each batch: how long all of them take depends on how many there are.
+            IEnumerable<string> texts =
+                chunks.Skip(start).Take(EmbeddingBatchSize).Select(static chunk => WholeCharacters.Repair(chunk.Text));
+            float[][] vectors = await WithPersistenceDeadlineAsync(token => EmbedAsync(texts, token), cancellationToken)
+                .ConfigureAwait(false);
             for (int index = 0; index < vectors.Length; index++)
             {
                 BsonDocument parent = path.Take(path.Length - 1)
@@ -2050,6 +2069,20 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
 
         return value!.IsString ? value.AsString : null;
     }
+
+    private Task WriteAsync(Func<CancellationToken, Task> write, CancellationToken cancellationToken) =>
+        WithPersistenceDeadlineAsync(
+            async token =>
+            {
+                await write(token).ConfigureAwait(false);
+                return true;
+            },
+            cancellationToken);
+
+    private Task<T> WithPersistenceDeadlineAsync<T>(
+        Func<CancellationToken, Task<T>> operation, CancellationToken cancellationToken) =>
+        WithDeadlineAsync(
+            operation, _options.PersistenceTimeout, "MongoDB RAG persistence deadline exceeded.", cancellationToken);
 
     private async Task<T> WithDeadlineAsync<T>(
         Func<CancellationToken, Task<T>> operation,

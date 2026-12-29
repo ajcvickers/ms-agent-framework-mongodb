@@ -190,8 +190,9 @@ public sealed class MongoDBMemoryProviderOptions
     public TimeSpan? RetrievalTimeout { get; set; } = TimeSpan.FromSeconds(5);
 
     /// <summary>
-    /// Gets or sets the deadline of a whole store, embedding included, one minute by default. Set it to
-    /// <see langword="null"/> for none. A write that passes it may still have been committed.
+    /// Gets or sets the deadline of everything but a search: a whole store, embedding included, a delete, or listing a page.
+    /// It is one minute by default. Set it to <see langword="null"/> for none. A write that passes it may still have been
+    /// committed; run a delete again to finish it.
     /// </summary>
     public TimeSpan? PersistenceTimeout { get; set; } = TimeSpan.FromMinutes(1);
 

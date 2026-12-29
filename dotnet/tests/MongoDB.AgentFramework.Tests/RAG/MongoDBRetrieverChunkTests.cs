@@ -1,4 +1,5 @@
 using Microsoft.Agents.AI;
+using Microsoft.Extensions.Time.Testing;
 using MongoDB.AgentFramework.Internal;
 using MongoDB.AgentFramework.Tests.EndToEnd;
 using MongoDB.AgentFramework.Tests.Infrastructure;
@@ -585,6 +586,119 @@ public sealed class MongoDBRetrieverChunkTests : RAGRealServerTestBase
         }
 
         Assert.Empty(disagreements);
+    }
+
+    [Theory(Timeout = Timeout)]
+    [InlineData("add", "BulkWriteAsync")]
+    [InlineData("replace", "BulkWriteAsync")]
+    [InlineData("delete", "DeleteManyAsync")]
+    [FreshDatabase("A replacement that is not aborted would block the next test's reset.")]
+    public async Task AWriteStopsAtThePersistenceDeadline(string write, string call)
+    {
+        await Retriever(MongoDBSearchMode.FullText).AddChunksAsync([Chunk("a", "old"), Chunk("b", "old")]);
+        List<BsonDocument> before = await StoredDocumentsAsync();
+        var clock = new FakeTimeProvider();
+        FaultInjector injector = FaultInjector.Over(Collection).Hang(call, 1);
+        MongoDBRetriever rag = CreateProvider(
+            new MongoDBRetrieverOptions { SearchMode = MongoDBSearchMode.FullText, PersistenceTimeout = Deadline },
+            collection: injector.Collection,
+            clock: clock);
+
+        Task writing = write switch
+        {
+            "add" => rag.AddChunksAsync([Chunk("a", "new")]),
+            "replace" => rag.ReplaceSourceAsync("manual", [Chunk("a", "new")]),
+            _ => rag.DeleteSourceAsync("manual"),
+        };
+        await injector.WaitUntilReachedAsync(call, 1, writing);
+        clock.Advance(Deadline + TimeSpan.FromSeconds(1));
+
+        await Assert.ThrowsAsync<MongoDBTimeoutException>(() => HangGuard.WaitAsync(writing, "the write to stop"));
+        Assert.Equal(before, await StoredDocumentsAsync());
+
+        // Nothing is left open that the next write would wait for.
+        using var soon = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        await rag.ReplaceSourceAsync("manual", [Chunk("a", "newer")], cancellationToken: soon.Token);
+        Assert.Equal("newer", Assert.Single(await StoredDocumentsAsync())["text"]);
+    }
+
+    [Theory(Timeout = Timeout)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnEmbeddingModelThatHangsStopsAtThePersistenceDeadline(bool replace)
+    {
+        var clock = new FakeTimeProvider();
+        MongoDBRetriever rag = CreateProvider(
+            new MongoDBRetrieverOptions { SearchMode = MongoDBSearchMode.VectorEnn, PersistenceTimeout = Deadline },
+            new RecordingEmbeddingGenerator { Delay = TimeSpan.FromMinutes(5), Clock = clock },
+            clock: clock);
+
+        // The model is all that is waited for, so the clock can run.
+        await Assert.ThrowsAsync<MongoDBTimeoutException>(() => clock.RunAsync(
+            () => replace ? rag.ReplaceSourceAsync("manual", [Chunk("a")]) : rag.AddChunksAsync([Chunk("a")])));
+
+        Assert.Empty(await StoredIdsAsync());
+    }
+
+    // A large document takes longer than any one request to the model should.
+    [Theory(Timeout = Timeout)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EachBatchAndTheWriteHaveTheWholeDeadline(bool replace)
+    {
+        var clock = new FakeTimeProvider();
+        var embeddings = new RecordingEmbeddingGenerator
+        {
+            EmbeddingFactory = text =>
+            {
+                if (text is "text of c0" or "text of c100" or "text of c200")
+                {
+                    clock.Advance(Deadline - TimeSpan.FromSeconds(1));
+                }
+
+                return [0.1f, 0.1f, 0.1f];
+            },
+        };
+        FaultInjector injector = FaultInjector.Over(Collection).OnCall("BulkWriteAsync", 1, () =>
+        {
+            clock.Advance(Deadline - TimeSpan.FromSeconds(1));
+            return Task.CompletedTask;
+        });
+        MongoDBRetriever rag = CreateProvider(
+            new MongoDBRetrieverOptions { SearchMode = MongoDBSearchMode.VectorEnn, PersistenceTimeout = Deadline },
+            embeddings,
+            injector.Collection,
+            clock);
+        MongoDBChunk[] chunks = [.. Enumerable.Range(0, 250).Select(static index => Chunk($"c{index}"))];
+
+        await (replace ? rag.ReplaceSourceAsync("manual", chunks) : rag.AddChunksAsync(chunks));
+
+        Assert.Equal(250, (await StoredIdsAsync()).Length);
+    }
+
+    [Fact(Timeout = Timeout)]
+    public async Task ManyChunksAreStoredInBatchesThatEachHaveTheWholeDeadline()
+    {
+        var clock = new FakeTimeProvider();
+        FaultInjector injector = FaultInjector.Over(Collection);
+        foreach (int call in new[] { 1, 2, 3 })
+        {
+            injector.OnCall("BulkWriteAsync", call, () =>
+            {
+                clock.Advance(Deadline - TimeSpan.FromSeconds(1));
+                return Task.CompletedTask;
+            });
+        }
+
+        MongoDBRetriever rag = CreateProvider(
+            new MongoDBRetrieverOptions { SearchMode = MongoDBSearchMode.FullText, PersistenceTimeout = Deadline },
+            collection: injector.Collection,
+            clock: clock);
+
+        await rag.AddChunksAsync(Enumerable.Range(0, 2500).Select(static index => Chunk($"c{index}")));
+
+        Assert.Equal(3, injector.CallCount("BulkWriteAsync"));
+        Assert.Equal(2500, (await StoredIdsAsync()).Length);
     }
 
     // A collection can compare strings without regard to case; a tenant is not that.

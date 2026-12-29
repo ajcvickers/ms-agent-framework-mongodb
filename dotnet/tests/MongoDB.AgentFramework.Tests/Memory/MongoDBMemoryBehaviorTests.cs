@@ -376,6 +376,55 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
         Assert.Equal(0, injector.CallCount(Aggregate));
     }
 
+    [Fact]
+    public async Task AListStopsAtThePersistenceDeadlineAndNotAtASearchs()
+    {
+        var clock = new FakeTimeProvider();
+        FaultInjector injector = FaultInjector.Over(Collection).Hang("FindAsync", 1);
+        MongoDBMemoryProvider provider = CreateProvider(
+            injector.Collection,
+            options: new MongoDBMemoryProviderOptions
+            {
+                RetrievalTimeout = TimeSpan.FromSeconds(5), PersistenceTimeout = TimeSpan.FromSeconds(30),
+            },
+            clock: clock);
+
+        Task<MongoDBMemoryPage> list = provider.ListAsync(UserScope);
+        await injector.WaitUntilReachedAsync("FindAsync", 1, list);
+        clock.Advance(TimeSpan.FromSeconds(29));
+        await Task.Delay(TimeSpan.FromMilliseconds(100), TestContext.Current.CancellationToken);
+        Assert.False(list.IsCompleted);
+        clock.Advance(TimeSpan.FromSeconds(2));
+
+        await Assert.ThrowsAsync<MongoDBTimeoutException>(() => HangGuard.WaitAsync(list, "the list to stop"));
+    }
+
+    [Theory]
+    [InlineData("id")]
+    [InlineData("message")]
+    [InlineData("scope")]
+    public async Task ADeleteStopsAtThePersistenceDeadline(string by)
+    {
+        var clock = new FakeTimeProvider();
+        var scope = new MongoDBMemoryScope("app", userId: "user");
+        FaultInjector injector = FaultInjector.Over(Collection).Hang("DeleteManyAsync", 1);
+        MongoDBMemoryProvider provider = CreateProvider(
+            injector.Collection,
+            options: new MongoDBMemoryProviderOptions { PersistenceTimeout = TimeSpan.FromSeconds(30) },
+            clock: clock);
+
+        Task delete = by switch
+        {
+            "id" => provider.DeleteByIdAsync("m", scope),
+            "message" => provider.DeleteByMessageIdAsync(["m"], scope),
+            _ => provider.ClearAsync(scope),
+        };
+        await injector.WaitUntilReachedAsync("DeleteManyAsync", 1, delete);
+        clock.Advance(TimeSpan.FromSeconds(31));
+
+        await Assert.ThrowsAsync<MongoDBTimeoutException>(() => HangGuard.WaitAsync(delete, "the delete to stop"));
+    }
+
     // ---- Lifecycle, deletion and listing ----
 
     [Fact]

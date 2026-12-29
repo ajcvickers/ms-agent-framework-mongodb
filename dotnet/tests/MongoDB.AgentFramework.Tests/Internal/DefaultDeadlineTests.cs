@@ -46,5 +46,11 @@ public sealed class DefaultDeadlineTests
     }
 
     [Fact]
-    public void Retriever() => Assert.Equal(Search, new MongoDBRetrieverOptions().RetrievalTimeout);
+    public void Retriever()
+    {
+        var options = new MongoDBRetrieverOptions();
+
+        Assert.Equal(Search, options.RetrievalTimeout);
+        Assert.Equal(Minute, options.PersistenceTimeout);
+    }
 }

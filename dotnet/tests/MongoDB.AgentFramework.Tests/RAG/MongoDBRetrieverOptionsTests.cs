@@ -262,6 +262,18 @@ public sealed class MongoDBRetrieverOptionsTests
     }
 
     [Fact]
+    public void PersistenceTimeoutMustBePositiveWhenConfigured()
+    {
+        var options = new MongoDBRetrieverOptions
+        {
+            SearchMode = MongoDBSearchMode.FullText,
+            PersistenceTimeout = TimeSpan.Zero,
+        };
+
+        Assert.Throws<MongoDBConfigurationException>(options.Validate);
+    }
+
+    [Fact]
     public void CopyReturnsIndependentValidatedSnapshot()
     {
         var metadataFields = new List<string> { "category" };
