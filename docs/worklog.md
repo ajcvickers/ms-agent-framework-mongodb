@@ -2212,5 +2212,11 @@ call. History's handling of a failing, stalling or slow store is now tested; no 
   does not count as the user's words here, because it comes in the middle of a turn.
 - `ReplaceSourceAsync` reads with `snapshot` instead of `local`. Tried by hand on sharded clusters with 9.0.8 and 7.0.45, with the
   read on one shard held up: with `local` both of two replacements won every time, with `snapshot` one does.
-- Left: after an approval, an agent whose predecessor gave no named reply does not remember the user's words. Counting on past the
-  answer would store the question of an ordinary resumed run again.
+- The price: an agent that first gets control in a later turn, by a handoff or in a group chat, no longer stores the turns before it.
+  They look the same as a transcript, and losing a memory is better than bringing a deleted one back. Documented: give Memory to
+  every agent that the user talks to.
+- Left: the user's first words are also missed after an autonomous handoff's prompt, after text sent along with an approval, and after an
+  approval when the agent before gave no named reply. Reading on past an approval's answer would store the question of an ordinary
+  resumed run again.
+- Left: user messages that a workflow adds itself (control returned, autonomous handoff, Magentic manager) are stored as the user's.
+- Left: `snapshot` may miss a chunk that another process added a moment before through another `mongos`. Not tried.
