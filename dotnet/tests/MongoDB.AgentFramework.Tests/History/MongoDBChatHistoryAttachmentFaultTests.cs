@@ -15,7 +15,9 @@ public sealed class MongoDBChatHistoryAttachmentFaultTests : HistoryRealServerTe
 {
     private static readonly MongoDBSessionIdentity Session = new("session", "u");
 
-    private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(7);
+    // Not the default, to show that the option counts. Long, because only a fake clock should reach it: the first upload also
+    // creates indexes, which took over 7 seconds on a busy machine.
+    private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(40);
 
     // The second file: the first is stored by then and has to go again.
     [Theory]

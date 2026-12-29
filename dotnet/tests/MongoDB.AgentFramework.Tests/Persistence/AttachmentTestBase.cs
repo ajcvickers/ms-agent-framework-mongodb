@@ -9,7 +9,9 @@ public abstract class AttachmentTestBase : IAsyncLifetime
 {
     protected const string CollectionName = "records";
 
-    protected static readonly TimeSpan Deadline = TimeSpan.FromSeconds(7);
+    // Not the default, to show that the option counts. Long, because only a fake clock should reach it: the first upload also
+    // creates indexes, which took over 7 seconds on a busy machine.
+    protected static readonly TimeSpan Deadline = TimeSpan.FromSeconds(40);
 
     internal RealDatabase Db { get; private set; } = null!;
 
