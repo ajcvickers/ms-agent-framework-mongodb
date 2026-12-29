@@ -365,6 +365,35 @@ public sealed class MongoDBChatHistoryAttachmentTests : HistoryRealServerTestBas
     }
 
     [Fact]
+    public async Task ASaveThatFindsOneOfItsMessagesStoredByAnotherRemovesOnlyThatFile()
+    {
+        await PrepareAsync();
+        ChatMessage both = Photo("both", seed: 1);
+        var injector = FaultInjector.Over(Collection)
+            .OnCall("FindOneAndUpdateAsync", 2, () => Provider().SaveMessagesAsync(Session, [both]));
+
+        await CreateProvider(injector.Collection, WithAttachments()).SaveMessagesAsync(Session, [both, Photo("mine", seed: 2)]);
+
+        string[] named = [.. (await MessageDocumentsAsync())
+            .SelectMany(static message => message["attachments"].AsBsonArray).Select(static file => file["key"].AsString)];
+        Assert.Equal(2, named.Length);
+        Assert.Equal(named.Order(StringComparer.Ordinal), (await FilesAsync()).Select(static file => file.Filename).Order(StringComparer.Ordinal));
+    }
+
+    // MongoDB takes only whole characters, and the framework's own serializer replaces half of one in the message.
+    [Fact]
+    public async Task HalfACharacterInAMessageIdDoesNotFailTheSave()
+    {
+        await PrepareAsync();
+        var message = new ChatMessage(ChatRole.User, "bike \ud83d") { MessageId = "id \ud83d" };
+
+        await Provider().SaveMessagesAsync(Session, [message]);
+        await Provider().SaveMessagesAsync(Session, [message]);
+
+        Assert.Equal("bike \ufffd", Assert.Single(await Provider().GetMessagesAsync(Session)).Text);
+    }
+
+    [Fact]
     public async Task ClearingASessionDeletesItsFilesAndNoOthers()
     {
         await PrepareAsync();
@@ -552,8 +581,10 @@ public sealed class MongoDBChatHistoryAttachmentTests : HistoryRealServerTestBas
         Assert.Equal(2, (await FilesAsync()).Count);
     }
 
-    [Fact]
-    public async Task ClearingASessionDeletesTheFilesOfAMessageSavedMeanwhile()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ClearingASessionDeletesTheFilesOfAMessageSavedMeanwhile(bool runsAgain)
     {
         await PrepareAsync();
         await Provider().SaveMessagesAsync(Session, [Photo("before", seed: 1)]);
@@ -561,8 +592,13 @@ public sealed class MongoDBChatHistoryAttachmentTests : HistoryRealServerTestBas
         var injector = FaultInjector.Over(Collection)
             .OnCall("FindAsync", 2, () => Provider().SaveMessagesAsync(Session, [Photo("meanwhile", seed: 2)]));
 
-        Assert.Equal(2, await CreateProvider(injector.Collection, WithAttachments()).ClearMessagesAsync(Session));
+        // The driver can run the last part again after it was committed. Then it finds nothing, and so counts nothing.
+        IMongoCollection<BsonDocument> collection =
+            runsAgain ? LostCommitReply.Wrap(injector.Collection, runAgain: true) : injector.Collection;
+        long deleted = await CreateProvider(collection, WithAttachments()).ClearMessagesAsync(Session);
 
+        Assert.Equal(runsAgain ? 0 : 2, deleted);
+        Assert.Empty(await MessageDocumentsAsync());
         Assert.Empty(await FilesAsync());
     }
 

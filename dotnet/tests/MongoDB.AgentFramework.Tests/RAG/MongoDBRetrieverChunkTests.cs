@@ -74,6 +74,44 @@ public sealed class MongoDBRetrieverChunkTests : RAGRealServerTestBase
     public async Task HalfACharacterDoesNotFailTheSearch() =>
         Assert.Empty(await Retriever(MongoDBSearchMode.FullText).SearchAsync("blue widgets \ud83d"));
 
+    // A splitter that cuts by length leaves it.
+    [Fact(Timeout = Timeout)]
+    public async Task HalfACharacterInAChunkIsReplaced()
+    {
+        await Retriever(MongoDBSearchMode.VectorEnn).AddChunksAsync([Chunk("a", "blue \ud83d")]);
+
+        Assert.Equal("blue \ufffd", (await StoredAsync("a"))["text"]);
+    }
+
+    // With another collation than the collection's, MongoDB 8.0 looks up each result by a scan.
+    [Theory(Timeout = Timeout)]
+    [InlineData(MongoDBSearchMode.FullText, true, true)]
+    [InlineData(MongoDBSearchMode.FullText, false, false)]
+    [InlineData(MongoDBSearchMode.VectorAnn, true, false)]
+    [InlineData(MongoDBSearchMode.VectorEnn, true, false)]
+    public async Task OnlyATextSearchWithAFilterAsksForACollation(MongoDBSearchMode mode, bool filtered, bool asks)
+    {
+        var recorder = new CommandRecorder { DatabaseName = Collection.Database.DatabaseNamespace.DatabaseName };
+        using MongoClient client = RecordingClients.Create(MongoTestEnvironment.Uri, recorder);
+        MongoDBRetriever rag = CreateProvider(
+            new MongoDBRetrieverOptions
+            {
+                SearchMode = mode,
+                MandatoryFilter = filtered ? MongoDBSearchFilter.Equal("section", "a") : null,
+            },
+            collection: client.GetDatabase(recorder.DatabaseName)
+                .GetCollection<BsonDocument>(Collection.CollectionNamespace.CollectionName));
+
+        await rag.SearchAsync("blue");
+
+        // Finding nothing, it also lists the search indexes with an aggregation.
+        BsonDocument search = Assert.Single(
+            recorder.Documents,
+            static command => command.TryGetValue("pipeline", out BsonValue stages) &&
+                stages[0].AsBsonDocument.GetElement(0).Name is "$search" or "$vectorSearch");
+        Assert.Equal(asks, search.Contains("collation"));
+    }
+
     [Fact(Timeout = Timeout)]
     public async Task AddingAChunkAgainReplacesIt()
     {

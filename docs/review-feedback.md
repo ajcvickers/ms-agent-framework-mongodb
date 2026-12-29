@@ -694,7 +694,7 @@ inside one it cannot tell them apart.
 
 Memory fails open, but half of a surrogate pair threw `EncoderFallbackException` through it. Reproduced 2026-12-28.
 
-**Resolved 2026-12-29 (L-204):** it is replaced with U+FFFD, also in a retriever's query.
+**Resolved 2026-12-29 (L-204):** it is replaced with U+FFFD, also in a chunk and in a retriever's query.
 
 ### R-123: One session of another version stops the list
 
@@ -739,7 +739,7 @@ reads of the other, both kept their chunks. Reproduced 2026-12-29 on sharded 9.0
 With a case-insensitive collation on the collection and a lowercasing mapping in a hand-made Search index, a full-text search for tenant
 `Acme` returned the chunks of `acme`. Reproduced 2026-12-28.
 
-**Resolved 2026-12-29 (L-204):** searches ask for the simple collation.
+**Resolved 2026-12-29 (L-204):** a text search with a filter asks for the simple collation.
 
 ### R-131: A chunk's title is not in its vector
 

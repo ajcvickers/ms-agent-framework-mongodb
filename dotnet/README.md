@@ -1055,6 +1055,7 @@ await MongoDBIndexSetup.ValidateIndexesAsync([history, memory, sessions, checkpo
   `MongoDBConfigurationException`: under any collation MongoDB takes some different names for the same one (`Alice` for
   `alice`, or a name with an invisible character in it), so one user could reach another's data. `EnsureIndexesAsync`
   creates a collection without one.
+- A retriever accepts one, and its filters still tell `Acme` from `acme`. On MongoDB 8.0 that makes a filtered text search slow there.
 - History, Memory, Sessions and Checkpoints that were never set up fail at their first use with
   `MongoDBIndexException` (reason `Missing`).
 - A search against a missing search index finds nothing and raises no error. Memory and RAG then warn in the log

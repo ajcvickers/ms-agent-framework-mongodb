@@ -983,15 +983,19 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
             stages = [.. stages, new BsonDocument("$unset", _options.VectorFieldName)];
         }
 
+        // The filters are applied to what a text search found as well, and the collection's own collation may take two tenants
+        // for one. Only then, because with another collation than the collection's MongoDB 8.0 looks each result up by a scan.
+        Collation? exactly = filters.Count > 0 &&
+            (_options.SearchMode is MongoDBSearchMode.FullText or MongoDBSearchMode.HybridRrf)
+                ? Collation.Simple
+                : null;
         List<MongoDBSearchResult> results;
         int unreadable = 0;
         MongoDBMappingException? firstUnreadable = null;
         try
         {
             using IAsyncCursor<BsonDocument> cursor = await _collection
-                // The filters are applied to what the search found as well, and exactly: the collection's own collation may
-                // take two tenants for one.
-                .AggregateAsync<BsonDocument>(stages, new AggregateOptions { Collation = Collation.Simple }, cancellationToken)
+                .AggregateAsync<BsonDocument>(stages, new AggregateOptions { Collation = exactly }, cancellationToken)
                 .ConfigureAwait(false);
             results = [];
             while (await cursor.MoveNextAsync(cancellationToken).ConfigureAwait(false))
@@ -1585,7 +1589,10 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
 
         var document = new BsonDocument();
         Set(document, _options.IdFieldName, OptionChecks.RequireArgument(chunk.Id, nameof(MongoDBChunk.Id)));
-        Set(document, _options.ChunkTextFieldName, OptionChecks.RequireArgument(chunk.Text, nameof(MongoDBChunk.Text)));
+        Set(
+            document,
+            _options.ChunkTextFieldName,
+            WholeCharacters.Repair(OptionChecks.RequireArgument(chunk.Text, nameof(MongoDBChunk.Text))));
         if (_embeddingGenerator is not null)
         {
             Set(document, _options.VectorFieldName, BsonNull.Value);
@@ -1825,7 +1832,7 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
         for (int start = 0; start < chunks.Length; start += EmbeddingBatchSize)
         {
             float[][] vectors = await EmbedAsync(
-                chunks.Skip(start).Take(EmbeddingBatchSize).Select(static chunk => chunk.Text),
+                chunks.Skip(start).Take(EmbeddingBatchSize).Select(static chunk => WholeCharacters.Repair(chunk.Text)),
                 cancellationToken).ConfigureAwait(false);
             for (int index = 0; index < vectors.Length; index++)
             {

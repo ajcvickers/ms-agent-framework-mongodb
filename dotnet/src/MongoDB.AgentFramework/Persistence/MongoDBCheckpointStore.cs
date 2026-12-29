@@ -812,6 +812,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
                             .Find(txnSession, IdentityFilter(scope, sessionId, checkpointId))
                             .AnyAsync(token).ConfigureAwait(false))
                         {
+                            token.ThrowIfCancellationRequested();
                             return new CheckpointInfo(sessionId, checkpointId);
                         }
 
@@ -1034,6 +1035,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
     {
         var findOptions = new FindOptions<BsonDocument, BsonDocument>
         {
+            Collation = Collation.Simple,
             Sort = Builders<BsonDocument>.Sort.Descending("sequence"),
             Limit = 1,
             Projection = Builders<BsonDocument>.Projection.Include("sequence").Exclude("_id"),
@@ -1070,6 +1072,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
 
         var findOptions = new FindOptions<BsonDocument, BsonDocument>
         {
+            Collation = Collation.Simple,
             Sort = Builders<BsonDocument>.Sort.Ascending("sequence"),
             Limit = limit + 1,
             // An index needs no payload, so no page of full checkpoints is downloaded to return ids (R-033). An

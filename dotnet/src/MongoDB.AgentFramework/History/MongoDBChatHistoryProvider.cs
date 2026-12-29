@@ -297,8 +297,8 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
                 { "_id", id },
                 { "_kind", "message" },
                 { "schema_version", SchemaVersion },
-                { "stable_message_id", stableMessageId },
-                { "message_id", message.MessageId is null ? BsonNull.Value : message.MessageId },
+                { "stable_message_id", WholeCharacters.Repair(stableMessageId) },
+                { "message_id", message.MessageId is null ? BsonNull.Value : WholeCharacters.Repair(message.MessageId) },
                 { "role", message.Role.Value },
                 { "message", payload.Stored },
             };
@@ -462,8 +462,9 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
             deletedFiles.UnionWith(keys);
         }
 
-        // Those of messages that are saved between the two, which the transaction below deletes with the rest.
-        List<string> savedMeanwhile = [];
+        // Those of messages that are saved between the two, which the transaction below deletes with the rest. Collected, because
+        // the driver can run it again after a commit that was made, and then it finds none.
+        var savedMeanwhile = new HashSet<string>(StringComparer.Ordinal);
         long deleted = await WithDeadlineAsync(
             async token =>
             {
@@ -490,10 +491,9 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
                                     cancellationToken: transactionToken).ConfigureAwait(false);
                                 if (_files.IsOn)
                                 {
-                                    savedMeanwhile = (await FileKeysAsync(scope, transaction, transactionToken)
-                                            .ConfigureAwait(false))
-                                        .Where(key => !deletedFiles.Contains(key))
-                                        .ToList();
+                                    savedMeanwhile.UnionWith(
+                                        (await FileKeysAsync(scope, transaction, transactionToken).ConfigureAwait(false))
+                                        .Where(key => !deletedFiles.Contains(key)));
                                 }
 
                                 DeleteResult result = await _collection.DeleteManyAsync(

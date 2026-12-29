@@ -2257,14 +2257,18 @@ call. History's handling of a failing, stalling or slow store is now tested; no 
 ### L-204 · 2026-12-29 · fix · Four ways to lose data, mix tenants or stop a conversation (R-133 to R-136)
 
 - The filter that is applied to what a full-text search found (R-118) used the collection's own collation. With one that ignores case,
-  and an index that does too, tenant `Acme` got the chunks of `acme`. Searches now ask for the simple collation. A collection with a
-  collation is not refused, as the stores do (R-121): the application owns the collection of its chunks.
+  and an index that does too, tenant `Acme` got the chunks of `acme`. A text search with a filter now asks for the simple
+  collation. A collection with a collation is not refused, as the stores do (R-121): the application owns the collection of its
+  chunks. The price, only on such a collection: MongoDB 8.0 then looks each result up by a scan, as it cannot use the index on `_id`
+  (20,000 chunks: 0.03 s without, 0.18 s with; a vector search for 100 took 2.7 s, so those do not ask). 9.0 does not. A filter
+  no longer finds a value in other capitals there, as a vector search never did.
 - The driver runs a transaction again when the answer to a commit allows it, though the commit may have been made. Chat History then
   found its own messages stored, took them for another save's and deleted the files. Now it leaves the files, and
   `DeleteUnreferencedAttachmentsAsync` removes any that nothing names. The Checkpoint Store also reported a failure; it now looks
-  whether the checkpoint is there.
+  whether the checkpoint is there. A clear that ran again left the files of messages saved meanwhile; it now deletes them, but
+  still counts only what the last run deleted.
 - A data content whose file is gone becomes a note, and so does any other file in it. Before, the other file made the message
   unreadable, and with it the conversation.
-- Half of a character in a message, its id, its author or a search is replaced with U+FFFD. MongoDB cannot store it, and the driver's
-  exception went through Memory to the run. The ids of memories do not change by this. History and sessions keep such text
-  as JSON text, as before.
+- Half of a character in a message, its id, its author, a chunk's text or a search is replaced with U+FFFD, as the framework's own
+  serializer does. MongoDB cannot store it, and the driver's exception went through Memory to the run. The ids of stored documents
+  do not change by this. Names of users, tenants and sessions are not repaired: two that differ could become one.
