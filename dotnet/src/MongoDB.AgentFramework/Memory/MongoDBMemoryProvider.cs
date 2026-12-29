@@ -998,6 +998,7 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
     {
         var said = new List<ChatMessage>();
         int named = 0;
+        bool spoke = false;
         foreach (ChatMessage message in request.Reverse())
         {
             if (message.Role == ChatRole.User)
@@ -1006,6 +1007,14 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
                 if (string.IsNullOrWhiteSpace(message.AuthorName))
                 {
                     said.Add(message);
+
+                    // The answer to an approval request comes in the middle of a turn.
+                    spoke |= !message.Contents.Any(static content => content is ToolApprovalResponseContent);
+                }
+                else if (spoke)
+                {
+                    // The agents of a workflow reply after the user's words, so this is a reply to an earlier turn.
+                    break;
                 }
                 else
                 {
@@ -1015,8 +1024,8 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
             else if (message.Role == ChatRole.Assistant &&
                 said.Count + named > 0 &&
                 // In a workflow the tool calls of the agent whose named reply was just passed belong to the user's turn too.
-                // Without such a reply, a call may be all there is of the reply to an earlier turn.
-                !(named > 0 && message.Contents.Any(
+                // Without such a reply, or before the user's words, a call may be all there is of the reply to an earlier turn.
+                !(named > 0 && !spoke && message.Contents.Any(
                     static content => content is FunctionCallContent or ToolApprovalRequestContent)))
             {
                 break;

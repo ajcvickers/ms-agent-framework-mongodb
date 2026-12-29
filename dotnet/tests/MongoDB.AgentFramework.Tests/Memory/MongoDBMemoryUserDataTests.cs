@@ -404,6 +404,48 @@ public sealed class MongoDBMemoryUserDataTests : MemoryRealServerTestBase
         Assert.Equal(["hello"], await TextsAsync());
     }
 
+    // The workflow gives the replies in it to an agent as messages of the user, with the names of the agents that made them.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OfATranscriptSentToAWorkflowOnlyWhatTheUserSaidLastIsRemembered(bool repliedWithACall)
+    {
+        MongoDBMemoryProvider provider = CreateProvider();
+        AIAgent workflow = AgentWorkflowBuilder.BuildSequential(Agent("researcher"), Agent("writer")).AsAIAgent();
+        ChatMessage[] reply = repliedWithACall
+            ?
+            [
+                new(ChatRole.Assistant, [new TextContent("a1"), new FunctionCallContent("call-1", "read_page")])
+                {
+                    AuthorName = "writer",
+                },
+                new(ChatRole.Tool, [new FunctionResultContent("call-1", "a page")]) { AuthorName = "writer" },
+            ]
+            : [new(ChatRole.Assistant, "a1") { AuthorName = "writer" }];
+
+        await workflow.RunAsync([Said("q1"), .. reply, Said("q2")]);
+
+        Assert.Equal(["q2"], await TextsAsync());
+
+        AIAgent Agent(string name) => new ChatClientAgent(
+            new ScriptedChatClient(new ChatResponse(new ChatMessage(ChatRole.Assistant, "done"))),
+            new ChatClientAgentOptions { Id = name, Name = name, AIContextProviders = [provider] });
+    }
+
+    [Fact]
+    public async Task AnImageAfterAnotherAgentsReplyDoesNotBringAnEarlierMessageBack()
+    {
+        MongoDBMemoryProvider provider = CreateProvider();
+
+        await RunAsync(
+            provider,
+            Said("q1"),
+            new ChatMessage(ChatRole.User, "a1") { AuthorName = "writer" },
+            new ChatMessage(ChatRole.User, [new UriContent("https://example.com/bike.png", "image/png")]));
+
+        Assert.Empty(await TextsAsync());
+    }
+
     // ---- Changing a message before it is remembered, with the framework's storage filter ----
 
     [Fact]
