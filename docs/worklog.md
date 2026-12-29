@@ -2247,3 +2247,9 @@ call. History's handling of a failing, stalling or slow store is now tested; no 
 - Open, for a run with a real embedding model: a hybrid search ranks a passage that both searches find anywhere near the top over one
   that only the text search finds, though first. With the stand-in embedder this hides a part number at times. Weights are not
   set, because a stand-in says nothing about what a model finds.
+
+### L-203 · 2026-12-29 · change · CI builds and tests the support app
+
+- The app has its own solution, so no workflow built it and a library change could break it unseen. It is now a job of
+  `dotnet-build.yml`, beside the others, with the same triggers. Not on Evergreen, which builds the package.
+- Tried before the first run on GitHub: the job's commands in a Linux container with 4 processors, on a clean checkout.

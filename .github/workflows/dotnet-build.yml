@@ -96,6 +96,33 @@ jobs:
             dotnet/artifacts/packages/*.nupkg
             dotnet/artifacts/packages/*.snupkg
 
+  # The support app has a solution of its own, so nothing above builds it. Its tests need no API key: the models are
+  # scripted, and the tests start one Atlas Local container at the pinned image (dotnet/atlas-local-image.txt).
+  support-app:
+    name: Support app
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The app and its tests target net10.0.
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: dotnet/global.json
+          dotnet-version: |
+            10.0.x
+
+      - name: Restore
+        run: dotnet restore ./samples/CustomerSupport/CustomerSupport.slnx
+
+      - name: Build
+        run: dotnet build ./samples/CustomerSupport/CustomerSupport.slnx --configuration Release --no-restore
+
+      - name: Run tests
+        run: dotnet test ./samples/CustomerSupport/Tests/CustomerSupport.Tests.csproj --configuration Release --no-build --logger "console;verbosity=normal" --blame-hang-timeout 10m --blame-hang-dump-type none
+
   # Windows coverage until the Evergreen project's Windows variant is live. On Windows the test project also targets
   # net472 (NetFrameworkTfm, dotnet/tests/Directory.Build.props), so this is where the library's .NET Framework build
   # is tested. Windows runners can't run the Linux-only Atlas Local image, so this job runs the unit tests only.

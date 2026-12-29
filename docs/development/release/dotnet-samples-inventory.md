@@ -37,6 +37,9 @@ guide under `docs/development/<feature>/dotnet-*.md`.
 | `StructuredMetadataRetrieval` | Present | `samples/StructuredMetadataRetrieval/` |
 | `MongoDBDocumentLoader` | Present | `samples/MongoDBDocumentLoader/` |
 
+`samples/CustomerSupport/` is a reference app with a solution and tests of its own. The job "Support app" of
+`dotnet-build.yml` builds and tests it; Evergreen does not.
+
 `samples/IndexManagementQuickstart/` is an additional sample beyond the
 `samples.md` list, demonstrating explicit Vector Search/Search index
 provisioning and validation directly; it is documented in
