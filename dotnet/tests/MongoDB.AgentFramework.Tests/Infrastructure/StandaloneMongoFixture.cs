@@ -49,7 +49,12 @@ public sealed class StandaloneMongoFixture : IAsyncLifetime
         try
         {
             // The container has no authentication, so publish its port on the loopback interface only. The plain
-            // mongo image has no health check, so wait until mongosh can ping the server.
+            // mongo image has no health check, so wait for mongod's own "Waiting for connections" log line. Do not run
+            // mongosh in the container to ping it: root's HOME there is /data/db, so mongosh writes lock files under
+            // it as root, and the image's entrypoint chowns everything under /data/db that is not owned by mongodb
+            // (under `set -e`). A lock file that mongosh removes between the entrypoint's find and its chown makes
+            // the entrypoint exit with code 1 and the container never starts. That is a rare race, but it fails every
+            // test that needs this container for the rest of the process.
             s_container = new ContainerBuilder(Image)
                 .WithPortBinding(27017, assignRandomHostPort: true)
                 .WithCreateParameterModifier(parameters =>
@@ -59,8 +64,7 @@ public sealed class StandaloneMongoFixture : IAsyncLifetime
                     parameters.HostConfig.PortBindings["27017/tcp"] =
                         [new PortBinding { HostIP = LoopbackAddress, HostPort = "0" }];
                 })
-                .WithWaitStrategy(Wait.ForUnixContainer()
-                    .UntilCommandIsCompleted("mongosh", "--quiet", "--eval", "db.runCommand({ping:1}).ok"))
+                .WithWaitStrategy(Wait.ForUnixContainer().UntilMessageIsLogged("Waiting for connections"))
                 .Build();
             await s_container.StartAsync().ConfigureAwait(false);
         }
