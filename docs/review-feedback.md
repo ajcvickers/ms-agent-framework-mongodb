@@ -156,6 +156,7 @@ Optional: a line or two, only if the title isn't enough.
 | [R-127](#r-127-a-deeply-nested-answer-breaks-the-chat-page) | A deeply nested answer breaks the chat page | minor |
 | [R-128](#r-128-a-workflow-that-is-sent-a-transcript-brings-deleted-memories-back) | A workflow that is sent a transcript brings deleted memories back | major |
 | [R-129](#r-129-two-replacements-of-a-source-can-both-win-on-a-sharded-cluster) | Two replacements of a source can both win on a sharded cluster | minor |
+| [R-130](#r-130-memory-on-an-agent-in-a-workflow-stores-the-workflows-own-instructions-as-the-users-words) | Memory on an agent in a workflow stores the workflow's own instructions as the user's words | major |
 
 ## Cross-cutting
 
@@ -669,6 +670,17 @@ A workflow turns the replies in a transcript into user messages with the names o
 it stored earlier messages of the user again, also deleted ones. Reproduced 2026-12-29.
 
 **Resolved 2026-12-29 (L-200):** a named reply before the user's last words ends what is read.
+
+### R-130: Memory on an agent in a workflow stores the workflow's own instructions as the user's words
+
+**Severity:** major
+
+When a handoff returns control, in autonomous handoffs and in Magentic workflows, an agent is given instructions as unmarked user
+messages. In a Magentic workflow a model writes them, so planted text can become a memory of what the user said. Reproduced
+2026-12-29.
+
+**Resolved 2026-12-29 (L-201), by documentation:** Memory goes around the workflow, where it sees only what the user sent. On an agent
+inside one it cannot tell them apart.
 
 ### R-123: One session of another version stops the list
 

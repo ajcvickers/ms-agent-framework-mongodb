@@ -166,15 +166,30 @@ new MongoDBMemoryProviderOptions { StorageInputResponseMessageFilter = static me
 What the user just said is, of the caller's own messages, those with the role `user` and no author name after the last reply
 before them (since 2026-12-29, L-196). A caller that sends the whole transcript each time would otherwise store the replies in
 it, and store again what the user has deleted. A workflow gives one agent's reply to the next as a user message that has the
-first agent's name, and nothing else tells it from the user's. So give every agent of a workflow a `Name`: the reply of one
-without a name is stored as the user's words. The same goes for replies without an `AuthorName` in a transcript that is
-sent to a workflow, and for instructions that a workflow itself adds as user messages (when a handoff returns control, in
-autonomous handoffs, and from a Magentic manager). An application that names its users sets a filter; the log
+first agent's name, and nothing else tells it from the user's. An application that names its users sets a filter; the log
 says when messages were left out for this.
 
-In a handoff or a group chat, an agent that first gets control in a later turn is given the earlier turns too. That looks like
-a transcript, so it stores only what the user said last. Give Memory to every agent that the user talks to, so that each turn
-is stored when it happens, or set a filter.
+#### Workflows
+
+Put Memory around the workflow, not on the agents in it (L-201):
+
+```csharp
+AIAgent agent = workflow.AsAIAgent().AsBuilder().UseAIContextProviders(memory).Build();
+```
+
+It then sees each turn as the user sent it, and stores that. What it recalls goes to the workflow with the user's message: every
+agent sees it that sees the user's message. In a Magentic workflow that is the manager only.
+
+On an agent inside a workflow, Memory cannot tell all that is not the user's:
+
+- Instructions that the workflow adds are stored as the user's words: when a handoff returns control, in autonomous handoffs, and
+  from a Magentic manager. A model writes the last, so planted text in a document can end up there. A Magentic participant is
+  never given the user's own words.
+- So are the replies of an agent without a `Name`, and replies without an `AuthorName` in a transcript that is sent to the workflow.
+- In a handoff or a group chat, an agent that first gets control in a later turn is given the earlier turns too. That looks like a
+  transcript, so only what the user said last is stored.
+
+To only recall there, set `StorageInputRequestMessageFilter = static _ => []`.
 
 A filter replaces the default. The two request filters are then also given messages that came from chat history or another
 context provider; leave those out unless you want them. Recalled memories are never stored again, whatever a filter

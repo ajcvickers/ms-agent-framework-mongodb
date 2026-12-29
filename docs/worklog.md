@@ -2220,3 +2220,14 @@ call. History's handling of a failing, stalling or slow store is now tested; no 
   resumed run again.
 - Left: user messages that a workflow adds itself (control returned, autonomous handoff, Magentic manager) are stored as the user's.
 - Left: `snapshot` may miss a chunk that another process added a moment before through another `mongos`. Not tried.
+
+### L-201 · 2026-12-29 · decision · Memory goes around a workflow, not on its agents (R-130)
+
+- Agent Framework gives the agents of a workflow messages of its own with the user's role: when a handoff returns control, in autonomous
+  handoffs, and the instruction of a Magentic manager, which a model writes. They have no author name and no other mark, so Memory
+  on such an agent stores them as the user's words. A Magentic participant gets nothing else from "the user".
+- Around the workflow, with `UseAIContextProviders`, Memory stores the user's words only, in each of these and in a sequential one, and
+  every turn of a handoff (the price of L-200 is not paid there). The agents that see the user's message see what is recalled.
+- Not chosen: to recognise the two fixed texts. An application can change one, the framework the other, and the Magentic one, which
+  matters most, has no fixed text.
+- A test shows that the messages have no mark. If it fails, the framework may have added one, and this can be decided again.

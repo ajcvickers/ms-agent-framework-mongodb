@@ -152,13 +152,14 @@ public sealed class MongoDBMemoryProviderOptions
     /// <see langword="null"/>, stores what the user just said: of the caller's own messages those with the role
     /// <c>user</c> and no <see cref="ChatMessage.AuthorName"/>, after the last reply before them. So a caller that sends the
     /// whole conversation with each run does not store its earlier part again, and in a workflow another agent's reply,
-    /// which arrives as a user message with that agent's name, is not taken for the user's words: give each agent of a
-    /// workflow a name. An application that names its users sets a filter. A filter replaces that default, so it is given all
-    /// of the caller's messages, and also messages from chat history. It is not given what context providers added to this run, such as recalled memories and
-    /// passages of a search: those are never stored. Messages from chat history are stored if it returns them: that
-    /// duplicates them, and includes any context the history kept from earlier runs. It may return changed messages, to
-    /// leave a card number out, say; keep a message's <see cref="ChatMessage.MessageId"/> so that the memory can be deleted
-    /// by it. The direct <see cref="MongoDBMemoryProvider.StoreAsync"/> does not use it.
+    /// which arrives as a user message with that agent's name, is not taken for the user's words. Put Memory around
+    /// a workflow all the same, not on its agents: they also get instructions that look like the user's messages. An
+    /// application that names its users sets a filter. A filter replaces that default, so it is given all of the caller's
+    /// messages, and also messages from chat history. It is not given what context providers added to this run, such as
+    /// recalled memories and passages of a search: those are never stored. Messages from chat history are stored if it
+    /// returns them: that duplicates them, and includes any context the history kept from earlier runs. It may return
+    /// changed messages, to leave a card number out, say; keep a message's <see cref="ChatMessage.MessageId"/> so that the
+    /// memory can be deleted by it. The direct <see cref="MongoDBMemoryProvider.StoreAsync"/> does not use it.
     /// </summary>
     public Func<IEnumerable<ChatMessage>, IEnumerable<ChatMessage>>? StorageInputRequestMessageFilter { get; set; }
 
