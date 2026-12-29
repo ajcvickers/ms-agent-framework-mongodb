@@ -1068,17 +1068,17 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
         // messages turn out not to be stored can be deleted. A commit that was sent may have happened: then they stay, for
         // DeleteUnreferencedAttachmentsAsync to remove if it did not.
         var uploaded = new List<string>();
-        var commitSent = new StrongBox<bool>();
+        var commit = new StrongBox<CommitState>();
         IReadOnlyList<Candidate>? stored = null;
         try
         {
             await _files.UploadAsync(pending.ConvertAll(static candidate => candidate.Files), uploaded, cancellationToken)
                 .ConfigureAwait(false);
-            stored = await InsertPendingAsync(scope, pending, commitSent, cancellationToken).ConfigureAwait(false);
+            stored = await InsertPendingAsync(scope, pending, commit, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
-            if (stored is not null || !commitSent.Value)
+            if (commit.Value == CommitState.NotSent || (commit.Value == CommitState.Sent && stored is not null))
             {
                 var kept = new HashSet<string>(
                     stored?.SelectMany(static candidate => candidate.Files.Keys) ?? [],
@@ -1088,18 +1088,32 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
         }
     }
 
+    private enum CommitState
+    {
+        NotSent,
+
+        /// <summary>Whether it happened is known only once the driver returns.</summary>
+        Sent,
+
+        /// <summary>
+        /// The driver ran the transaction again, as the answer to a commit can allow. If the commit was made all the same,
+        /// the messages that the second run finds stored are this save's own.
+        /// </summary>
+        SentAndRunAgain,
+    }
+
     /// <summary>Inserts the pending messages and returns those this call stored.</summary>
     private async Task<IReadOnlyList<Candidate>> InsertPendingAsync(
         BsonDocument scope,
         List<Candidate> pending,
-        StrongBox<bool> commitSent,
+        StrongBox<CommitState> commit,
         CancellationToken cancellationToken)
     {
         bool counterRepaired = false;
         while (pending.Count > 0)
         {
             MongoException? duplicate =
-                await InsertAsync(scope, pending, commitSent, cancellationToken).ConfigureAwait(false);
+                await InsertAsync(scope, pending, commit, cancellationToken).ConfigureAwait(false);
             if (duplicate is null)
             {
                 break;
@@ -1142,7 +1156,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
     private async Task<MongoException?> InsertAsync(
         BsonDocument scope,
         IReadOnlyList<Candidate> candidates,
-        StrongBox<bool> commitSent,
+        StrongBox<CommitState> commit,
         CancellationToken cancellationToken)
     {
         BsonDocument[] documents = candidates.Select(static candidate => candidate.Document).ToArray();
@@ -1157,7 +1171,11 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
                 {
                     try
                     {
-                        commitSent.Value = false;
+                        if (commit.Value == CommitState.Sent)
+                        {
+                            commit.Value = CommitState.SentAndRunAgain;
+                        }
+
                         stage = "counter";
                         DateTime now = DateTime.UtcNow;
                         long firstSequence = await AllocateSequenceAsync(
@@ -1180,7 +1198,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
                         // The driver commits with this token. A cancelled token makes it mark the transaction committed
                         // without sending anything, leaving it open on the server, so stop here and abort instead.
                         token.ThrowIfCancellationRequested();
-                        commitSent.Value = true;
+                        commit.Value = commit.Value == CommitState.NotSent ? CommitState.Sent : commit.Value;
                         return true;
                     }
                     catch (Exception) when (token.IsCancellationRequested)

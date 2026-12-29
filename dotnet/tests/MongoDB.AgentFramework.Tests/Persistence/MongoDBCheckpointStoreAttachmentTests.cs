@@ -115,6 +115,17 @@ public sealed class MongoDBCheckpointStoreAttachmentTests : AttachmentTestBase
         Assert.Equal(Photo(1).GetRawText(), (await store.RetrieveCheckpointAsync("run", committed)).GetRawText());
     }
 
+    [Fact]
+    public async Task ASaveThatRunsAgainAfterItCommittedKeepsItsFiles()
+    {
+        CheckpointInfo saved =
+            await Create(collection: LostCommitReply.Wrap(Collection, runAgain: true)).CreateCheckpointAsync("run", Photo(1));
+
+        MongoDBCheckpointStore store = Create();
+        Assert.Equal(saved, Assert.Single(await store.RetrieveIndexAsync("run")));
+        Assert.Equal(Photo(1).GetRawText(), (await store.RetrieveCheckpointAsync("run", saved)).GetRawText());
+    }
+
     // A workflow that went on from a state it was never in could do anything.
     [Fact]
     public async Task ACheckpointThatLostAFileIsNotLoaded()

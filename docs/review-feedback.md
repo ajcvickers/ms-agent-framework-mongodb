@@ -159,6 +159,10 @@ Optional: a line or two, only if the title isn't enough.
 | [R-130](#r-130-memory-on-an-agent-in-a-workflow-stores-the-workflows-own-instructions-as-the-users-words) | Memory on an agent in a workflow stores the workflow's own instructions as the user's words | major |
 | [R-131](#r-131-a-chunks-title-is-not-in-its-vector) | A chunk's title is not in its vector | minor |
 | [R-132](#r-132-changed-help-articles-never-reach-an-existing-database) | Changed help articles never reach an existing database | minor |
+| [R-133](#r-133-a-collection-that-ignores-case-can-show-a-tenant-anothers-chunks) | A collection that ignores case can show a tenant another's chunks | major |
+| [R-134](#r-134-a-save-that-runs-again-after-its-commit-deletes-its-own-files) | A save that runs again after its commit deletes its own files | major |
+| [R-135](#r-135-a-missing-file-can-make-a-conversation-unreadable) | A missing file can make a conversation unreadable | major |
+| [R-136](#r-136-half-a-character-in-a-message-fails-the-run) | Half a character in a message fails the run | minor |
 
 ## Cross-cutting
 
@@ -684,6 +688,14 @@ messages. In a Magentic workflow a model writes them, so planted text can become
 **Resolved 2026-12-29 (L-201), by documentation:** Memory goes around the workflow, where it sees only what the user sent. On an agent
 inside one it cannot tell them apart.
 
+### R-136: Half a character in a message fails the run
+
+**Severity:** minor
+
+Memory fails open, but half of a surrogate pair threw `EncoderFallbackException` through it. Reproduced 2026-12-28.
+
+**Resolved 2026-12-29 (L-204):** it is replaced with U+FFFD, also in a retriever's query.
+
 ### R-123: One session of another version stops the list
 
 **Severity:** major
@@ -719,6 +731,15 @@ The transaction read with `local`, which shows each shard as of another moment. 
 reads of the other, both kept their chunks. Reproduced 2026-12-29 on sharded 9.0 and 7.0 clusters.
 
 **Resolved 2026-12-29 (L-200):** it reads with `snapshot`.
+
+### R-133: A collection that ignores case can show a tenant another's chunks
+
+**Severity:** major
+
+With a case-insensitive collation on the collection and a lowercasing mapping in a hand-made Search index, a full-text search for tenant
+`Acme` returned the chunks of `acme`. Reproduced 2026-12-28.
+
+**Resolved 2026-12-29 (L-204):** searches ask for the simple collation.
 
 ### R-131: A chunk's title is not in its vector
 
@@ -763,6 +784,24 @@ Markdig refuses Markdown that is nested about 130 deep, with an exception while 
 TTL deletion is delayed, so expired documents can still be found.
 
 **Resolved 2026-12-22 (L-091):** `GetAsync` and the versioned `SetAsync` treat a logically expired session as absent, `CreateAsync` replaces it atomically (continuing its version); `DeleteAsync` and the unconditional `SetAsync` are unchanged.
+
+### R-134: A save that runs again after its commit deletes its own files
+
+**Severity:** major
+
+The driver can run a transaction again after a commit that was made. Chat History then deleted the files of the messages it had just
+stored. The Checkpoint Store did too, and reported a failure. Rare. Reproduced with a fault 2026-12-28 and 2026-12-29.
+
+**Resolved 2026-12-29 (L-204).**
+
+### R-135: A missing file can make a conversation unreadable
+
+**Severity:** major
+
+A missing file is replaced by a note, but when the same content held a second file, reading the conversation failed. Reproduced
+2026-12-28.
+
+**Resolved 2026-12-29 (L-204):** the note stands for the whole content.
 
 ### R-019: Checkpoint store requires transactions
 

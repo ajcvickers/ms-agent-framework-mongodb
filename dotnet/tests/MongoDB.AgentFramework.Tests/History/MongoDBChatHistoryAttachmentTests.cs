@@ -244,6 +244,29 @@ public sealed class MongoDBChatHistoryAttachmentTests : HistoryRealServerTestBas
         Assert.Equal("I see it.", loaded[1].Text);
     }
 
+    // The note takes the place of the whole content, and so of any other file in it.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AGoneFileWithAnotherInTheSameContentIsReplacedByANote(bool bothGone)
+    {
+        await PrepareAsync();
+        string preview = "data:image/png;base64," + Convert.ToBase64String(Bytes(2 * MiB, seed: 2));
+        var photo = new DataContent(Bytes(2 * MiB, seed: 1), "image/png") { AdditionalProperties = new() { ["preview"] = preview } };
+        await Provider().SaveMessagesAsync(Session, [new ChatMessage(ChatRole.User, [new TextContent("look"), photo])]);
+        string gone = Assert.Single(await MessageDocumentsAsync())["attachments"].AsBsonArray
+            .Single(static file => file["path"].AsString.EndsWith("/uri", StringComparison.Ordinal))["key"].AsString;
+        foreach (GridFSFileInfo file in (await FilesAsync()).Where(file => bothGone || file.Filename == gone))
+        {
+            await Files().DeleteAsync(file.Id);
+        }
+
+        ChatMessage loaded = Assert.Single(await Provider().GetMessagesAsync(Session));
+
+        Assert.Equal(["look", "[A file (image/png) that was attached here is no longer available.]"],
+            loaded.Contents.Cast<TextContent>().Select(static text => text.Text));
+    }
+
     // Only an object the framework wrote as data becomes a text; in any other the note takes the string's place.
     [Fact]
     public async Task AGoneFileInSomeOtherObjectIsReplacedWhereItWas()
@@ -307,6 +330,20 @@ public sealed class MongoDBChatHistoryAttachmentTests : HistoryRealServerTestBas
                 .SaveMessagesAsync(Session, [Photo("committed", seed: 1)]));
 
         // It was committed, so its file must still be there.
+        Assert.Single(await MessageDocumentsAsync());
+        Assert.Equal(2 * MiB, Assert.IsType<DataContent>(
+            Assert.Single(Assert.Single(await Provider().GetMessagesAsync(Session)).Contents)).Data.Length);
+    }
+
+    // Then it finds its own message stored, not another save's.
+    [Fact]
+    public async Task ASaveThatRunsAgainAfterItCommittedKeepsItsFiles()
+    {
+        await PrepareAsync();
+
+        await CreateProvider(LostCommitReply.Wrap(Collection, runAgain: true), WithAttachments())
+            .SaveMessagesAsync(Session, [Photo("committed", seed: 1)]);
+
         Assert.Single(await MessageDocumentsAsync());
         Assert.Equal(2 * MiB, Assert.IsType<DataContent>(
             Assert.Single(Assert.Single(await Provider().GetMessagesAsync(Session)).Contents)).Data.Length);

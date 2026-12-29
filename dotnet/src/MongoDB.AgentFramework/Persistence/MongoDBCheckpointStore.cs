@@ -807,7 +807,14 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
                 {
                     try
                     {
-                        commitSent.Value = false;
+                        // The driver runs this again when the answer to a commit allows it, though it may have been made.
+                        if (commitSent.Value && await _collection
+                            .Find(txnSession, IdentityFilter(scope, sessionId, checkpointId))
+                            .AnyAsync(token).ConfigureAwait(false))
+                        {
+                            return new CheckpointInfo(sessionId, checkpointId);
+                        }
+
                         long sequence = await AllocateSequenceAsync(txnSession, scope, sessionId, token)
                             .ConfigureAwait(false);
                         BsonDocument candidate = document(sequence);

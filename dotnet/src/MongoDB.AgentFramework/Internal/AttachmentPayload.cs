@@ -93,7 +93,8 @@ internal static class AttachmentPayload
                 type.ValueKind == JsonValueKind.String &&
                 type.ValueEquals("data"))
             {
-                used.Add(path + "/uri");
+                // The note takes the place of the whole content, and so of any other file in it.
+                used.UnionWith(files.Keys.Where(file => file.StartsWith(path + "/", StringComparison.Ordinal)));
                 writer.WriteStartObject();
                 writer.WriteString("$type", "text");
                 writer.WriteString("text", Gone(inside.MediaType));
