@@ -27,9 +27,10 @@ public sealed class MongoDBCheckpointStoreOptions
     public string? WorkflowId { get; set; }
 
     /// <summary>
-    /// Gets or sets how long a saved checkpoint is kept, through the TTL index. Without it checkpoints never expire.
-    /// Expiring a checkpoint that is a lineage parent of a still-live checkpoint leaves a lineage gap; see
-    /// docs/spec/features/persistence.md.
+    /// Gets or sets how long a checkpoint is kept after it was saved, through the TTL index. Without it checkpoints never
+    /// expire. A workflow hosted as an agent goes on from its session's latest checkpoint, and fails for good without it.
+    /// So let checkpoints live longer than the session can: longer than the <c>Retention</c> of its session store, if it
+    /// has one, and otherwise longer than a user may stay away. Older checkpoints of a session can expire before it does.
     /// </summary>
     public TimeSpan? Retention { get; set; }
 

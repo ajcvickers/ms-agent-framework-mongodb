@@ -22,7 +22,8 @@ summarized here.
 `RetrieveCheckpointAsync`, `RetrieveIndexAsync`), `DeleteCheckpointsAsync(sessionId)`, `DeleteAllCheckpointsAsync`, `ForUser`, `EnsureIndexesAsync` and
 `ValidateIndexesAsync` ([ADR 0028](../../decisions/0028-the-checkpoint-store-is-the-frameworks-contract.md)).
 `MongoDBCheckpointStoreOptions` fixes the tenant (optional) and workflow (required) authorization scope at construction,
-plus optional default TTL (`Retention`) and retrieval/persistence deadlines (one minute by default).
+plus optional default TTL (`Retention`) and retrieval/persistence deadlines (one minute by default). A hosted workflow resumes
+from the checkpoint its session names, the latest, so `Retention` must outlast the session (R-139).
 
 The constructor takes an `IMongoDatabase`, the options and an optional `ILoggerFactory`; `CollectionName` is an option
 ([ADR 0024](../../decisions/0024-create-everything-from-a-database-and-own-nothing.md)). Construction neither contacts

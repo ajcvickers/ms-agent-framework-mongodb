@@ -2272,3 +2272,19 @@ call. History's handling of a failing, stalling or slow store is now tested; no 
 - Half of a character in a message, its id, its author, a chunk's text or a search is replaced with U+FFFD, as the framework's own
   serializer does. MongoDB cannot store it, and the driver's exception went through Memory to the run. The ids of stored documents
   do not change by this. Names of users, tenants and sessions are not repaired: two that differ could become one.
+
+### L-205 · 2026-12-29 · fix · Files in their own database, deadlines everywhere, and checkpoints that outlast sessions (R-137 to R-139)
+
+- `StoreAttachmentsInGridFS()` applied to every component in the service collection. It is now for those added to the same builder,
+  before or after. A component that two builders add is the first one's, so its files go to that one's database whichever builder
+  turned them on.
+- Memory's deletes and its list have `PersistenceTimeout`, one minute. `RetrievalTimeout` is five seconds because an agent's turn
+  waits for a search, and nobody's turn waits for a list. One over all users has no index for its order and can take longer.
+- `MongoDBRetrieverOptions.PersistenceTimeout` is new, one minute. It is for each batch that is embedded (100) or stored (1,000), not
+  for the whole call as in Memory: an application loads documents of any size, and a minute for all would fail loads that work. The
+  Checkpoint Store's deletes with files count the same way. A replacement is stored as one step, since it is one transaction.
+- `DeleteUnreferencedAttachmentsAsync` still has none, as its documentation says, nor has index setup but for its wait for search
+  indexes. The README now says so.
+- A hosted workflow resumes from its session's latest checkpoint and needs no other (tested). `Retention` therefore has to be
+  longer than the session's. Documented, and the `KeyNotFoundException` says that a checkpoint may have expired.
+- Not chosen: to keep the latest checkpoint of a session for good. Retention is also how an application promises to delete data.

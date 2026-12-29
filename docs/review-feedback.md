@@ -163,6 +163,9 @@ Optional: a line or two, only if the title isn't enough.
 | [R-134](#r-134-a-save-that-runs-again-after-its-commit-deletes-its-own-files) | A save that runs again after its commit deletes its own files | major |
 | [R-135](#r-135-a-missing-file-can-make-a-conversation-unreadable) | A missing file can make a conversation unreadable | major |
 | [R-136](#r-136-half-a-character-in-a-message-fails-the-run) | Half a character in a message fails the run | minor |
+| [R-137](#r-137-one-registration-puts-anothers-files-in-its-own-database) | One registration puts another's files in its own database | major |
+| [R-138](#r-138-some-reads-and-writes-have-no-deadline) | Some reads and writes have no deadline | minor |
+| [R-139](#r-139-checkpoint-retention-can-end-a-conversation-for-good) | Checkpoint retention can end a conversation for good | major |
 
 ## Cross-cutting
 
@@ -802,6 +805,33 @@ A missing file is replaced by a note, but when the same content held a second fi
 2026-12-28.
 
 **Resolved 2026-12-29 (L-204):** the note stands for the whole content.
+
+### R-137: One registration puts another's files in its own database
+
+**Severity:** major
+
+With two `AddMongoDBAgentFramework` calls, `StoreAttachmentsInGridFS()` on one also turned it on for the components of the other,
+and put their files in its own database. Reproduced 2026-12-28.
+
+**Resolved 2026-12-29 (L-205):** it is for the components added to the same call, in the database of each.
+
+### R-138: Some reads and writes have no deadline
+
+**Severity:** minor
+
+Listing and deleting memories, and adding, replacing and deleting chunks, could wait for ever, though the README and the changelog
+said that nothing does. Reproduced with a fault 2026-12-29.
+
+**Resolved 2026-12-29 (L-205):** these have one. The README names what has none.
+
+### R-139: Checkpoint retention can end a conversation for good
+
+**Severity:** major
+
+A workflow hosted as an agent goes on from the checkpoint its session names. Once `Retention` has deleted that, every run of the session
+fails, and the README recommended `Retention` without saying so. Reproduced 2026-12-29.
+
+**Resolved 2026-12-29 (L-205), by documentation:** checkpoints have to outlast the session. The exception names the cause.
 
 ### R-019: Checkpoint store requires transactions
 

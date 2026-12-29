@@ -62,7 +62,8 @@ builder.Services.AddMongoDBAgentFramework("my_app")
   type. For Chat History and the Session Store the name is also the `AgentId`, unless one is set.
 - The options are standard .NET options under that name, so `builder.Services.Configure<MongoDBMemoryProviderOptions>(section)`
   binds them from configuration. The `Add*` call still needs a delegate, which can be `_ => { }`.
-- For another database, or one per component, give `AddMongoDBAgentFramework` a function that returns it.
+- For another database, give `AddMongoDBAgentFramework` a function that returns it. For several, call it once for each: what
+  `StoreAttachmentsInGridFS` turns on is only for the components added to the same call.
 - Without a startup call nothing runs at start. `EnsureIndexesOnStartup` creates what is missing and holds the start until
   the search indexes are ready, logging each state. `ValidateIndexesOnStartup` changes nothing and stops the start if an
   index is missing, differs or is not ready. The last of the two calls wins.
@@ -222,10 +223,11 @@ It then stores what the user said and nothing else, and the workflow is given wh
 gets instructions that look just like the user's messages, and in a Magentic workflow a model writes them: Memory on that
 agent would store them as the user's words.
 
-No read or write hangs for ever. A search, of memories or by the retriever, stops after `RetrievalTimeout`, five seconds by
-default. Every other read and write of Chat History, Memory, the Session Store and the Checkpoint Store stops after one
-minute (`RetrievalTimeout`, `PersistenceTimeout`). Set either option to another value, or to `null` for none. A write that
-passes its deadline may still have been committed.
+Reads and writes have deadlines. A search, of memories or by the retriever, stops after `RetrievalTimeout`, five seconds by
+default. Everything else has one minute (`RetrievalTimeout`, `PersistenceTimeout`): the whole call, or each step of one that
+can be long, such as adding many chunks or deleting many files. Set either option to another value, or to `null` for none.
+A write that passes its deadline may still have been committed. Two things go on until they are cancelled:
+`DeleteUnreferencedAttachmentsAsync`, and index setup, except for its wait for search indexes, which has a `Timeout`.
 
 ```csharp
 var memory = new MongoDBMemoryProvider(
@@ -447,8 +449,8 @@ sent one 2 MB photo writes checkpoints of almost 11 MiB. What differs:
 - A file is a base64 data URI in the JSON, which is how Agent Framework writes the files of messages. A `byte[]` of your own
   state is not recognized and stays.
 - A file that is several times in one session or checkpoint is stored once. Every save stores its files again, though, as it
-  stores everything else again: ten checkpoints of a workflow with a 20 MB video hold ten copies. Set `Retention`, or delete
-  checkpoints once a workflow is done.
+  stores everything else again: ten checkpoints of a workflow with a 20 MB video hold ten copies. Set
+  [`Retention`](#workflow-checkpoint-store), or delete checkpoints once a workflow is done.
 - Saving a session deletes the files of the one it replaces. `DeleteAsync`, `DeleteCheckpointsAsync` and
   `DeleteAllCheckpointsAsync` delete files as well, and each store has its own `DeleteUnreferencedAttachmentsAsync`.
 - A checkpoint that has lost a file cannot be loaded, because the workflow would go on from a state it was never in. A
@@ -650,7 +652,12 @@ and the
 A workflow hosted as an agent keeps its checkpoints inside the agent's session unless you give it a store, and that
 session grows with every turn: a nested handoff can pass MongoDB's 16 MiB document limit within ten. Pass
 `executionEnvironment: InProcessExecution.OffThread.WithCheckpointing(CheckpointManager.CreateJson(store))`
-to `AsAIAgent`, and set `Retention` or delete finished sessions' checkpoints, which add up.
+to `AsAIAgent`.
+
+Checkpoints add up, so delete those of finished sessions, or set `Retention`. A conversation goes on from the latest
+checkpoint of its session. Once that has expired, every further message fails with a `KeyNotFoundException`, and only a new
+session helps. `Retention` counts from when a checkpoint was saved, so make it longer than the `Retention` of the Session
+Store, which then ends the conversation first. If sessions are kept for good, make it longer than a user may stay away.
 
 `Microsoft.Agents.AI.Workflows` (tested at MAF 1.29; see
 [contract verification](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/development/persistence/dotnet-checkpoint-contract-research.md))
@@ -666,7 +673,7 @@ var store = new MongoDBCheckpointStore(
     new MongoDBCheckpointStoreOptions
     {
         WorkflowId = "my-workflow",
-        Retention = TimeSpan.FromDays(30),
+        Retention = TimeSpan.FromDays(60), // Longer than the sessions'.
     });
 
 await store.EnsureIndexesAsync();

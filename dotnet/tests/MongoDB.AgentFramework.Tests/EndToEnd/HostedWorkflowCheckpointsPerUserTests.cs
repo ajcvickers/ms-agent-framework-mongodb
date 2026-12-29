@@ -97,6 +97,35 @@ public sealed class HostedWorkflowCheckpointsPerUserTests : IAsyncLifetime
         Assert.Single(model.Requests);
     }
 
+    // What Retention does to a conversation that rests for longer than that.
+    [Fact]
+    public async Task ASessionNeedsItsLatestCheckpointAndNoOther()
+    {
+        var model = new RecordingChatClient("one", "two", "three");
+        AIAgent agent = PerUserAgent(CreateStore(), model);
+        AgentSession session = await agent.CreateSessionAsync();
+        AssertRan(await agent.RunAsync("first", session));
+        JsonElement saved = await agent.SerializeSessionAsync(session);
+        IMongoCollection<BsonDocument> stored = _db.Collection(CollectionName);
+        BsonDocument latest = (await CheckpointsAsync()).OrderBy(static checkpoint => checkpoint["sequence"].ToInt64()).Last();
+        await stored.DeleteManyAsync(new BsonDocument
+        {
+            { "_kind", "checkpoint" }, { "_id", new BsonDocument("$ne", latest["_id"]) },
+        });
+
+        AgentResponse second = await agent.RunAsync("second", await agent.DeserializeSessionAsync(saved));
+
+        AssertRan(second);
+        Assert.Contains("two", second.Text, StringComparison.Ordinal);
+
+        await stored.DeleteOneAsync(new BsonDocument("_id", latest["_id"]));
+        KeyNotFoundException gone = await Assert.ThrowsAsync<KeyNotFoundException>(
+            async () => await agent.RunAsync("third", await agent.DeserializeSessionAsync(saved)));
+
+        Assert.Contains("Retention", gone.Message, StringComparison.Ordinal);
+        Assert.Equal(2, model.Requests.Count);
+    }
+
     [Fact]
     public async Task ARunWithoutASessionStillUsesTheUsersView()
     {

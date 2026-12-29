@@ -45,8 +45,8 @@ mutation cannot change field paths, limits, or index names. Nothing is disposabl
 embedding generator.
 
 Optional positive `RetrievalTimeout` and `PersistenceTimeout` values bound the
-complete embedding/database operation. Deadline expiry raises
-`MongoDBTimeoutException`; caller cancellation remains `OperationCanceledException`.
+complete embedding/database operation: `RetrievalTimeout` a search, `PersistenceTimeout` a store,
+a delete or one page of `ListAsync`. Deadline expiry raises `MongoDBTimeoutException`; caller cancellation remains `OperationCanceledException`.
 
 A search against a missing Vector Search index returns nothing, with no error (on Atlas Local 8.3.2 a search against an index that is still PENDING fails instead; on 9.0.9 it returns nothing). `DiagnoseEmptySearch` (on by default since 2026-12-26) has a search that returns no results list the configured
 index once and log a warning if it is missing, not yet queryable, or failed. The empty result is still returned, the

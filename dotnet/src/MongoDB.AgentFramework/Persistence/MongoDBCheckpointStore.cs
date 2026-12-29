@@ -253,7 +253,8 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
                 CandidateBucket: null),
             CancellationToken.None).ConfigureAwait(false);
         return payload ?? throw new KeyNotFoundException(
-            "No checkpoint exists at the requested authorized identity.");
+            "No checkpoint exists at the requested authorized identity. If it was saved, it has been deleted, or it " +
+            "expired: Retention counts from when a checkpoint was saved.");
     }
 
     /// <inheritdoc/>
