@@ -6,7 +6,7 @@ Strip all oil from the chain with degreaser before the first wax. New chains are
 
 ## Applying it
 
-Apply wax to the inside of the rollers, turn the cranks for a minute, and let it dry for at least four hours. Overnight is better. A chain that is ridden wet with wax gets nothing out of it.
+Apply the wax, LUB-WX, to the inside of the rollers, turn the cranks for a minute, and let it dry for at least four hours. Overnight is better. A chain that is ridden wet with wax gets nothing out of it.
 
 ## Topping up
 

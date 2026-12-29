@@ -10,4 +10,4 @@ Small parcels take four to eight working days. Add up to three days for customs 
 
 ## Customs and import tax
 
-Outside the European Union the receiver pays import tax, and sometimes a handling fee to the carrier. We cannot pay these in advance. A parcel that is refused at the door is refunded without the shipping cost.
+Outside the European Union the receiver pays import tax, and sometimes a handling fee to the carrier. We cannot pay these in advance. A parcel that is refused at the door comes back to us, and the order can be refunded once it is here.

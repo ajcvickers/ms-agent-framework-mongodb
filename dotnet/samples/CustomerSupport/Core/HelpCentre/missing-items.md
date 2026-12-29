@@ -2,7 +2,7 @@
 
 ## Look for a second parcel
 
-Large and small parts are packed apart. Check whether the confirmation email lists two tracking numbers before you report a missing part.
+Large and small parts are packed apart. Check whether you got two emails with a tracking number before you report a missing part.
 
 ## Small parts in the box
 

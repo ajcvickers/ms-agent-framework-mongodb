@@ -2,7 +2,7 @@
 
 ## Which chain fits
 
-Match the chain to the number of sprockets on your cassette: an 11-speed cassette needs an 11-speed chain. A narrower chain falls between the sprockets, and a wider one rubs against the next.
+Match the chain to the number of sprockets on your cassette: an 11-speed cassette needs an 11-speed chain, such as CHN-11. A narrower chain falls between the sprockets, and a wider one rubs against the next.
 
 ## The right length
 

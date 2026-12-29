@@ -14,4 +14,4 @@ Money returns to the original payment method in three to five working days. Card
 
 ## Why a refund can be refused
 
-A manager may refuse a refund when the order is older than 60 days, when parts were fitted and used, or when the damage came from a crash. For a part that failed in normal use, look at the warranty instead: it lasts much longer than the refund period.
+After 60 days an order can no longer be refunded. Before that, a manager may refuse a larger refund when parts were fitted and used, or when the damage came from a crash. For a part that failed in normal use, look at the warranty instead: it lasts much longer than the refund period.

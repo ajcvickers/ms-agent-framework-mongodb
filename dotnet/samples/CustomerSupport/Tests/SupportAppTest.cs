@@ -38,7 +38,7 @@ public sealed class SupportDatabase(AtlasLocal atlas) : IAsyncLifetime
         return (Open(name, new WordEmbeddings(), "words"), atlas.Client.GetDatabase(name));
     }
 
-    private SupportApp Open(string name, WordEmbeddings embeddings, string model, IMongoClient? client = null)
+    public SupportApp Open(string name, WordEmbeddings embeddings, string model, IMongoClient? client = null)
     {
         return new SupportApp(client ?? atlas.Client, embeddings, new CustomerSupportOptions
         {
@@ -118,6 +118,9 @@ public abstract class SupportAppTest(SupportDatabase database) : IClassFixture<S
     protected SupportApp Reopen(WordEmbeddings? embeddings = null, string model = "words") => database.Reopen(embeddings, model);
 
     protected (SupportApp App, IMongoDatabase Database) OpenEmpty() => database.OpenEmpty();
+
+    protected SupportApp Open(IMongoDatabase opened, WordEmbeddings embeddings) =>
+        database.Open(opened.DatabaseNamespace.DatabaseName, embeddings, "words");
 
     protected SupportApp Reopen(IMongoClient client) => database.Reopen(client: client);
 

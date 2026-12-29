@@ -18,6 +18,21 @@ public sealed class AnswerTests
     public void ACitedSectionLinksToItsPlaceInTheArticle(string answer) => Assert.Equal(
         """<p>Covered <a href="/help/wheel-warranty#what-is-covered">Wheel warranty: What is covered</a>.</p>""", Html(answer));
 
+    // Models write other hyphens and spaces than the title has, leave the question mark out, and put citations side by side.
+    [Theory]
+    [InlineData("【Twelve\u2011speed chains: Direction】", 1)]
+    [InlineData("[Floor\u202Fpump\u00A0PMP\u2011FL: The gauge]", 1)]
+    [InlineData("[After a crash: Is it safe to ride]", 1)]
+    [InlineData("[Wheel warranty: What is covered][Wheel warranty: Making a claim]", 2)]
+    [InlineData("【Wheel warranty】【Refunds】", 2)]
+    public void ACitationLinksHoweverTheModelWritesIt(string answer, int links)
+    {
+        string html = Html(answer);
+
+        Assert.Equal(links, html.Split("<a href=\"/help/").Length - 1);
+        Assert.DoesNotContain('[', html);
+    }
+
     [Theory]
     [InlineData("- Covered 【Wheel warranty】", """<a href="/help/wheel-warranty">Wheel warranty</a>""")]
     [InlineData("**Covered** by the **[Wheel warranty]**", """<strong><a href="/help/wheel-warranty">Wheel warranty</a></strong>""")]
@@ -64,6 +79,16 @@ public sealed class AnswerTests
         Assert.DoesNotContain("<a ", html, StringComparison.Ordinal);
         Assert.DoesNotContain("<img", html, StringComparison.Ordinal);
         Assert.DoesNotContain("<script", html, StringComparison.Ordinal);
+    }
+
+    // The first part is a citation, so it becomes a link to the article. The second is still an address from elsewhere.
+    [Fact]
+    public void ACitationWithAnAddressFromElsewhereLinksOnlyToTheArticle()
+    {
+        string html = Html("[Refunds][1]\n\n[1]: https://example.com/?said=secret");
+
+        Assert.Contains("<a href=\"/help/refunds\">Refunds</a>", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("example.com", html, StringComparison.Ordinal);
     }
 
     [Fact]

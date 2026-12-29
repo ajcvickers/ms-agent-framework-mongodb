@@ -21,7 +21,7 @@ public static partial class Answer
         .SelectMany(static article => article.Sections
             .Select(section => (Name: HelpCentre.Citation(article, section), Url: $"{article.Url}#{section.Id}"))
             .Prepend((Name: article.Title, article.Url)))
-        .ToDictionary(static link => link.Name, StringComparer.OrdinalIgnoreCase);
+        .ToDictionary(static link => Plain(link.Name), StringComparer.OrdinalIgnoreCase);
 
     public static string ToHtml(string answer)
     {
@@ -54,11 +54,21 @@ public static partial class Answer
     }
 
     private static string CitationsToLinks(string answer) => Bracketed().Replace(answer, static match =>
-        Links.TryGetValue(match.Groups[1].Value.Trim(), out (string Name, string Url) cited) ? $"[{cited.Name}]({cited.Url})" : match.Value);
+        Links.TryGetValue(Plain(match.Groups[1].Value), out (string Name, string Url) cited) ? $"[{cited.Name}]({cited.Url})" : match.Value);
 
     private static bool IsArticle(string? url) => Links.Values.Any(link => link.Url == url);
 
+    // A model may write another hyphen or space than the title has, and leave a question mark out.
+    private static string Plain(string citation) =>
+        Spaces().Replace(Hyphens().Replace(citation, "-"), " ").Trim().TrimEnd('?');
+
+    [GeneratedRegex(@"[\u2010-\u2015\u2212]")]
+    private static partial Regex Hyphens();
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex Spaces();
+
     // Not one that already has an address.
-    [GeneratedRegex(@"[\[【]([^\[\]【】]+)[\]】](?![(\[])")]
+    [GeneratedRegex(@"[\[【]([^\[\]【】]+)[\]】](?!\()")]
     private static partial Regex Bracketed();
 }

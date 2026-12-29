@@ -43,8 +43,9 @@ The articles are Markdown files in `Core/HelpCentre`, about a fictional shop. At
 
 - Each section is a passage of its own, so the model gets the few lines that answer the question, and an answer links to that section.
 - A passage starts with the titles of its article and section, because only its text is embedded. "What is not covered" says little by itself.
-- Every passage has the version of its article: a hash of the article and the embedding model's name. An article with the same version is not embedded again.
-- An article is replaced in one transaction (`ReplaceSourceAsync`), so a question asked meanwhile never finds half of the old one and half of the new.
+- Every passage has the version of its article: a hash of its passages and of the embedding model's name and dimensions. An article with the same version is not embedded again.
+- An article is replaced in one transaction (`ReplaceSourceAsync`), so it is never half the old one and half the new. The search indexes follow a moment later.
+- The app that started last decides what the articles are. When an old and a new version run side by side for a while, start the new one last.
 - The search combines vectors, which find what means the same, with words, which find part numbers such as QL-12F.
 
 To see it work, change a number in an article, start the app again and ask about it.

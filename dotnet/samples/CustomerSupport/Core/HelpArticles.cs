@@ -37,12 +37,20 @@ public static class HelpArticles
             throw new FormatException($"The help article '{id}' has to be a '# ' title followed by '## ' sections.");
         }
 
-        return new(id, parts[0][2..].Trim(), [.. parts.Skip(1).Select(static part =>
+        HelpSection[] sections =
+        [
+            .. parts.Skip(1).Select(static part =>
+            {
+                string[] lines = part.Split('\n', 2);
+                return new HelpSection(ToId(lines[0]), lines[0].Trim(), lines.Length == 1 ? "" : lines[1].Trim());
+            }),
+        ];
+        if (sections.Any(static section => section.Id.Length == 0) || sections.DistinctBy(static section => section.Id).Count() < sections.Length)
         {
-            int end = part.IndexOf('\n', StringComparison.Ordinal);
-            string heading = part[..(end < 0 ? part.Length : end)].Trim();
-            return new HelpSection(ToId(heading), heading, part[heading.Length..].Trim());
-        })]);
+            throw new FormatException($"Each heading of the help article '{id}' needs letters or digits that no other one has, for its address.");
+        }
+
+        return new(id, parts[0][2..].Trim(), sections);
     }
 
     private static string ToId(string heading) =>

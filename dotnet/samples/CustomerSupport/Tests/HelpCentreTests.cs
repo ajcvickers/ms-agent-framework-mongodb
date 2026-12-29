@@ -14,7 +14,7 @@ public sealed class HelpCentreTests(SupportDatabase database) : SupportAppTest(d
     [Fact]
     public void AnArticleIsReadBySection()
     {
-        HelpArticle article = HelpArticles.Parse("bells", "# Bells & horns\r\n\r\n## Is it loud?\r\n\r\nOne.\r\n\r\n- Two\r\n\r\n## Quiet ones\r\n\r\nThree.\r\n");
+        HelpArticle article = HelpArticles.Parse("bells", "# Bells & horns\r\n\r\n##  Is it loud?\r\n\r\nOne.\r\n\r\n- Two\r\n\r\n## Quiet ones\r\n\r\nThree.\r\n");
 
         Assert.Equal(("bells", "Bells & horns", "/help/bells"), (article.Id, article.Title, article.Url));
         Assert.Equal([new("is-it-loud", "Is it loud?", "One.\n\n- Two"), new("quiet-ones", "Quiet ones", "Three.")], article.Sections);
@@ -24,6 +24,8 @@ public sealed class HelpCentreTests(SupportDatabase database) : SupportAppTest(d
     [InlineData("No title")]
     [InlineData("# Only a title")]
     [InlineData("# Title\n\nText before the first section, which no search would find.\n\n## Section\n\nText")]
+    [InlineData("# Two addresses alike\n\n## Loud?\n\nOne\n\n## Loud!\n\nTwo")]
+    [InlineData("# No address\n\n## 音\n\nText")]
     public void AnArticleThatWouldNotBeFoundWholeIsRefused(string markdown) =>
         Assert.Throws<FormatException>(() => HelpArticles.Parse("wrong", markdown));
 
@@ -52,6 +54,44 @@ public sealed class HelpCentreTests(SupportDatabase database) : SupportAppTest(d
         BsonDocument passage = Assert.Single(await passages.Find(new BsonDocument("source.id", "bells")).ToListAsync());
         Assert.Equal("Bells: Loud ones\nBELL-1 was replaced by BELL-3.", passage["text"]);
         Assert.Equal("Bells: Loud ones", passage["source"]["name"]);
+    }
+
+    // Someone deleted a passage, or two versions of the app stored a new article at the same time and both did.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnArticleThatIsNotStoredAsItShouldBeIsStoredAgain(bool another)
+    {
+        (HelpCentre help, IMongoCollection<BsonDocument> passages) = OpenEmptyHelpCentre();
+        await help.UpdateAsync([Bells]);
+        List<BsonDocument> stored = await PassagesAsync();
+        if (another)
+        {
+            var other = new BsonDocument(stored[0]) { ["_id"] = "bells#other", ["version"] = "other" };
+            await passages.InsertOneAsync(other);
+        }
+        else
+        {
+            await passages.DeleteOneAsync(new BsonDocument("_id", stored[0]["_id"]));
+        }
+
+        Assert.Equal(["bells"], await help.UpdateAsync([Bells]));
+
+        Assert.Equal(stored, await PassagesAsync());
+
+        Task<List<BsonDocument>> PassagesAsync() => passages.Find(new BsonDocument()).Sort(new BsonDocument("_id", 1)).ToListAsync();
+    }
+
+    [Fact]
+    public async Task ArticlesStayWhileTheNewOnesCannotBeEmbedded()
+    {
+        (SupportApp app, IMongoDatabase database) = OpenEmpty();
+        await app.HelpCentre.UpdateAsync([Bells]);
+        SupportApp failing = Open(database, new WordEmbeddings(failure: new HttpRequestException("The model server is gone.")));
+
+        await Assert.ThrowsAnyAsync<Exception>(() => failing.HelpCentre.UpdateAsync([HelpArticles.All[0]]));
+
+        Assert.Equal(2, await database.GetCollection<BsonDocument>("help_articles").CountDocumentsAsync(new BsonDocument()));
     }
 
     [Fact]
