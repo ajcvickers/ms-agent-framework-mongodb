@@ -2231,3 +2231,17 @@ call. History's handling of a failing, stalling or slow store is now tested; no 
 - Not chosen: to recognise the two fixed texts. An application can change one, the framework the other, and the Magentic one, which
   matters most, has no fixed text.
 - A test shows that the messages have no mark. If it fails, the framework may have added one, and this can be decided again.
+
+### L-202 · 2026-12-29 · change · A help centre with sections (R-131, R-132)
+
+- The support app had six short articles, embedded once and never again. It now has 35 in Markdown files, written for it, with
+  overlaps on purpose (warranty and crash damage, 11- and 12-speed chains) and part numbers that are in one place only.
+- Each section is a passage, stored with `ReplaceSourceAsync`. A version on every passage, a hash of the article and the model's name,
+  tells at each start which articles to store again. It is on the passages, not in a document of its own, so it cannot disagree.
+- A passage's text starts with the titles of its article and section. Chosen over a new "text to embed" on `MongoDBChunk`: MongoDB
+  embeds one stored field when it makes the embeddings, and the text search and the model need the title too.
+- The text index has the English analyzer, and no longer searches the source's name, which would count the title twice. With the
+  standard one and the name, "How do I fit FHB-X?" found another section first. A changed index needs a new name.
+- Open, for a run with a real embedding model: a hybrid search ranks a passage that both searches find anywhere near the top over one
+  that only the text search finds, though first. With the stand-in embedder this hides a part number at times. Weights are not
+  set, because a stand-in says nothing about what a model finds.

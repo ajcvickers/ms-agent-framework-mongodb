@@ -14,8 +14,6 @@ public sealed record Order(
     public decimal Total => Lines.Sum(static line => line.Quantity * line.UnitPrice);
 }
 
-public sealed record HelpArticle(string Id, string Title, string Url, string Text);
-
 public enum RefundStatus
 {
     /// <summary>Saved, but its workflow has not reached a decision or a pause yet.</summary>

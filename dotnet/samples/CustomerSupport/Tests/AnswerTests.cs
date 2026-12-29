@@ -13,6 +13,12 @@ public sealed class AnswerTests
         Assert.Equal("""<p>Covered <a href="/help/wheel-warranty">Wheel warranty</a>.</p>""", Html(answer));
 
     [Theory]
+    [InlineData("Covered [Wheel warranty: What is covered].")]
+    [InlineData("Covered 【wheel warranty: what is covered】.")]
+    public void ACitedSectionLinksToItsPlaceInTheArticle(string answer) => Assert.Equal(
+        """<p>Covered <a href="/help/wheel-warranty#what-is-covered">Wheel warranty: What is covered</a>.</p>""", Html(answer));
+
+    [Theory]
     [InlineData("- Covered 【Wheel warranty】", """<a href="/help/wheel-warranty">Wheel warranty</a>""")]
     [InlineData("**Covered** by the **[Wheel warranty]**", """<strong><a href="/help/wheel-warranty">Wheel warranty</a></strong>""")]
     [InlineData("See [Refunds] and [Shipping times]", """<a href="/help/refunds">Refunds</a> and <a href="/help/shipping">Shipping times</a>""")]
@@ -42,6 +48,7 @@ public sealed class AnswerTests
     [InlineData("[**my** bike](https://example.com/?said=secret)", "bike")]
     [InlineData("[bike](//example.com/?said=secret)", "bike")]
     [InlineData("[bike](/help/../refunds)", "bike")]
+    [InlineData("[bike](/help/refunds#elsewhere)", "bike")]
     [InlineData("[bike](javascript:alert(1))", "bike")]
     [InlineData("[bike][1]\n\n[1]: https://example.com/?said=secret", "bike")]
     [InlineData("![bike][1]\n\n[1]: https://example.com/?said=secret", "bike")]

@@ -3,12 +3,30 @@
 
 <div class="page">
     <h1>Help centre</h1>
-    @foreach (HelpArticle article in DemoData.Articles.Where(article => Id is null || article.Id == Id))
+    @if (Id is null)
+    {
+        <ul>
+            @foreach (HelpArticle article in HelpArticles.All)
+            {
+                <li><a href="@article.Url">@article.Title</a></li>
+            }
+        </ul>
+    }
+    else if (HelpArticles.All.FirstOrDefault(article => article.Id == Id) is { } article)
     {
         <article>
             <h2>@article.Title</h2>
-            <p>@article.Text</p>
+            @foreach (HelpSection section in article.Sections)
+            {
+                <h3 id="@section.Id">@section.Heading</h3>
+                <MessageText Text="@section.Text" Markdown="true" />
+            }
         </article>
+        <p><a href="/help">All articles</a></p>
+    }
+    else
+    {
+        <p>There is no such article. <a href="/help">All articles</a></p>
     }
 </div>
 

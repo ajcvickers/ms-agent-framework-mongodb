@@ -11,7 +11,7 @@ else
     [Parameter, EditorRequired]
     public string Text { get; set; } = "";
 
-    /// <summary>Whether it is Markdown, as models write, in which [Article title] becomes a link to that help article.</summary>
+    /// <summary>Whether it is Markdown, as models write, in which [Article: Section] becomes a link to that part of the help centre.</summary>
     [Parameter]
     public bool Markdown { get; set; }
 }

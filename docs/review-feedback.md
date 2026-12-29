@@ -157,6 +157,8 @@ Optional: a line or two, only if the title isn't enough.
 | [R-128](#r-128-a-workflow-that-is-sent-a-transcript-brings-deleted-memories-back) | A workflow that is sent a transcript brings deleted memories back | major |
 | [R-129](#r-129-two-replacements-of-a-source-can-both-win-on-a-sharded-cluster) | Two replacements of a source can both win on a sharded cluster | minor |
 | [R-130](#r-130-memory-on-an-agent-in-a-workflow-stores-the-workflows-own-instructions-as-the-users-words) | Memory on an agent in a workflow stores the workflow's own instructions as the user's words | major |
+| [R-131](#r-131-a-chunks-title-is-not-in-its-vector) | A chunk's title is not in its vector | minor |
+| [R-132](#r-132-changed-help-articles-never-reach-an-existing-database) | Changed help articles never reach an existing database | minor |
 
 ## Cross-cutting
 
@@ -717,6 +719,22 @@ The transaction read with `local`, which shows each shard as of another moment. 
 reads of the other, both kept their chunks. Reproduced 2026-12-29 on sharded 9.0 and 7.0 clusters.
 
 **Resolved 2026-12-29 (L-200):** it reads with `snapshot`.
+
+### R-131: A chunk's title is not in its vector
+
+**Severity:** minor
+
+Only a chunk's text is embedded. A section that does not name its subject, as after a heading, is hard to find by meaning.
+
+**Resolved 2026-12-29 (L-202), by documentation:** start the text with the titles. The support app does.
+
+### R-132: Changed help articles never reach an existing database
+
+**Severity:** minor
+
+The support app embedded its articles once for each model, so an edited article stayed as it was in a database that had it.
+
+**Resolved 2026-12-29 (L-202):** every start stores what changed and deletes what is gone.
 
 ### R-126: A refund that waits does not survive a changed workflow
 

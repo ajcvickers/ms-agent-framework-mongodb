@@ -12,6 +12,7 @@ namespace CustomerSupport.Tests;
 public sealed class SupportDatabase(AtlasLocal atlas) : IAsyncLifetime
 {
     private readonly string _name = $"support_{Guid.NewGuid():N}";
+    private int _others;
 
     public SupportApp App { get; private set; } = null!;
 
@@ -27,9 +28,21 @@ public sealed class SupportDatabase(AtlasLocal atlas) : IAsyncLifetime
     public SupportApp Reopen(WordEmbeddings? embeddings = null, string model = "words", IMongoClient? client = null)
     {
         embeddings ??= new WordEmbeddings();
+        return Open(_name, embeddings, model, client);
+    }
+
+    /// <summary>Opens the app on an empty database of its own, for a test that changes what every other one reads.</summary>
+    public (SupportApp App, IMongoDatabase Database) OpenEmpty()
+    {
+        string name = $"{_name}_{Interlocked.Increment(ref _others)}";
+        return (Open(name, new WordEmbeddings(), "words"), atlas.Client.GetDatabase(name));
+    }
+
+    private SupportApp Open(string name, WordEmbeddings embeddings, string model, IMongoClient? client = null)
+    {
         return new SupportApp(client ?? atlas.Client, embeddings, new CustomerSupportOptions
         {
-            DatabaseName = _name,
+            DatabaseName = name,
             EmbeddingModel = model,
             EmbeddingDimensions = embeddings.Dimensions,
             // One shared word is enough for the stand-in embedder; none scores 0.5.
@@ -46,6 +59,10 @@ public sealed class SupportDatabase(AtlasLocal atlas) : IAsyncLifetime
     public async ValueTask DisposeAsync()
     {
         await atlas.Client.DropDatabaseAsync(_name);
+        for (int other = 1; other <= _others; other++)
+        {
+            await atlas.Client.DropDatabaseAsync($"{_name}_{other}");
+        }
     }
 }
 
@@ -65,6 +82,8 @@ public sealed class SupportApp(IMongoClient client, WordEmbeddings embeddings, C
 
     /// <summary>Not started: nothing here runs hosted services.</summary>
     public RefundFeed Feed => _services.GetRequiredService<RefundFeed>();
+
+    public HelpCentre HelpCentre => _services.GetRequiredService<HelpCentre>();
 
     public DatabaseSetup Database => _services.GetRequiredService<DatabaseSetup>();
 
@@ -97,6 +116,8 @@ public abstract class SupportAppTest(SupportDatabase database) : IClassFixture<S
     protected IMongoCollection<BsonDocument> Collection(string name) => database.Collection(name);
 
     protected SupportApp Reopen(WordEmbeddings? embeddings = null, string model = "words") => database.Reopen(embeddings, model);
+
+    protected (SupportApp App, IMongoDatabase Database) OpenEmpty() => database.OpenEmpty();
 
     protected SupportApp Reopen(IMongoClient client) => database.Reopen(client: client);
 

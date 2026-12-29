@@ -6,12 +6,13 @@ using MongoDB.Driver;
 namespace CustomerSupport;
 
 /// <summary>
-/// Prepares the database: indexes, demo data, and the embeddings of the help articles. Everything is in one database: the
+/// Prepares the database: indexes, demo data, and the passages of the help articles. Everything is in one database: the
 /// shop's data, help articles, chat history, memories, agent sessions and paused workflows.
 /// </summary>
 public sealed class DatabaseSetup(
     IMongoDatabase database,
     Shop shop,
+    HelpCentre help,
     IEmbeddingGenerator<string, Embedding<float>> embeddings,
     CustomerSupportOptions options,
     IEnumerable<IMongoDBIndexSetup> indexes)
@@ -20,7 +21,7 @@ public sealed class DatabaseSetup(
     internal const string MemoryVectorIndex = "agent_framework_memory";
     internal const string MemoryVectorField = "content_embedding";
 
-    private readonly IMongoCollection<BsonDocument> _articles = database.GetCollection<BsonDocument>("help_articles");
+    private readonly IMongoCollection<BsonDocument> _articles = database.GetCollection<BsonDocument>(HelpCentre.CollectionName);
     private readonly IMongoCollection<BsonDocument> _memories = database.GetCollection<BsonDocument>("memories");
     private readonly IMongoCollection<BsonDocument> _settings = database.GetCollection<BsonDocument>("settings");
 
@@ -29,6 +30,7 @@ public sealed class DatabaseSetup(
     {
         await shop.InitializeAsync(cancellationToken).ConfigureAwait(false);
         await EmbedForThisModelAsync(cancellationToken).ConfigureAwait(false);
+        await help.UpdateAsync(HelpArticles.All, cancellationToken).ConfigureAwait(false);
         // Those of every library component that AddCustomerSupport registers.
         await MongoDBIndexSetup.EnsureIndexesAsync(indexes, cancellationToken: cancellationToken).ConfigureAwait(false);
     }
@@ -59,10 +61,10 @@ public sealed class DatabaseSetup(
             return;
         }
 
-        // Dropped first, because an index has a fixed number of dimensions. InitializeAsync creates them again.
+        // Dropped first, because an index has a fixed number of dimensions. InitializeAsync creates them again, and also
+        // embeds the articles again.
         await DropSearchIndexAsync(_articles, HelpVectorIndex, cancellationToken).ConfigureAwait(false);
         await DropSearchIndexAsync(_memories, MemoryVectorIndex, cancellationToken).ConfigureAwait(false);
-        await EmbedArticlesAsync(cancellationToken).ConfigureAwait(false);
         await EmbedMemoriesAsync(cancellationToken).ConfigureAwait(false);
 
         // Last, so a start that is interrupted before this begins again.
@@ -108,24 +110,4 @@ public sealed class DatabaseSetup(
     }
 
     private static BsonArray Values(Embedding<float> vector) => new(vector.Vector.ToArray().Select(static value => (double)value));
-
-    private async Task EmbedArticlesAsync(CancellationToken cancellationToken)
-    {
-        GeneratedEmbeddings<Embedding<float>> vectors = await embeddings.GenerateAsync(
-            DemoData.Articles.Select(static article => $"{article.Title}. {article.Text}"), cancellationToken: cancellationToken).ConfigureAwait(false);
-        foreach ((HelpArticle article, Embedding<float> vector) in DemoData.Articles.Zip(vectors))
-        {
-            await _articles.ReplaceOneAsync(
-                new BsonDocument("_id", article.Id),
-                new BsonDocument
-                {
-                    { "_id", article.Id },
-                    { "text", article.Text },
-                    { "source", new BsonDocument { { "name", article.Title }, { "url", article.Url } } },
-                    { "embedding", Values(vector) },
-                },
-                new ReplaceOptions { IsUpsert = true },
-                cancellationToken).ConfigureAwait(false);
-        }
-    }
 }

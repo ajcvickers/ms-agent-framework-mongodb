@@ -15,7 +15,7 @@ public sealed class ShopTests(SupportDatabase database) : SupportAppTest(databas
             static found => found.Contains("\"source\"", StringComparison.Ordinal));
 
         string best = found.Split('\n').First(static line => line.StartsWith('{'));
-        Assert.StartsWith("""{"source":"Wheel warranty","text":""", best, StringComparison.Ordinal);
+        Assert.StartsWith("""{"source":"Wheel warranty: What is covered","text":""", best, StringComparison.Ordinal);
     }
 
     // Each collection of conversations has a retention. Without a TTL index it would be a date that nothing acts on.

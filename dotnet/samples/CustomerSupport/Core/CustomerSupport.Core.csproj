@@ -5,6 +5,7 @@
     <NoWarn>$(NoWarn);MAAI001</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="HelpCentre/*.md" />
     <ProjectReference Include="../../../src/MongoDB.AgentFramework/MongoDB.AgentFramework.csproj" />
   </ItemGroup>
 </Project>

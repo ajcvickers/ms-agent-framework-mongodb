@@ -26,7 +26,7 @@ public sealed class ActivityTests(SupportDatabase database) : SupportAppTest(dat
         Assert.Contains("Wheel warranty", call.Result, StringComparison.Ordinal);
         MongoDBRetrieval retrieval = Assert.Single(activity.Retrievals);
         Assert.Equal("broken spokes", retrieval.Query);
-        Assert.Contains(retrieval.Results, static passage => passage.SourceName == "Wheel warranty");
+        Assert.Contains(retrieval.Results, static passage => passage.SourceName == "Wheel warranty: What is covered");
     }
 
     [Fact]

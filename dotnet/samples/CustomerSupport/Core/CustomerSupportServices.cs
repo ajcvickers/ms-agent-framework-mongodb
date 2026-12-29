@@ -16,16 +16,17 @@ public static class CustomerSupportServices
         services.AddMongoDBAgentFramework(options.DatabaseName)
             .AddRetriever(rag =>
             {
-                rag.CollectionName = "help_articles";
+                rag.CollectionName = HelpCentre.CollectionName;
                 rag.VectorDimensions = options.EmbeddingDimensions;
                 // Vector and full-text results are fused by the server, in one query.
                 rag.SearchMode = MongoDBSearchMode.HybridRrf;
                 rag.VectorIndexName = DatabaseSetup.HelpVectorIndex;
-                rag.SearchIndexName = "help_text";
-                rag.SearchTextFieldNames = ["text", "source.name"];
-                // A model that also sees a URL may cite that instead of the title.
+                // Finds "chains" with "chain", and ignores words such as "the" and "is".
+                rag.SearchAnalyzer = "lucene.english";
+                rag.SearchIndexName = "help_text_english";
+                // The page links a citation itself: a model that also sees a URL may cite that instead of the title.
                 rag.SourceUrlFieldName = null;
-                rag.MaxResults = 3;
+                rag.MaxResults = 5;
             })
             .AddCheckpointStore(checkpoints => checkpoints.WorkflowId = "refund")
             // One of each serves every customer: whose conversation a run belongs to comes from the identity on its session.
@@ -69,6 +70,7 @@ public static class CustomerSupportServices
             .AddSingleton<RefundService>()
             .AddSingleton<SupportAgent>()
             .AddSingleton<CustomerData>()
+            .AddSingleton<HelpCentre>()
             .AddSingleton<DatabaseSetup>()
             .AddSingleton<RefundFeed>()
             .AddHostedService(static provider => provider.GetRequiredService<RefundFeed>());

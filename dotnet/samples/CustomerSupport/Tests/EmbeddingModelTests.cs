@@ -24,9 +24,10 @@ public sealed class EmbeddingModelTests(SupportDatabase database) : SupportAppTe
         SupportApp app = Reopen(embeddings, model);
         await app.Database.InitializeAsync();
 
-        BsonDocument article = await Collection("help_articles").Find(new BsonDocument("_id", "torque")).SingleAsync();
-        HelpArticle torque = DemoData.Articles.Single(static article => article.Id == "torque");
-        ReadOnlyMemory<float> expected = (await embeddings.GenerateAsync([$"{torque.Title}. {torque.Text}"]))[0].Vector;
+        BsonDocument article = await Collection("help_articles").Find(new BsonDocument("_id", "torque#brakes-and-rotors")).SingleAsync();
+        HelpSection brakes = HelpArticles.All.Single(static article => article.Id == "torque").Sections.Single(static section => section.Id == "brakes-and-rotors");
+        // With the names of the article and the section: the text alone does not say that it is about torque.
+        ReadOnlyMemory<float> expected = (await embeddings.GenerateAsync([$"Torque settings: Brakes and rotors\n{brakes.Text}"]))[0].Vector;
         Assert.Equal(expected.ToArray(), article["embedding"].AsBsonArray.Select(static value => (float)value.ToDouble()));
 
         await EventuallyAsync(

@@ -16,6 +16,13 @@ public static partial class Answer
     private static readonly MarkdownPipeline Pipeline =
         new MarkdownPipelineBuilder().DisableHtml().UsePipeTables().UseSoftlineBreakAsHardlineBreak().Build();
 
+    // A model that is given "Wheel warranty: What is covered" may cite only "Wheel warranty".
+    private static readonly Dictionary<string, (string Name, string Url)> Links = HelpArticles.All
+        .SelectMany(static article => article.Sections
+            .Select(section => (Name: HelpCentre.Citation(article, section), Url: $"{article.Url}#{section.Id}"))
+            .Prepend((Name: article.Title, article.Url)))
+        .ToDictionary(static link => link.Name, StringComparer.OrdinalIgnoreCase);
+
     public static string ToHtml(string answer)
     {
         try
@@ -47,11 +54,9 @@ public static partial class Answer
     }
 
     private static string CitationsToLinks(string answer) => Bracketed().Replace(answer, static match =>
-        DemoData.Articles.FirstOrDefault(article => article.Title.Equals(match.Groups[1].Value, StringComparison.OrdinalIgnoreCase)) is { } cited
-            ? $"[{cited.Title}]({cited.Url})"
-            : match.Value);
+        Links.TryGetValue(match.Groups[1].Value.Trim(), out (string Name, string Url) cited) ? $"[{cited.Name}]({cited.Url})" : match.Value);
 
-    private static bool IsArticle(string? url) => DemoData.Articles.Any(article => article.Url == url);
+    private static bool IsArticle(string? url) => Links.Values.Any(link => link.Url == url);
 
     // Not one that already has an address.
     [GeneratedRegex(@"[\[【]([^\[\]【】]+)[\]】](?![(\[])")]
