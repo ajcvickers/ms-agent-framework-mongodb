@@ -37,6 +37,9 @@ splitting depend on the documents, and stay the application's.
   document could leave a mixture, or delete each other's chunks. Each marks the source's first stored chunk, so that the two
   conflict even where their chunks are the same. It refuses an empty list, which more likely means a
   document that could not be read.
+- Only the text is embedded, not the source's name. An application puts titles into the text where it helps (added 2026-12-29,
+  L-202). A separate text to embed was left out: MongoDB embeds one stored field when it makes the embeddings itself, and the
+  full-text search and the model need the title as much.
 - With `TenantFieldName`, the tenant is given to each call: an ingestion job has no session.
 - Writes and deletes stay within the tenant and `MandatoryFilter`, so one retriever cannot add, replace or delete what it
   cannot read. A chunk that the filter would not find is refused before it is embedded. `FilterFactory` is not applied: it

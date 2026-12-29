@@ -14,7 +14,10 @@ public sealed record MongoDBChunk
     /// </summary>
     public required string SourceId { get; init; }
 
-    /// <summary>Gets the text, which is embedded, searched and given to the model.</summary>
+    /// <summary>
+    /// Gets the text, which is embedded, searched and given to the model. The vector knows nothing else of the chunk, not even
+    /// <see cref="SourceName"/>. So start a section that does not name its subject with the titles of its document and itself.
+    /// </summary>
     public required string Text { get; init; }
 
     /// <summary>Gets the title of the source, shown with the text.</summary>

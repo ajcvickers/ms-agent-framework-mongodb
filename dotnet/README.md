@@ -859,6 +859,8 @@ IReadOnlyList<MongoDBSearchResult> found = await rag.SearchAsync(
 
 `AddChunksAsync` embeds and stores chunks. Splitting documents into chunks is your part.
 
+- Only `Text` is embedded. A section headed "What is not covered" may not say what it is about, so start its text with the
+  titles: `$"{document}: {heading}\n{text}"`. The [support app](samples/CustomerSupport/Core/HelpCentre.cs) does.
 - A chunk with an `Id` that exists replaces it. `Metadata` adds fields, such as the ones you filter on.
 - Every chunk has a `SourceId`, and `DeleteSourceAsync(sourceId)` deletes that source's chunks.
 - For a document that changed, `ReplaceSourceAsync(sourceId, chunks)` stores its new chunks and deletes the others. It
