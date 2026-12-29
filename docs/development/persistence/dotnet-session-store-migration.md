@@ -8,7 +8,7 @@ migration, and nothing is guessed or converted
 | | A session of another version |
 |---|---|
 | `GetAsync`, `CreateAsync`, `SetAsync` with an expected version | throws, and changes nothing |
-| `ListAsync` | throws when it is on the page |
+| `ListAsync` | lists it: the fields it returns are the same in every version |
 | `SetAsync` without an expected version | replaces it |
 | `DeleteAsync` | deletes it; an expected version still has to match |
 

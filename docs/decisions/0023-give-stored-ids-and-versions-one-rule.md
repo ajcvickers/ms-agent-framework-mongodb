@@ -42,7 +42,7 @@ feature had its own way:
   approval in the session: [ADR 0031](0031-leave-out-tool-calls-that-can-no-longer-be-answered.md). Ids still need nothing
   kept.)
 - **Versions:** a document whose `schema_version` is not the package's own is not read, and the error names both versions and
-  what to do. It can be deleted, cleared and replaced as a whole. Fields the package does not know are ignored, so
+  what to do. It can be listed, deleted, cleared and replaced as a whole. Fields the package does not know are ignored, so
   the version is raised only when older packages could no longer read a document correctly. There is no
   `framework_version`.
 - **Memory** has a `schema_version` too, starting at 1. A search leaves out a memory of another version with a warning instead

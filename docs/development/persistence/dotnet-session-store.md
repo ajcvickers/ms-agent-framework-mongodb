@@ -163,10 +163,11 @@ turns a session into JSON and back (`AIAgent.SerializeSessionAsync` and
   any session whose `expires_at` has already passed (logically expired even
   if the TTL index has not yet physically reaped it).
 
-A session of another `schema_version` is not read. `GetAsync`, `ListAsync`,
-`CreateAsync` and `SetAsync` with an expected version throw
-`MongoDBMappingException`, which names both versions, and change nothing;
-`DeleteAsync` and `SetAsync` without an expected version work on any version.
+A session of another `schema_version` is not read. `GetAsync`, `CreateAsync`
+and `SetAsync` with an expected version throw `MongoDBMappingException`, which
+names both versions, and change nothing; `ListAsync`, `DeleteAsync` and
+`SetAsync` without an expected version work on any version, so that all of a
+user's sessions can be found and deleted.
 See [the rule](../../decisions/0023-give-stored-ids-and-versions-one-rule.md)
 and [what to do](dotnet-session-store-migration.md). This is neither "not
 found" nor a compare-and-swap conflict; callers must not conflate the three.

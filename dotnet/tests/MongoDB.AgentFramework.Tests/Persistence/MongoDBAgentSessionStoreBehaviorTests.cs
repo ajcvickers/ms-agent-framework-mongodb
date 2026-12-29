@@ -1759,14 +1759,34 @@ public sealed class MongoDBAgentSessionStoreBehaviorTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ListAsyncReportsAnIncompatibleStoredSessionAsAMappingException()
+    public async Task ASessionOfAnotherSchemaVersionIsListedSoThatAUsersDataCanBeDeleted()
     {
         var store = CreateStore();
-        await store.CreateAsync(new("session-list-schema"), new TestSession(), new FakeSessionAgent());
-        await SetStoredFieldAsync("schema_version", 999);
+        var agent = new FakeSessionAgent();
+        foreach (string id in new[] { "a", "b", "c" })
+        {
+            await store.CreateAsync(new(id, "user"), new TestSession(), agent);
+        }
 
-        // The exact type: the mapping exception is never re-wrapped as a retrieval failure.
-        await Assert.ThrowsAsync<MongoDBMappingException>(() => store.ListAsync(null, limit: 10));
+        await _db.Collection(CollectionName).UpdateOneAsync(
+            new BsonDocument("session_id", "b"), new BsonDocument("$set", new BsonDocument("schema_version", 999)));
+
+        string? page = null;
+        var listed = new List<string>();
+        do
+        {
+            MongoDBAgentSessionPage sessions = await store.ListAsync("user", limit: 1, continuationToken: page);
+            page = sessions.ContinuationToken;
+            foreach (MongoDBAgentSessionSummary session in sessions.Items)
+            {
+                listed.Add(session.SessionId);
+                Assert.True(await store.DeleteAsync(new(session.SessionId, "user"), session.Version));
+            }
+        }
+        while (page is not null);
+
+        Assert.Equal(["a", "b", "c"], listed.Order(StringComparer.Ordinal));
+        Assert.Empty(await _db.DocumentsAsync(CollectionName));
     }
 
     [Fact]

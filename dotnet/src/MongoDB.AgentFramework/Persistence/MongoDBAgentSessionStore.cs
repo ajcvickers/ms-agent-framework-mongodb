@@ -31,7 +31,7 @@ namespace MongoDB.AgentFramework;
 /// Take the identity from the authenticated caller.
 /// </para>
 /// <para>
-/// Every stored session has a <c>schema_version</c>. One of another version is not read, but it can be deleted, and
+/// Every stored session has a <c>schema_version</c>. One of another version is not read, but it is listed and can be deleted, and
 /// <see cref="SetAsync"/> without an expected version replaces it.
 /// </para>
 /// </remarks>
@@ -1445,10 +1445,10 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup, IKeep
         };
     }
 
-    private static MongoDBAgentSessionSummary ToSummary(BsonDocument document)
-    {
-        ValidateSchemaVersion(document);
-        return new MongoDBAgentSessionSummary
+    // Of any schema_version: these fields are the same in all of them, and a list that stopped at a session it cannot read
+    // would keep a user's other sessions from being found and deleted.
+    private static MongoDBAgentSessionSummary ToSummary(BsonDocument document) =>
+        new()
         {
             SessionId = document["session_id"].AsString,
             Version = Version(document),
@@ -1458,7 +1458,6 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup, IKeep
                 ? new DateTimeOffset(expires.ToUniversalTime())
                 : null,
         };
-    }
 
     private static readonly BsonValue[] SupportedVersions = [SchemaVersion, AttachmentSchemaVersion];
 
