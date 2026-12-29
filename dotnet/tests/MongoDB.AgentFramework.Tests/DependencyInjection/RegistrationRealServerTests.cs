@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -265,6 +266,102 @@ public sealed class RegistrationRealServerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task EachBuilderKeepsTheFilesOfItsOwnComponentsInItsOwnDatabase()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        string other = Db.Name + "_b";
+        var services = Services();
+        services.AddMongoDBAgentFramework(Db.Name)
+            .AddChatHistory("first", static o => o.ApplicationId = "app").StoreAttachmentsInGridFS();
+        services.AddMongoDBAgentFramework(other)
+            .AddChatHistory("second", static o => o.ApplicationId = "app").StoreAttachmentsInGridFS();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        try
+        {
+            await SavePhotoAsync(provider.GetRequiredKeyedService<MongoDBChatHistoryProvider>("second"));
+
+            Assert.Equal(0, await CountAsync("agent_attachments.files"));
+            Assert.Equal(1, await CountAsync("agent_attachments.files", other));
+
+            await SavePhotoAsync(provider.GetRequiredKeyedService<MongoDBChatHistoryProvider>("first"));
+
+            Assert.Equal(1, await CountAsync("agent_attachments.files"));
+            Assert.Equal(1, await CountAsync("agent_attachments.files", other));
+        }
+        finally
+        {
+            await Db.Client.DropDatabaseAsync(other, token);
+        }
+    }
+
+    [Fact]
+    public void ABuilderDoesNotKeepTheFilesOfAnothersComponents()
+    {
+        var services = Services();
+        services.AddMongoDBAgentFramework(Db.Name).AddSessionStore(Identify).StoreAttachmentsInGridFS();
+        services.AddMongoDBAgentFramework(Db.Name)
+            .AddChatHistory(Identify)
+            .AddSessionStore("other", static o => o.ApplicationId = "app")
+            .AddCheckpointStore(static o => o.WorkflowId = "workflow");
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        IOptionsMonitor<MongoDBAgentSessionStoreOptions> sessions =
+            provider.GetRequiredService<IOptionsMonitor<MongoDBAgentSessionStoreOptions>>();
+        Assert.NotNull(sessions.CurrentValue.Attachments);
+        Assert.Null(sessions.Get("other").Attachments);
+        Assert.Null(provider.GetRequiredService<IOptionsMonitor<MongoDBChatHistoryProviderOptions>>().CurrentValue.Attachments);
+        Assert.Null(provider.GetRequiredService<IOptionsMonitor<MongoDBCheckpointStoreOptions>>().CurrentValue.Attachments);
+    }
+
+    // The component is the one that the first builder made, so its files belong with its messages.
+    [Fact]
+    public async Task ABuilderThatConfiguresAnothersComponentKeepsItsFilesInTheComponentsDatabase()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        string other = Db.Name + "_b";
+        var services = Services();
+        services.AddMongoDBAgentFramework(Db.Name).AddChatHistory(Identify);
+        services.AddMongoDBAgentFramework(other)
+            .AddChatHistory(static o => o.MaxMessages = 7).StoreAttachmentsInGridFS();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        try
+        {
+            await SavePhotoAsync(provider.GetRequiredService<MongoDBChatHistoryProvider>());
+
+            Assert.Equal(1, await CountAsync("agent_attachments.files"));
+            Assert.Equal(0, await CountAsync("agent_attachments.files", other));
+        }
+        finally
+        {
+            await Db.Client.DropDatabaseAsync(other, token);
+        }
+    }
+
+    // As a test host does that replaces what the application registered.
+    [Fact]
+    public async Task AComponentThatReplacesARemovedOneKeepsItsFilesInItsOwnDatabase()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        string removed = Db.Name + "_b";
+        var services = Services();
+        services.AddMongoDBAgentFramework(removed).AddChatHistory(Identify);
+        services.RemoveAll<MongoDBChatHistoryProvider>();
+        services.AddMongoDBAgentFramework(Db.Name).AddChatHistory(Identify).StoreAttachmentsInGridFS();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        try
+        {
+            await SavePhotoAsync(provider.GetRequiredService<MongoDBChatHistoryProvider>());
+
+            Assert.Equal(1, await CountAsync("agent_attachments.files"));
+            Assert.Equal(0, await CountAsync("agent_attachments.files", removed));
+        }
+        finally
+        {
+            await Db.Client.DropDatabaseAsync(removed, token);
+        }
+    }
+
+    [Fact]
     public async Task UnreferencedFilesAreDeletedWhenTheHostStartsIfAsked()
     {
         CancellationToken token = TestContext.Current.CancellationToken;
@@ -359,8 +456,14 @@ public sealed class RegistrationRealServerTests : IAsyncLifetime
     private static ChatMessage Photo() =>
         new(ChatRole.User, [new DataContent(new byte[2 * 1024 * 1024], "image/png")]);
 
-    private async Task<long> CountAsync(string collection) =>
-        await Db.Database.GetCollection<BsonDocument>(collection)
+    private static async Task SavePhotoAsync(MongoDBChatHistoryProvider history)
+    {
+        await history.EnsureIndexesAsync(cancellationToken: TestContext.Current.CancellationToken);
+        await history.SaveMessagesAsync(new("s", "u"), [Photo()], TestContext.Current.CancellationToken);
+    }
+
+    private async Task<long> CountAsync(string collection, string? database = null) =>
+        await Db.Client.GetDatabase(database ?? Db.Name).GetCollection<BsonDocument>(collection)
             .CountDocumentsAsync(FilterDefinition<BsonDocument>.Empty, cancellationToken: TestContext.Current.CancellationToken);
 
     [Fact]

@@ -29,6 +29,9 @@ public sealed class MongoDBAgentFrameworkBuilder
 {
     private readonly Func<IServiceProvider, IMongoDatabase> _database;
 
+    // The options, by type and name, of the components added to this builder.
+    private readonly HashSet<(Type Options, string Name)> _added = [];
+
     internal MongoDBAgentFrameworkBuilder(IServiceCollection services, Func<IServiceProvider, IMongoDatabase> database)
     {
         Services = services;
@@ -95,8 +98,9 @@ public sealed class MongoDBAgentFrameworkBuilder
 
     /// <summary>
     /// Keeps the large files of every <see cref="MongoDBChatHistoryProvider"/>, <see cref="MongoDBAgentSessionStore"/> and
-    /// <see cref="MongoDBCheckpointStore"/> added here in GridFS, in the database the components use, unless its options set
-    /// <c>Attachments</c> themselves.
+    /// <see cref="MongoDBCheckpointStore"/> added here, before or after this call, in GridFS, in the database the component
+    /// uses, unless its options set <c>Attachments</c> themselves. Those that only another
+    /// <c>AddMongoDBAgentFramework</c> added are left as they are.
     /// </summary>
     /// <param name="bucketName">What the names of the two GridFS collections start with.</param>
     public MongoDBAgentFrameworkBuilder StoreAttachmentsInGridFS(
@@ -110,15 +114,25 @@ public sealed class MongoDBAgentFrameworkBuilder
 
         void PostConfigureAll<TOptions>(Action<TOptions, Func<MongoDBAttachmentStore>> configure)
             where TOptions : class =>
-            Services.AddSingleton<IPostConfigureOptions<TOptions>>(services => new PostConfigureOptions<TOptions>(
-                name: null,
-                options => configure(options, () => new MongoDBGridFSAttachments(_database(services), bucketName))));
+            Services.AddSingleton<IPostConfigureOptions<TOptions>>(services => new PostConfigureAdded<TOptions>(
+                _added,
+                (name, options) => configure(
+                    options, () => new MongoDBGridFSAttachments(DatabaseOf<TOptions>(services, name), bucketName))));
     }
 
     /// <summary>
+    /// The database of the component with these options, which is another builder's when that one added the component first.
+    /// </summary>
+    private IMongoDatabase DatabaseOf<TOptions>(IServiceProvider services, string name) =>
+        // The last: there is a second only when the application removed the first one's component.
+        (services.GetServices<ComponentDatabase>()
+            .LastOrDefault(component => component.Options == typeof(TOptions) && component.Name == name)?.Database
+            ?? _database)(services);
+
+    /// <summary>
     /// Once the host has started, deletes the files that nothing refers to, with the
-    /// <c>DeleteUnreferencedAttachmentsAsync</c> of every component added here that keeps files. Starting waits for it. A
-    /// failure is logged and the host runs on.
+    /// <c>DeleteUnreferencedAttachmentsAsync</c> of every <see cref="IMongoDBIndexSetup"/> that keeps files. Starting waits
+    /// for it. A failure is logged and the host runs on.
     /// </summary>
     public MongoDBAgentFrameworkBuilder DeleteUnreferencedAttachmentsOnStartup()
     {
@@ -221,10 +235,13 @@ public sealed class MongoDBAgentFrameworkBuilder
         ArgumentNullException.ThrowIfNull(configure);
         string optionsName = name ?? Options.DefaultName;
         Services.Configure(optionsName, configure);
+        _added.Add((typeof(TOptions), optionsName));
         if (Services.Any(service => service.ServiceType == typeof(TComponent) && Equals(service.ServiceKey, name)))
         {
             return this;
         }
+
+        Services.AddSingleton(new ComponentDatabase(typeof(TOptions), optionsName, _database));
 
         TComponent Create(IServiceProvider services) => create(
             services,
@@ -243,5 +260,21 @@ public sealed class MongoDBAgentFrameworkBuilder
         }
 
         return this;
+    }
+
+    private sealed record ComponentDatabase(Type Options, string Name, Func<IServiceProvider, IMongoDatabase> Database);
+
+    private sealed class PostConfigureAdded<TOptions>(
+        HashSet<(Type Options, string Name)> added, Action<string, TOptions> configure) : IPostConfigureOptions<TOptions>
+        where TOptions : class
+    {
+        public void PostConfigure(string? name, TOptions options)
+        {
+            string optionsName = name ?? Microsoft.Extensions.Options.Options.DefaultName;
+            if (added.Contains((typeof(TOptions), optionsName)))
+            {
+                configure(optionsName, options);
+            }
+        }
     }
 }
