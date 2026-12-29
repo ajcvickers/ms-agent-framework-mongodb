@@ -272,6 +272,19 @@ public sealed class MongoDBMemoryUserDataTests : MemoryRealServerTestBase
         Assert.Throws<MongoDBConfigurationException>(
             () => CreateProvider(options: new() { MaxMessageLength = length }));
 
+    // Half of an emoji, as a client that cuts texts to a length leaves behind. MongoDB stores only whole characters.
+    [Fact]
+    public async Task HalfACharacterDoesNotFailTheRun()
+    {
+        MongoDBMemoryProvider provider = CreateProvider();
+        var message = new ChatMessage(ChatRole.User, "my bike \ud83d") { MessageId = "id \ude00" };
+
+        await RunAsync(provider, message, Said("\ude00 is red \ud83d\ude00"));
+
+        Assert.Equal(["my bike \ufffd", "\ufffd is red \ud83d\ude00"], await TextsAsync());
+        Assert.Equal(1, await provider.DeleteByMessageIdAsync(["id \ude00"], UserScope));
+    }
+
     // ---- What a run remembers by default: what the user just said ----
 
     // Some callers keep the conversation themselves and send all of it with every turn.

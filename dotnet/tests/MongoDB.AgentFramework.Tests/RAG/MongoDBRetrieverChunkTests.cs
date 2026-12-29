@@ -69,6 +69,11 @@ public sealed class MongoDBRetrieverChunkTests : RAGRealServerTestBase
         Assert.Equal(new BsonDocument("id", "notes"), bare["source"]);
     }
 
+    // A model can write half of an emoji. MongoDB takes only whole characters.
+    [Fact(Timeout = Timeout)]
+    public async Task HalfACharacterDoesNotFailTheSearch() =>
+        Assert.Empty(await Retriever(MongoDBSearchMode.FullText).SearchAsync("blue widgets \ud83d"));
+
     [Fact(Timeout = Timeout)]
     public async Task AddingAChunkAgainReplacesIt()
     {

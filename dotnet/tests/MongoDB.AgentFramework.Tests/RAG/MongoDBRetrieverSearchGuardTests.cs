@@ -71,11 +71,22 @@ public sealed class MongoDBRetrieverSearchGuardTests : RAGRealServerTestBase
         }
     }
 
-    // An index made by hand can compare a tenant without regard to case, and a number mapping holds numbers as doubles.
-    [Fact(Timeout = 90_000)]
+    // An index made by hand can compare a tenant without regard to case, and a number mapping holds numbers as doubles. So can
+    // a collection, and then that is how it filters what a search found.
+    [Theory(Timeout = 90_000)]
+    [InlineData(false)]
+    [InlineData(true)]
     [FreshDatabase("It creates a search index of its own.")]
-    public async Task AFilterIsExactWhateverTheSearchIndexDoesWithItsValue()
+    public async Task AFilterIsExactWhateverTheSearchIndexDoesWithItsValue(bool collated)
     {
+        if (collated)
+        {
+            string name = Collection.CollectionNamespace.CollectionName;
+            await Collection.Database.DropCollectionAsync(name);
+            await Collection.Database.CreateCollectionAsync(
+                name, new CreateCollectionOptions { Collation = new Collation("en", strength: CollationStrength.Secondary) });
+        }
+
         const long Owner = 9_007_199_254_740_992;
         await SeedAsync(Chunk("lower", "acme").Add("owner", Owner), Chunk("upper", "Acme").Add("owner", Owner + 1));
         var fields = new BsonDocument

@@ -230,7 +230,7 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
             ? null
             : await EmbedAsync(
                 _embeddingGenerator,
-                memories.Select(static memory => memory.Message.Text!),
+                memories.Select(static memory => WholeCharacters.Repair(memory.Message.Text)),
                 cancellationToken).ConfigureAwait(false);
         DateTimeOffset now = DateTimeOffset.UtcNow;
         DateTime? expiresAt = _options.Retention is { } retention ? now.Add(retention).UtcDateTime : null;
@@ -243,7 +243,7 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
                 { "_id", id },
                 { "schema_version", SchemaVersion },
                 { "role", message.Role.Value },
-                { "content", message.Text },
+                { "content", WholeCharacters.Repair(message.Text) },
                 { "created_at", now.UtcDateTime },
             };
             AddScope(document, scopeFields);
@@ -254,12 +254,12 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
 
             if (!string.IsNullOrWhiteSpace(message.MessageId))
             {
-                document.Add("message_id", message.MessageId);
+                document.Add("message_id", WholeCharacters.Repair(message.MessageId!));
             }
 
             if (!string.IsNullOrWhiteSpace(message.AuthorName))
             {
-                document.Add("author_name", message.AuthorName);
+                document.Add("author_name", WholeCharacters.Repair(message.AuthorName!));
             }
 
             if (expiresAt is { } expires)
@@ -335,7 +335,7 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
         bool? exact,
         CancellationToken cancellationToken)
     {
-        OptionChecks.RequireArgument(query, nameof(query));
+        query = WholeCharacters.Repair(OptionChecks.RequireArgument(query, nameof(query)));
         ArgumentNullException.ThrowIfNull(scope);
         int limit = maxResults ?? _options.MaxResults;
         if (limit is < 1 or > 100)
@@ -630,7 +630,7 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
         ArgumentNullException.ThrowIfNull(messageIds);
         RequireNarrow(scope);
         string[] ids = messageIds
-            .Select(static id => OptionChecks.RequireArgument(id, nameof(messageIds)))
+            .Select(static id => WholeCharacters.Repair(OptionChecks.RequireArgument(id, nameof(messageIds))))
             .Distinct(StringComparer.Ordinal)
             .ToArray();
         return ids.Length == 0

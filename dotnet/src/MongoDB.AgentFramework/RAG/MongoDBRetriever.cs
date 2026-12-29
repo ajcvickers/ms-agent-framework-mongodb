@@ -944,7 +944,7 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
         MongoDBSearchFilter? requested,
         CancellationToken cancellationToken)
     {
-        string validQuery = OptionChecks.RequireArgument(query, nameof(query));
+        string validQuery = WholeCharacters.Repair(OptionChecks.RequireArgument(query, nameof(query)));
         RequireSupportedMode();
         // Before anything is sent: a search that has no tenant to limit itself to must not happen.
         IReadOnlyList<MongoDBSearchFilter> filters = FiltersFor(session, requested);
@@ -989,7 +989,9 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
         try
         {
             using IAsyncCursor<BsonDocument> cursor = await _collection
-                .AggregateAsync<BsonDocument>(stages, cancellationToken: cancellationToken)
+                // The filters are applied to what the search found as well, and exactly: the collection's own collation may
+                // take two tenants for one.
+                .AggregateAsync<BsonDocument>(stages, new AggregateOptions { Collation = Collation.Simple }, cancellationToken)
                 .ConfigureAwait(false);
             results = [];
             while (await cursor.MoveNextAsync(cancellationToken).ConfigureAwait(false))
