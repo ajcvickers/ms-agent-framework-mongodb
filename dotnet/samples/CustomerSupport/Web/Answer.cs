@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.RegularExpressions;
 using Markdig;
 using Markdig.Syntax;
@@ -16,6 +17,19 @@ public static partial class Answer
         new MarkdownPipelineBuilder().DisableHtml().UsePipeTables().UseSoftlineBreakAsHardlineBreak().Build();
 
     public static string ToHtml(string answer)
+    {
+        try
+        {
+            return MarkdownToHtml(answer);
+        }
+        catch (ArgumentException)
+        {
+            // Markdig refuses what is nested too deeply, and an exception here would end the customer's session.
+            return $"<p>{WebUtility.HtmlEncode(answer).Replace("\n", "<br />\n", StringComparison.Ordinal)}</p>";
+        }
+    }
+
+    private static string MarkdownToHtml(string answer)
     {
         MarkdownDocument document = Markdown.Parse(CitationsToLinks(answer), Pipeline);
         foreach (LinkInline link in document.Descendants<LinkInline>().Where(static link => link.IsImage || !IsArticle(link.Url)).ToList())

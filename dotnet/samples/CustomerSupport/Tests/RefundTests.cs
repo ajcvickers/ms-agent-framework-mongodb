@@ -76,6 +76,31 @@ public sealed class RefundTests(SupportDatabase database) : SupportAppTest(datab
         Assert.Equal(approved ? [id] : [], paid);
     }
 
+    [Theory]
+    [InlineData(true, RefundStatus.Refunded)]
+    [InlineData(false, RefundStatus.Rejected)]
+    public async Task ARefundThatWaitedWhileTheWorkflowWasChangedCanStillBeDecided(bool approved, RefundStatus expected)
+    {
+        var paid = new ConcurrentQueue<string>();
+        string id = (await Refunds(App).RequestAsync(Ines.Id, "SW-1002", "spokes keep breaking")).Refund!.Id;
+        // As an earlier version of the app left it, whose first step had another name.
+        IMongoCollection<BsonDocument> checkpoints = Collection("workflow_checkpoints");
+        int changes = 0;
+        foreach (BsonDocument stored in await checkpoints.Find(new BsonDocument("user_id", Ines.Id)).ToListAsync())
+        {
+            string changed = stored.ToJson().Replace("\"assess\"", "\"check\"", StringComparison.Ordinal);
+            changes += changed == stored.ToJson() ? 0 : 1;
+            await checkpoints.ReplaceOneAsync(new BsonDocument("_id", stored["_id"]), BsonDocument.Parse(changed));
+        }
+
+        Assert.NotEqual(0, changes);
+
+        RefundResult decided = await Service(paid).DecideAsync(id, approved, "maja");
+
+        Assert.Equal((expected, "maja"), (decided.Refund!.Status, decided.Refund.DecidedBy));
+        Assert.Equal(approved ? [id] : [], paid);
+    }
+
     [Fact]
     public async Task TwoManagersDecidingAtOnceAboutALostWorkflowGiveOneDecisionAndAtMostOnePayment()
     {

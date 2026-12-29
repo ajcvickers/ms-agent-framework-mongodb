@@ -62,5 +62,19 @@ public sealed class AnswerTests
     [Fact]
     public void AnUnfinishedAnswerIsShownAsFarAsItGot() => Assert.Contains("Covered by **the [Wheel", Html("Covered by **the [Wheel"), StringComparison.Ordinal);
 
+    // Markdig gives up on these. The page renders this inside a component, where an exception ends the customer's session.
+    [Theory]
+    [InlineData(">", 200)]
+    [InlineData("[", 500)]
+    [InlineData("- ", 500)]
+    public void AnAnswerThatIsNestedTooDeeplyIsShownAsText(string nesting, int times)
+    {
+        string html = Html(string.Concat(Enumerable.Repeat(nesting, times)) + " <script>alert(1)</script>\nbike");
+
+        Assert.Contains("bike", html, StringComparison.Ordinal);
+        Assert.Contains("<br", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("<script", html, StringComparison.Ordinal);
+    }
+
     private static string Html(string answer) => Answer.ToHtml(answer).Trim();
 }

@@ -79,7 +79,7 @@ public sealed class RefundService(
         return await DescribeAsync(refund.Id, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Resumes the paused workflow with a manager's decision, and starts it again first when it is gone.</summary>
+    /// <summary>Resumes the paused workflow with a manager's decision, and starts it again first when that cannot be done.</summary>
     public async Task<RefundResult> DecideAsync(
         string refundId, bool approved, string manager, CancellationToken cancellationToken = default)
     {
@@ -97,11 +97,12 @@ public sealed class RefundService(
                 return await ResumeAsync(refund, new CheckpointInfo(sessionId, checkpointId), new(refundId, approved, manager), cancellationToken)
                     .ConfigureAwait(false);
             }
-            catch (KeyNotFoundException) when (!restarted)
+            catch (Exception exception) when (!restarted && exception is (KeyNotFoundException or InvalidDataException))
             {
-                // The customer's data was deleted while this refund was being requested. The refund itself says all that the
-                // workflow needs, so it starts again, pauses, and takes the decision then.
-                _logger.LogWarning("The workflow of refund {RefundId} is gone and starts again.", refundId);
+                // It is gone when the customer's data was deleted while this refund was being requested, and it does not fit
+                // when the workflow's steps were changed while the refund waited. The refund itself says all that the workflow
+                // needs, so it starts again, pauses, and takes the decision then.
+                _logger.LogWarning(exception, "The workflow of refund {RefundId} cannot be resumed and starts again.", refundId);
                 await StartAsync(refund, cancellationToken).ConfigureAwait(false);
             }
         }
