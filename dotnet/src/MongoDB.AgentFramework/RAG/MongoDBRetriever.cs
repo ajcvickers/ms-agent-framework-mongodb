@@ -706,8 +706,9 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
     /// Replaces everything stored of a source with these chunks: stores them as <see cref="AddChunksAsync"/> does, and
     /// deletes the source's other chunks. For a document that changed, and safe to run again for one that did not. All
     /// chunks are embedded before anything is written, and the writes are one transaction, so a failure leaves the source as
-    /// it was, and of two calls at once for a stored source one wins whole. A search index follows a moment later. A transaction has to end within the server's limit, a minute
-    /// by default.
+    /// it was, and of two calls at once for a stored source one wins whole. A search index follows a moment later. A
+    /// transaction has to end within the server's limit, a minute by default. In it one stored chunk briefly has a field
+    /// <c>_replacing</c>, which only a change stream shows, and which a strict schema validator has to allow.
     /// </summary>
     /// <param name="sourceId">The source to replace. Every chunk has it as its <see cref="MongoDBChunk.SourceId"/>.</param>
     /// <param name="chunks">All of the source's chunks, at least one. <see cref="DeleteSourceAsync"/> deletes a source.</param>
@@ -1712,19 +1713,24 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
                     {
                         // Two calls for one source have to meet at a chunk that both change, so that the server makes one of
                         // them start again after the other. What follows need not change any: replacing a chunk by itself
-                        // writes nothing. The mark is never seen, because this chunk is then replaced or deleted.
-                        await _collection.FindOneAndUpdateAsync(
-                            transaction,
-                            stored,
-                            Builders<BsonDocument>.Update.Set("_replacing", ObjectId.GenerateNewId()),
-                            new FindOneAndUpdateOptions<BsonDocument>
-                            {
-                                Collation = Collation.Simple,
-                                Projection = Builders<BsonDocument>.Projection.Include("_id"),
-                                // The same one for everybody who sees the same chunks.
-                                Sort = Builders<BsonDocument>.Sort.Ascending("_id"),
-                            },
-                            token).ConfigureAwait(false);
+                        // writes nothing. No query sees the mark, because this chunk is then replaced or deleted. It is the
+                        // same chunk for everybody who sees the same ones. Two steps, because before MongoDB 7.1 a sharded
+                        // collection takes a findAndModify only with its shard key, but an update also with an _id.
+                        BsonDocument? first = await _collection
+                            .Find(transaction, stored, new FindOptions { Collation = Collation.Simple })
+                            .Sort(Builders<BsonDocument>.Sort.Ascending("_id"))
+                            .Project<BsonDocument>(Builders<BsonDocument>.Projection.Include("_id"))
+                            .FirstOrDefaultAsync(token).ConfigureAwait(false);
+                        if (first is not null)
+                        {
+                            await _collection.UpdateOneAsync(
+                                transaction,
+                                stored & Builders<BsonDocument>.Filter.Eq("_id", first["_id"]),
+                                Builders<BsonDocument>.Update.Set("_replacing", ObjectId.GenerateNewId()),
+                                new UpdateOptions { Collation = Collation.Simple },
+                                token).ConfigureAwait(false);
+                        }
+
                         DeleteResult deleted = await _collection.DeleteManyAsync(
                             transaction, stale, new DeleteOptions { Collation = Collation.Simple }, token).ConfigureAwait(false);
                         if (!deleted.IsAcknowledged)

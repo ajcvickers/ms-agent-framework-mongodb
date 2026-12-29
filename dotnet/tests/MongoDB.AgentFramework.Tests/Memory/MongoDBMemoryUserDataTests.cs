@@ -300,6 +300,22 @@ public sealed class MongoDBMemoryUserDataTests : MemoryRealServerTestBase
         Assert.Equal(["q2"], await TextsAsync());
     }
 
+    // A tool can end the turn, and some clients keep a call and the reply after it in one message.
+    [Fact]
+    public async Task ADeletedMemoryDoesNotComeBackWhenItsTurnEndedInAToolCall()
+    {
+        MongoDBMemoryProvider provider = CreateProvider();
+
+        await RunAsync(
+            provider,
+            Said("q1"),
+            new ChatMessage(ChatRole.Assistant, [new TextContent("a1"), new FunctionCallContent("call-1", "read_page")]),
+            new ChatMessage(ChatRole.Tool, [new FunctionResultContent("call-1", "a page")]),
+            Said("q2"));
+
+        Assert.Equal(["q2"], await TextsAsync());
+    }
+
     // A caller can start the reply for the model, or put a tool's result after the question.
     [Fact]
     public async Task WhatFollowsTheUsersLastMessageDoesNotHideIt()
@@ -349,10 +365,13 @@ public sealed class MongoDBMemoryUserDataTests : MemoryRealServerTestBase
             new ChatClientAgentOptions { Id = name, Name = name, AIContextProviders = providers });
     }
 
-    // Its tool calls stay messages of an assistant, between the user's words and its reply.
-    [Fact]
-    public async Task WhatTheUserSaidIsRememberedByAnAgentAfterOneThatUsedATool()
+    // Its tool calls, and its requests to approve one, stay messages of an assistant, between the user's words and its reply.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WhatTheUserSaidIsRememberedByAnAgentAfterOneThatUsedATool(bool needsApproval)
     {
+        AIFunction readPage = AIFunctionFactory.Create(static () => "a page", "read_page");
         MongoDBMemoryProvider provider = CreateProvider();
         AIAgent researcher = new ChatClientAgent(
             new ScriptedChatClient(
@@ -363,13 +382,24 @@ public sealed class MongoDBMemoryUserDataTests : MemoryRealServerTestBase
             {
                 Id = "researcher",
                 Name = "researcher",
-                ChatOptions = new() { Tools = [AIFunctionFactory.Create(static () => "a page", "read_page")] },
+                ChatOptions = new() { Tools = [needsApproval ? new ApprovalRequiredAIFunction(readPage) : readPage] },
             });
         AIAgent writer = new ChatClientAgent(
             new ScriptedChatClient(new ChatResponse(new ChatMessage(ChatRole.Assistant, "done"))),
             new ChatClientAgentOptions { Id = "writer", Name = "writer", AIContextProviders = [provider] });
 
-        await AgentWorkflowBuilder.BuildSequential(researcher, writer).AsAIAgent().RunAsync("hello");
+        AIAgent workflow = AgentWorkflowBuilder.BuildSequential(researcher, writer).AsAIAgent();
+        AgentSession session = await workflow.CreateSessionAsync();
+
+        AgentResponse response = await workflow.RunAsync("hello", session);
+        if (needsApproval)
+        {
+            Assert.Empty(await TextsAsync());
+            // The workflow's own request comes first, and then the agent's that it is about.
+            ToolApprovalRequestContent request = response.Messages
+                .SelectMany(static message => message.Contents).OfType<ToolApprovalRequestContent>().First();
+            await workflow.RunAsync(new ChatMessage(ChatRole.User, [request.CreateResponse(approved: true)]), session);
+        }
 
         Assert.Equal(["hello"], await TextsAsync());
     }

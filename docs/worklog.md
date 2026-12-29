@@ -2176,7 +2176,9 @@ call. History's handling of a failing, stalling or slow store is now tested; no 
 - A user message with an `AuthorName` is left out, and the log says so. Agent Framework gives one agent's reply to the next in a
   workflow as a user message, and the name is all that tells it from the user's. Storing another agent's text as the user's is
   the worse mistake: it can be planted, and it comes back in later conversations.
-- A tool call does not end the user's turn. An agent without a `Name` can't be told from the user: documented.
+- A tool call, or a request to approve one, does not end the user's turn when a named reply follows it, as in a workflow. Otherwise it
+  does: it may be all there is of an earlier reply, and reading on would bring a deleted memory back.
+- An agent without a `Name`, or a transcript with unnamed replies given to a workflow, can't be told from the user: documented.
 - A transcript that is imported needs `StoreAsync`, or a filter. The search text is unchanged.
 
 ### L-197 · 2026-12-29 · fix · The session list shows sessions of any version (R-123)
@@ -2190,7 +2192,10 @@ call. History's handling of a failing, stalling or slow store is now tested; no 
   writing first and deleting what is left, without a transaction: two replicas with different versions of a document would then
   mix them or delete each other's chunks. A replacement with no chunks is refused.
 - The server writes nothing for a chunk that is replaced by itself, so two replacements that share unchanged chunks did not
-  conflict and could mix. Each now marks the source's first stored chunk, in its transaction.
+  conflict and could mix. Each now marks the source's first stored chunk, in its transaction. It finds the chunk and then updates it by
+  `_id`: a sharded 7.0 cluster refused a `findAndModify` by source (`ShardKeyNotFound`), and took this (tried by hand).
+- Known limits: a change stream shows the mark, and a strict validator has to allow it. A chunk that `AddChunksAsync` inserts before the
+  first one, between the starts of two replacements, can let both keep their new chunks.
 - `AddChunksAsync` sends chunks that another call inserted at the same moment again, up to three times in all. An id that is
   really taken is refused as before. Its writes are no longer in order, so more of the others are stored when one is refused.
 

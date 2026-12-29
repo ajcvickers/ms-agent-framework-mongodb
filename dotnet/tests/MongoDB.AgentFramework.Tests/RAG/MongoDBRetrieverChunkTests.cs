@@ -323,6 +323,28 @@ public sealed class MongoDBRetrieverChunkTests : RAGRealServerTestBase
         }
     }
 
+    // Before MongoDB 7.1 a sharded collection refuses to change one document without its shard key or its _id.
+    [Fact(Timeout = Timeout)]
+    public async Task AReplacementChangesSingleChunksByTheirId()
+    {
+        await Retriever(MongoDBSearchMode.FullText).AddChunksAsync([Chunk("b"), Chunk("a")]);
+        BsonDocument? filter = null;
+        FaultInjector injector = FaultInjector.Over(Collection).OnCall("UpdateOneAsync", 1, arguments =>
+        {
+            filter = arguments.OfType<FilterDefinition<BsonDocument>>().Single().Render(new(
+                Collection.DocumentSerializer, Collection.Settings.SerializerRegistry));
+            return Task.CompletedTask;
+        });
+        MongoDBRetriever rag = CreateProvider(
+            new MongoDBRetrieverOptions { SearchMode = MongoDBSearchMode.FullText }, collection: injector.Collection);
+
+        await rag.ReplaceSourceAsync("manual", [Chunk("a")]);
+
+        Assert.Equal("a", filter?["_id"]);
+        Assert.DoesNotContain(injector.Calls, static call => call.StartsWith("FindOneAnd", StringComparison.Ordinal));
+        Assert.Equal(["_id", "text", "source"], Assert.Single(await StoredDocumentsAsync()).Names);
+    }
+
     [Fact(Timeout = Timeout)]
     public async Task TwoProcessesCanReplaceTheSameNewSourceAtOnce()
     {

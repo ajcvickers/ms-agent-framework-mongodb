@@ -1014,8 +1014,10 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
             }
             else if (message.Role == ChatRole.Assistant &&
                 said.Count + named > 0 &&
-                // A tool call is a step on the way to a reply. In a workflow it can be another agent's, in the user's turn.
-                !message.Contents.Any(static content => content is FunctionCallContent))
+                // In a workflow the tool calls of the agent whose named reply was just passed belong to the user's turn too.
+                // Without such a reply, a call may be all there is of the reply to an earlier turn.
+                !(named > 0 && message.Contents.Any(
+                    static content => content is FunctionCallContent or ToolApprovalRequestContent)))
             {
                 break;
             }
