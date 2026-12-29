@@ -343,15 +343,24 @@ public sealed class MongoDBRetrieverChunkTests : RAGRealServerTestBase
         Assert.Equal(500, await Collection.CountDocumentsAsync(FilterDefinition<BsonDocument>.Empty));
     }
 
-    [Fact(Timeout = Timeout)]
-    public async Task ACancelledReplacementChangesNothingAndHoldsNothingUp()
+    // The strict client cannot kill its session, so there only the abort helps.
+    [Theory(Timeout = Timeout)]
+    [InlineData(false)]
+    [InlineData(true)]
+    [FreshDatabase("A cancelled replacement that is not aborted would block the next test's reset.")]
+    public async Task ACancelledReplacementChangesNothingAndHoldsNothingUp(bool strictApi)
     {
+        // Its own client: the next call would otherwise reuse its server session, which ends what it left open.
+        using MongoClient interrupted = RecordingClients.Unshared(strictApi);
         MongoDBRetriever rag = Retriever(MongoDBSearchMode.FullText);
         await rag.AddChunksAsync([Chunk("a", "old"), Chunk("b", "old")]);
         List<BsonDocument> before = await StoredDocumentsAsync();
         using var cancellation = new CancellationTokenSource();
         // The delete has been done in the transaction by then.
-        FaultInjector injector = FaultInjector.Over(Collection).OnCall("BulkWriteAsync", 1, () =>
+        IMongoCollection<BsonDocument> same = interrupted
+            .GetDatabase(Collection.Database.DatabaseNamespace.DatabaseName)
+            .GetCollection<BsonDocument>(Collection.CollectionNamespace.CollectionName);
+        FaultInjector injector = FaultInjector.Over(same).OnCall("BulkWriteAsync", 1, () =>
         {
             cancellation.Cancel();
             return Task.CompletedTask;
