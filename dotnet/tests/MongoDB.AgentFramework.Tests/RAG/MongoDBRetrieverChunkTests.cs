@@ -153,6 +153,202 @@ public sealed class MongoDBRetrieverChunkTests : RAGRealServerTestBase
         Assert.Empty(await StoredIdsAsync());
     }
 
+    // Two replicas of an application that load the same documents when they start.
+    [Theory(Timeout = Timeout)]
+    [InlineData(null)]
+    [InlineData("tenant-a")]
+    public async Task TwoProcessesCanAddTheSameNewChunksAtOnce(string? tenant)
+    {
+        MongoDBRetriever Process() => Retriever(MongoDBSearchMode.FullText, options =>
+        {
+            options.TenantFieldName = tenant is null ? null : "tenant_id";
+            // Without a tenant this brings the same race: a filter of more than the id.
+            options.MandatoryFilter = MongoDBSearchFilter.NotEqual("status", "draft");
+        });
+
+        for (int round = 0; round < 10; round++)
+        {
+            int number = round;
+            MongoDBChunk[] chunks = [.. Enumerable.Range(0, 200).Select(index => Chunk($"r{number}-{index}"))];
+
+            await Task.WhenAll(
+                Task.Run(() => Process().AddChunksAsync(chunks, tenant)),
+                Task.Run(() => Process().AddChunksAsync(chunks, tenant)));
+        }
+
+        Assert.Equal(2000, await Collection.CountDocumentsAsync(FilterDefinition<BsonDocument>.Empty));
+    }
+
+    [Fact(Timeout = Timeout)]
+    public async Task AnIdThatAnotherTenantHasIsNamedAsTheReason()
+    {
+        MongoDBRetriever rag = Retriever(MongoDBSearchMode.FullText, static options => options.TenantFieldName = "tenant_id");
+        await rag.AddChunksAsync([Chunk("a")], tenantId: "tenant-a");
+
+        MongoDBAgentFrameworkException taken = await Assert.ThrowsAnyAsync<MongoDBAgentFrameworkException>(
+            () => rag.AddChunksAsync([Chunk("a"), Chunk("b")], tenantId: "tenant-b"));
+
+        Assert.Contains("taken by a chunk outside", taken.Message, StringComparison.Ordinal);
+        Assert.Equal("tenant-a", (await StoredAsync("a"))["tenant_id"]);
+    }
+
+    [Fact(Timeout = Timeout)]
+    public async Task ReplacingASourceLeavesItsNewChunksAndNothingElseOfIt()
+    {
+        MongoDBRetriever rag = Retriever(MongoDBSearchMode.VectorEnn);
+        await rag.AddChunksAsync(
+            [Chunk("a", "old"), Chunk("b", "old"), new MongoDBChunk { Id = "c", SourceId = "other", Text = "kept" }]);
+
+        await rag.ReplaceSourceAsync("manual", [Chunk("b", "new"), Chunk("d", "new")]);
+        await rag.ReplaceSourceAsync("manual", [Chunk("b", "new"), Chunk("d", "new")]);
+
+        AssertIds(await StoredIdsAsync(), "b", "c", "d");
+        BsonDocument stored = await StoredAsync("b");
+        Assert.Equal("new", stored["text"]);
+        Assert.Equal(3, stored["embedding"].AsBsonArray.Count);
+    }
+
+    [Fact(Timeout = Timeout)]
+    public async Task ASourceThatIsNotStoredYetCanBeReplaced()
+    {
+        await Retriever(MongoDBSearchMode.FullText).ReplaceSourceAsync("manual", [Chunk("a")]);
+
+        AssertIds(await StoredIdsAsync(), "a");
+    }
+
+    [Fact(Timeout = Timeout)]
+    public async Task ReplacingASourceStaysWithinTheTenantAndTheMandatoryFilter()
+    {
+        var published = new Dictionary<string, BsonValue> { ["status"] = "published" };
+        MongoDBRetriever rag = Retriever(MongoDBSearchMode.FullText, static options =>
+        {
+            options.TenantFieldName = "tenant_id";
+            options.MandatoryFilter = MongoDBSearchFilter.Equal("status", "published");
+        });
+        MongoDBRetriever drafts = Retriever(MongoDBSearchMode.FullText, static options => options.TenantFieldName = "tenant_id");
+        await rag.AddChunksAsync([Chunk("a-old", metadata: published)], tenantId: "tenant-a");
+        await rag.AddChunksAsync([Chunk("b-old", metadata: published)], tenantId: "tenant-b");
+        await drafts.AddChunksAsync([Chunk("a-draft")], tenantId: "tenant-a");
+
+        await rag.ReplaceSourceAsync("manual", [Chunk("a-new", metadata: published)], tenantId: "tenant-a");
+
+        AssertIds(await StoredIdsAsync(), "a-draft", "a-new", "b-old");
+    }
+
+    // What a delete and an add would lose.
+    [Fact(Timeout = Timeout)]
+    public async Task ASourceIsAsItWasWhenItsReplacementFails()
+    {
+        var embeddings = new RecordingEmbeddingGenerator();
+        MongoDBRetriever rag = Retriever(
+            MongoDBSearchMode.VectorEnn, static options => options.TenantFieldName = "tenant_id", embeddings);
+        await rag.AddChunksAsync([Chunk("a", "old"), Chunk("b", "old")], tenantId: "tenant-a");
+        await rag.AddChunksAsync([Chunk("taken", "theirs")], tenantId: "tenant-b");
+        List<BsonDocument> before = await StoredDocumentsAsync();
+
+        MongoDBAgentFrameworkException taken = await Assert.ThrowsAnyAsync<MongoDBAgentFrameworkException>(
+            () => rag.ReplaceSourceAsync("manual", [Chunk("a", "new"), Chunk("taken", "ours")], tenantId: "tenant-a"));
+        Assert.Contains("taken by a chunk outside", taken.Message, StringComparison.Ordinal);
+        Assert.Equal(before, await StoredDocumentsAsync());
+
+        embeddings.EmbeddingFactory = static _ => throw new InvalidOperationException("model down");
+        await Assert.ThrowsAsync<MongoDBEmbeddingException>(
+            () => rag.ReplaceSourceAsync("manual", [Chunk("a", "new")], tenantId: "tenant-a"));
+        Assert.Equal(before, await StoredDocumentsAsync());
+    }
+
+    // Two replicas during a deployment, one with the old documents and one with the new.
+    [Fact(Timeout = Timeout)]
+    public async Task OfTwoReplacementsAtOnceOneWinsWhole()
+    {
+        MongoDBRetriever rag = Retriever(MongoDBSearchMode.FullText);
+        for (int round = 0; round < 20; round++)
+        {
+            await rag.ReplaceSourceAsync("manual", [Chunk("1", "v0"), Chunk("2", "v0"), Chunk("3", "v0")]);
+
+            await Task.WhenAll(
+                Task.Run(() => rag.ReplaceSourceAsync("manual", [Chunk("1", "v1"), Chunk("4", "v1")])),
+                Task.Run(() => rag.ReplaceSourceAsync("manual", [Chunk("2", "v2"), Chunk("3", "v2"), Chunk("5", "v2")])));
+
+            string stored = string.Join(
+                ",", (await StoredDocumentsAsync()).Select(static document => $"{document["_id"]}:{document["text"]}"));
+            Assert.Contains(stored, new[] { "1:v1,4:v1", "2:v2,3:v2,5:v2" });
+        }
+    }
+
+    [Fact(Timeout = Timeout)]
+    public async Task TwoProcessesCanReplaceTheSameNewSourceAtOnce()
+    {
+        MongoDBRetriever Process() => Retriever(
+            MongoDBSearchMode.FullText, static options => options.TenantFieldName = "tenant_id");
+
+        for (int round = 0; round < 10; round++)
+        {
+            int number = round;
+            MongoDBChunk[] chunks =
+                [.. Enumerable.Range(0, 50).Select(index => Chunk($"r{number}-{index}") with { SourceId = $"s{number}" })];
+
+            await Task.WhenAll(
+                Task.Run(() => Process().ReplaceSourceAsync($"s{number}", chunks, "tenant-a")),
+                Task.Run(() => Process().ReplaceSourceAsync($"s{number}", chunks, "tenant-a")));
+        }
+
+        Assert.Equal(500, await Collection.CountDocumentsAsync(FilterDefinition<BsonDocument>.Empty));
+    }
+
+    [Fact(Timeout = Timeout)]
+    public async Task ACancelledReplacementChangesNothingAndHoldsNothingUp()
+    {
+        MongoDBRetriever rag = Retriever(MongoDBSearchMode.FullText);
+        await rag.AddChunksAsync([Chunk("a", "old"), Chunk("b", "old")]);
+        List<BsonDocument> before = await StoredDocumentsAsync();
+        using var cancellation = new CancellationTokenSource();
+        // The delete has been done in the transaction by then.
+        FaultInjector injector = FaultInjector.Over(Collection).OnCall("BulkWriteAsync", 1, () =>
+        {
+            cancellation.Cancel();
+            return Task.CompletedTask;
+        });
+        MongoDBRetriever cancelled = CreateProvider(
+            new MongoDBRetrieverOptions { SearchMode = MongoDBSearchMode.FullText }, collection: injector.Collection);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => cancelled.ReplaceSourceAsync("manual", [Chunk("a", "new")], cancellationToken: cancellation.Token));
+        Assert.Equal(before, await StoredDocumentsAsync());
+
+        // The server itself would end a transaction that was left open after a minute.
+        using var soon = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        await rag.ReplaceSourceAsync("manual", [Chunk("a", "newer")], cancellationToken: soon.Token);
+        Assert.Equal("newer", Assert.Single(await StoredDocumentsAsync())["text"]);
+    }
+
+    [Fact(Timeout = Timeout)]
+    public async Task ReplacingASourceOnAServerWithoutTransactionsSaysWhatIsMissing()
+    {
+        Assert.SkipWhen(
+            MongoTestEnvironment.IsExternalDeployment,
+            "A standalone mongod can't be created when MONGODB_URI points at an existing deployment");
+        using var client = new MongoClient(await StandaloneMongoFixture.GetUriAsync());
+        string databaseName = MongoTestEnvironment.CreateDatabaseName("rag_standalone_replace");
+        try
+        {
+            IMongoCollection<BsonDocument> standalone = client.GetDatabase(databaseName).GetCollection<BsonDocument>("chunks");
+            MongoDBRetriever rag = CreateProvider(
+                new MongoDBRetrieverOptions { SearchMode = MongoDBSearchMode.FullText }, collection: standalone);
+            await rag.AddChunksAsync([Chunk("a", "old")]);
+
+            MongoDBCapabilityException missing = await Assert.ThrowsAsync<MongoDBCapabilityException>(
+                () => rag.ReplaceSourceAsync("manual", [Chunk("b", "new")]));
+
+            Assert.Contains("replica set", missing.Message, StringComparison.Ordinal);
+            Assert.Equal("a", (await standalone.Find(FilterDefinition<BsonDocument>.Empty).SingleAsync())["_id"]);
+        }
+        finally
+        {
+            await client.DropDatabaseAsync(databaseName);
+        }
+    }
+
     // The README's quickstart, on a database that has nothing in it.
     [Fact(Timeout = Timeout)]
     [FreshDatabase("It creates and waits for a vector search index.")]
@@ -280,6 +476,9 @@ public sealed class MongoDBRetrieverChunkTests : RAGRealServerTestBase
 
     private async Task<BsonDocument> StoredAsync(string id) =>
         await Collection.Find(new BsonDocument("_id", id)).SingleAsync();
+
+    private async Task<List<BsonDocument>> StoredDocumentsAsync() =>
+        await Collection.Find(FilterDefinition<BsonDocument>.Empty).SortBy(static document => document["_id"]).ToListAsync();
 
     private async Task<string[]> StoredIdsAsync() =>
         [.. (await Collection.Find(FilterDefinition<BsonDocument>.Empty).ToListAsync())

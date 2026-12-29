@@ -36,6 +36,8 @@ public sealed class MongoDBRetrieverChunkArgumentTests
 
         await Assert.ThrowsAnyAsync<ArgumentException>(
             () => rag.AddChunksAsync(chunks.Cast<MongoDBChunk>(), tenantId: "tenant-a"));
+        await Assert.ThrowsAnyAsync<ArgumentException>(
+            () => rag.ReplaceSourceAsync("manual", chunks.Cast<MongoDBChunk>(), tenantId: "tenant-a"));
 
         Assert.Equal(0, embeddings.Started);
     }
@@ -101,6 +103,9 @@ public sealed class MongoDBRetrieverChunkArgumentTests
         await Assert.ThrowsAsync<ArgumentException>(() => open.AddChunksAsync([Chunk()], tenantId: "tenant-a"));
         await Assert.ThrowsAsync<ArgumentException>(() => open.DeleteSourceAsync("manual", tenantId: "tenant-a"));
         await Assert.ThrowsAsync<ArgumentException>(() => open.DeleteSourceAsync(" "));
+        await Assert.ThrowsAsync<ArgumentException>(() => limited.ReplaceSourceAsync("manual", [Chunk()]));
+        await Assert.ThrowsAsync<ArgumentException>(() => open.ReplaceSourceAsync("manual", [Chunk()], tenantId: "tenant-a"));
+        await Assert.ThrowsAsync<ArgumentException>(() => open.ReplaceSourceAsync(" ", [Chunk()]));
     }
 
     [Fact]
@@ -125,9 +130,25 @@ public sealed class MongoDBRetrieverChunkArgumentTests
         Assert.Equal(0, embeddings.Started);
     }
 
+    // Nothing to replace it with is more likely a file that could not be read than an empty document.
+    [Fact]
+    public async Task ASourceIsReplacedOnlyWithChunksOfItsOwn()
+    {
+        var embeddings = new RecordingEmbeddingGenerator();
+        MongoDBRetriever rag = Retriever(embeddings);
+
+        ArgumentException none = await Assert.ThrowsAsync<ArgumentException>(() => rag.ReplaceSourceAsync("manual", []));
+        Assert.Contains("DeleteSourceAsync", none.Message, StringComparison.Ordinal);
+        ArgumentException other = await Assert.ThrowsAsync<ArgumentException>(
+            () => rag.ReplaceSourceAsync("manual", [Chunk(), Chunk(id: "b", source: "Manual")]));
+        Assert.Contains("'b'", other.Message, StringComparison.Ordinal);
+        Assert.Equal(0, embeddings.Started);
+    }
+
     [Fact]
     public async Task AnUnreachableServerIsReportedAsUnavailable()
     {
+        await Assert.ThrowsAsync<MongoDBUnavailableException>(() => Retriever().ReplaceSourceAsync("manual", [Chunk()]));
         await Assert.ThrowsAsync<MongoDBUnavailableException>(() => Retriever().AddChunksAsync([Chunk()]));
         await Assert.ThrowsAsync<MongoDBUnavailableException>(() => Retriever().DeleteSourceAsync("manual"));
     }

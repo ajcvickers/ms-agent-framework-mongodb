@@ -32,6 +32,10 @@ splitting depend on the documents, and stay the application's.
   written.
 - Every chunk has a source id, and `DeleteSourceAsync` deletes a source's chunks. A source's name is a title, which can
   change or be shared, so it does not identify it.
+- `ReplaceSourceAsync` stores a source's new chunks and deletes its others, for a document that changed (added 2026-12-29,
+  L-198). It embeds before it writes, and writes in one transaction: without one, two processes with different versions of a
+  document could leave a mixture, or delete each other's chunks. It refuses an empty list, which more likely means a
+  document that could not be read.
 - With `TenantFieldName`, the tenant is given to each call: an ingestion job has no session.
 - Writes and deletes stay within the tenant and `MandatoryFilter`, so one retriever cannot add, replace or delete what it
   cannot read. A chunk that the filter would not find is refused before it is embedded. `FilterFactory` is not applied: it
@@ -40,7 +44,7 @@ splitting depend on the documents, and stay the application's.
 ### Consequences
 
 - Good, because a first working search is a few lines.
-- Neutral: replacing a source is a delete and an add, which are not one operation.
+- Neutral: replacing a source needs a deployment with transactions, which every deployment with search indexes has.
 - Bad, because the library now writes to the RAG collection, and its document shape is something applications rely on.
 
 ## Validation

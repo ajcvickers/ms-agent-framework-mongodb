@@ -65,6 +65,8 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
     // Few enough for the request limits of the usual embedding services.
     private const int EmbeddingBatchSize = 100;
 
+    private const int MaxStoreAttempts = 3;
+
     private static readonly IReadOnlyDictionary<string, BsonValue> EmptyMetadata = new Dictionary<string, BsonValue>();
 
     private const int ProblemNone = 0;
@@ -687,17 +689,7 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
         ArgumentNullException.ThrowIfNull(chunks);
         string? tenant = WriteTenant(tenantId);
         MongoDBChunk[] all = [.. chunks];
-        var ids = new HashSet<string>(StringComparer.Ordinal);
-        var documents = new BsonDocument[all.Length];
-        for (int index = 0; index < all.Length; index++)
-        {
-            documents[index] = ToDocument(all[index], tenant);
-            if (!ids.Add(all[index].Id))
-            {
-                throw new ArgumentException($"Two chunks have the id '{all[index].Id}'.", nameof(chunks));
-            }
-        }
-
+        BsonDocument[] documents = ToDocuments(all, tenant);
         return all.Length == 0
             ? Task.CompletedTask
             : MongoDBTelemetry.TrackAsync(
@@ -708,6 +700,60 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
                 () => StoreAsync(all, documents, tenant, cancellationToken),
                 () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, all.Length, null),
                 cancellationToken);
+    }
+
+    /// <summary>
+    /// Replaces everything stored of a source with these chunks: stores them as <see cref="AddChunksAsync"/> does, and
+    /// deletes the source's other chunks. For a document that changed, and safe to run again for one that did not. All
+    /// chunks are embedded before anything is written, and the writes are one transaction, so a failure leaves the source as
+    /// it was, a reader of the collection sees the old chunks or the new ones, and of two calls at once for a stored source
+    /// one wins whole. A search index follows a moment later. A transaction has to end within the server's limit, a minute
+    /// by default.
+    /// </summary>
+    /// <param name="sourceId">The source to replace. Every chunk has it as its <see cref="MongoDBChunk.SourceId"/>.</param>
+    /// <param name="chunks">All of the source's chunks, at least one. <see cref="DeleteSourceAsync"/> deletes a source.</param>
+    /// <param name="tenantId">
+    /// The tenant the source belongs to: required when <see cref="MongoDBRetrieverOptions.TenantFieldName"/> is set, and
+    /// otherwise <see langword="null"/>. Take it from a source you trust.
+    /// </param>
+    /// <param name="cancellationToken">A token used to cancel the call.</param>
+    /// <exception cref="ArgumentException">
+    /// There are no chunks, one has another source id, or <see cref="AddChunksAsync"/> would refuse one.
+    /// </exception>
+    /// <exception cref="MongoDBCapabilityException">The deployment has no transactions: it is a standalone server.</exception>
+    /// <inheritdoc cref="AddChunksAsync" path="/exception[not(@cref='T:System.ArgumentException')]" />
+    public Task ReplaceSourceAsync(
+        string sourceId,
+        IEnumerable<MongoDBChunk> chunks,
+        string? tenantId = null,
+        CancellationToken cancellationToken = default)
+    {
+        string source = OptionChecks.RequireArgument(sourceId, nameof(sourceId));
+        ArgumentNullException.ThrowIfNull(chunks);
+        string? tenant = WriteTenant(tenantId);
+        MongoDBChunk[] all = [.. chunks];
+        BsonDocument[] documents = ToDocuments(all, tenant);
+        if (all.Length == 0)
+        {
+            // More likely a document that could not be read than one that is empty.
+            throw new ArgumentException(
+                $"There are no chunks to replace the source with. Use {nameof(DeleteSourceAsync)} to delete it.", nameof(chunks));
+        }
+
+        if (all.FirstOrDefault(chunk => chunk.SourceId != source) is { } other)
+        {
+            throw new ArgumentException(
+                $"The chunk '{other.Id}' has the source id '{other.SourceId}', not '{source}'.", nameof(chunks));
+        }
+
+        return MongoDBTelemetry.TrackAsync(
+            _logger,
+            MongoDBTelemetryFeature.Rag,
+            MongoDBTelemetryOperation.Persist,
+            mode: null,
+            () => ReplaceAsync(source, all, documents, tenant, cancellationToken),
+            () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, all.Length, null),
+            cancellationToken);
     }
 
     /// <summary>
@@ -1510,6 +1556,22 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
         return RAGFilterTranslator.TranslateVectorFilters(filters)!;
     }
 
+    private BsonDocument[] ToDocuments(MongoDBChunk[] chunks, string? tenant)
+    {
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        var documents = new BsonDocument[chunks.Length];
+        for (int index = 0; index < chunks.Length; index++)
+        {
+            documents[index] = ToDocument(chunks[index], tenant);
+            if (!ids.Add(chunks[index].Id))
+            {
+                throw new ArgumentException($"Two chunks have the id '{chunks[index].Id}'.", nameof(chunks));
+            }
+        }
+
+        return documents;
+    }
+
     // Everything of a chunk but its vector, which gets its place here so that metadata cannot take it.
     private BsonDocument ToDocument(MongoDBChunk? chunk, string? tenant)
     {
@@ -1595,53 +1657,161 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
     private async Task StoreAsync(
         MongoDBChunk[] chunks, BsonDocument[] documents, string? tenant, CancellationToken cancellationToken)
     {
-        // All embeddings before any write: a model that fails part way through leaves the collection as it was.
-        if (_embeddingGenerator is not null)
-        {
-            string[] path = _options.VectorFieldName.Split('.');
-            for (int start = 0; start < chunks.Length; start += EmbeddingBatchSize)
-            {
-                float[][] vectors = await EmbedAsync(
-                    chunks.Skip(start).Take(EmbeddingBatchSize).Select(static chunk => chunk.Text),
-                    cancellationToken).ConfigureAwait(false);
-                for (int index = 0; index < vectors.Length; index++)
-                {
-                    BsonDocument parent = path.Take(path.Length - 1)
-                        .Aggregate(documents[start + index], static (current, segment) => current[segment].AsBsonDocument);
-                    parent[path[^1]] = new BsonArray(vectors[index]);
-                }
-            }
-        }
-
-        WriteModel<BsonDocument>[] writes =
-        [
-            .. documents.Select((document, index) => new ReplaceOneModel<BsonDocument>(
-                Reachable(MongoDBSearchFilter.Equal(_options.IdFieldName, chunks[index].Id), tenant), document)
-            {
-                Collation = Collation.Simple,
-                IsUpsert = true,
-            }),
-        ];
+        await EmbedAsync(chunks, documents, cancellationToken).ConfigureAwait(false);
+        WriteModel<BsonDocument>[] writes = Upserts(chunks, documents, tenant);
         try
         {
-            BulkWriteResult<BsonDocument> result = await _collection
-                .BulkWriteAsync(writes, cancellationToken: cancellationToken)
-                .ConfigureAwait(false);
-            if (!result.IsAcknowledged)
+            for (int attempt = 1; ; attempt++)
             {
-                throw new MongoDBPersistenceException("MongoDB RAG chunks were not acknowledged as stored.");
+                try
+                {
+                    BulkWriteResult<BsonDocument> result = await _collection
+                        .BulkWriteAsync(writes, new BulkWriteOptions { IsOrdered = false }, cancellationToken)
+                        .ConfigureAwait(false);
+                    RequireStored(result);
+                    return;
+                }
+                catch (MongoBulkWriteException<BsonDocument> exception) when (
+                    attempt < MaxStoreAttempts &&
+                    exception.WriteConcernError is null &&
+                    exception.WriteErrors.Count > 0 &&
+                    exception.WriteErrors.All(static error => error.Category == ServerErrorCategory.DuplicateKey))
+                {
+                    // Two calls that add the same new chunk at once can both try to insert it, and the server refuses one. The
+                    // chunk is there now, so that one replaces it. An id that is really taken is refused every time.
+                    writes = [.. exception.WriteErrors.Select(error => writes[error.Index])];
+                }
             }
         }
         catch (Exception exception) when (exception is MongoException or TimeoutException)
         {
-            bool taken = exception is MongoBulkWriteException bulk &&
-                bulk.WriteErrors.Any(static error => error.Category == ServerErrorCategory.DuplicateKey);
-            throw DriverFailure.Persistence(
-                taken
-                    ? "MongoDB RAG could not store the chunks: an id is taken by a chunk outside this retriever's tenant " +
-                        "or mandatory filter."
-                    : "MongoDB RAG could not store the chunks.",
+            throw NotStored(exception);
+        }
+    }
+
+    private async Task ReplaceAsync(
+        string source,
+        MongoDBChunk[] chunks,
+        BsonDocument[] documents,
+        string? tenant,
+        CancellationToken cancellationToken)
+    {
+        await EmbedAsync(chunks, documents, cancellationToken).ConfigureAwait(false);
+        WriteModel<BsonDocument>[] writes = Upserts(chunks, documents, tenant);
+        FilterDefinition<BsonDocument> stale =
+            new BsonDocumentFilterDefinition<BsonDocument>(
+                Reachable(MongoDBSearchFilter.Equal(_options.SourceIdFieldName, source), tenant)) &
+            Builders<BsonDocument>.Filter.Nin(_options.IdFieldName, chunks.Select(static chunk => chunk.Id));
+        IClientSessionHandle? session = null;
+        try
+        {
+            session = await _collection.Database.Client
+                .StartSessionAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+            await session.WithTransactionAsync(
+                async (transaction, token) =>
+                {
+                    try
+                    {
+                        // The delete first: two calls for one source then meet at its old chunks, and the server makes one
+                        // of them start again after the other.
+                        DeleteResult deleted = await _collection.DeleteManyAsync(
+                            transaction, stale, new DeleteOptions { Collation = Collation.Simple }, token).ConfigureAwait(false);
+                        if (!deleted.IsAcknowledged)
+                        {
+                            throw new MongoDBPersistenceException("MongoDB RAG delete was not acknowledged.");
+                        }
+
+                        RequireStored(await _collection.BulkWriteAsync(transaction, writes, cancellationToken: token)
+                            .ConfigureAwait(false));
+
+                        // The driver commits with this token, and a cancelled one would leave the transaction open.
+                        token.ThrowIfCancellationRequested();
+                        return true;
+                    }
+                    catch (Exception) when (token.IsCancellationRequested)
+                    {
+                        await MongoDBTransactionSupport.AbortWithOwnDeadlineAsync(transaction).ConfigureAwait(false);
+                        throw;
+                    }
+                },
+                new TransactionOptions(
+                    readConcern: ReadConcern.Local,
+                    readPreference: ReadPreference.Primary,
+                    writeConcern: WriteConcern.WMajority),
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (session is not null)
+        {
+            MongoDBTransactionSupport.EndServerTransaction(session, _collection.Database.Client);
+            throw;
+        }
+        catch (Exception exception) when (MongoDBTransactionSupport.IsUnsupported(exception))
+        {
+            throw new MongoDBCapabilityException(
+                "Replacing a source needs a deployment that supports multi-document transactions: a replica set (a single " +
+                "node is enough) or a sharded cluster. Nothing was written.",
                 exception);
+        }
+        catch (Exception exception) when (exception is MongoException or TimeoutException)
+        {
+            throw NotStored(exception);
+        }
+        finally
+        {
+            session?.Dispose();
+        }
+    }
+
+    private WriteModel<BsonDocument>[] Upserts(MongoDBChunk[] chunks, BsonDocument[] documents, string? tenant) =>
+    [
+        .. documents.Select((document, index) => new ReplaceOneModel<BsonDocument>(
+            Reachable(MongoDBSearchFilter.Equal(_options.IdFieldName, chunks[index].Id), tenant), document)
+        {
+            Collation = Collation.Simple,
+            IsUpsert = true,
+        }),
+    ];
+
+    private static void RequireStored(BulkWriteResult<BsonDocument> result)
+    {
+        if (!result.IsAcknowledged)
+        {
+            throw new MongoDBPersistenceException("MongoDB RAG chunks were not acknowledged as stored.");
+        }
+    }
+
+    private static Exception NotStored(Exception exception)
+    {
+        bool taken = exception is MongoBulkWriteException bulk &&
+            bulk.WriteErrors.Any(static error => error.Category == ServerErrorCategory.DuplicateKey);
+        return DriverFailure.Persistence(
+            taken
+                ? "MongoDB RAG could not store the chunks: an id is taken by a chunk outside this retriever's tenant " +
+                    "or mandatory filter."
+                : "MongoDB RAG could not store the chunks.",
+            exception);
+    }
+
+    // All of them before any write: a model that fails part way through leaves the collection as it was.
+    private async Task EmbedAsync(MongoDBChunk[] chunks, BsonDocument[] documents, CancellationToken cancellationToken)
+    {
+        if (_embeddingGenerator is null)
+        {
+            return;
+        }
+
+        string[] path = _options.VectorFieldName.Split('.');
+        for (int start = 0; start < chunks.Length; start += EmbeddingBatchSize)
+        {
+            float[][] vectors = await EmbedAsync(
+                chunks.Skip(start).Take(EmbeddingBatchSize).Select(static chunk => chunk.Text),
+                cancellationToken).ConfigureAwait(false);
+            for (int index = 0; index < vectors.Length; index++)
+            {
+                BsonDocument parent = path.Take(path.Length - 1)
+                    .Aggregate(documents[start + index], static (current, segment) => current[segment].AsBsonDocument);
+                parent[path[^1]] = new BsonArray(vectors[index]);
+            }
         }
     }
 
