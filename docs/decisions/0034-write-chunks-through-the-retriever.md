@@ -34,7 +34,8 @@ splitting depend on the documents, and stay the application's.
   change or be shared, so it does not identify it.
 - `ReplaceSourceAsync` stores a source's new chunks and deletes its others, for a document that changed (added 2026-12-29,
   L-198). It embeds before it writes, and writes in one transaction: without one, two processes with different versions of a
-  document could leave a mixture, or delete each other's chunks. It refuses an empty list, which more likely means a
+  document could leave a mixture, or delete each other's chunks. Each marks the source's first stored chunk, so that the two
+  conflict even where their chunks are the same. It refuses an empty list, which more likely means a
   document that could not be read.
 - With `TenantFieldName`, the tenant is given to each call: an ingestion job has no session.
 - Writes and deletes stay within the tenant and `MandatoryFilter`, so one retriever cannot add, replace or delete what it

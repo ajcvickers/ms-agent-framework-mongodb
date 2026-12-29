@@ -706,8 +706,7 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
     /// Replaces everything stored of a source with these chunks: stores them as <see cref="AddChunksAsync"/> does, and
     /// deletes the source's other chunks. For a document that changed, and safe to run again for one that did not. All
     /// chunks are embedded before anything is written, and the writes are one transaction, so a failure leaves the source as
-    /// it was, a reader of the collection sees the old chunks or the new ones, and of two calls at once for a stored source
-    /// one wins whole. A search index follows a moment later. A transaction has to end within the server's limit, a minute
+    /// it was, and of two calls at once for a stored source one wins whole. A search index follows a moment later. A transaction has to end within the server's limit, a minute
     /// by default.
     /// </summary>
     /// <param name="sourceId">The source to replace. Every chunk has it as its <see cref="MongoDBChunk.SourceId"/>.</param>
@@ -1698,10 +1697,9 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
     {
         await EmbedAsync(chunks, documents, cancellationToken).ConfigureAwait(false);
         WriteModel<BsonDocument>[] writes = Upserts(chunks, documents, tenant);
+        FilterDefinition<BsonDocument> stored = Reachable(MongoDBSearchFilter.Equal(_options.SourceIdFieldName, source), tenant);
         FilterDefinition<BsonDocument> stale =
-            new BsonDocumentFilterDefinition<BsonDocument>(
-                Reachable(MongoDBSearchFilter.Equal(_options.SourceIdFieldName, source), tenant)) &
-            Builders<BsonDocument>.Filter.Nin(_options.IdFieldName, chunks.Select(static chunk => chunk.Id));
+            stored & Builders<BsonDocument>.Filter.Nin(_options.IdFieldName, chunks.Select(static chunk => chunk.Id));
         IClientSessionHandle? session = null;
         try
         {
@@ -1712,8 +1710,21 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
                 {
                     try
                     {
-                        // The delete first: two calls for one source then meet at its old chunks, and the server makes one
-                        // of them start again after the other.
+                        // Two calls for one source have to meet at a chunk that both change, so that the server makes one of
+                        // them start again after the other. What follows need not change any: replacing a chunk by itself
+                        // writes nothing. The mark is never seen, because this chunk is then replaced or deleted.
+                        await _collection.FindOneAndUpdateAsync(
+                            transaction,
+                            stored,
+                            Builders<BsonDocument>.Update.Set("_replacing", ObjectId.GenerateNewId()),
+                            new FindOneAndUpdateOptions<BsonDocument>
+                            {
+                                Collation = Collation.Simple,
+                                Projection = Builders<BsonDocument>.Projection.Include("_id"),
+                                // The same one for everybody who sees the same chunks.
+                                Sort = Builders<BsonDocument>.Sort.Ascending("_id"),
+                            },
+                            token).ConfigureAwait(false);
                         DeleteResult deleted = await _collection.DeleteManyAsync(
                             transaction, stale, new DeleteOptions { Collation = Collation.Simple }, token).ConfigureAwait(false);
                         if (!deleted.IsAcknowledged)

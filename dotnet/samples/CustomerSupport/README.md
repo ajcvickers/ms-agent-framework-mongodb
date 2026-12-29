@@ -44,7 +44,7 @@ The "Your data" page lists what the assistant remembers about the customer, who 
 - Nothing is deleted while one of the customer's refunds is unfinished, because its paused workflow is still needed.
 - The workflow saves its checkpoints through `MongoDBCheckpointStore.ForUser`. Checkpoints saved without it belong to nobody, and deleting a customer's data would not find them.
 - A turn or a refund that is still running can store again. A real app would keep the customer from starting one, or delete again later.
-- A refund requested in another window during the deletion can lose its paused workflow. The refund stays, and the manager's decision starts the workflow again (`RefundService.DecideAsync`).
+- A refund requested in another window during the deletion can lose its paused workflow. The refund stays, and the manager's decision is applied without it, as it is when the workflow's steps have changed while the refund waited (`RefundService.DecideAsync`).
 - Backups, logs and the model service are not reached.
 
 ## Live refunds

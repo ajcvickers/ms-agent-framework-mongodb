@@ -169,14 +169,19 @@ public sealed class MongoDBRetrieverChunkTests : RAGRealServerTestBase
         for (int round = 0; round < 10; round++)
         {
             int number = round;
-            MongoDBChunk[] chunks = [.. Enumerable.Range(0, 200).Select(index => Chunk($"r{number}-{index}"))];
+            // Each also has some that the other does not add, after the ones that collide.
+            MongoDBChunk[] Chunks(string own) =>
+            [
+                .. Enumerable.Range(0, 200).Select(index => Chunk($"r{number}-{index}")),
+                .. Enumerable.Range(0, 5).Select(index => Chunk($"r{number}-{own}{index}")),
+            ];
 
             await Task.WhenAll(
-                Task.Run(() => Process().AddChunksAsync(chunks, tenant)),
-                Task.Run(() => Process().AddChunksAsync(chunks, tenant)));
+                Task.Run(() => Process().AddChunksAsync(Chunks("a"), tenant)),
+                Task.Run(() => Process().AddChunksAsync(Chunks("b"), tenant)));
         }
 
-        Assert.Equal(2000, await Collection.CountDocumentsAsync(FilterDefinition<BsonDocument>.Empty));
+        Assert.Equal(2100, await Collection.CountDocumentsAsync(FilterDefinition<BsonDocument>.Empty));
     }
 
     [Fact(Timeout = Timeout)]
@@ -206,6 +211,23 @@ public sealed class MongoDBRetrieverChunkTests : RAGRealServerTestBase
         BsonDocument stored = await StoredAsync("b");
         Assert.Equal("new", stored["text"]);
         Assert.Equal(3, stored["embedding"].AsBsonArray.Count);
+    }
+
+    // With an index that embeds the text itself, a new document is embedded again, and paid for.
+    [Fact(Timeout = Timeout)]
+    public async Task AChunkThatStaysIsNotDeletedAndStoredAnew()
+    {
+        MongoDBRetriever rag = Retriever(MongoDBSearchMode.FullText);
+        await rag.AddChunksAsync([Chunk("a"), Chunk("b"), Chunk("c")]);
+        (BsonValue A, BsonValue B) before = (await PlaceAsync("a"), await PlaceAsync("b"));
+
+        await rag.ReplaceSourceAsync("manual", [Chunk("a"), Chunk("b", "new")]);
+
+        Assert.Equal(before, (await PlaceAsync("a"), await PlaceAsync("b")));
+
+        // Where the server keeps the document: another one if it was deleted in between.
+        async Task<BsonValue> PlaceAsync(string id) =>
+            (await Collection.Find(new BsonDocument("_id", id), new FindOptions { ShowRecordId = true }).SingleAsync())["$recordId"];
     }
 
     [Fact(Timeout = Timeout)]
@@ -273,6 +295,31 @@ public sealed class MongoDBRetrieverChunkTests : RAGRealServerTestBase
             string stored = string.Join(
                 ",", (await StoredDocumentsAsync()).Select(static document => $"{document["_id"]}:{document["text"]}"));
             Assert.Contains(stored, new[] { "1:v1,4:v1", "2:v2,3:v2,5:v2" });
+        }
+    }
+
+    // The server writes nothing for a chunk that is replaced by itself, so such a write keeps nobody else out.
+    [Fact(Timeout = Timeout)]
+    public async Task OfTwoReplacementsAtOnceOneWinsWholeAlsoWhenMostChunksStayAsTheyAre()
+    {
+        MongoDBRetriever rag = Retriever(MongoDBSearchMode.FullText);
+        for (int round = 0; round < 20; round++)
+        {
+            await rag.ReplaceSourceAsync("manual", [Chunk("1", "same"), Chunk("2", "same")]);
+
+            await Task.WhenAll(
+                Task.Run(() => rag.ReplaceSourceAsync("manual", [Chunk("1", "same"), Chunk("2", "same"), Chunk("3", "v1")])),
+                Task.Run(() => rag.ReplaceSourceAsync("manual", [Chunk("1", "same"), Chunk("2", "same"), Chunk("4", "v2")])));
+            Assert.Contains(string.Join(",", await StoredIdsAsync()), new[] { "1,2,3", "1,2,4" });
+
+            await rag.ReplaceSourceAsync("manual", [Chunk("1", "same"), Chunk("2", "same")]);
+            await Task.WhenAll(
+                Task.Run(() => rag.ReplaceSourceAsync("manual", [Chunk("1", "same")])),
+                Task.Run(() => rag.ReplaceSourceAsync("manual", [Chunk("1", "changed"), Chunk("2", "same")])));
+            string stored = string.Join(
+                ",", (await StoredDocumentsAsync()).Select(static document => $"{document["_id"]}:{document["text"]}"));
+            Assert.Contains(stored, new[] { "1:same", "1:changed,2:same" });
+            Assert.All(await StoredDocumentsAsync(), static document => Assert.Equal(["_id", "text", "source"], document.Names));
         }
     }
 

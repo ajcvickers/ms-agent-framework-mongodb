@@ -79,32 +79,31 @@ public sealed class RefundService(
         return await DescribeAsync(refund.Id, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Resumes the paused workflow with a manager's decision, and starts it again first when that cannot be done.</summary>
+    /// <summary>Resumes the paused workflow with a manager's decision, or applies the decision without it when that cannot be done.</summary>
     public async Task<RefundResult> DecideAsync(
         string refundId, bool approved, string manager, CancellationToken cancellationToken = default)
     {
-        for (bool restarted = false; ; restarted = true)
+        Refund refund = await shop.GetRefundAsync(refundId, cancellationToken).ConfigureAwait(false)
+            ?? throw new ArgumentException($"There is no refund '{refundId}'.", nameof(refundId));
+        if (refund is not { Status: RefundStatus.AwaitingApproval, WorkflowSessionId: { } sessionId, CheckpointId: { } checkpointId })
         {
-            Refund refund = await shop.GetRefundAsync(refundId, cancellationToken).ConfigureAwait(false)
-                ?? throw new ArgumentException($"There is no refund '{refundId}'.", nameof(refundId));
-            if (refund is not { Status: RefundStatus.AwaitingApproval, WorkflowSessionId: { } sessionId, CheckpointId: { } checkpointId })
-            {
-                return new(refund, Describe(refund));
-            }
+            return new(refund, Describe(refund));
+        }
 
-            try
-            {
-                return await ResumeAsync(refund, new CheckpointInfo(sessionId, checkpointId), new(refundId, approved, manager), cancellationToken)
-                    .ConfigureAwait(false);
-            }
-            catch (Exception exception) when (!restarted && exception is (KeyNotFoundException or InvalidDataException))
-            {
-                // It is gone when the customer's data was deleted while this refund was being requested, and it does not fit
-                // when the workflow's steps were changed while the refund waited. The refund itself says all that the workflow
-                // needs, so it starts again, pauses, and takes the decision then.
-                _logger.LogWarning(exception, "The workflow of refund {RefundId} cannot be resumed and starts again.", refundId);
-                await StartAsync(refund, cancellationToken).ConfigureAwait(false);
-            }
+        var decision = new RefundDecision(refundId, approved, manager);
+        try
+        {
+            return await ResumeAsync(refund, new CheckpointInfo(sessionId, checkpointId), decision, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is KeyNotFoundException or InvalidDataException)
+        {
+            // It is gone when the customer's data was deleted while this refund was being requested, and it does not fit when
+            // the workflow's steps were changed while the refund waited. The decision is all that was left to do. Starting the
+            // workflow again would ask its first step again, which could pay a refund that the manager has just rejected.
+            _logger.LogWarning(exception, "The workflow of refund {RefundId} cannot be resumed; the decision is applied without it.", refundId);
+            await SettleAsync(decision, cancellationToken).ConfigureAwait(false);
+            return await DescribeAsync(refundId, cancellationToken).ConfigureAwait(false);
         }
     }
 

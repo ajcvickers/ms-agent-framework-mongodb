@@ -166,7 +166,8 @@ new MongoDBMemoryProviderOptions { StorageInputResponseMessageFilter = static me
 What the user just said is, of the caller's own messages, those with the role `user` and no author name after the last reply
 before them (since 2026-12-29, L-196). A caller that sends the whole transcript each time would otherwise store the replies in
 it, and store again what the user has deleted. A workflow gives one agent's reply to the next as a user message that has the
-first agent's name, and nothing else tells it from the user's. An application that names its users sets a filter; the log
+first agent's name, and nothing else tells it from the user's. So give every agent of a workflow a `Name`: the reply of one
+without a name is stored as the user's words. An application that names its users sets a filter; the log
 says when messages were left out for this.
 
 A filter replaces the default. The two request filters are then also given messages that came from chat history or another

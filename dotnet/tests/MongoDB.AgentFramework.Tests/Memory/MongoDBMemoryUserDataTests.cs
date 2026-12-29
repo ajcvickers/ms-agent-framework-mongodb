@@ -278,10 +278,12 @@ public sealed class MongoDBMemoryUserDataTests : MemoryRealServerTestBase
     [Fact]
     public async Task OfATranscriptOnlyWhatTheUserSaidLastIsRemembered()
     {
-        MongoDBMemoryProvider provider = CreateProvider();
+        var embeddings = new RecordingEmbeddingGenerator();
+        MongoDBMemoryProvider provider = CreateProvider(embeddings: embeddings);
 
         await RunAsync(provider, Said("q1"), Replied("a1"), Said("q2"), Said("q3"));
 
+        Assert.Equal(["q2", "q3"], Assert.Single(embeddings.Calls));
         Assert.Equal(["q2", "q3"], (await TextsAsync()).Order(StringComparer.Ordinal));
     }
 
@@ -345,6 +347,31 @@ public sealed class MongoDBMemoryUserDataTests : MemoryRealServerTestBase
         static AIAgent Agent(string name, string answer, params AIContextProvider[] providers) => new ChatClientAgent(
             new ScriptedChatClient(new ChatResponse(new ChatMessage(ChatRole.Assistant, answer))),
             new ChatClientAgentOptions { Id = name, Name = name, AIContextProviders = providers });
+    }
+
+    // Its tool calls stay messages of an assistant, between the user's words and its reply.
+    [Fact]
+    public async Task WhatTheUserSaidIsRememberedByAnAgentAfterOneThatUsedATool()
+    {
+        MongoDBMemoryProvider provider = CreateProvider();
+        AIAgent researcher = new ChatClientAgent(
+            new ScriptedChatClient(
+                new ChatResponse(new ChatMessage(
+                    ChatRole.Assistant, [new TextContent("Let me look."), new FunctionCallContent("call-1", "read_page")])),
+                new ChatResponse(new ChatMessage(ChatRole.Assistant, "text from a web page"))),
+            new ChatClientAgentOptions
+            {
+                Id = "researcher",
+                Name = "researcher",
+                ChatOptions = new() { Tools = [AIFunctionFactory.Create(static () => "a page", "read_page")] },
+            });
+        AIAgent writer = new ChatClientAgent(
+            new ScriptedChatClient(new ChatResponse(new ChatMessage(ChatRole.Assistant, "done"))),
+            new ChatClientAgentOptions { Id = "writer", Name = "writer", AIContextProviders = [provider] });
+
+        await AgentWorkflowBuilder.BuildSequential(researcher, writer).AsAIAgent().RunAsync("hello");
+
+        Assert.Equal(["hello"], await TextsAsync());
     }
 
     // ---- Changing a message before it is remembered, with the framework's storage filter ----

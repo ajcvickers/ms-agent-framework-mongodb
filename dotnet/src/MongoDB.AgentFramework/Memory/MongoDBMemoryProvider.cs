@@ -1012,7 +1012,10 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
                     named++;
                 }
             }
-            else if (message.Role == ChatRole.Assistant && said.Count + named > 0)
+            else if (message.Role == ChatRole.Assistant &&
+                said.Count + named > 0 &&
+                // A tool call is a step on the way to a reply. In a workflow it can be another agent's, in the user's turn.
+                !message.Contents.Any(static content => content is FunctionCallContent))
             {
                 break;
             }

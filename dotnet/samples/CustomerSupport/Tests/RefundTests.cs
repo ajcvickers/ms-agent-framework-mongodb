@@ -101,6 +101,22 @@ public sealed class RefundTests(SupportDatabase database) : SupportAppTest(datab
         Assert.Equal(approved ? [id] : [], paid);
     }
 
+    // A small refund, which a workflow that started again would pay at once: as if the limit had been raised while it waited.
+    [Fact]
+    public async Task ARejectedRefundIsNotPaidWhenItsWorkflowIsGone()
+    {
+        var paid = new ConcurrentQueue<string>();
+        string id = NewId();
+        Assert.True(await App.Shop.TryAddRefundAsync(new Refund(
+            id, Ines.Id, "SW-1001", RefundService.AutomaticLimit, "wrong size", RefundStatus.Requested, DateTimeOffset.UtcNow)));
+        await App.Shop.PauseRefundAsync(id, "gone", "gone");
+
+        RefundResult decided = await Service(paid).DecideAsync(id, approved: false, "maja");
+
+        Assert.Equal((RefundStatus.Rejected, "maja"), (decided.Refund!.Status, decided.Refund.DecidedBy));
+        Assert.Empty(paid);
+    }
+
     [Fact]
     public async Task TwoManagersDecidingAtOnceAboutALostWorkflowGiveOneDecisionAndAtMostOnePayment()
     {

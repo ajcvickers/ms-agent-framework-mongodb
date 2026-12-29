@@ -208,7 +208,8 @@ messages before an invocation and stores what the user said afterward
 (set `StorageInputResponseMessageFilter = static messages => messages` to keep replies too). Of a transcript that a caller
 sends whole, that is what the user said after the last reply. A user message with an `AuthorName` is not stored, because
 another agent's reply in a workflow looks the same: set `StorageInputRequestMessageFilter` if your application names its
-users. It is semantic recall, not exact chat-history replay or RAG.
+users. Give every agent of a workflow a `Name`: without one its reply can't be told from the user's words, and is stored
+as such. It is semantic recall, not exact chat-history replay or RAG.
 Give it to a `ChatClientAgent` in `ChatClientAgentOptions.AIContextProviders`, or to any other agent with
 `agent.AsBuilder().UseAIContextProviders(memory).Build()`.
 
@@ -281,7 +282,7 @@ logged, and the rest of the turn is stored.
 
 To change a message before it is remembered, return a changed one from the storage filter. It replaces the default, so
 keep only what the user said, and keep the message id. A caller that sends the whole transcript needs a filter that also
-leaves out its earlier messages:
+leaves out its earlier messages, and an agent in a workflow one that leaves out messages with an `AuthorName`:
 
 ```csharp
 StorageInputRequestMessageFilter = static messages => messages

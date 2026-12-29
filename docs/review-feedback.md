@@ -693,7 +693,7 @@ of them, with a message that the ids were taken outside the tenant. Reproduced 2
 Once the support app's refund workflow had other steps, no manager could decide a refund that was already waiting: the framework
 refuses the old checkpoint. Reproduced 2026-12-28.
 
-**Resolved 2026-12-29 (L-199):** the workflow starts again and takes the decision, as when its checkpoint is gone.
+**Resolved 2026-12-29 (L-199):** the decision is applied without the workflow, also when its checkpoint is gone.
 
 ### R-127: A deeply nested answer breaks the chat page
 
