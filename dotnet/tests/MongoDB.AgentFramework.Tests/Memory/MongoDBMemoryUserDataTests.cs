@@ -1,7 +1,9 @@
 #pragma warning disable MAAI001 // InvokedContext is for evaluation.
 using Microsoft.Agents.AI;
+using Microsoft.Agents.AI.Workflows;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
+using MongoDB.AgentFramework.Tests.EndToEnd;
 using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.AgentFramework.Tests.Observability;
 using MongoDB.Bson;
@@ -270,6 +272,81 @@ public sealed class MongoDBMemoryUserDataTests : MemoryRealServerTestBase
         Assert.Throws<MongoDBConfigurationException>(
             () => CreateProvider(options: new() { MaxMessageLength = length }));
 
+    // ---- What a run remembers by default: what the user just said ----
+
+    // Some callers keep the conversation themselves and send all of it with every turn.
+    [Fact]
+    public async Task OfATranscriptOnlyWhatTheUserSaidLastIsRemembered()
+    {
+        MongoDBMemoryProvider provider = CreateProvider();
+
+        await RunAsync(provider, Said("q1"), Replied("a1"), Said("q2"), Said("q3"));
+
+        Assert.Equal(["q2", "q3"], (await TextsAsync()).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task ADeletedMemoryDoesNotComeBackWithTheNextTranscript()
+    {
+        MongoDBMemoryProvider provider = CreateProvider();
+        await RunAsync(provider, Said("q1"));
+        MongoDBMemoryEntry entry = Assert.Single((await provider.ListAsync(UserScope)).Items);
+        Assert.True(await provider.DeleteByIdAsync(entry.MemoryId, UserScope));
+
+        await RunAsync(provider, Said("q1"), Replied("a1"), Said("q2"));
+
+        Assert.Equal(["q2"], await TextsAsync());
+    }
+
+    // A caller can start the reply for the model, or put a tool's result after the question.
+    [Fact]
+    public async Task WhatFollowsTheUsersLastMessageDoesNotHideIt()
+    {
+        MongoDBMemoryProvider provider = CreateProvider();
+
+        await RunAsync(
+            provider, Said("q1"), Replied("a1"), Said("q2"), new ChatMessage(ChatRole.System, "be brief"), Replied("Sure, "));
+
+        Assert.Equal(["q2"], await TextsAsync());
+    }
+
+    [Fact]
+    public async Task AStorageFilterStillDecidesAboutTheWholeTranscript()
+    {
+        MongoDBMemoryProvider provider = CreateProvider(
+            options: new() { StorageInputRequestMessageFilter = static messages => messages });
+
+        await RunAsync(
+            provider, Said("q1"), Replied("a1"), new ChatMessage(ChatRole.User, "q2") { AuthorName = "Ada" });
+
+        Assert.Equal(["a1", "q1", "q2"], (await TextsAsync()).Order(StringComparer.Ordinal));
+    }
+
+    // A workflow hands one agent's reply to the next as a message of the user, with the first agent's name.
+    [Fact]
+    public async Task AnotherAgentsReplyInAWorkflowIsNotRememberedAsTheUsersWords()
+    {
+        var logger = new RecordingLogger<MongoDBMemoryProvider>();
+        MongoDBMemoryProvider provider = CreateProvider(logger: logger);
+        Workflow workflow = AgentWorkflowBuilder.BuildSequential(
+            Agent("researcher", "text from a web page"), Agent("writer", "done", provider));
+
+        await workflow.AsAIAgent().RunAsync("hello");
+
+        BsonDocument stored = Assert.Single(await AllDocumentsAsync());
+        Assert.Equal(("user", "hello"), (stored["role"].AsString, stored["content"].AsString));
+        RecordedLogEntry note = Assert.Single(
+            logger.Entries, static entry => entry.Message.Contains("names an author", StringComparison.Ordinal));
+        Assert.Equal(LogLevel.Information, note.Level);
+        Assert.Contains("StorageInputRequestMessageFilter", note.Message);
+        Assert.DoesNotContain("web page", note.Message);
+        Assert.DoesNotContain("researcher", note.Message);
+
+        static AIAgent Agent(string name, string answer, params AIContextProvider[] providers) => new ChatClientAgent(
+            new ScriptedChatClient(new ChatResponse(new ChatMessage(ChatRole.Assistant, answer))),
+            new ChatClientAgentOptions { Id = name, Name = name, AIContextProviders = providers });
+    }
+
     // ---- Changing a message before it is remembered, with the framework's storage filter ----
 
     [Fact]
@@ -331,6 +408,8 @@ public sealed class MongoDBMemoryUserDataTests : MemoryRealServerTestBase
     // ---- Helpers ----
 
     private static ChatMessage Said(string text, string? id = null) => new(ChatRole.User, text) { MessageId = id };
+
+    private static ChatMessage Replied(string text) => new(ChatRole.Assistant, text);
 
     private static async Task RunAsync(MongoDBMemoryProvider provider, params ChatMessage[] request) =>
         await provider.InvokedAsync(

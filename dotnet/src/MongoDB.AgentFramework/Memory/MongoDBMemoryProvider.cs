@@ -975,8 +975,10 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
         CancellationToken cancellationToken)
     {
         State state = GetState(context.Session);
-        IEnumerable<ChatMessage> messages =
-            context.RequestMessages.Concat(context.ResponseMessages ?? []);
+        IEnumerable<ChatMessage> request = _options.StorageInputRequestMessageFilter is null
+            ? WhatTheUserJustSaid(context.RequestMessages)
+            : context.RequestMessages;
+        IEnumerable<ChatMessage> messages = request.Concat(context.ResponseMessages ?? []);
         try
         {
             await StoreAsync(messages, state.StorageScope, cancellationToken).ConfigureAwait(false);
@@ -985,6 +987,47 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
         {
             _logger.LogWarning("MongoDB Memory adapter persistence failed: {Reason}.", FailureReason.Describe(exception));
         }
+    }
+
+    /// <summary>
+    /// The user's messages after the last reply before them. A caller that keeps the conversation itself sends all of it with
+    /// every run: the replies in it are not the user's words, and an earlier message was stored by the run it was new in, and
+    /// may have been deleted since.
+    /// </summary>
+    private List<ChatMessage> WhatTheUserJustSaid(IEnumerable<ChatMessage> request)
+    {
+        var said = new List<ChatMessage>();
+        int named = 0;
+        foreach (ChatMessage message in request.Reverse())
+        {
+            if (message.Role == ChatRole.User)
+            {
+                // A workflow hands one agent's reply to the next as a message of the user. Only the name tells them apart.
+                if (string.IsNullOrWhiteSpace(message.AuthorName))
+                {
+                    said.Add(message);
+                }
+                else
+                {
+                    named++;
+                }
+            }
+            else if (message.Role == ChatRole.Assistant && said.Count + named > 0)
+            {
+                break;
+            }
+        }
+
+        if (named > 0)
+        {
+            _logger.LogInformation(
+                "MongoDB Memory did not remember {Count} message(s) of the user's role that names an author, as another " +
+                "agent's reply in a workflow does. Set StorageInputRequestMessageFilter to choose what is remembered.",
+                named);
+        }
+
+        said.Reverse();
+        return said;
     }
 
     private async Task<float[][]> EmbedAsync(

@@ -151,7 +151,7 @@ L-100). They have the names and type of Agent Framework's own `ChatHistoryMemory
 | Option | Default (`null`) |
 |---|---|
 | `SearchInputMessageFilter` | the caller's own messages make up the search text |
-| `StorageInputRequestMessageFilter` | the caller's own messages are stored |
+| `StorageInputRequestMessageFilter` | what the user just said is stored |
 | `StorageInputResponseMessageFilter` | no response message is stored |
 
 By default only what the user said is remembered (since 2026-12-27, L-133; Agent Framework's provider stores replies too).
@@ -162,6 +162,12 @@ later session inside a user message. To remember the replies anyway:
 ```csharp
 new MongoDBMemoryProviderOptions { StorageInputResponseMessageFilter = static messages => messages }
 ```
+
+What the user just said is, of the caller's own messages, those with the role `user` and no author name after the last reply
+before them (since 2026-12-29, L-196). A caller that sends the whole transcript each time would otherwise store the replies in
+it, and store again what the user has deleted. A workflow gives one agent's reply to the next as a user message that has the
+first agent's name, and nothing else tells it from the user's. An application that names its users sets a filter; the log
+says when messages were left out for this.
 
 A filter replaces the default. The two request filters are then also given messages that came from chat history or another
 context provider; leave those out unless you want them. Recalled memories are never stored again, whatever a filter

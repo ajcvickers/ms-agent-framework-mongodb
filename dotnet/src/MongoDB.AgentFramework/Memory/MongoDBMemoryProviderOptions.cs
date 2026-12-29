@@ -149,7 +149,11 @@ public sealed class MongoDBMemoryProviderOptions
 
     /// <summary>
     /// Gets or sets which of the run's request messages the framework hook stores as memories. The default,
-    /// <see langword="null"/>, stores the caller's own messages. A filter replaces that default, so it is also given
+    /// <see langword="null"/>, stores what the user just said: of the caller's own messages those with the role
+    /// <c>user</c> and no <see cref="ChatMessage.AuthorName"/>, after the last reply before them. So a caller that sends the
+    /// whole conversation with each run does not store its earlier part again, and in a workflow another agent's reply,
+    /// which arrives as a user message with that agent's name, is not taken for the user's words. An application that names
+    /// its users sets a filter. A filter replaces that default, so it is given all of the caller's messages, and also
     /// messages from chat history. It is not given what context providers added to this run, such as recalled memories and
     /// passages of a search: those are never stored. Messages from chat history are stored if it returns them: that
     /// duplicates them, and includes any context the history kept from earlier runs. It may return changed messages, to
