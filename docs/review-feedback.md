@@ -148,6 +148,12 @@ Optional: a line or two, only if the title isn't enough.
 | [R-119](#r-119-a-full-text-filter-compares-as-the-index-says) | A full-text filter compares as the index says | major |
 | [R-120](#r-120-a-storage-filter-that-builds-new-messages-makes-recalled-text-a-memory) | A storage filter that builds new messages makes recalled text a memory | major |
 | [R-121](#r-121-a-case-insensitive-collection-merges-users) | A case-insensitive collection merges users | minor |
+| [R-122](#r-122-memory-remembers-what-the-user-did-not-just-say) | Memory remembers what the user did not just say | major |
+| [R-123](#r-123-one-session-of-another-version-stops-the-list) | One session of another version stops the list | major |
+| [R-124](#r-124-a-changed-source-cannot-be-replaced-safely) | A changed source cannot be replaced safely | major |
+| [R-125](#r-125-two-processes-that-add-the-same-new-chunks-collide) | Two processes that add the same new chunks collide | major |
+| [R-126](#r-126-a-refund-that-waits-does-not-survive-a-changed-workflow) | A refund that waits does not survive a changed workflow | major |
+| [R-127](#r-127-a-deeply-nested-answer-breaks-the-chat-page) | A deeply nested answer breaks the chat page | minor |
 
 ## Cross-cutting
 
@@ -642,6 +648,61 @@ simple collation. In such a collection those cannot use the string keys of its i
 rest, or a refusal to use such a collection.
 
 **Resolved 2026-12-28 (L-181):** the four stores refuse a collection with any collation. One that heeds case merges users too.
+
+### R-122: Memory remembers what the user did not just say
+
+**Severity:** major
+
+The documentation says that only what the user said is remembered. When the caller sent the whole transcript, the replies in it
+were stored too, and a deleted memory was stored again by the next run. In a workflow another agent's reply was stored as the
+user's words. Reproduced 2026-12-28.
+
+**Resolved 2026-12-29 (L-196):** by default the user's messages after the last reply are stored, without those that name an author.
+
+### R-123: One session of another version stops the list
+
+**Severity:** major
+
+`MongoDBAgentSessionStore.ListAsync` threw when a session on the page had another `schema_version`, so that user's sessions
+could not be found and deleted. Reproduced 2026-12-28.
+
+**Resolved 2026-12-29 (L-197):** it is listed.
+
+### R-124: A changed source cannot be replaced safely
+
+**Severity:** major
+
+Deleting a source and adding it again lost it when the embedding model failed in between, and adding alone left the chunks that
+the new version no longer has. Read in the code, 2026-12-28.
+
+**Resolved 2026-12-29 (L-198):** `ReplaceSourceAsync`.
+
+### R-125: Two processes that add the same new chunks collide
+
+**Severity:** major
+
+With a tenant or a mandatory filter, two calls of `AddChunksAsync` at once with the same new chunks nearly always failed in one
+of them, with a message that the ids were taken outside the tenant. Reproduced 2026-12-28.
+
+**Resolved 2026-12-29 (L-198):** the refused chunks are sent again, and then replace the others.
+
+### R-126: A refund that waits does not survive a changed workflow
+
+**Severity:** major
+
+Once the support app's refund workflow had other steps, no manager could decide a refund that was already waiting: the framework
+refuses the old checkpoint. Reproduced 2026-12-28.
+
+**Resolved 2026-12-29 (L-199):** the workflow starts again and takes the decision, as when its checkpoint is gone.
+
+### R-127: A deeply nested answer breaks the chat page
+
+**Severity:** minor
+
+Markdig refuses Markdown that is nested about 130 deep, with an exception while the support app's page renders. Reproduced
+2026-12-28.
+
+**Resolved 2026-12-29 (L-199):** such an answer is shown as plain text.
 
 ## Session and checkpoint persistence
 

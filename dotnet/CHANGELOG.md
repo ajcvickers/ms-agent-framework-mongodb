@@ -28,7 +28,8 @@ establish a public API compatibility baseline in the SemVer sense -- see
 - A retriever filters each search by its request: `TenantFieldName` (the tenant of the session's identity), `FilterFactory`
   and a `SearchAsync` overload that takes a session and a filter, over the fields in `FilterFieldNames`. `MinScore` leaves
   out low results.
-- `MongoDBRetriever.AddChunksAsync` embeds and stores chunks, and `DeleteSourceAsync` deletes a source's chunks.
+- `MongoDBRetriever.AddChunksAsync` embeds and stores chunks, `ReplaceSourceAsync` replaces all of a source's chunks in one
+  transaction, and `DeleteSourceAsync` deletes them.
 - To show and delete a user's data: Memory's `ListAsync` returns each memory's text and message id, `ClearAsync` takes
   creation-time bounds and `DeleteByMessageIdAsync` deletes by message;
   `MongoDBChatHistoryProvider.ClearUserMessagesAsync` clears every session of a user, and
@@ -78,7 +79,8 @@ establish a public API compatibility baseline in the SemVer sense -- see
   conversation (the session of the storage scope) are left out unless `MongoDBMemoryProviderOptions.IncludeCurrentSession`
   is set. `SearchInputMessageFilter`, `StorageInputRequestMessageFilter` and `StorageInputResponseMessageFilter` choose which
   messages are searched for and stored. The framework hooks store only what the user said, unless
-  `StorageInputResponseMessageFilter = static messages => messages` asks for the replies too.
+  `StorageInputResponseMessageFilter = static messages => messages` asks for the replies too. Of a transcript that is what
+  the user said after the last reply, and a user message with an `AuthorName` is left out, as it can be another agent's.
   When MongoDB can't be reached, every operation reports `MongoDBUnavailableException` instead of the driver's
   `TimeoutException`, so an agent run goes on without recalled or retrieved context instead of failing. A message too
   big for one document is a `MongoDBAgentFrameworkException`.

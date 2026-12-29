@@ -205,7 +205,10 @@ those. Tool calls are in the agent's response, not in the report.
 
 `MongoDBMemoryProvider : MessageAIContextProvider` recalls scoped conversation
 messages before an invocation and stores what the user said afterward
-(set `StorageInputResponseMessageFilter = static messages => messages` to keep replies too). It is semantic recall, not exact chat-history replay or RAG.
+(set `StorageInputResponseMessageFilter = static messages => messages` to keep replies too). Of a transcript that a caller
+sends whole, that is what the user said after the last reply. A user message with an `AuthorName` is not stored, because
+another agent's reply in a workflow looks the same: set `StorageInputRequestMessageFilter` if your application names its
+users. It is semantic recall, not exact chat-history replay or RAG.
 Give it to a `ChatClientAgent` in `ChatClientAgentOptions.AIContextProviders`, or to any other agent with
 `agent.AsBuilder().UseAIContextProviders(memory).Build()`.
 
@@ -277,11 +280,13 @@ Set `MaxMessageLength` to leave out long messages, such as a pasted log: a longe
 logged, and the rest of the turn is stored.
 
 To change a message before it is remembered, return a changed one from the storage filter. It replaces the default, so
-keep only the caller's messages, and keep the message id:
+keep only what the user said, and keep the message id. A caller that sends the whole transcript needs a filter that also
+leaves out its earlier messages:
 
 ```csharp
 StorageInputRequestMessageFilter = static messages => messages
-    .Where(static m => m.GetAgentRequestMessageSourceType() == AgentRequestMessageSourceType.External)
+    .Where(static m => m.GetAgentRequestMessageSourceType() == AgentRequestMessageSourceType.External &&
+        m.Role == ChatRole.User)
     .Select(static m => new ChatMessage(m.Role, RemoveCardNumbers(m.Text)) { MessageId = m.MessageId }),
 ```
 
@@ -607,7 +612,7 @@ saved first, and excludes those whose `expires_at` has already passed. Without a
 without one, never everyone's.
 
 A session that another version of this package stored in a different format (its
-`schema_version`) is not read: the exception names both versions. `DeleteAsync` deletes
+`schema_version`) is not read: the exception names both versions. `ListAsync` lists it, `DeleteAsync` deletes
 it, and `SetAsync` without an expected version replaces it. There is no migration; see
 [what to do](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/development/persistence/dotnet-session-store-migration.md).
 
@@ -845,10 +850,12 @@ IReadOnlyList<MongoDBSearchResult> found = await rag.SearchAsync(
 `AddChunksAsync` embeds and stores chunks. Splitting documents into chunks is your part.
 
 - A chunk with an `Id` that exists replaces it. `Metadata` adds fields, such as the ones you filter on.
-- Every chunk has a `SourceId`, and `DeleteSourceAsync(sourceId)` deletes that source's chunks. To replace a document whose
-  chunks changed, delete its source and add it again; a search between the two finds neither.
-- With `TenantFieldName`, pass the `tenantId` to both.
-- Both stay within the tenant and `MandatoryFilter`. A chunk that the filter would not find is refused, and one outside
+- Every chunk has a `SourceId`, and `DeleteSourceAsync(sourceId)` deletes that source's chunks.
+- For a document that changed, `ReplaceSourceAsync(sourceId, chunks)` stores its new chunks and deletes the others. It
+  embeds first and writes in one transaction, so a failure leaves the document as it was. It needs a replica set or a
+  sharded cluster, and the writes have to fit in the server's time limit for a transaction, a minute by default.
+- With `TenantFieldName`, pass the `tenantId` to each.
+- All stay within the tenant and `MandatoryFilter`. A chunk that the filter would not find is refused, and one outside
   them is neither replaced nor deleted. `FilterFactory` does not apply, since there is no session.
 - An id names one chunk in the collection, whichever tenant has it: two tenants with a document of the same name need
   different ids. With an `IdFieldName` other than `_id`, give it a unique index.

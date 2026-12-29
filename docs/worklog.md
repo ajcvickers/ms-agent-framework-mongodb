@@ -2168,3 +2168,30 @@ call. History's handling of a failing, stalling or slow store is now tested; no 
   now reads one at a time and tries again until a read succeeds. Both pages use it, also for their first read of the refunds.
 - A manager's decision is announced when it is new since the page's last read, also when the page never showed the refund as waiting.
 - New tests cover a feed that fails, a page that is closed, and a read that ends after the customer was changed.
+
+### L-196 · 2026-12-29 · change · Memory stores what the user just said (R-122)
+
+- Found by a review of the whole stack. The default was the caller's own messages, of any role. Now it is the user's messages after
+  the last reply before them. Assistant messages that end the input, such as the start of a reply, do not hide the question.
+- A user message with an `AuthorName` is left out, and the log says so. Agent Framework gives one agent's reply to the next in a
+  workflow as a user message, and the name is all that tells it from the user's. Storing another agent's text as the user's is
+  the worse mistake: it can be planted, and it comes back in later conversations.
+- A transcript that is imported needs `StoreAsync`, or a filter. The search text is unchanged.
+
+### L-197 · 2026-12-29 · fix · The session list shows sessions of any version (R-123)
+
+- It used to throw, on purpose. But the list is how an application finds a user's sessions to delete them, and it reads only
+  fields that every version has.
+
+### L-198 · 2026-12-29 · change · A source can be replaced, and two processes can add the same chunks (R-124, R-125)
+
+- `ReplaceSourceAsync` embeds, then deletes the source's other chunks and stores the new ones in one transaction. Chosen over
+  writing first and deleting what is left, without a transaction: two replicas with different versions of a document would then
+  mix them or delete each other's chunks. A replacement with no chunks is refused.
+- `AddChunksAsync` sends chunks that another call inserted at the same moment again, up to three times in all. An id that is
+  really taken is refused as before. Its writes are no longer in order, so more of the others are stored when one is refused.
+
+### L-199 · 2026-12-29 · fix · The support app: changed workflows and nested answers (R-126, R-127)
+
+- A manager's decision starts the refund workflow again when its checkpoint no longer fits, as it does when it is gone.
+- An answer that Markdig refuses is shown as plain text.
