@@ -2204,3 +2204,13 @@ call. History's handling of a failing, stalling or slow store is now tested; no 
 - When a refund's checkpoint no longer fits the workflow, or is gone, the manager's decision is applied without the workflow. L-193
   started the workflow again. That could pay a refund the manager had just rejected, if the automatic limit had been raised.
 - An answer that Markdig refuses is shown as plain text.
+
+### L-200 · 2026-12-29 · fix · Two more ways that old content came back (R-128, R-129)
+
+- Memory, in a workflow that is sent a whole transcript: a named reply after the user's words is of this turn, and one before them is of
+  an earlier turn, so there the search now ends. A tool call before the user's words ends it too. The answer to an approval request
+  does not count as the user's words here, because it comes in the middle of a turn.
+- `ReplaceSourceAsync` reads with `snapshot` instead of `local`. Tried by hand on sharded clusters with 9.0.8 and 7.0.45, with the
+  read on one shard held up: with `local` both of two replacements won every time, with `snapshot` one does.
+- Left: after an approval, an agent whose predecessor gave no named reply does not remember the user's words. Counting on past the
+  answer would store the question of an ordinary resumed run again.

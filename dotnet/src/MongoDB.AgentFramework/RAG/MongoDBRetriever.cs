@@ -1751,8 +1751,10 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
                         throw;
                     }
                 },
+                // With local, each shard would show the source as of another moment: this call could see the other's change to
+                // the marked chunk, so that they do not conflict, and miss a chunk that the other added on another shard.
                 new TransactionOptions(
-                    readConcern: ReadConcern.Local,
+                    readConcern: ReadConcern.Snapshot,
                     readPreference: ReadPreference.Primary,
                     writeConcern: WriteConcern.WMajority),
                 cancellationToken).ConfigureAwait(false);

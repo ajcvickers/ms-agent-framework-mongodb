@@ -345,6 +345,36 @@ public sealed class MongoDBRetrieverChunkTests : RAGRealServerTestBase
         Assert.Equal(["_id", "text", "source"], Assert.Single(await StoredDocumentsAsync()).Names);
     }
 
+    // With "local", two replacements at once can both win on a sharded cluster: each shard shows its chunks as of another moment.
+    [Fact(Timeout = Timeout)]
+    public async Task AReplacementReadsTheWholeSourceAsOfOneMoment()
+    {
+        var recorder = new CommandRecorder { DatabaseName = Collection.Database.DatabaseNamespace.DatabaseName };
+        using MongoClient client = RecordingClients.Create(MongoTestEnvironment.Uri, recorder);
+        MongoDBRetriever rag = CreateProvider(
+            new MongoDBRetrieverOptions { SearchMode = MongoDBSearchMode.FullText },
+            collection: client.GetDatabase(recorder.DatabaseName)
+                .GetCollection<BsonDocument>(Collection.CollectionNamespace.CollectionName));
+
+        await rag.ReplaceSourceAsync("manual", [Chunk("a")]);
+
+        BsonDocument first = Assert.Single(recorder.Documents, static command => command.Contains("startTransaction"));
+        Assert.Equal("snapshot", first["readConcern"]["level"]);
+    }
+
+    [Fact(Timeout = Timeout)]
+    [FreshDatabase("It needs a collection that does not exist.")]
+    public async Task ASourceCanBeReplacedInACollectionThatDoesNotExistYet()
+    {
+        IMongoCollection<BsonDocument> missing = Collection.Database.GetCollection<BsonDocument>("not_created_yet");
+        MongoDBRetriever rag = CreateProvider(
+            new MongoDBRetrieverOptions { SearchMode = MongoDBSearchMode.FullText }, collection: missing);
+
+        await rag.ReplaceSourceAsync("manual", [Chunk("a")]);
+
+        Assert.Equal(1, await missing.CountDocumentsAsync(FilterDefinition<BsonDocument>.Empty));
+    }
+
     [Fact(Timeout = Timeout)]
     public async Task TwoProcessesCanReplaceTheSameNewSourceAtOnce()
     {

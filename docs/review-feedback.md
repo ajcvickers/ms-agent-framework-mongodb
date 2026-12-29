@@ -154,6 +154,8 @@ Optional: a line or two, only if the title isn't enough.
 | [R-125](#r-125-two-processes-that-add-the-same-new-chunks-collide) | Two processes that add the same new chunks collide | major |
 | [R-126](#r-126-a-refund-that-waits-does-not-survive-a-changed-workflow) | A refund that waits does not survive a changed workflow | major |
 | [R-127](#r-127-a-deeply-nested-answer-breaks-the-chat-page) | A deeply nested answer breaks the chat page | minor |
+| [R-128](#r-128-a-workflow-that-is-sent-a-transcript-brings-deleted-memories-back) | A workflow that is sent a transcript brings deleted memories back | major |
+| [R-129](#r-129-two-replacements-of-a-source-can-both-win-on-a-sharded-cluster) | Two replacements of a source can both win on a sharded cluster | minor |
 
 ## Cross-cutting
 
@@ -659,6 +661,15 @@ user's words. Reproduced 2026-12-28.
 
 **Resolved 2026-12-29 (L-196):** by default the user's messages after the last reply are stored, without those that name an author.
 
+### R-128: A workflow that is sent a transcript brings deleted memories back
+
+**Severity:** major
+
+A workflow turns the replies in a transcript into user messages with the names of their agents. Memory skipped those and read on, so
+it stored earlier messages of the user again, also deleted ones. Reproduced 2026-12-29.
+
+**Resolved 2026-12-29 (L-200):** a named reply before the user's last words ends what is read.
+
 ### R-123: One session of another version stops the list
 
 **Severity:** major
@@ -685,6 +696,15 @@ With a tenant or a mandatory filter, two calls of `AddChunksAsync` at once with 
 of them, with a message that the ids were taken outside the tenant. Reproduced 2026-12-28.
 
 **Resolved 2026-12-29 (L-198):** the refused chunks are sent again, and then replace the others.
+
+### R-129: Two replacements of a source can both win on a sharded cluster
+
+**Severity:** minor
+
+The transaction read with `local`, which shows each shard as of another moment. When one replacement committed between two shards'
+reads of the other, both kept their chunks. Reproduced 2026-12-29 on sharded 9.0 and 7.0 clusters.
+
+**Resolved 2026-12-29 (L-200):** it reads with `snapshot`.
 
 ### R-126: A refund that waits does not survive a changed workflow
 
