@@ -163,10 +163,11 @@ When MongoDB fails during an agent's run:
 | Chat History | Fails. Without the conversation the answer could be wrong, and an answer that was not saved would be missing from the next one |
 | Memory | Goes on without memories, or without storing any, and a warning is logged. `PersistenceFailFast` makes a failure to store them fail the run |
 | A search before the model call (`CreateTextSearchProvider`) | Goes on without passages, and an error is logged |
-| A search as a tool | The model is told that the tool failed |
-| Session Store, Workflow Checkpoint Store | Fails, because the session or the workflow could not go on from what was not stored |
+| A search as a tool | The model is told that the tool failed. After a few failures in a row the framework fails the run |
+| Session Store, Workflow Checkpoint Store | The call that loads or saves fails, because the session or the workflow could not go on from what was not stored |
 
-A wrong identity or option, or an index that setup never created, fails the run in Memory too.
+A missing identity fails the run in Memory too, and so does a collection that was never set up. When only its vector index
+is missing, the run goes on without memories, and a warning says so.
 
 A bad argument is an `ArgumentException`. A run that does not say whose conversation it is raises
 `InvalidOperationException`. Cancellation stays `OperationCanceledException`.

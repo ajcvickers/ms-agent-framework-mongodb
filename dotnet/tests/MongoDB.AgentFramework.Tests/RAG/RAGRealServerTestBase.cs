@@ -29,9 +29,10 @@ public abstract class RAGRealServerTestBase : IAsyncLifetime
 
     /// <summary>
     /// Upper bound for <see cref="ProvisionAsync"/>'s wait for an index to become queryable. Less than the timeouts of the
-    /// tests, so that a failure says what it waited for.
+    /// tests, so that a failure says what it waited for. A real cluster can need longer.
     /// </summary>
-    private static readonly TimeSpan IndexReadyTimeout = TimeSpan.FromSeconds(45);
+    private static readonly TimeSpan IndexReadyTimeout =
+        MongoTestEnvironment.IsExternalDeployment ? TimeSpan.FromMinutes(2) : TimeSpan.FromSeconds(45);
 
     private readonly List<MongoClient> _recordingClients = [];
 

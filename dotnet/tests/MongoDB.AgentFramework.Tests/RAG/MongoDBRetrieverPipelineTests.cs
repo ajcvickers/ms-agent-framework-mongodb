@@ -1,3 +1,5 @@
+using Microsoft.Agents.AI;
+using MongoDB.AgentFramework.Tests.EndToEnd;
 using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -10,8 +12,6 @@ namespace MongoDB.AgentFramework.Tests.RAG;
 /// </summary>
 public sealed class MongoDBRetrieverPipelineTests
 {
-    private const string Tenant = "tenant-a";
-
     [Theory]
     [InlineData(MongoDBSearchMode.VectorAnn, false)]
     [InlineData(MongoDBSearchMode.VectorAnn, true)]
@@ -20,10 +20,12 @@ public sealed class MongoDBRetrieverPipelineTests
     [InlineData(MongoDBSearchMode.FullText, true)]
     [InlineData(MongoDBSearchMode.HybridRrf, false)]
     [InlineData(MongoDBSearchMode.HybridRrf, true)]
-    public void EveryRetrievalStageHasEveryFilter(MongoDBSearchMode mode, bool rerank)
+    public async Task EveryRetrievalStageHasEveryFilter(MongoDBSearchMode mode, bool rerank)
     {
         MongoDBRetriever rag = Retriever(mode, rerank);
-        List<MongoDBSearchFilter> filters = rag.FiltersFor(session: null, MongoDBSearchFilter.Equal("category", "manual"));
+        AgentSession session = await new ChatClientAgent(new RecordingChatClient("unused")).CreateSessionAsync();
+        session.SetMongoDBIdentity(new MongoDBSessionIdentity("session", tenantId: "tenant-of-session"));
+        List<MongoDBSearchFilter> filters = rag.FiltersFor(session, MongoDBSearchFilter.Equal("category", "manual"));
 
         BsonDocument[] stages = rag.BuildPipeline(
             "blue widgets", mode == MongoDBSearchMode.FullText ? null : new QueryVector(new float[] { 1, 0, 0 }), filters);
@@ -37,13 +39,13 @@ public sealed class MongoDBRetrieverPipelineTests
         {
             if (input[0].Contains("$vectorSearch"))
             {
-                AssertBoth(input[0]["$vectorSearch"]["filter"]);
+                AssertEvery(input[0]["$vectorSearch"]["filter"]);
             }
             else
             {
-                AssertBoth(input[0]["$search"]["compound"]["filter"]);
+                AssertEvery(input[0]["$search"]["compound"]["filter"]);
                 // $search compares as its index says, so what it finds is compared again, exactly.
-                AssertBoth(input[1]["$match"]);
+                AssertEvery(input[1]["$match"]);
             }
         }
 
@@ -74,13 +76,13 @@ public sealed class MongoDBRetrieverPipelineTests
         }
     }
 
-    private static void AssertBoth(BsonValue filter)
+    private static void AssertEvery(BsonValue filter)
     {
         string json = filter.ToJson();
-        Assert.Contains("tenant_id", json, StringComparison.Ordinal);
-        Assert.Contains(Tenant, json, StringComparison.Ordinal);
-        Assert.Contains("category", json, StringComparison.Ordinal);
-        Assert.Contains("manual", json, StringComparison.Ordinal);
+        Assert.All(
+            // The mandatory filter, the session's tenant, the filter factory's and the call's own.
+            ["region", "north", "tenant_id", "tenant-of-session", "audience", "staff", "category", "manual"],
+            expected => Assert.Contains($"\"{expected}\"", json, StringComparison.Ordinal));
     }
 
     private static MongoDBRetriever Retriever(MongoDBSearchMode mode, bool rerank) =>
@@ -91,8 +93,10 @@ public sealed class MongoDBRetrieverPipelineTests
             {
                 SearchMode = mode,
                 MaxResults = 3,
-                MandatoryFilter = MongoDBSearchFilter.Equal("tenant_id", Tenant),
-                FilterFieldNames = ["category"],
+                MandatoryFilter = MongoDBSearchFilter.Equal("region", "north"),
+                TenantFieldName = "tenant_id",
+                FilterFactory = static _ => MongoDBSearchFilter.Equal("audience", "staff"),
+                FilterFieldNames = ["category", "audience"],
                 EnableReranking = rerank,
                 RerankCandidateCount = rerank ? 40 : null,
             });

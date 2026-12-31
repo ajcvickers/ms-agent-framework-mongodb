@@ -87,8 +87,7 @@ cacheable rather than surfacing as opaque `$search` pipeline failures. `Validate
 - `SearchAsync` never calls it, so a search does not pay for the round trip.
 - Failures translate to actionable, existing exception types: `MongoDBIndexMissingException` (index absent),
   `MongoDBIndexMismatchException` (wrong type, or a configured field maps to a non-text-compatible type), and
-  `MongoDBIndexNotReadyException` (not queryable). Calling this method against a mode other
-  than `FullText`, or a `$listSearchIndexes` call that itself fails (deployment/driver does not support it), throws
+  `MongoDBIndexNotReadyException` (not queryable). A `$listSearchIndexes` call that itself fails (deployment/driver does not support it), throws
   `MongoDBCapabilityException` — intentionally diverging from Memory's `MongoDBRetrievalException` for the
   equivalent Vector Search inspection failure, since rag.md's capability matrix treats an uninspectable Search index
   as a capability-detection concern rather than a generic retrieval failure. An unreachable server is neither: it is a

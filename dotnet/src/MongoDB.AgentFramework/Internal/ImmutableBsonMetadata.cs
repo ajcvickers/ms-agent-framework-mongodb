@@ -94,6 +94,7 @@ internal sealed class ImmutableBsonMetadata : IReadOnlyDictionary<string, BsonVa
 
     void ICollection<KeyValuePair<string, BsonValue>>.CopyTo(KeyValuePair<string, BsonValue>[] array, int arrayIndex)
     {
+        ArgumentNullException.ThrowIfNull(array);
         foreach (KeyValuePair<string, BsonValue> pair in this)
         {
             array[arrayIndex++] = pair;
