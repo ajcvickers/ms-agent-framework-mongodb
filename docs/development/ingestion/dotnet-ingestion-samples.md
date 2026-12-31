@@ -125,7 +125,7 @@ disappeared source is deleted, so cancellation halts before any further
 deletion executes; deletion is always scoped to the given `tenantId`, so
 another tenant's same-named source is never touched. The result is a
 `SourceReconciliationResult(DisappearedSourceIds, RecordsDeleted)`.
-`IncrementalIngestionQuickstart`'s "Run 4" demonstrates this flow end-to-end.
+`IncrementalIngestionQuickstart` removes a document this way.
 
 ### Batch embedding validation (`BatchEmbedder`)
 
@@ -289,30 +289,10 @@ deployment** in this change (no `MONGODB_URI`/`MONGODB_DATABASE` were
 available in the implementing environment) and remain deferred; they were
 verified to compile, run, and skip cleanly.
 
-The runnable samples are `dotnet/samples/IncrementalIngestionQuickstart`
-(four sequential runs: new/unchanged/changed+stale-deleted reconciliation for
-one source, then a "Run 4" demonstrating `SourceManifestReconciler` tombstoning
-a second source once it is omitted from a subsequent "currently known
-sources" manifest, then explicit bounded cleanup; `--keep-data` runs only the
-non-deleting new/unchanged path and retains its records) and
-`dotnet/samples/ParentDocumentRAGQuickstart` (parent-document ingestion,
-child-chunk search + parent hydration, then explicit data cleanup unless
-`--keep-data` is passed). **Neither sample accepts a user-supplied Vector Search index
-name**: each always generates its own unique, sample-prefixed name (e.g.
-`agent_framework_sample_incr_<guid>` / `agent_framework_sample_pd_<guid>`) at
-startup, checks whether that generated name happens to already exist (via
-the driver's search-index listing), sets it up with
-`MongoDBRetriever.EnsureIndexesAsync` (waiting up to 3 minutes) only
-if absent, and tracks whether *this run* created it. The `finally` block always
-drops the index only when this run created it -- never an arbitrary, pre-existing,
-or externally configured index. (The `MONGODB_INGESTION_COLLECTION` env var
-remains configurable, since a collection is not a "created/managed resource"
-the same way an index is -- MongoDB implicitly creates collections on first
-write, and cleanup already only ever touches the sample's own tenant+source
-chunks within it.) Both samples were verified to build in Release for every
-target framework and to fail fast with a clear `InvalidOperationException`
-guard message when `MONGODB_URI`/`MONGODB_DATABASE` are unset; a live
-credentialed run was not performed in this environment and remains deferred.
+The runnable samples are `dotnet/samples/IncrementalIngestionQuickstart` (a first load, the same documents again, one that
+changed, one that is gone, then a search), `dotnet/samples/ParentDocumentRAGQuickstart` (an agent answers from the whole document
+of a chunk that matched) and `dotnet/samples/MongoDBDocumentLoader` (reads the documents to ingest from a collection). Each has a
+collection of its own with an index of a fixed name, and can be run again. `SampleProgramTests` runs them twice on Atlas Local.
 
 Validated commands are recorded in the implementing change
 (`dotnet build`/`dotnet test`/`dotnet format --verify-no-changes`/

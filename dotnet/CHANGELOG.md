@@ -138,7 +138,6 @@ establish a public API compatibility baseline in the SemVer sense -- see
   rerank score, and `ScoreDetails` carries `{ retrievalScore, rerankScore, rerankModel }`.
   Searches and `ValidateIndexesAsync` fail fast with a clear capability error on a server older than 9.0, and a
   recognized server rejection of `$rerank` (self-managed, Atlas Local, or the feature disabled) is the same error. VectorEnn is excluded (exact search cannot over-fetch a rerank candidate pool).
-  See the `RAGReranking` sample for a side-by-side quality comparison.
 - `net11.0` and `net472` (.NET Framework 4.7.2 and later) targets.
 - Finalized NuGet package metadata: authors, license (MIT), project/
   repository URLs, tags, release notes, README embedding, symbol packages
@@ -270,10 +269,6 @@ establish a public API compatibility baseline in the SemVer sense -- see
 
 ### Known limitations
 
-- Five sample scenarios from `docs/spec/samples.md`
-  (`OnDemandRetrievalTool`, `WorkflowRetrieval`, `MemoryAndRAG`,
-  `StructuredMetadataRetrieval`, standalone `MongoDBDocumentLoader`) are not
-  yet implemented; see the
-  [.NET samples inventory](../docs/development/release/dotnet-samples-inventory.md).
+- `$rerank` has not been tried on a real Atlas cluster.
 
 [0.1.0-preview.1]: https://github.com/mongodb/ms-agent-framework-mongodb/releases/tag/dotnet-v0.1.0-preview.1

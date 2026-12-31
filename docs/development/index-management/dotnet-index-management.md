@@ -183,9 +183,6 @@ vs-timeout distinction, and a per-attempt deadline bounding a hung attempt
 that never itself observes cancellation. `ConstructorTests.cs` covers the
 constructors. Setup has not been validated against a real MongoDB Atlas deployment.
 
-The runnable sample is `dotnet/samples/IndexManagementQuickstart`: setup, then validation, for a Memory provider and a
-hybrid RAG provider.
-
 Validated commands are recorded in the implementing change. Real MongoDB Atlas
 Search/Vector Search index behavior is not claimed: the tests run on Atlas
-Local, and the sample needs `MONGODB_URI`.
+Local.

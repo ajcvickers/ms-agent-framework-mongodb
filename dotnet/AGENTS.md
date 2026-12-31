@@ -285,7 +285,8 @@ A vulnerable floor fails restore (NuGetAudit, NU1901-NU1904, as errors) and the 
   2026-12-28) is the same for a `MongoDBAttachmentStore`: it forwards to a real GridFS store and can fail, hang, hook or
   break off the nth call, as an application's own blob store would. `VoyageStandIn` (approved 2026-12-28) answers for
   Voyage AI, the paid service that MongoDB's search service calls for an `autoEmbed` index: the server, the index and the
-  search stay real. A new double needs the user's
+  search stay real. `ModelStandIn` (`tests/IngestionSamples.Tests`, scripted models approved with the plan of 2026-12-27) answers
+  for the chat and embedding models that the sample programs call over HTTP. A new double needs the user's
   approval.
 - Don't commit with failing tests, or with newly `Skip`ped tests. Every `Skip` cites an `R-NNN` from
   `docs/review-feedback.md`.

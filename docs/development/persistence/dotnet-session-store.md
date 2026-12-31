@@ -292,8 +292,7 @@ dotnet test dotnet\MongoDB.AgentFramework.slnx
 dotnet run --project dotnet\samples\SessionPersistenceQuickstart\SessionPersistenceQuickstart.csproj
 ```
 
-The sample requires `MONGODB_URI` and `MONGODB_DATABASE`; optional Session
-Store variables are documented in `dotnet/README.md`. Logs and exceptions do
+See `dotnet/samples/README.md` for what the sample needs. Logs and exceptions do
 not expose session content, connection strings, or scope values. MongoDB TLS,
 network controls, encryption at rest, and least privilege remain deployment
 responsibilities.

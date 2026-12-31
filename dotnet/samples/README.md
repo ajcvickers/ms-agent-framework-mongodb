@@ -1,119 +1,104 @@
-# .NET scenario samples
+# .NET samples
 
-These projects complement the existing quickstarts under `dotnet/samples`. Each new scenario sample supports a local preflight with `--validate-only` that checks arguments and environment variables before any MongoDB I/O.
+Each project shows one thing, in a `Program.cs` to read from top to bottom. It adds its own data, creates its own indexes and
+can be run again. [CustomerSupport](CustomerSupport/README.md) is a larger app that uses most of it together, and
+`BehindTheScenes` is the panel in which that app shows what a turn searched, called and wrote.
 
-| Sample | Feature | Writes | Cleanup |
+## What you need
+
+- The .NET 10 SDK or later.
+- **MongoDB** that has MongoDB Search and transactions: Atlas, or Atlas Local in a container:
+
+  ```powershell
+  docker run -d --name samples -p 127.0.0.1:27017:27017 mongodb/mongodb-atlas-local
+  ```
+
+  The user needs to read and write the database and to create indexes, search indexes included.
+- **Models**, for the samples that use them: any server with an OpenAI-compatible API, such as LM Studio, Ollama or OpenAI. The
+  chat model has to be able to call tools for `OnDemandRetrievalTool`, and to follow a JSON schema for
+  `StructuredMetadataRetrieval`.
+
+## Settings
+
+Environment variables, the same for all samples:
+
+| Variable | Default |
+| --- | --- |
+| `MONGODB_URI` | `mongodb://localhost:27017/?directConnection=true` |
+| `MONGODB_DATABASE` | `agent_framework_samples` |
+| `OPENAI_BASE_URL` | `http://localhost:1234/v1` (LM Studio) |
+| `OPENAI_API_KEY` | `not-needed-locally` |
+| `OPENAI_CHAT_MODEL` | `qwen3.8-27b` |
+| `OPENAI_EMBEDDING_MODEL` | `text-embedding-nomic-embed-text-v1.5` |
+| `OPENAI_EMBEDDING_DIMENSIONS` | `768`, the length of that model's vectors |
+
+With another embedding model, use another database as well: an index is made for one length, and the vectors of two models
+cannot be compared.
+
+## Run
+
+From `dotnet`:
+
+```powershell
+dotnet run --project samples/HistoryQuickstart
+```
+
+Or put the settings in a file, which Git ignores:
+
+```powershell
+Copy-Item samples/.env.example samples/.env
+./samples/run-sample.ps1 HistoryQuickstart
+```
+
+## The samples
+
+| Sample | Shows | Models |
+| --- | --- | --- |
+| [HistoryQuickstart](HistoryQuickstart/Program.cs) | Exact Chat History: a new agent continues a conversation | chat |
+| [MemoryQuickstart](MemoryQuickstart/Program.cs) | Semantic Memory: what a user said is recalled in a later conversation | chat, embedding |
+| [RAGQuickstart](RAGQuickstart/Program.cs) | An agent answers from the application's texts | chat, embedding |
+| [SessionPersistenceQuickstart](SessionPersistenceQuickstart/Program.cs) | Session Store: save, reload, refuse a stale write, expire, delete | chat |
+| [WorkflowCheckpointResumeQuickstart](WorkflowCheckpointResumeQuickstart/Program.cs) | Workflow Checkpoint Store: a workflow waits for an approval and is resumed | none |
+| [MemoryAndRAG](MemoryAndRAG/Program.cs) | One agent with both, kept apart | chat, embedding |
+| [OnDemandRetrievalTool](OnDemandRetrievalTool/Program.cs) | The model decides when to search, the application for which tenant | chat |
+| [WorkflowRetrieval](WorkflowRetrieval/Program.cs) | A search that always runs, as a step of a workflow | chat |
+| [StructuredMetadataRetrieval](StructuredMetadataRetrieval/Program.cs) | From a plain question to a filter that the application's code makes | chat |
+| [MongoDBDocumentLoader](MongoDBDocumentLoader/Program.cs) | Reads a collection of any size as documents to ingest | none |
+| [IncrementalIngestionQuickstart](IncrementalIngestionQuickstart/Program.cs) | Embeds only what changed, and deletes what is gone | embedding |
+| [ParentDocumentRAGQuickstart](ParentDocumentRAGQuickstart/Program.cs) | Searches small chunks and gives the model the whole document | chat, embedding |
+
+The last three use [IngestionSamples](IngestionSamples), a library to copy from. It is not part of the package.
+
+## What they print and store
+
+The model words its answers in its own way. The rest is what you should see:
+
+| Sample | Expected output | Collection | Search indexes |
 | --- | --- | --- | --- |
-| `MemoryQuickstart` | semantic Memory | one scoped Memory message and explicit index ensure | retains its message, collection, and index |
-| `OnDemandRetrievalTool` | query-text-only AI tool over application-owned retrieval policy | none | none |
-| `WorkflowRetrieval` | deterministic direct retrieval inside an Agent Framework workflow step | none | none |
-| `MemoryAndRAG` | one agent combining conversational Memory and authoritative RAG | scoped Memory writes only | clears only the configured Memory session and its `-earlier` seed session unless `--keep` |
-| `StructuredMetadataRetrieval` | typed structured-output plan translated to `MongoDBSearchFilter` | none | none |
-| `MongoDBDocumentLoader` | bounded MongoDB source paging into an ingestion-neutral document | none | none |
-| `IncrementalIngestionQuickstart` | incremental chunk ingestion | scoped chunk writes | deletes sample chunks unless `--keep-data`; always drops its temporary index |
-| `ParentDocumentRAGQuickstart` | parent-document retrieval | scoped parent and child writes | deletes sample chunks unless `--keep-data`; always drops its temporary index |
-| `RAGReranking` | native `$rerank` reranking after hybrid retrieval, side by side with non-reranked results | scoped chunk writes, own ensured indexes | retains its chunks and indexes |
+| HistoryQuickstart | The second answer names SW-1042, then `Stored 4 messages` | `history_quickstart` | none |
+| MemoryQuickstart | The last answer has to do with blue or size 56, then `Remembered (…): I like blue, …` | `memory_quickstart` | vector |
+| RAGQuickstart | 30 days, then the passages read, `Returns policy` among them | `rag_quickstart` | vector |
+| SessionPersistenceQuickstart | The second answer names SW-1042, `The older copy was refused`, `Another user finds a session: False`, `Deleted: True` | `session_quickstart` | none |
+| WorkflowCheckpointResumeQuickstart | `Waiting for approval of 480.00`, `Result: 480.00 paid, approved by manager-7` | `checkpoint_quickstart` | none |
+| MemoryAndRAG | An answer with size M and 30 days, then one memory and the passages read | `memory_and_rag_memories`, `memory_and_rag_rules` | vector, vector |
+| OnDemandRetrievalTool | `The model searched for: …` for the question, but not for the greeting; 30 days, never 90 | `on_demand_retrieval` | text |
+| WorkflowRetrieval | 30 days, with `[Returns policy]` | `workflow_retrieval` | text |
+| StructuredMetadataRetrieval | The plan, then only `Brake adjustment (Repair, 25 euros)` | `structured_metadata` | text |
+| MongoDBDocumentLoader | 25 documents, `Loaded 25 documents.`, `Stopped after 12.` | `document_loader_articles` | none |
+| IncrementalIngestionQuickstart | `Same documents: 0 stored`, `Removed: delivery`, `Found: … 60 days …` | `incremental_ingestion` | vector |
+| ParentDocumentRAGQuickstart | `Matched a chunk of 'Brake service'`, and an answer that leaves out race bikes | `parent_document_rag` | vector |
 
-`CustomerSupport` is a larger reference app, not a scenario sample: see [its README](CustomerSupport/README.md).
-`BehindTheScenes` is the panel it uses to show what a turn searched, called and wrote.
+`EnsureIndexesAsync` makes the indexes that the options of each component ask for: a vector index over `embedding`, or a text
+index over `text`, both with the fields that the sample filters on. It also makes the ordinary indexes that Memory, Chat
+History and the stores need.
 
-## Native reranking quickstart
+## Clean up
 
-Requires MongoDB Atlas on MongoDB 9.0+ with Native Reranking enabled in Project Settings (not available on
-self-managed or Atlas Local deployments); `rerank-3` models additionally need a dedicated M10+ cluster. Set
-`MONGODB_URI`, `MONGODB_DATABASE`, and optionally `MONGODB_RAG_COLLECTION` and `MONGODB_RERANK_MODEL`, then run:
-
-```powershell
-dotnet run --project samples\RAGReranking\RAGReranking.csproj
-```
-
-The sample seeds a small knowledge base, ensures its own Vector Search and Search indexes, then runs the same
-query with and without `EnableReranking` and prints both orderings -- the reranked listing carries the rerank
-score plus the preserved retrieval score. `ValidateIndexesAsync` fails fast on a server too old
-for `$rerank`; a deployment without Native Reranking is found by the first search.
-
-## Memory quickstart
-
-Set `MONGODB_URI`, `MONGODB_DATABASE`, and optionally
-`MONGODB_MEMORY_COLLECTION`, then run:
+SessionPersistenceQuickstart and WorkflowCheckpointResumeQuickstart delete what they stored. The others leave their data to
+look at, and start again from it. If you use a database for the samples alone, drop it:
 
 ```powershell
-dotnet run --project samples\MemoryQuickstart\MemoryQuickstart.csproj
+mongosh "mongodb://localhost:27017/agent_framework_samples?directConnection=true" --eval "db.dropDatabase()"
 ```
 
-The first write creates a fresh collection before index provisioning. The
-sample then bounded-polls for Atlas indexing lag and prints `I prefer blue.`;
-failure to recall the stored message is a timeout error, not a successful empty
-result. The stored message, collection, and index remain for inspection.
-
-## Retained ingestion runs
-
-Set `MONGODB_URI`, `MONGODB_DATABASE`, and optionally
-`MONGODB_INGESTION_COLLECTION`. Use `--keep-data` to retain sample records:
-
-```powershell
-dotnet run --project samples\IncrementalIngestionQuickstart\IncrementalIngestionQuickstart.csproj -- --keep-data
-dotnet run --project samples\ParentDocumentRAGQuickstart\ParentDocumentRAGQuickstart.csproj -- --keep-data
-```
-
-For incremental ingestion, `--keep-data` also skips the changed/stale and
-manifest-reconciliation demonstrations because those flows intentionally
-delete records. Both samples still drop only the temporary generated Vector
-Search index that their own run created.
-
-## On-demand retrieval tool
-
-Set `MONGODB_URI`, `MONGODB_DATABASE`, `MONGODB_RAG_COLLECTION`, `MONGODB_RAG_SEARCH_INDEX`, and `MONGODB_RAG_TENANT`. The Search index must map `text` and `tenant_id`, and the collection must already contain tenant-scoped documents with `text` plus optional `source.name` / `source.url`.
-
-```powershell
-dotnet run --project samples\OnDemandRetrievalTool\OnDemandRetrievalTool.csproj -- --validate-only
-dotnet run --project samples\OnDemandRetrievalTool\OnDemandRetrievalTool.csproj
-```
-
-Expected output is attributed text such as `[Access guide] Tenant access is enforced ...`. The tool schema exposes only `query`; tenant, index, filters, and limits remain application-owned. No documents or indexes are created, updated, or deleted.
-
-## Workflow retrieval
-
-Use the same environment and Search index contract as `OnDemandRetrievalTool`.
-
-```powershell
-dotnet run --project samples\WorkflowRetrieval\WorkflowRetrieval.csproj -- --validate-only
-dotnet run --project samples\WorkflowRetrieval\WorkflowRetrieval.csproj
-```
-
-Expected output is the authorized retrieval result yielded from a workflow step. The workflow always queries MongoDB directly from its bound executor; no model chooses whether or how retrieval runs. Cleanup is not required because the sample is read-only.
-
-## Memory plus RAG
-
-Set `MONGODB_URI`, `MONGODB_DATABASE`, `MONGODB_MEMORY_COLLECTION`, `MONGODB_MEMORY_USER_ID`, `MONGODB_MEMORY_SESSION_ID`, `MONGODB_RAG_COLLECTION`, `MONGODB_RAG_VECTOR_INDEX`, and `MONGODB_RAG_TENANT`. Use a unique Memory user/session. Memory and RAG both use deterministic three-dimensional sample vectors, so the Memory collection and the preloaded RAG documents must share a compatible three-dimension cosine Vector Search index. The RAG collection must already contain tenant-scoped authoritative documents with `text`, `embedding`, `tenant_id`, and optional `source.name` / `source.url`.
-
-```powershell
-dotnet run --project samples\MemoryAndRAG\MemoryAndRAG.csproj -- --validate-only
-dotnet run --project samples\MemoryAndRAG\MemoryAndRAG.csproj
-dotnet run --project samples\MemoryAndRAG\MemoryAndRAG.csproj -- --keep
-```
-
-Expected output reports separate Memory and RAG context in one agent response. The sample seeds one scoped Memory turn, persists the run through `MongoDBMemoryProvider`, and clears only `MONGODB_MEMORY_SESSION_ID` unless `--keep` is passed. It sets up the Memory collection's indexes itself, only validates the RAG ones, and never drops a collection or index.
-
-## Structured metadata retrieval
-
-Set `MONGODB_URI`, `MONGODB_DATABASE`, `MONGODB_RAG_COLLECTION`, `MONGODB_RAG_SEARCH_INDEX`, and `MONGODB_RAG_TENANT`. The sample deserializes a closed structured plan (`query`, `category`, `visibility`) and translates it to `MongoDBSearchFilter.Equal` plus `MongoDBSearchFilter.In`; it never accepts raw BSON, operators, field paths, or pipelines from structured output. The Search index must map `text`, `tenant_id`, `metadata.category`, and `visibility`.
-
-```powershell
-dotnet run --project samples\StructuredMetadataRetrieval\StructuredMetadataRetrieval.csproj -- --validate-only
-dotnet run --project samples\StructuredMetadataRetrieval\StructuredMetadataRetrieval.csproj
-```
-
-Expected output is up to three authorized `security` results showing category and visibility. The sample is read-only and performs no cleanup.
-
-## Bounded MongoDB document loader
-
-Set `MONGODB_URI`, `MONGODB_DATABASE`, `MONGODB_INGESTION_SOURCE_COLLECTION`, and a unique `MONGODB_RAG_SAMPLE_PREFIX` beginning with `sample-` or `test-`. Optional field-path overrides are `MONGODB_INGESTION_SOURCE_ID_FIELD`, `MONGODB_INGESTION_CONTENT_FIELD`, `MONGODB_INGESTION_TITLE_FIELD`, `MONGODB_INGESTION_URL_FIELD`, `MONGODB_INGESTION_METADATA_FIELD`, `MONGODB_INGESTION_TENANT_FIELD`, and `MONGODB_INGESTION_DELETED_FIELD`. Source records must expose those fields and store metadata as a document.
-
-```powershell
-dotnet run --project samples\MongoDBDocumentLoader\MongoDBDocumentLoader.csproj -- --validate-only
-dotnet run --project samples\MongoDBDocumentLoader\MongoDBDocumentLoader.csproj -- --page-size 100 --max-documents 10
-dotnet run --project samples\MongoDBDocumentLoader\MongoDBDocumentLoader.csproj -- --page-size 100 --cancel-after-documents 2
-```
-
-Expected output prints at most the requested number of mapped ingestion-neutral records in ascending source-ID order. Before yielding anything, the loader runs a bounded duplicate-ID aggregate, uses `simple` binary collation, projects only the required fields, and pages with keyset bounds under the configured prefix. It performs no writes or cleanup.
+In a database that holds anything else, drop only the collections listed above.

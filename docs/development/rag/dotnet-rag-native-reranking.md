@@ -86,8 +86,4 @@ retrieval time with an actionable Atlas/9.0+/Project-Settings message. Unrelated
 
 ## Sample
 
-`dotnet/samples/RAGReranking` seeds a small knowledge base (one chunk answering "How do I return a widget under
-warranty?" plus distractors sharing its vocabulary), ensures its own Vector Search and Search indexes, and prints
-the same HybridRrf query's ordering with and without `EnableReranking` — the reranked listing shows each chunk's
-rerank score alongside its preserved retrieval score, demonstrating the answer-quality difference on one
-knowledge base.
+There is none yet: `$rerank` needs a real Atlas cluster, so CI could not run it.

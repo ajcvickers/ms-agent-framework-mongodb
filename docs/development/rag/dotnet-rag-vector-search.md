@@ -225,9 +225,7 @@ dotnet test dotnet\MongoDB.AgentFramework.slnx --filter "FullyQualifiedName~RAG"
 dotnet test dotnet\MongoDB.AgentFramework.slnx
 ```
 
-The sample at `dotnet/samples/RAGQuickstart/` seeds a small two-document knowledge collection, runs
-`MongoDBRetriever.SearchAsync` directly, and shows what `CreateTextSearchProvider` adds to a model call. It requires `MONGODB_URI`/`MONGODB_DATABASE` and a pre-provisioned Vector Search index (see
-the sample's header comment) since this slice does not provision indexes.
+`dotnet/samples/RAGQuickstart` adds chunks, sets up the index and lets an agent answer from them.
 
 ## Deferred to later slices
 

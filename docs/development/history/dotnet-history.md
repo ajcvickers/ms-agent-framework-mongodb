@@ -269,8 +269,7 @@ dotnet test dotnet\MongoDB.AgentFramework.slnx
 dotnet run --project dotnet\samples\HistoryQuickstart\HistoryQuickstart.csproj
 ```
 
-The sample requires `MONGODB_URI` and `MONGODB_DATABASE`; optional History
-variables are documented in `dotnet/README.md`. Logs and exceptions do not expose
+See `dotnet/samples/README.md` for what the sample needs. Logs and exceptions do not expose
 payloads, embeddings, queries, scope values, collection names, or connection
 strings. MongoDB TLS, network controls, encryption at rest, and least privilege
 remain deployment responsibilities.

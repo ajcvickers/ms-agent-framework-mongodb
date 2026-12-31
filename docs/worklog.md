@@ -2331,3 +2331,17 @@ call. History's handling of a failing, stalling or slow store is now tested; no 
 - What a run does when MongoDB fails stays different for each part (R-016), and the README says how and why.
 - Not done: Chat History and sessions parse a large payload several times for each save. It costs time only for large messages, and
   nobody has measured that it matters.
+
+### L-209 · 2026-12-31 · change · Samples that run on an empty database, with a real agent, in CI
+
+- The 12 samples that the spec names use `ChatClientAgent` and a model behind any OpenAI-compatible API. Stand-in agents and
+  three-dimensional embeddings are gone. Each adds its own data, makes its own indexes and can be run again.
+- One set of environment variables with defaults, in `samples/SampleSettings.cs`, and one `.env.example`. Before, seven samples
+  asked for collections and indexes that nobody had made.
+- `SampleProgramTests` runs each program unchanged in a process of its own, twice, on real MongoDB. Only the models are scripted, over
+  HTTP (`ModelStandIn`). It does not show that a real model answers well, which is still to be tried.
+- Samples add text before they make the index. Setup waits until the index has everything that is there, so nothing has to poll.
+- Data stays after a run, to look at. The README says how to remove it. The two samples about deletion delete theirs.
+- `IndexManagementQuickstart` and `RAGReranking` are gone, as planned: the README has index setup and reranking. A runnable sample of
+  reranking waits for the workshop manual app and a real Atlas cluster.
+- Left: `GeneratedIndexProvisioner` and `SampleCleanupOrchestration` in `IngestionSamples` are now used only by tests.

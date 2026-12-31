@@ -360,39 +360,8 @@ await memory.EnsureIndexesAsync();   // creates an index that embeds the text
   so the old index does not find it.
 - It works with every search mode but `FullText`, which embeds nothing.
 
-### Running samples with `.env`
-
-Each runnable project under `samples` includes a source-controlled
-`.env.example`. Copy the relevant template to `.env`, populate any placeholders,
-then use the shared runner:
-
-```powershell
-Copy-Item samples\MemoryQuickstart\.env.example samples\MemoryQuickstart\.env
-.\samples\run-sample.ps1 -Sample MemoryQuickstart -ValidateOnly
-.\samples\run-sample.ps1 -Sample MemoryQuickstart
-```
-
-The runner parses `NAME=VALUE` entries without evaluating their contents and
-sets them only for the child process. Existing process environment variables
-take precedence. Real `.env` files are ignored by Git; only `.env.example`
-templates are committed.
-
-Run the sample after setting `MONGODB_URI`, `MONGODB_DATABASE`, and optionally
-`MONGODB_MEMORY_COLLECTION`:
-
-```powershell
-dotnet run --project samples\MemoryQuickstart\MemoryQuickstart.csproj
-```
-
-The sample uses a deterministic three-dimensional demonstration embedding
-generator; replace it for production. It explicitly creates a Vector Search
-index after the first write has created the collection, bounded-polls for
-Atlas indexing lag, and prints the closest stored message. A timeout fails the
-sample rather than reporting an empty recall as success. It leaves the
-configured collection intact; remove that collection when finished only if it
-is dedicated to the sample. The MongoDB principal therefore needs collection
-read/write and Search index-management privileges. See the
-[.NET Memory developer guide](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/development/memory/dotnet-memory.md) and
+Run `samples/MemoryQuickstart` to see it: [the samples](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/dotnet/samples/README.md) say what they need. See also the
+[.NET Memory developer guide](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/development/memory/dotnet-memory.md) and the
 [implementation specifications](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/spec/README.md).
 
 See [Status](#status) above for packaging readiness and publishing blockers.
@@ -545,18 +514,7 @@ defect in this package. Choose one history owner:
   conflict resolves by disengaging the provider for that invocation instead of
   throwing.
 
-Run the sample after setting `MONGODB_URI` and `MONGODB_DATABASE`. The deployment must support transactions (a replica set or
-sharded cluster, such as Atlas Local); a plain standalone `mongod` fails with `MongoDBCapabilityException`:
-
-```powershell
-dotnet run --project samples\HistoryQuickstart\HistoryQuickstart.csproj
-```
-
-Optional variables are `MONGODB_HISTORY_COLLECTION`,
-`MONGODB_HISTORY_APPLICATION_ID`, `MONGODB_HISTORY_AGENT_ID`, and
-`MONGODB_HISTORY_SESSION_ID`. Set `MONGODB_HISTORY_CLEAR=true` only when the
-sample's authorized session should be removed. If the session was written by an older
-build, use a new `MONGODB_HISTORY_SESSION_ID`: the sample reads before it clears. See the
+Run `samples/HistoryQuickstart` to see it: [the samples](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/dotnet/samples/README.md) say what they need. See also the
 [.NET Chat History developer guide](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/development/history/dotnet-history.md).
 
 ## Session Store
@@ -670,18 +628,8 @@ A session that another version of this package stored in a different format (its
 it, and `SetAsync` without an expected version replaces it. There is no migration; see
 [what to do](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/development/persistence/dotnet-session-store-migration.md).
 
-Run the sample after setting `MONGODB_URI` and `MONGODB_DATABASE`:
-
-```powershell
-dotnet run --project samples\SessionPersistenceQuickstart\SessionPersistenceQuickstart.csproj
-```
-
-Optional variables are `MONGODB_SESSION_COLLECTION`,
-`MONGODB_SESSION_APPLICATION_ID`, `MONGODB_SESSION_AGENT_ID`, and
-`MONGODB_SESSION_ID`. Set `MONGODB_SESSION_CLEAR=true` only when the sample's
-authorized session should be removed. The MongoDB principal needs collection
-read/write privileges, plus index-management privileges to run
-`EnsureIndexesAsync`. See the
+Run `samples/SessionPersistenceQuickstart` to see it: [the samples](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/dotnet/samples/README.md) say what they need. The MongoDB user needs to
+read and write the collection, and to create indexes for `EnsureIndexesAsync`. See also the
 [.NET Session Store developer guide](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/development/persistence/dotnet-session-store.md),
 the
 [.NET Session Store contract verification](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/development/persistence/dotnet-contract-research.md),
@@ -764,20 +712,9 @@ A checkpoint that another version of this package stored in a different format (
 deletes it. There is no migration; see
 [what to do](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/development/persistence/dotnet-checkpoint-store-migration.md).
 
-Run the sample after setting `MONGODB_URI` and `MONGODB_DATABASE`:
-
-```powershell
-dotnet run --project samples\WorkflowCheckpointResumeQuickstart\WorkflowCheckpointResumeQuickstart.csproj
-```
-
-Optional variables are `MONGODB_CHECKPOINT_COLLECTION`,
-`MONGODB_CHECKPOINT_WORKFLOW_ID`, `MONGODB_CHECKPOINT_TENANT_ID`, and
-`MONGODB_CHECKPOINT_SESSION_ID`. Set `MONGODB_CHECKPOINT_CLEAR=true` only when
-the sample's checkpoints should be removed. The MongoDB principal needs
-collection read/write privileges (including `update`/`findAndModify` for the
-sequence-counter document), plus index-management privileges to run
-`EnsureIndexesAsync`, and the target deployment must support multi-document
-transactions (a replica set, sharded cluster, or `mongos`). See the
+Run `samples/WorkflowCheckpointResumeQuickstart` to see a workflow wait for an approval and be resumed:
+[the samples](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/dotnet/samples/README.md) say what they need. The MongoDB user needs to read and write the collection (`update` and
+`findAndModify` included, for the counter), and to create indexes for `EnsureIndexesAsync`. See also the
 [.NET Workflow Checkpoint Store developer guide](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/development/persistence/dotnet-checkpoint-store.md),
 the
 [.NET Workflow Checkpoint Store contract verification](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/development/persistence/dotnet-checkpoint-contract-research.md),
@@ -1027,9 +964,6 @@ await rerankRag.ValidateIndexesAsync();  // the indexes, and a server new enough
 IReadOnlyList<MongoDBSearchResult> rerankedResults = await rerankRag.SearchAsync("What color do widgets ship in?");
 ```
 
-See `samples/RAGReranking` for a runnable side-by-side comparison of answer quality with and without reranking on
-the same knowledge base.
-
 ### RAG in an agent
 
 `CreateTextSearchProvider` creates Agent Framework's own `TextSearchProvider` over a `MongoDBRetriever`. By default it
@@ -1071,14 +1005,9 @@ See `samples/CustomerSupport` for an agent that uses the tool.
 A search never creates an index. Create the indexes the search mode needs once, with `EnsureIndexesAsync` (see
 [Index Management](#index-management)) or yourself.
 
-Run the sample after setting `MONGODB_URI`, `MONGODB_DATABASE`, and a pre-provisioned Vector Search index
-(`MONGODB_RAG_VECTOR_INDEX`, optionally `MONGODB_RAG_COLLECTION`). Additionally set `MONGODB_RAG_SEARCH_INDEX` to a
-pre-provisioned Search index to also see the FullText and HybridRrf demonstrations (both skipped otherwise;
-HybridRrf additionally requires a MongoDB 8.0+ deployment that accepts `$rankFusion`):
-
-```powershell
-dotnet run --project samples\RAGQuickstart\RAGQuickstart.csproj
-```
+[The samples](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/dotnet/samples/README.md) show RAG before each call of the model (`RAGQuickstart`), as a tool (`OnDemandRetrievalTool`), as a
+step of a workflow (`WorkflowRetrieval`), with a filter that comes from the question (`StructuredMetadataRetrieval`), with whole
+documents (`ParentDocumentRAGQuickstart`) and together with Memory (`MemoryAndRAG`).
 
 See the [.NET RAG contracts developer guide](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/development/rag/dotnet-rag.md), the
 [.NET Vector RAG developer guide](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/development/rag/dotnet-rag-vector-search.md), the
@@ -1111,17 +1040,19 @@ await MongoDBIndexSetup.ValidateIndexesAsync([history, memory, sessions, checkpo
   `MongoDBIndexException` (reason `Missing`).
 - A search against a missing search index finds nothing and raises no error. Memory and RAG then warn in the log
   (`DiagnoseEmptySearch`, on by default).
-- `MongoDBIndexSetupOptions` sets how long to wait, whether to wait, and who is told about progress.
+- `MongoDBIndexSetupOptions` sets how long to wait, whether to wait, and who is told about progress:
+
+  ```csharp
+  await MongoDBIndexSetup.EnsureIndexesAsync([memory, rag], new MongoDBIndexSetupOptions
+  {
+      Timeout = TimeSpan.FromMinutes(10),   // a large collection takes a while
+      Progress = new Progress<MongoDBIndexSetupProgress>(
+          step => Console.WriteLine($"{step.CollectionName}.{step.IndexName}: {step.State}")),
+  });
+  ```
 
 **Least privilege:** the runtime identity needs to read and write its collections, query the search indexes and list
 indexes (without `listIndexes` the first-use check is skipped). Only the identity that runs setup needs to create indexes.
-
-The sample sets up and validates a Memory provider and a hybrid RAG provider, then drops their search indexes. Set
-`MONGODB_URI` and `MONGODB_DATABASE` (optionally `MONGODB_MEMORY_COLLECTION` and `MONGODB_RAG_COLLECTION`):
-
-```powershell
-dotnet run --project samples\IndexManagementQuickstart\IndexManagementQuickstart.csproj
-```
 
 See the
 [.NET Index Management developer guide](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/development/index-management/dotnet-index-management.md).
@@ -1158,26 +1089,8 @@ unbounded fan-out, or caller-suppliable pipeline callback. An optional `ParentCo
 returned context deterministically, after ordering/de-duplication/attribution are finalized, without ever splitting
 a UTF-16 surrogate pair.
 
-Run the samples after setting `MONGODB_URI` and `MONGODB_DATABASE`:
-
-```powershell
-dotnet run --project samples\IncrementalIngestionQuickstart\IncrementalIngestionQuickstart.csproj
-dotnet run --project samples\IncrementalIngestionQuickstart\IncrementalIngestionQuickstart.csproj -- --keep-data
-dotnet run --project samples\ParentDocumentRAGQuickstart\ParentDocumentRAGQuickstart.csproj
-dotnet run --project samples\ParentDocumentRAGQuickstart\ParentDocumentRAGQuickstart.csproj -- --keep-data
-```
-
-Neither sample accepts a user-supplied Vector Search index name. Each generates its own unique, sample-prefixed
-index name at startup (e.g. `agent_framework_sample_incr_<guid>` / `agent_framework_sample_pd_<guid>`), provisions
-it with `MongoDBRetriever.EnsureIndexesAsync` only if it doesn't already exist,
-and tracks whether this run created it so cleanup never drops a pre-existing or externally configured index.
-`IncrementalIngestionQuickstart` runs four steps against the same tenant: three sequential ingestions of one source
-(new, unchanged, changed+stale-deleted) printing upserted/unchanged/deleted counts, then a fourth run that ingests a
-second source and demonstrates `SourceManifestReconciler` tombstoning it once a subsequent manifest omits it; a
-`finally` block cleans up both sources unless `--keep-data` is passed and drops the index only if this run created it.
-With `--keep-data`, the deletion-demonstration runs are also skipped so no existing tenant/source records are removed.
-`ParentDocumentRAGQuickstart` ingests a parent+child document, searches and hydrates the parent via
-`ParentDocumentRetriever`, and cleans up its own data unless `--keep-data` is passed; it always drops the temporary
-index only if this run created it. Both samples require collection read/write and Search index-management privileges, and use a deterministic
-demonstration embedding generator; replace it for any real embedding model. See the
+`samples/IncrementalIngestionQuickstart` ingests documents, ingests them again unchanged, changes one and removes one, and
+prints what each step stored and deleted. `samples/ParentDocumentRAGQuickstart` answers a question from a whole document of which
+one chunk matched. `samples/MongoDBDocumentLoader` reads the documents to ingest from a collection.
+[The samples](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/dotnet/samples/README.md) say what they need. See also the
 [.NET Ingestion samples developer guide](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/development/ingestion/dotnet-ingestion-samples.md).

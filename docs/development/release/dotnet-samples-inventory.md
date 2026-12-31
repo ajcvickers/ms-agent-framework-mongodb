@@ -20,10 +20,8 @@ All five required .NET quickstarts exist, build in Release
 (`dotnet build --configuration Release`; the samples are in
 `MongoDB.AgentFramework.slnx`, so every solution build in `dotnet-build.yml` and
 Evergreen builds them), and are individually
-documented (prerequisites, environment variables, index definitions, how to
-run, expected output, cleanup) in the corresponding `## <Feature>` section of
-[`dotnet/README.md`](../../../dotnet/README.md) and the linked developer
-guide under `docs/development/<feature>/dotnet-*.md`.
+documented (prerequisites, settings, indexes, expected output, cleanup) in
+[the samples README](../../../dotnet/samples/README.md).
 
 ## Equivalent-scenario samples ("where the framework capabilities exist")
 
@@ -40,11 +38,9 @@ guide under `docs/development/<feature>/dotnet-*.md`.
 `samples/CustomerSupport/` is a reference app with a solution and tests of its own. The job "Support app" of
 `dotnet-build.yml` builds and tests it; Evergreen does not.
 
-`samples/IndexManagementQuickstart/` is an additional sample beyond the
-`samples.md` list, demonstrating explicit Vector Search/Search index
-provisioning and validation directly; it is documented in
-[.NET Index Management developer guide](../index-management/dotnet-index-management.md).
+Index setup is in [Index Management](../../../dotnet/README.md#index-management). There is no sample of reranking, which needs a
+real Atlas cluster.
 
-Every listed sample project was confirmed to build successfully with zero
-errors. The sample validation and quality workflows build the solution so a
-future compilation regression in any sample fails CI.
+`IngestionSamples.Tests` runs every sample above as a user does, in a process of its own: on a database that does not exist, and
+again on what the first run left. MongoDB is real, and the models are answers from a script (`ModelStandIn`). How good a real
+model's answers are is not tested.

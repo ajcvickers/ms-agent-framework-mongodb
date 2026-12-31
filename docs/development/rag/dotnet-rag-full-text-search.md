@@ -109,12 +109,12 @@ second network call, `refresh: true` bypass, TTL expiry, and no stale-serving ac
 
 Atlas Search indexes newly written or re-seeded documents asynchronously, so a query issued immediately after
 `InsertManyAsync`/`ReplaceOneAsync` can race the index and intermittently miss a document that is not yet
-searchable. `MongoDBRetrieverIntegrationTests.FullTextSearchIsolatesTenantsOnAPreProvisionedIndex` and the FullText section
-of `RAGQuickstart` now call a test/sample-local `PollUntilSearchableAsync` helper that repeatedly invokes
+searchable. `MongoDBRetrieverIntegrationTests.FullTextSearchIsolatesTenantsOnAPreProvisionedIndex` calls a
+test-local `PollUntilSearchableAsync` helper that repeatedly invokes
 `SearchAsync` until the expected document ID(s) appear or a bounded timeout (30 seconds, 1-second interval) elapses,
 propagating cancellation as a clear `TimeoutException` rather than a bare `OperationCanceledException`. This keeps
-both deterministic without introducing any polling in the production `MongoDBRetriever.SearchAsync` path itself —
-polling exists only in test/sample code, never in the library.
+it deterministic without introducing any polling in the production `MongoDBRetriever.SearchAsync` path itself —
+polling exists only in test code, never in the library.
 
 `FullTextSearchIsolatesTenantsOnAPreProvisionedIndex` additionally uses a second, unfiltered `readinessProvider`
 (same index/collection, no `MandatoryFilter`) to independently poll until *both* the tenant-A and tenant-B documents
@@ -179,11 +179,7 @@ dotnet test dotnet\MongoDB.AgentFramework.slnx --filter "FullyQualifiedName~RAG"
 dotnet test dotnet\MongoDB.AgentFramework.slnx
 ```
 
-The sample at `dotnet/samples/RAGQuickstart/` now includes a FullText demonstration section, gated on the optional
-`MONGODB_RAG_SEARCH_INDEX` environment variable (skipped with an explanatory console message when unset, since this
-sample cannot provision a Search index itself), without an embedding generator, over
-the same seeded documents, and polls via its own `PollUntilSearchableAsync` helper before printing results (see
-[review fix](#deterministic-fulltext-sampleintegration-tests-review-fix) above).
+`dotnet/samples/OnDemandRetrievalTool`, `WorkflowRetrieval` and `StructuredMetadataRetrieval` use FullText.
 
 ## Deferred to later slices
 

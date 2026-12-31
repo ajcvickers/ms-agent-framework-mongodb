@@ -39,7 +39,7 @@ function Clear-PathIfExists([string]$Path) {
 function Clear-ProjectOutputs {
     foreach ($relative in @(
         'src/MongoDB.AgentFramework/bin', 'src/MongoDB.AgentFramework/obj',
-        'samples/IngestionSamples/bin', 'samples/IngestionSamples/obj',
+        'samples/*/bin', 'samples/*/obj',   # The tests build and run the samples.
         'tests/MongoDB.AgentFramework.Tests/bin', 'tests/MongoDB.AgentFramework.Tests/obj',
         'tests/IngestionSamples.Tests/bin', 'tests/IngestionSamples.Tests/obj',
         'tests/PackageSmokeTest/bin', 'tests/PackageSmokeTest/obj'

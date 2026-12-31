@@ -281,10 +281,7 @@ dotnet test dotnet\MongoDB.AgentFramework.slnx --filter "FullyQualifiedName~RAG"
 dotnet test dotnet\MongoDB.AgentFramework.slnx
 ```
 
-The sample at `dotnet/samples/RAGQuickstart/` now includes a HybridRrf demonstration section, gated on the same
-optional `MONGODB_RAG_SEARCH_INDEX` environment variable as the FullText section (both require `MONGODB_RAG_SEARCH_INDEX`;
-HybridRrf additionally always has a `MONGODB_RAG_VECTOR_INDEX`, which defaults). It reuses the FullText section's
-`PollUntilSearchableAsync` helper so its output is deterministic despite Atlas Search's asynchronous indexing.
+`dotnet/samples/CustomerSupport` searches its help centre with HybridRrf.
 
 ## Deferred to later slices
 

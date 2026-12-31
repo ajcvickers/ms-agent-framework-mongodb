@@ -5,14 +5,12 @@
   <Folder Name="/samples/">
     <Project Path="samples/HistoryQuickstart/HistoryQuickstart.csproj" />
     <Project Path="samples/IncrementalIngestionQuickstart/IncrementalIngestionQuickstart.csproj" />
-    <Project Path="samples/IndexManagementQuickstart/IndexManagementQuickstart.csproj" />
     <Project Path="samples/IngestionSamples/IngestionSamples.csproj" />
     <Project Path="samples/MemoryAndRAG/MemoryAndRAG.csproj" />
     <Project Path="samples/MemoryQuickstart/MemoryQuickstart.csproj" />
     <Project Path="samples/MongoDBDocumentLoader/MongoDBDocumentLoader.csproj" />
     <Project Path="samples/OnDemandRetrievalTool/OnDemandRetrievalTool.csproj" />
     <Project Path="samples/ParentDocumentRAGQuickstart/ParentDocumentRAGQuickstart.csproj" />
-    <Project Path="samples/RAGReranking/RAGReranking.csproj" />
     <Project Path="samples/RAGQuickstart/RAGQuickstart.csproj" />
     <Project Path="samples/SessionPersistenceQuickstart/SessionPersistenceQuickstart.csproj" />
     <Project Path="samples/StructuredMetadataRetrieval/StructuredMetadataRetrieval.csproj" />

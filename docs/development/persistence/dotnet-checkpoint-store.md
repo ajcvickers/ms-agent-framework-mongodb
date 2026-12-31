@@ -213,7 +213,6 @@ dotnet test dotnet\MongoDB.AgentFramework.slnx
 dotnet run --project dotnet\samples\WorkflowCheckpointResumeQuickstart\WorkflowCheckpointResumeQuickstart.csproj
 ```
 
-The sample requires `MONGODB_URI` and `MONGODB_DATABASE`; optional Workflow Checkpoint Store variables are documented in
-`dotnet/README.md`. Logs and exceptions do not expose checkpoint payload
+See `dotnet/samples/README.md` for what the sample needs. Logs and exceptions do not expose checkpoint payload
 content, connection strings, or scope values. MongoDB TLS, network controls, encryption at rest, and least privilege
 remain deployment responsibilities.

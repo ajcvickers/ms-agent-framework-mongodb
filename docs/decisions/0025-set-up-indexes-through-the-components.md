@@ -47,4 +47,4 @@ Chosen option: one setup interface, with the managers internal.
 
 ## Validation
 
-`FirstUseIndexCheckRealServerTests`, the setup and validation tests of each type, and the `IndexManagementQuickstart` sample.
+`FirstUseIndexCheckRealServerTests`, and the setup and validation tests of each type.

@@ -1,91 +1,57 @@
 #requires -Version 7.0
 
+# Runs a sample with the settings of a .env file: samples/.env unless -EnvironmentFile names another.
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)]
+    [Parameter(Mandatory, Position = 0)]
     [ValidateSet(
         'HistoryQuickstart',
+        'IncrementalIngestionQuickstart',
         'MemoryAndRAG',
+        'MemoryQuickstart',
         'MongoDBDocumentLoader',
         'OnDemandRetrievalTool',
-        'IncrementalIngestionQuickstart',
-        'IndexManagementQuickstart',
-        'MemoryQuickstart',
         'ParentDocumentRAGQuickstart',
         'RAGQuickstart',
         'SessionPersistenceQuickstart',
         'StructuredMetadataRetrieval',
-        'WorkflowRetrieval',
-        'WorkflowCheckpointResumeQuickstart')]
+        'WorkflowCheckpointResumeQuickstart',
+        'WorkflowRetrieval')]
     [string] $Sample,
 
-    [string] $EnvironmentFile,
-
-    [switch] $ValidateOnly
+    [string] $EnvironmentFile = (Join-Path $PSScriptRoot '.env')
 )
 
 $ErrorActionPreference = 'Stop'
-$sampleDirectory = Join-Path $PSScriptRoot $Sample
-$projectPath = Join-Path $sampleDirectory "$Sample.csproj"
-$environmentPath = if ($EnvironmentFile) {
-    $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($EnvironmentFile)
-}
-else {
-    Join-Path $sampleDirectory '.env'
+if (-not (Test-Path -LiteralPath $EnvironmentFile -PathType Leaf)) {
+    throw "There is no '$EnvironmentFile'. Copy '$(Join-Path $PSScriptRoot '.env.example')' to it and change what differs."
 }
 
-if (-not (Test-Path -LiteralPath $environmentPath -PathType Leaf)) {
-    throw "Environment file '$environmentPath' was not found. Copy '$sampleDirectory\.env.example' to '$sampleDirectory\.env' and populate it."
-}
+$added = @()
+try {
+    foreach ($entry in Get-Content -LiteralPath $EnvironmentFile) {
+        $line = $entry.Trim()
+        if ($line.Length -eq 0 -or $line.StartsWith('#')) {
+            continue
+        }
 
-$loadedNames = [System.Collections.Generic.HashSet[string]]::new(
-    [System.StringComparer]::OrdinalIgnoreCase)
+        # The entry may hold a password, so the message does not repeat it.
+        if ($line -notmatch '^([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$') {
+            throw "A line of '$EnvironmentFile' is not NAME=VALUE."
+        }
 
-foreach ($entry in Get-Content -LiteralPath $environmentPath) {
-    $line = $entry.Trim()
-    if ($line.Length -eq 0 -or $line.StartsWith('#', [System.StringComparison]::Ordinal)) {
-        continue
-    }
-
-    if ($line -notmatch '^([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$') {
-        throw "Invalid entry in '$environmentPath': '$entry'. Expected NAME=VALUE."
-    }
-
-    $name = $Matches[1]
-    $value = $Matches[2].Trim()
-    if (-not $loadedNames.Add($name)) {
-        throw "Duplicate environment variable '$name' in '$environmentPath'."
-    }
-
-    if ($value.Length -ge 2) {
-        $first = $value[0]
-        $last = $value[$value.Length - 1]
-        if (($first -eq '"' -and $last -eq '"') -or ($first -eq "'" -and $last -eq "'")) {
-            $value = $value.Substring(1, $value.Length - 2)
+        $name = $Matches[1]
+        if ($null -eq [Environment]::GetEnvironmentVariable($name)) {
+            [Environment]::SetEnvironmentVariable($name, $Matches[2].Trim().Trim('"', "'"))
+            $added += $name
         }
     }
 
-    if ($value.StartsWith('REPLACE_WITH_', [System.StringComparison]::Ordinal)) {
-        throw "Populate '$name' in '$environmentPath' before running the sample."
-    }
-
-    if ($null -eq [Environment]::GetEnvironmentVariable($name, [EnvironmentVariableTarget]::Process)) {
-        [Environment]::SetEnvironmentVariable(
-            $name,
-            $value,
-            [EnvironmentVariableTarget]::Process)
-    }
+    & dotnet run --project (Join-Path $PSScriptRoot $Sample)
+}
+finally {
+    # Otherwise they would stay in this PowerShell session and win over a changed file.
+    $added | ForEach-Object { [Environment]::SetEnvironmentVariable($_, $null) }
 }
 
-if ($loadedNames.Count -eq 0) {
-    throw "Environment file '$environmentPath' did not contain any variables."
-}
-
-if ($ValidateOnly) {
-    Write-Output "Validated $environmentPath"
-    Write-Output "Variables: $([string]::Join(', ', ($loadedNames | Sort-Object)))"
-    exit 0
-}
-
-& dotnet run --project $projectPath
 exit $LASTEXITCODE
