@@ -63,14 +63,15 @@ internal static class MongoDBSearchIndexes
     /// accepts a search index on a collection that exists. That happens only after the server has reported it missing,
     /// so an identity that may manage search indexes but not create collections is unaffected when it is there.
     /// </summary>
-    public static async Task CreateAsync(
+    /// <returns>Whether this call created it. When not, the one that exists can be a rival's or one that is being deleted.</returns>
+    public static async Task<bool> CreateAsync(
         IMongoCollection<BsonDocument> collection,
         CreateSearchIndexModel model,
         Func<MongoException, Exception> mapException,
         CancellationToken cancellationToken)
     {
         bool collectionMissing = false;
-        await CreateCoreAsync(
+        bool created = await CreateCoreAsync(
             collection.SearchIndexes,
             model,
             exception =>
@@ -81,11 +82,11 @@ internal static class MongoDBSearchIndexes
             cancellationToken).ConfigureAwait(false);
         if (!collectionMissing)
         {
-            return;
+            return created;
         }
 
         await CreateCollectionAsync(collection, mapException, cancellationToken).ConfigureAwait(false);
-        await CreateCoreAsync(collection.SearchIndexes, model, mapException, cancellationToken)
+        return await CreateCoreAsync(collection.SearchIndexes, model, mapException, cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -120,7 +121,7 @@ internal static class MongoDBSearchIndexes
     /// <paramref name="mapException"/> may return <see langword="null"/> to handle a failure itself, which
     /// <see cref="CreateAsync"/> does for a missing collection.
     /// </summary>
-    private static async Task CreateCoreAsync(
+    private static async Task<bool> CreateCoreAsync(
         IMongoSearchIndexManager manager,
         CreateSearchIndexModel model,
         Func<MongoException, Exception?> mapException,
@@ -129,6 +130,7 @@ internal static class MongoDBSearchIndexes
         try
         {
             await manager.CreateOneAsync(model, cancellationToken).ConfigureAwait(false);
+            return true;
         }
         catch (OperationCanceledException)
         {
@@ -144,6 +146,8 @@ internal static class MongoDBSearchIndexes
             {
                 throw mapped;
             }
+
+            return false;
         }
     }
 

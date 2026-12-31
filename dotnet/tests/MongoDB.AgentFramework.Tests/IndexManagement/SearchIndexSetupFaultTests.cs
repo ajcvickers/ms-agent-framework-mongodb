@@ -331,6 +331,33 @@ public sealed class SearchIndexSetupFaultTests : RAGRealServerTestBase
         Assert.True((await RealIndexAsync(VectorName))["queryable"].ToBoolean());
     }
 
+    // The create said that the index exists, and it was gone before it was ever listed.
+    [Fact(Timeout = 60_000)]
+    public async Task AnIndexThatExistedOnlyForTheCreateIsCreatedAgain()
+    {
+        var injector = FaultInjector.Over(Collection);
+        injector.FailBefore(Create, 1, ServerErrors.CommandFailed(68, "IndexAlreadyExists", "index already exists"));
+
+        await Retriever(injector.Collection).EnsureIndexesAsync(new() { Timeout = TimeSpan.FromSeconds(30) }, Token);
+
+        Assert.Equal(2, injector.CallCount(Create));
+        Assert.True((await RealIndexAsync(VectorName))["queryable"].ToBoolean());
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task CreatingADeletedIndexAgainIsRetriedWhileTheSearchServiceStarts()
+    {
+        var injector = FaultInjector.Over(Collection);
+        injector.ReplaceResult(List, 1, Listing(Vector("DELETING")));
+        injector.FailBefore(Create, 1, ServerErrors.CommandFailed(
+            125, "CommandFailed", "Error connecting to Search Index Management service."));
+
+        await Retriever(injector.Collection).EnsureIndexesAsync(new() { Timeout = TimeSpan.FromSeconds(30) }, Token);
+
+        Assert.Equal(2, injector.CallCount(Create));
+        Assert.True((await RealIndexAsync(VectorName))["queryable"].ToBoolean());
+    }
+
     [Fact(Timeout = 60_000)]
     public async Task TheOtherIndexIsCreatedWhileOneIsStillBeingDeleted()
     {
