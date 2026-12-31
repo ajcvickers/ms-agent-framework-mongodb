@@ -16,11 +16,29 @@ results_dir="./artifacts/test-results"
 logger_args=(--logger "junit;LogFileName=TEST_{assembly}_{framework}.xml;FailureBodyFormat=Verbose" --logger "console;verbosity=normal")
 
 # `dotnet test` exits 0 when a filter matches no tests, which would turn a typo or a lost trait into a green run.
+#
+# A run that xUnit could not start is repeated once. On Windows the test projects and frameworks run at once, and a test
+# process that is told to stop while xUnit asks it for its assembly info prints "Waiting 10 seconds for foreground threads
+# to exit..." after its JSON. xUnit then fails the whole assembly before any test runs ("Test process did not return valid
+# JSON"). That says nothing about the tests. Any other failure is a failure, and so is a second one.
 run_tests() {
-  local output
+  local output attempt status
   output=$(mktemp)
-  # --blame-hang-timeout kills a single test that runs longer than this, so a hung wait can't stall the task.
-  dotnet test "$@" --blame-hang-timeout 10m --blame-hang-dump-type none 2>&1 | tee "$output"
+  for attempt in 1 2; do
+    status=0
+    # --blame-hang-timeout kills a single test that runs longer than this, so a hung wait can't stall the task.
+    # The output is overwritten by the repeat, so the lines of the first run can't fail it.
+    dotnet test "$@" --blame-hang-timeout 10m --blame-hang-dump-type none 2>&1 | tee "$output" || status=$?
+    if [ "$status" -eq 0 ]; then
+      break
+    fi
+    if [ "$attempt" -eq 1 ] && grep -q "Test process did not return valid JSON" "$output"; then
+      echo "warning: xUnit could not start a test process; running the tests once more" >&2
+      continue
+    fi
+    rm -f "$output"
+    exit "$status"
+  done
   if grep -q "No test matches the given testcase filter" "$output"; then
     rm -f "$output"
     echo "error: a test run matched no tests" >&2
