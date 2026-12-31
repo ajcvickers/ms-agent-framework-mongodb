@@ -227,13 +227,12 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
             MongoDBTelemetryFeature.CheckpointStore,
             MongoDBTelemetryOperation.Persist,
             mode: null,
-            () => WithDeadlineAsync(
+            () => TimeProvider.WithDeadlineAsync(
                 token => SaveAsync(sessionId, value, parent?.CheckpointId, token),
                 _options.PersistenceTimeout,
                 "MongoDB Workflow Checkpoint Store persistence deadline exceeded.",
                 CancellationToken.None),
-            static _ => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, 1, CandidateBucket: null),
-            CancellationToken.None).ConfigureAwait(false);
+            static _ => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, 1, CandidateBucket: null)).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
@@ -250,8 +249,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
             static loaded => new MongoDBTelemetryResult(
                 loaded is null ? MongoDBTelemetryOutcome.Empty : MongoDBTelemetryOutcome.Success,
                 loaded is null ? 0 : 1,
-                CandidateBucket: null),
-            CancellationToken.None).ConfigureAwait(false);
+                CandidateBucket: null)).ConfigureAwait(false);
         return payload ?? throw new KeyNotFoundException(
             "No checkpoint exists at the requested authorized identity. If it was saved, it has been deleted, or it " +
             "expired: Retention counts from when a checkpoint was saved.");
@@ -284,15 +282,14 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
             static results => new MongoDBTelemetryResult(
                 results.Count > 0 ? MongoDBTelemetryOutcome.Success : MongoDBTelemetryOutcome.Empty,
                 results.Count,
-                CandidateBucket: null),
-            CancellationToken.None).ConfigureAwait(false);
+                CandidateBucket: null)).ConfigureAwait(false);
 
     private async Task<IReadOnlyList<CheckpointInfo>> RetrieveIndexInnerAsync(
         string sessionId,
         CheckpointInfo? withParent)
     {
         BsonDocument scope = Scope(sessionId);
-        return await WithDeadlineAsync(
+        return await TimeProvider.WithDeadlineAsync(
             async token =>
             {
                 await _indexCheck.RequireAsync(write: false, token).ConfigureAwait(false);
@@ -354,7 +351,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
     {
         BsonDocument scope = Scope(sessionId);
         OptionChecks.RequireArgument(checkpointId, nameof(checkpointId));
-        return await WithDeadlineAsync(
+        return await TimeProvider.WithDeadlineAsync(
             async token =>
             {
                 await _indexCheck.RequireAsync(write: false, token).ConfigureAwait(false);
@@ -440,8 +437,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
             static deleted => new MongoDBTelemetryResult(
                 deleted > 0 ? MongoDBTelemetryOutcome.Success : MongoDBTelemetryOutcome.Empty,
                 (int)Math.Min(deleted, int.MaxValue),
-                CandidateBucket: null),
-            cancellationToken);
+                CandidateBucket: null));
 
     /// <summary>
     /// Deletes every checkpoint of this view's user, in every session of the store's workflow, and returns how many there
@@ -467,8 +463,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
             static deleted => new MongoDBTelemetryResult(
                 deleted > 0 ? MongoDBTelemetryOutcome.Success : MongoDBTelemetryOutcome.Empty,
                 (int)Math.Min(deleted, int.MaxValue),
-                CandidateBucket: null),
-            cancellationToken);
+                CandidateBucket: null));
     }
 
     private async Task<long> DeleteAllCheckpointsInnerAsync(CancellationToken cancellationToken)
@@ -480,7 +475,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
         cancellationToken.ThrowIfCancellationRequested();
         (long deleted, FilterDefinition<BsonDocument> rest) =
             await DeleteWithFilesAsync(checkpoints, cancellationToken).ConfigureAwait(false);
-        return deleted + await WithDeadlineAsync(
+        return deleted + await TimeProvider.WithDeadlineAsync(
             async token =>
             {
                 long others = await DeleteManyAsync(rest, token).ConfigureAwait(false);
@@ -510,7 +505,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
         long deleted = 0;
         while (true)
         {
-            List<BsonDocument> batch = await WithDeadlineAsync(
+            List<BsonDocument> batch = await TimeProvider.WithDeadlineAsync(
                 token => FindFilesAsync(withFiles, token),
                 _options.PersistenceTimeout,
                 "MongoDB Workflow Checkpoint Store persistence deadline exceeded.",
@@ -524,7 +519,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
             await _files.DeleteAsync(
                 batch.SelectMany(AttachmentFiles.Keys), "Delete the checkpoints again.", cancellationToken)
                 .ConfigureAwait(false);
-            deleted += await WithDeadlineAsync(
+            deleted += await TimeProvider.WithDeadlineAsync(
                 token => DeleteManyAsync(
                     withFiles & Builders<BsonDocument>.Filter.In("_id", batch.Select(static found => found["_id"])), token),
                 _options.PersistenceTimeout,
@@ -585,7 +580,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
         cancellationToken.ThrowIfCancellationRequested();
         (long deleted, FilterDefinition<BsonDocument> rest) =
             await DeleteWithFilesAsync(ScopeSessionFilter(scope, sessionId), cancellationToken).ConfigureAwait(false);
-        return deleted + await WithDeadlineAsync(
+        return deleted + await TimeProvider.WithDeadlineAsync(
             token => DeleteManyAsync(rest, token),
             _options.PersistenceTimeout,
             "MongoDB Workflow Checkpoint Store persistence deadline exceeded.",
@@ -662,8 +657,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
                 await _files.EnsureStoreAsync(cancellationToken).ConfigureAwait(false);
                 _indexCheck.MarkPresent();
             },
-            static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
-            cancellationToken);
+            static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null));
 
     /// <summary>Validates the required regular and TTL indexes without mutating MongoDB.</summary>
     public Task ValidateIndexesAsync(CancellationToken cancellationToken = default) =>
@@ -678,8 +672,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
                     .ConfigureAwait(false);
                 await _files.ValidateStoreAsync(cancellationToken).ConfigureAwait(false);
             },
-            static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
-            cancellationToken);
+            static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null));
 
     /// <summary>
     /// Deletes the files in <see cref="MongoDBCheckpointStoreOptions.Attachments"/> that no checkpoint of this collection
@@ -716,8 +709,7 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
             static count => new MongoDBTelemetryResult(
                 count > 0 ? MongoDBTelemetryOutcome.Success : MongoDBTelemetryOutcome.Empty,
                 (int)Math.Min(count, int.MaxValue),
-                CandidateBucket: null),
-            cancellationToken);
+                CandidateBucket: null));
     }
 
     // ---------------------------------------------------------------------------------------------------
@@ -1211,29 +1203,5 @@ public sealed class MongoDBCheckpointStore : JsonCheckpointStore, IMongoDBIndexS
         }
 
         return StoredId.Hash(stream.ToArray());
-    }
-
-    private async Task<T> WithDeadlineAsync<T>(
-        Func<CancellationToken, Task<T>> operation,
-        TimeSpan? timeout,
-        string timeoutMessage,
-        CancellationToken cancellationToken)
-    {
-        if (timeout is null)
-        {
-            return await operation(cancellationToken).ConfigureAwait(false);
-        }
-
-        using CancellationTokenSource deadline = TimeProvider.CreateDeadlineSource(timeout.Value);
-        using CancellationTokenSource linked =
-            CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
-        try
-        {
-            return await operation(linked.Token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
-        {
-            throw new MongoDBTimeoutException(timeoutMessage, exception);
-        }
     }
 }

@@ -25,9 +25,6 @@ internal static class VectorSearchIndexEquivalence
     public static MongoDBIndexComparison Compare(
         BsonDocument definition, MongoDBVectorSearchIndexDefinition expected, bool filterFieldsOnly = false)
     {
-        ArgumentNullException.ThrowIfNull(definition);
-        ArgumentNullException.ThrowIfNull(expected);
-
         BsonDocument[] fields = [.. definition.GetValue("fields", new BsonArray())
             .AsBsonArray.Where(static value => value.IsBsonDocument)
             .Select(static value => value.AsBsonDocument)];
@@ -186,7 +183,6 @@ internal static class VectorSearchIndexEquivalence
     /// </summary>
     public static BsonDocument BuildDefinition(MongoDBVectorSearchIndexDefinition definition)
     {
-        ArgumentNullException.ThrowIfNull(definition);
         var field = new BsonDocument("type", FieldType(definition));
         if (definition.AutoEmbedModel is { } model)
         {

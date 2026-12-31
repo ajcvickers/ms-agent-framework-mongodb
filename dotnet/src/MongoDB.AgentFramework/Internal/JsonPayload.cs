@@ -52,7 +52,6 @@ internal sealed class JsonPayload
     /// <exception cref="JsonException">The bytes are not JSON, or are nested too deeply to be read back.</exception>
     public static JsonPayload FromUtf8Json(byte[] json)
     {
-        ArgumentNullException.ThrowIfNull(json);
         if (json.Length > MaxConvertedBytes)
         {
             return new JsonPayload(json, document: null);   // too large to store, which Fit reports
@@ -81,7 +80,6 @@ internal sealed class JsonPayload
     /// <exception cref="FormatException">The value is not one that <see cref="Stored"/> can hold.</exception>
     public static byte[] ReadUtf8Json(BsonValue stored)
     {
-        ArgumentNullException.ThrowIfNull(stored);
         return stored switch
         {
             BsonString text => Encoding.UTF8.GetBytes(text.Value),

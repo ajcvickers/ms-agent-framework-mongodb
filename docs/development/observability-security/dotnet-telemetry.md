@@ -80,8 +80,7 @@ return await MongoDBTelemetry.TrackAsync(
     () => SearchInnerAsync(query, cancellationToken),
     classifySuccess: results => results.Count > 0
         ? new(MongoDBTelemetryOutcome.Success, results.Count, MongoDBCandidateBucket.Bucket(numCandidates))
-        : new(MongoDBTelemetryOutcome.Empty, 0, MongoDBCandidateBucket.Bucket(numCandidates)),
-    cancellationToken);
+        : new(MongoDBTelemetryOutcome.Empty, 0, MongoDBCandidateBucket.Bucket(numCandidates)));
 ```
 
 `classifySuccess` runs inside `TrackAsync`'s own `try` block and must never throw; it only reads the already

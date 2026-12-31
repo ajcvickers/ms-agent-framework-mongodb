@@ -23,4 +23,57 @@ internal static class TimeProviderExtensions
 #else
         System.Threading.Tasks.TimeProviderTaskExtensions.Delay(timeProvider, delay, cancellationToken);
 #endif
+
+    /// <summary>Runs <paramref name="operation"/> with a token that is cancelled after <paramref name="timeout"/>, if there is one.</summary>
+    /// <exception cref="MongoDBTimeoutException">The time passed, and the caller had not cancelled.</exception>
+    public static async Task<T> WithDeadlineAsync<T>(
+        this TimeProvider timeProvider,
+        Func<CancellationToken, Task<T>> operation,
+        TimeSpan? timeout,
+        string timeoutMessage,
+        CancellationToken cancellationToken)
+    {
+        if (timeout is null)
+        {
+            return await operation(cancellationToken).ConfigureAwait(false);
+        }
+
+        using CancellationTokenSource deadline = timeProvider.CreateDeadlineSource(timeout.Value);
+        using CancellationTokenSource linked =
+            CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
+        try
+        {
+            return await operation(linked.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new MongoDBTimeoutException(timeoutMessage, exception);
+        }
+    }
+
+    /// <inheritdoc cref="WithDeadlineAsync{T}"/>
+    public static Task WithDeadlineAsync(
+        this TimeProvider timeProvider,
+        Func<CancellationToken, Task> operation,
+        TimeSpan? timeout,
+        string timeoutMessage,
+        CancellationToken cancellationToken) =>
+        timeProvider.WithDeadlineAsync(
+            async token =>
+            {
+                await operation(token).ConfigureAwait(false);
+                return true;
+            },
+            timeout,
+            timeoutMessage,
+            cancellationToken);
+
+    /// <summary>Waits for the task, but no longer than until the token is cancelled.</summary>
+    public static Task<T> WaitUntilCanceledAsync<T>(this Task<T> task, CancellationToken cancellationToken) =>
+#if NET
+        task.WaitAsync(cancellationToken);
+#else
+        System.Threading.Tasks.TimeProviderTaskExtensions.WaitAsync(
+            task, Timeout.InfiniteTimeSpan, TimeProvider.System, cancellationToken);
+#endif
 }

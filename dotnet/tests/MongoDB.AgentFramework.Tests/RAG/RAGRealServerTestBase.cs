@@ -27,8 +27,11 @@ public abstract class RAGRealServerTestBase : IAsyncLifetime
     /// <summary>Matches the three-dimensional vectors <see cref="RecordingEmbeddingGenerator"/> emits.</summary>
     protected const int Dimensions = 3;
 
-    /// <summary>Upper bound for <see cref="ProvisionAsync"/>'s wait for an index to become queryable.</summary>
-    private static readonly TimeSpan IndexReadyTimeout = TimeSpan.FromMinutes(2);
+    /// <summary>
+    /// Upper bound for <see cref="ProvisionAsync"/>'s wait for an index to become queryable. Less than the timeouts of the
+    /// tests, so that a failure says what it waited for.
+    /// </summary>
+    private static readonly TimeSpan IndexReadyTimeout = TimeSpan.FromSeconds(45);
 
     private readonly List<MongoClient> _recordingClients = [];
 

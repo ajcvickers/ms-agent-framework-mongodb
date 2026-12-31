@@ -62,13 +62,9 @@ both once implemented.
 
 ## Search-index capability validation (review fix)
 
-> Since 2026-12-26 the validation methods named here are internal. Applications call `ValidateIndexesAsync`
-> ([ADR 0025](../../decisions/0025-set-up-indexes-through-the-components.md)).
-
 rag.md's capability matrix (291-314) requires FullText retrieval to make Search-index capability gaps explicit and
-cacheable rather than surfacing as opaque `$search` pipeline failures. This slice adds a read-only, mode-gated
-`ValidateSearchIndexAsync(bool requireReady = true, bool refresh = false, CancellationToken)` seam that mirrors
-Memory's `EnsureVectorSearchIndexAsync`/`ValidateVectorSearchIndexAsync` pattern:
+cacheable rather than surfacing as opaque `$search` pipeline failures. `ValidateIndexesAsync`
+([ADR 0025](../../decisions/0025-set-up-indexes-through-the-components.md)) checks the index and changes nothing:
 
 - It lists the configured `SearchIndexName` via `IMongoCollection<BsonDocument>.SearchIndexes.ListAsync` and requires
   the match's `type` to be `"search"`.
@@ -87,18 +83,11 @@ Memory's `EnsureVectorSearchIndexAsync`/`ValidateVectorSearchIndexAsync` pattern
   gap, and field validation is skipped for either dynamic shape. Any other `mappings.dynamic` shape (for example a
   number) is not a documented form and is rejected with an actionable error rather than being silently coerced by
   `BsonValue.ToBoolean()`'s truthiness rules.
-- `requireReady` (default `true`) additionally requires the index to report a queryable/`READY` status.
-- `SearchAsync` never calls this method — it is an opt-in health-check/startup gate, not an implicit precondition on
-  every query — so normal retrieval never pays for the extra round trip. A successful result is cached in-memory for
-  `SearchIndexValidationCacheDuration` (30 seconds) to keep a caller that *does* invoke it repeatedly (for example, a
-  periodic health check) from re-inspecting the index on every call; `refresh: true` bypasses the cache. A cached
-  lenient (`requireReady: false`) result never silently satisfies a later strict (`requireReady: true`) call, so a
-  known-not-ready index can never appear to have become ready purely because the cache had not expired. The clock is
-  exposed through an `internal TimeProvider` test-only property (not a constructor parameter, to avoid touching any
-  public construction signature), defaulting to `TimeProvider.System`.
+- The index has to report a queryable/`READY` status.
+- `SearchAsync` never calls it, so a search does not pay for the round trip.
 - Failures translate to actionable, existing exception types: `MongoDBIndexMissingException` (index absent),
   `MongoDBIndexMismatchException` (wrong type, or a configured field maps to a non-text-compatible type), and
-  `MongoDBIndexNotReadyException` (`requireReady: true` and not queryable). Calling this method against a mode other
+  `MongoDBIndexNotReadyException` (not queryable). Calling this method against a mode other
   than `FullText`, or a `$listSearchIndexes` call that itself fails (deployment/driver does not support it), throws
   `MongoDBCapabilityException` — intentionally diverging from Memory's `MongoDBRetrievalException` for the
   equivalent Vector Search inspection failure, since rag.md's capability matrix treats an uninspectable Search index

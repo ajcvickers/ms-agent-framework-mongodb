@@ -28,7 +28,6 @@ internal static class EmbeddingValidator
         int expectedCount,
         int dimensions)
     {
-        ArgumentNullException.ThrowIfNull(embeddings);
         ValidateDimensions(dimensions);
 
         if (expectedCount < 0)

@@ -205,6 +205,8 @@ MAF and `MongoDB.Driver` both ship `net472` builds, and `docs/spec/packages.md:4
 Memory fails open by default, Chat History always throws, and RAG fails open only for retrieval, embedding and
 timeout errors.
 
+**Resolved 2026-12-31 (L-208), by documentation:** the difference is meant. A run can do without memories and passages, and not without its conversation. The README has a table.
+
 ### R-020: Enforce ConfigureAwait(false) with CA2007
 
 **Severity:** minor
@@ -229,15 +231,21 @@ synchronously throws for types that only implement `IAsyncDisposable`.
 `BoundedExponentialPolling` races `Task.WhenAny` against `Task.Delay(Infinite)` instead of using `Task.WaitAsync`, and
 never disposes its `CancellationTokenSource`s.
 
+**Resolved 2026-12-31 (L-208).**
+
 ### R-023: Share the WithDeadlineAsync helper
 
 **Severity:** nit
 
 It is copied into five classes.
 
+**Resolved 2026-12-31 (L-208).**
+
 ### R-024: TrackAsync ignores its CancellationToken
 
 **Severity:** nit
+
+**Resolved 2026-12-31 (L-208):** it has none any more.
 
 ### R-025: One MongoClient per provider instance
 
@@ -1329,6 +1337,8 @@ stage survive the Docker-free loop and are caught only by the Docker suites. Sev
 manager about 89% to 25%, the context provider 100% to 37%; accepted, L-073). One option is to extend the rerank double to record pipelines without reranking and assert filter placement per mode (a wider use
 of the double, which needs approval); the other is to accept the gap and rely on the Docker suites.
 
+**Resolved 2026-12-31 (L-208):** the retriever builds its pipeline without calling the server, and `MongoDBRetrieverPipelineTests` looks for every filter in every mode. No double is needed.
+
 ### R-070: Real-server test robustness follow-ups
 
 **Severity:** minor
@@ -1340,6 +1350,9 @@ the "duplicate index names" recognition is removed); the Hybrid tenant-isolation
 Local and are unverified on real Atlas; the fixture does not log the image digest, so a rebuilt `latest` of the same version cannot be told from the log; the Docker-block profile in `dotnet/AGENTS.md` covers
 only the default sockets and is macOS only.
 
+**Closed 2026-12-31 (L-208).** The polling helpers stop when their test does, and measure with a stopwatch. The wait for an index is shorter than the tests' timeouts. The test of concurrent creates is gone, and
+CI uses a tag with a date, which is not rebuilt. The text branch's filter is checked by R-069's tests. Left as it is: most real-server tests have no `Timeout`, because CI stops a test that hangs for ten minutes and says which.
+
 ### R-071: A History batched-clear test timed out on the GitHub runner
 
 **Severity:** question
@@ -1347,6 +1360,8 @@ only the default sockets and is macOS only.
 `MongoDBChatHistoryBatchedClearUnitTests.AClearThatFailsBetweenBatchesIsRetriedToCompletion` hit its 60 s timeout in the "Run integration tests" step of the Build job on PR #78, and that PR's Evergreen patch also
 failed (log not read). The test passed in every local full run, so it is probably load-dependent (a large batched clear on a shared runner that starts several Atlas Local containers), but it is unexplained. Read the
 Evergreen log, see whether it recurs on the next PR, and then give the test a timeout derived from its work or make its data smaller.
+
+**Closed 2026-12-31 (L-208):** never explained, and not seen again in a local run. These tests now have three minutes, because of the amount of data they write and delete.
 
 ### R-072: A fake-clock test measured virtual time after the call returned and flaked on Evergreen
 
@@ -1444,6 +1459,8 @@ worst single reset about 3 s at 0.5 CPU, deadline margin about 10x): accepted fo
 tests could be marked `[FreshDatabase]` if the reset cost matters; (c) the held-counter tests in `TransactionEdgeCase` are shared (the spec put them in the fresh tier): their holder abort is now in a `finally`; (d) EndToEnd is entirely fresh; (e) a killed run against an external
 deployment leaves every class database behind; (f) whole-suite repeats under CPU load were not run (only the new infrastructure tests, 50 times); (g) the 3 s timing assertion in the fast loop (`DroppingClassDatabasesRunsTheDropsConcurrently...`) is the one timing
 assertion there: watch it in CI; (h) the baseline of a class's first shared test is accepted without enforcement, mitigated by order runs; (i) whether CI actually stops stalling is unknown until it runs.
+
+**Closed 2026-12-31 (L-208):** the open points are accepted. Sharing one index among the RAG tests would make them depend on each other to save about two minutes.
 
 ### R-074: CI integration tests fail when the Atlas Local container starts inside the first tests' timeouts
 

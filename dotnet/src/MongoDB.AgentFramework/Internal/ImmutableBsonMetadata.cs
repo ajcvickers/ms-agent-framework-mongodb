@@ -30,7 +30,6 @@ internal sealed class ImmutableBsonMetadata : IReadOnlyDictionary<string, BsonVa
     /// <summary>Creates an instance whose values are deep-cloned from <paramref name="source"/> at construction.</summary>
     internal static ImmutableBsonMetadata CopyFrom(IReadOnlyDictionary<string, BsonValue> source)
     {
-        ArgumentNullException.ThrowIfNull(source);
         var values = new Dictionary<string, BsonValue>(source.Count, StringComparer.Ordinal);
         foreach (KeyValuePair<string, BsonValue> pair in source)
         {
@@ -95,7 +94,6 @@ internal sealed class ImmutableBsonMetadata : IReadOnlyDictionary<string, BsonVa
 
     void ICollection<KeyValuePair<string, BsonValue>>.CopyTo(KeyValuePair<string, BsonValue>[] array, int arrayIndex)
     {
-        ArgumentNullException.ThrowIfNull(array);
         foreach (KeyValuePair<string, BsonValue> pair in this)
         {
             array[arrayIndex++] = pair;

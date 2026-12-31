@@ -92,7 +92,6 @@ internal static class FieldPath
     /// </summary>
     public static bool TryResolve(BsonDocument document, string path, out BsonValue? value)
     {
-        ArgumentNullException.ThrowIfNull(document);
         Validate(path);
 
         BsonValue current = document;

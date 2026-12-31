@@ -23,9 +23,6 @@ internal static class SearchIndexEquivalence
     public static MongoDBIndexComparison Compare(
         BsonDocument definition, MongoDBSearchIndexDefinition expected, bool filterFieldsOnly = false)
     {
-        ArgumentNullException.ThrowIfNull(definition);
-        ArgumentNullException.ThrowIfNull(expected);
-
         BsonDocument mappings = definition.GetValue("mappings", new BsonDocument()).AsBsonDocument;
         var mismatches = new List<string>();
         if (IsDynamicMappingEnabled(mappings, expected.IndexName, mismatches))
@@ -183,7 +180,6 @@ internal static class SearchIndexEquivalence
     /// </summary>
     public static BsonDocument BuildDefinition(MongoDBSearchIndexDefinition definition)
     {
-        ArgumentNullException.ThrowIfNull(definition);
         var requiredTypesByPath = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         foreach (string textField in definition.TextFieldNames)
         {

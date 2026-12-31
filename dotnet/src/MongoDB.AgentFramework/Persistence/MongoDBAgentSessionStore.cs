@@ -150,8 +150,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup, IKeep
             static record => new MongoDBTelemetryResult(
                 record is null ? MongoDBTelemetryOutcome.Empty : MongoDBTelemetryOutcome.Success,
                 record is null ? 0 : 1,
-                CandidateBucket: null),
-            cancellationToken);
+                CandidateBucket: null));
 
     private async Task<MongoDBAgentSessionRecord?> LoadInnerAsync(
         MongoDBSessionIdentity identity,
@@ -163,7 +162,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup, IKeep
         ArgumentNullException.ThrowIfNull(agent);
         BsonDocument scope = Scope(identity);
         cancellationToken.ThrowIfCancellationRequested();
-        return await WithDeadlineAsync(
+        return await TimeProvider.WithDeadlineAsync(
             async token =>
             {
                 await _indexCheck.RequireAsync(write: false, token).ConfigureAwait(false);
@@ -285,8 +284,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup, IKeep
             mode: null,
             () => CreateInnerAsync(
                 identity, session, agent, saveId, expiresAt, serializerOptions, cancellationToken),
-            static _ => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, 1, CandidateBucket: null),
-            cancellationToken);
+            static _ => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, 1, CandidateBucket: null));
 
     private async Task<MongoDBAgentSessionRecord> CreateInnerAsync(
         MongoDBSessionIdentity identity,
@@ -301,7 +299,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup, IKeep
         ArgumentNullException.ThrowIfNull(agent);
         BsonDocument scope = Scope(identity);
         cancellationToken.ThrowIfCancellationRequested();
-        return await WithDeadlineAsync(
+        return await TimeProvider.WithDeadlineAsync(
             async token =>
             {
                 await _indexCheck.RequireAsync(write: true, token).ConfigureAwait(false);
@@ -478,8 +476,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup, IKeep
             () => SetInnerAsync(
                 identity, session, agent, saveId, expectedVersion, expectedSaves, expiresAt, serializerOptions,
                 cancellationToken),
-            static _ => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, 1, CandidateBucket: null),
-            cancellationToken);
+            static _ => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, 1, CandidateBucket: null));
 
     private async Task<MongoDBAgentSessionRecord> SetInnerAsync(
         MongoDBSessionIdentity identity,
@@ -497,7 +494,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup, IKeep
         VersionToken? parsedExpectedVersion = ParseVersionOrNull(expectedVersion);
         BsonDocument scope = Scope(identity);
         cancellationToken.ThrowIfCancellationRequested();
-        return await WithDeadlineAsync(
+        return await TimeProvider.WithDeadlineAsync(
             async token =>
             {
                 await _indexCheck.RequireAsync(write: true, token).ConfigureAwait(false);
@@ -729,8 +726,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup, IKeep
             static deleted => new MongoDBTelemetryResult(
                 deleted ? MongoDBTelemetryOutcome.Success : MongoDBTelemetryOutcome.Empty,
                 deleted ? 1 : 0,
-                CandidateBucket: null),
-            cancellationToken);
+                CandidateBucket: null));
 
     private async Task<bool> DeleteInnerAsync(
         MongoDBSessionIdentity identity,
@@ -741,7 +737,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup, IKeep
         BsonDocument scope = Scope(identity);
         cancellationToken.ThrowIfCancellationRequested();
         string[] files = [];
-        bool deleted = await WithDeadlineAsync(
+        bool deleted = await TimeProvider.WithDeadlineAsync(
             async token =>
             {
                 await _indexCheck.RequireAsync(write: true, token).ConfigureAwait(false);
@@ -859,8 +855,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup, IKeep
             static page => new MongoDBTelemetryResult(
                 page.Items.Count > 0 ? MongoDBTelemetryOutcome.Success : MongoDBTelemetryOutcome.Empty,
                 page.Items.Count,
-                CandidateBucket: null),
-            cancellationToken);
+                CandidateBucket: null));
 
     private async Task<MongoDBAgentSessionPage> ListInnerAsync(
         string? userId,
@@ -880,7 +875,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup, IKeep
         FilterDefinition<BsonDocument>? afterPrevious =
             continuationToken is null or "" ? null : AfterFilter(continuationToken);
         cancellationToken.ThrowIfCancellationRequested();
-        return await WithDeadlineAsync(
+        return await TimeProvider.WithDeadlineAsync(
             async token =>
             {
                 await _indexCheck.RequireAsync(write: false, token).ConfigureAwait(false);
@@ -1049,8 +1044,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup, IKeep
                 await _files.EnsureStoreAsync(cancellationToken).ConfigureAwait(false);
                 _indexCheck.MarkPresent();
             },
-            static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
-            cancellationToken);
+            static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null));
 
     /// <summary>Validates the required regular and TTL indexes without mutating MongoDB.</summary>
     public Task ValidateIndexesAsync(CancellationToken cancellationToken = default) =>
@@ -1065,8 +1059,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup, IKeep
                     .ConfigureAwait(false);
                 await _files.ValidateStoreAsync(cancellationToken).ConfigureAwait(false);
             },
-            static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
-            cancellationToken);
+            static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null));
 
     /// <summary>
     /// Deletes the files in <see cref="MongoDBAgentSessionStoreOptions.Attachments"/> that no session of this collection
@@ -1103,8 +1096,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup, IKeep
             static count => new MongoDBTelemetryResult(
                 count > 0 ? MongoDBTelemetryOutcome.Success : MongoDBTelemetryOutcome.Empty,
                 (int)Math.Min(count, int.MaxValue),
-                CandidateBucket: null),
-            cancellationToken);
+                CandidateBucket: null));
     }
 
     private BsonDocument OwnerScope(string? tenantId, string? userId) =>
@@ -1607,28 +1599,4 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup, IKeep
 
     private static string Hash(string value) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
-
-    private async Task<T> WithDeadlineAsync<T>(
-        Func<CancellationToken, Task<T>> operation,
-        TimeSpan? timeout,
-        string timeoutMessage,
-        CancellationToken cancellationToken)
-    {
-        if (timeout is null)
-        {
-            return await operation(cancellationToken).ConfigureAwait(false);
-        }
-
-        using CancellationTokenSource deadline = TimeProvider.CreateDeadlineSource(timeout.Value);
-        using CancellationTokenSource linked =
-            CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
-        try
-        {
-            return await operation(linked.Token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
-        {
-            throw new MongoDBTimeoutException(timeoutMessage, exception);
-        }
-    }
 }

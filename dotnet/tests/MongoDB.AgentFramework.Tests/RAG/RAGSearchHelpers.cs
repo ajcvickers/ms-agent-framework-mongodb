@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using MongoDB.AgentFramework.Internal.IndexManagement;
 using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.Bson;
@@ -10,6 +11,9 @@ internal static class RAGSearchHelpers
 {
     /// <summary>How often <see cref="SearchUntilCountAsync"/> searches again.</summary>
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(250);
+
+    // xUnit cancels it when the test times out, so that a poll does not go on against a database that is gone.
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     /// <summary>
     /// Searches on the real clock until a search returns exactly <paramref name="expected"/> results and that set (the
@@ -27,12 +31,12 @@ internal static class RAGSearchHelpers
         int expected,
         TimeSpan deadline)
     {
-        DateTime stop = DateTime.UtcNow + deadline;
+        var waited = Stopwatch.StartNew();
         string[]? previous = null;
         int lastCount = -1;
         while (true)
         {
-            IReadOnlyList<MongoDBSearchResult> results = await provider.SearchAsync(query);
+            IReadOnlyList<MongoDBSearchResult> results = await provider.SearchAsync(query, Token);
             string[] ids = results.Select(result => result.Id).ToArray();
             lastCount = ids.Length;
             if (ids.Length == expected)
@@ -49,14 +53,14 @@ internal static class RAGSearchHelpers
                 previous = null;
             }
 
-            if (DateTime.UtcNow >= stop)
+            if (waited.Elapsed >= deadline)
             {
                 throw new TimeoutException(
                     $"A search for '{query}' did not settle on {expected} result(s) within {deadline.TotalSeconds:0.#} s " +
                     $"(last count {lastCount}).");
             }
 
-            await Task.Delay(PollInterval);
+            await Task.Delay(PollInterval, Token);
         }
     }
 
@@ -72,25 +76,25 @@ internal static class RAGSearchHelpers
         TimeSpan deadline)
         where TException : Exception
     {
-        DateTime stop = DateTime.UtcNow + deadline;
+        var waited = Stopwatch.StartNew();
         while (true)
         {
             try
             {
-                await provider.SearchAsync(query);
+                await provider.SearchAsync(query, Token);
             }
             catch (TException exception)
             {
                 return exception;
             }
 
-            if (DateTime.UtcNow >= stop)
+            if (waited.Elapsed >= deadline)
             {
                 throw new TimeoutException(
                     $"A search for '{query}' did not throw {typeof(TException).Name} within {deadline.TotalSeconds:0.#} s.");
             }
 
-            await Task.Delay(PollInterval);
+            await Task.Delay(PollInterval, Token);
         }
     }
 
@@ -118,7 +122,7 @@ internal static class RAGSearchHelpers
 
     /// <summary>The real <c>listSearchIndexes</c> documents of <paramref name="collection"/>.</summary>
     public static async Task<List<BsonDocument>> ListIndexesAsync(IMongoCollection<BsonDocument> collection) =>
-        await (await collection.SearchIndexes.ListAsync()).ToListAsync();
+        await (await collection.SearchIndexes.ListAsync(cancellationToken: Token)).ToListAsync(Token);
 
     /// <summary>
     /// Polls the real index listing on the real clock until <paramref name="name"/> is listed (and, when
@@ -132,7 +136,7 @@ internal static class RAGSearchHelpers
         bool queryable,
         TimeSpan deadline)
     {
-        DateTime stop = DateTime.UtcNow + deadline;
+        var waited = Stopwatch.StartNew();
         while (true)
         {
             BsonDocument? index = (await ListIndexesAsync(collection))
@@ -142,13 +146,13 @@ internal static class RAGSearchHelpers
                 return index;
             }
 
-            if (DateTime.UtcNow >= stop)
+            if (waited.Elapsed >= deadline)
             {
                 throw new TimeoutException(
                     $"Search index '{name}' was not {(queryable ? "queryable" : "listed")} within {deadline.TotalSeconds:0.#} s.");
             }
 
-            await Task.Delay(PollInterval);
+            await Task.Delay(PollInterval, Token);
         }
     }
 
@@ -191,15 +195,15 @@ internal static class RAGSearchHelpers
         string name,
         TimeSpan deadline)
     {
-        DateTime stop = DateTime.UtcNow + deadline;
+        var waited = Stopwatch.StartNew();
         while ((await ListIndexesAsync(collection)).Any(index => index.GetValue("name", BsonNull.Value) == name))
         {
-            if (DateTime.UtcNow >= stop)
+            if (waited.Elapsed >= deadline)
             {
                 throw new TimeoutException($"Search index '{name}' was still listed after {deadline.TotalSeconds:0.#} s.");
             }
 
-            await Task.Delay(PollInterval);
+            await Task.Delay(PollInterval, Token);
         }
     }
 

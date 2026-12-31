@@ -13,7 +13,7 @@ namespace MongoDB.AgentFramework.Tests.History;
 [Trait("Category", "integration-history")]
 public sealed class MongoDBChatHistoryBatchedClearUnitTests : HistoryRealServerTestBase
 {
-    [Fact(Timeout = 60_000)]
+    [Fact(Timeout = BatchedClear.TestTimeout)]
     public async Task AClearOfSeveralBatchesDeletesInBatchesThenInOneSmallTransaction()
     {
         await PrepareAsync();
@@ -59,7 +59,7 @@ public sealed class MongoDBChatHistoryBatchedClearUnitTests : HistoryRealServerT
             deleted);
     }
 
-    [Fact(Timeout = 60_000)]
+    [Fact(Timeout = BatchedClear.TestTimeout)]
     public async Task AClearOfOneBatchOrLessUsesOnlyTheTransaction()
     {
         await PrepareAsync();
@@ -82,7 +82,7 @@ public sealed class MongoDBChatHistoryBatchedClearUnitTests : HistoryRealServerT
         Assert.False(SentReservationQuery(recorder));
     }
 
-    [Fact(Timeout = 60_000)]
+    [Fact(Timeout = BatchedClear.TestTimeout)]
     public async Task AClearThatFailsBetweenBatchesIsRetriedToCompletion()
     {
         await PrepareAsync();
@@ -108,7 +108,7 @@ public sealed class MongoDBChatHistoryBatchedClearUnitTests : HistoryRealServerT
         Assert.Empty(await AllDocumentsAsync());
     }
 
-    [Fact(Timeout = 60_000)]
+    [Fact(Timeout = BatchedClear.TestTimeout)]
     public async Task AClearThatStopsAfterABatchLeavesTheNewestMessagesNotAHistoryWithHoles()
     {
         await PrepareAsync();
@@ -138,7 +138,7 @@ public sealed class MongoDBChatHistoryBatchedClearUnitTests : HistoryRealServerT
         Assert.Equal(TwoBatchesAndFive, remaining[^1]);
     }
 
-    [Fact(Timeout = 60_000)]
+    [Fact(Timeout = BatchedClear.TestTimeout)]
     public async Task AMessageDocumentWithANonStringIdDoesNotStopTheClear()
     {
         await PrepareAsync();
@@ -161,7 +161,7 @@ public sealed class MongoDBChatHistoryBatchedClearUnitTests : HistoryRealServerT
         Assert.Empty(await AllDocumentsAsync());
     }
 
-    [Fact(Timeout = 60_000)]
+    [Fact(Timeout = BatchedClear.TestTimeout)]
     public async Task ADeploymentWithoutTransactionsFailsALargeClearBeforeAnythingIsDeleted()
     {
         Assert.SkipWhen(
@@ -224,7 +224,7 @@ public sealed class MongoDBChatHistoryBatchedClearUnitTests : HistoryRealServerT
 [Trait("Category", "integration-history")]
 public sealed class MongoDBChatHistoryBatchedClearIntegrationTests : HistoryRealServerTestBase
 {
-    [Fact(Timeout = 60_000)]
+    [Fact(Timeout = BatchedClear.TestTimeout)]
     public async Task AClearOfSeveralBatchesLeavesNothingAndTheSessionStartsAgainAtOne()
     {
         await PrepareAsync();
@@ -257,4 +257,13 @@ public sealed class MongoDBChatHistoryBatchedClearIntegrationTests : HistoryReal
 
         await LargeHistory.SeedAsync(Collection, total);
     }
+}
+
+internal static class BatchedClear
+{
+    /// <summary>
+    /// The tests store and delete tens of thousands of messages. That takes seconds, and once took over a minute on a CI
+    /// runner that had several servers to run (R-071).
+    /// </summary>
+    public const int TestTimeout = 180_000;
 }

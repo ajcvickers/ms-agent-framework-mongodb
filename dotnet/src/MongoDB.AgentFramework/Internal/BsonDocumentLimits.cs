@@ -25,7 +25,6 @@ internal static class BsonDocumentLimits
     /// </summary>
     public static int Measure(BsonDocument document)
     {
-        ArgumentNullException.ThrowIfNull(document);
         using var stream = new MemoryStream();
         using var writer = new BsonBinaryWriter(
             stream,
@@ -43,8 +42,6 @@ internal static class BsonDocumentLimits
     /// </summary>
     public static int MeasureWith(BsonDocument document, IEnumerable<BsonElement> tail)
     {
-        ArgumentNullException.ThrowIfNull(document);
-        ArgumentNullException.ThrowIfNull(tail);
         var probe = new BsonDocument(document.Elements);
         foreach (BsonElement element in tail)
         {

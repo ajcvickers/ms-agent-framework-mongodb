@@ -66,23 +66,15 @@ internal static class MongoDBTelemetry
     /// <param name="action">The operation to run and time.</param>
     /// <param name="classifySuccess">Derives the <see cref="MongoDBTelemetryResult"/> from a successful
     /// result. Never invoked when <paramref name="action"/> throws.</param>
-    /// <param name="cancellationToken">Unused by this helper directly; accepted so call sites can pass the
-    /// same token they gave <paramref name="action"/> for clarity at the call site. Cancellation is always
-    /// recognized by catching <see cref="OperationCanceledException"/>, regardless of which token raised it.</param>
+    /// <remarks>A cancellation is recognized by its <see cref="OperationCanceledException"/>, whichever token raised it.</remarks>
     public static async Task<T> TrackAsync<T>(
         ILogger logger,
         string feature,
         string operation,
         string? mode,
         Func<Task<T>> action,
-        Func<T, MongoDBTelemetryResult> classifySuccess,
-        CancellationToken cancellationToken = default)
+        Func<T, MongoDBTelemetryResult> classifySuccess)
     {
-        ArgumentNullException.ThrowIfNull(logger);
-        ArgumentNullException.ThrowIfNull(action);
-        ArgumentNullException.ThrowIfNull(classifySuccess);
-        _ = cancellationToken;
-
         using Activity? activity = Source.StartActivity($"mongodb.{feature}.{operation}");
         activity?.SetTag(MongoDBTelemetryTag.Feature, feature);
         activity?.SetTag(MongoDBTelemetryTag.Operation, operation);
@@ -127,11 +119,8 @@ internal static class MongoDBTelemetry
         string operation,
         string? mode,
         Func<Task> action,
-        Func<MongoDBTelemetryResult> classifySuccess,
-        CancellationToken cancellationToken = default)
+        Func<MongoDBTelemetryResult> classifySuccess)
     {
-        ArgumentNullException.ThrowIfNull(action);
-        ArgumentNullException.ThrowIfNull(classifySuccess);
         return TrackAsync(
             logger,
             feature,
@@ -142,8 +131,7 @@ internal static class MongoDBTelemetry
                 await action().ConfigureAwait(false);
                 return true;
             },
-            _ => classifySuccess(),
-            cancellationToken);
+            _ => classifySuccess());
     }
 
     private static void RecordCompletion(

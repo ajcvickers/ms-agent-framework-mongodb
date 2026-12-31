@@ -26,16 +26,8 @@ namespace MongoDB.AgentFramework;
 public sealed class MongoDBRetriever : IMongoDBIndexSetup
 {
     /// <summary>
-    /// How long a successful <see cref="ValidateSearchIndexAsync"/> result is trusted before the next call
-    /// re-inspects the index, bounding repeated-call cost (rag.md's cacheable-detection requirement) without
-    /// letting a caller-invoked health check ever go permanently stale.
-    /// </summary>
-    private static readonly TimeSpan SearchIndexValidationCacheDuration = TimeSpan.FromSeconds(30);
-
-    /// <summary>
     /// How long a successful <see cref="ValidateHybridSearchCapabilityAsync"/> result is trusted before the next
-    /// call re-inspects the server version and both indexes, mirroring
-    /// <see cref="SearchIndexValidationCacheDuration"/>'s "no forced extra round trip per query" design.
+    /// call re-inspects the server version and both indexes, so that not every query pays for the round trips.
     /// </summary>
     private static readonly TimeSpan HybridCapabilityValidationCacheDuration = TimeSpan.FromSeconds(30);
 
@@ -72,14 +64,8 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
 
     private static readonly IReadOnlyDictionary<string, BsonValue> EmptyMetadata = new Dictionary<string, BsonValue>();
 
-    private const int ProblemNone = 0;
-    private const int ProblemMissing = 1;
-    private const int ProblemNotQueryable = 2;
-    private const int ProblemFailed = 3;
-
-    // The last problem DiagnoseEmptySearch warned about per index kind (ProblemNone once the index was seen healthy).
-    private int _diagnosedVectorProblem;
-    private int _diagnosedSearchProblem;
+    private readonly EmptySearchDiagnosis _vectorDiagnosis;
+    private readonly EmptySearchDiagnosis _searchDiagnosis;
 
     private readonly IMongoCollection<BsonDocument> _collection;
     private readonly IEmbeddingGenerator<string, Embedding<float>>? _embeddingGenerator;
@@ -89,7 +75,6 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
     private readonly string[] _filterFieldPaths;
     private readonly ILogger<MongoDBRetriever> _logger;
     private readonly ILoggerFactory? _loggerFactory;
-    private (DateTimeOffset ValidatedAt, bool RequireReady)? _searchIndexValidation;
     private HybridValidation? _hybridCapabilityValidation;
 
     /// <summary>What a Hybrid check asks of the state of both indexes, from least to most.</summary>
@@ -161,6 +146,8 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
         }
 
         _logger = logger ?? NullLogger<MongoDBRetriever>.Instance;
+        _vectorDiagnosis = new(_logger, "RAG", "vector search index");
+        _searchDiagnosis = new(_logger, "RAG", "search index");
         _filterFieldPaths =
         [
             .. RAGFilterFieldReferences.Enumerate(_options.MandatoryFilter)
@@ -193,8 +180,7 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
         _options.AutoEmbedModel is null ? _options.VectorFieldName : _options.ChunkTextFieldName;
 
     /// <summary>
-    /// The Search index definition <see cref="ValidateSearchIndexAsync"/> and Hybrid's text branch/
-    /// <see cref="ValidateHybridSearchCapabilityAsync"/> validate against.
+    /// The Search index definition that setup creates and that validation, also Hybrid's, compares with.
     /// </summary>
     private MongoDBSearchIndexDefinition SearchIndexDefinition =>
         new(_options.SearchIndexName, _options.SearchTextFieldNames!, _options.MandatoryFilter)
@@ -229,8 +215,7 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
                 MapListException,
                 TimeProvider,
                 cancellationToken),
-            static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
-            cancellationToken);
+            static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null));
 
     /// <summary>
     /// Checks, without changing anything, that the indexes the configured search mode queries exist, match the options
@@ -247,8 +232,7 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
             MongoDBTelemetryOperation.ValidateIndex,
             mode: null,
             () => SearchIndexSetup.ValidateAsync(_collection, RequiredIndexes, MapListException, cancellationToken),
-            static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
-            cancellationToken).ConfigureAwait(false);
+            static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null)).ConfigureAwait(false);
         if (_options.SearchMode == MongoDBSearchMode.HybridRrf)
         {
             await ValidateHybridSearchCapabilityAsync(refresh: true, cancellationToken: cancellationToken)
@@ -259,8 +243,7 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
                 MongoDBTelemetryOperation.ValidateIndex,
                 MongoDBTelemetryMode.HybridRrf,
                 () => RequireRankFusionAsync(cancellationToken),
-                static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
-                cancellationToken).ConfigureAwait(false);
+                static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null)).ConfigureAwait(false);
         }
 
         if (_options.EnableReranking)
@@ -317,80 +300,11 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
                 exception);
 
     /// <summary>
-    /// Validates the <see cref="MongoDBSearchMode.FullText"/> Search index (rag.md's capability matrix, 291-314)
-    /// without ever mutating MongoDB: existence, index type, configured field mappings where the definition is
-    /// available, and (when <paramref name="requireReady"/>) readiness/queryability. <see cref="SearchAsync(string, CancellationToken)"/>
-    /// never calls this method, so a query never pays for the extra round trip this performs; a caller that wants
-    /// a startup or health-check gate should invoke it explicitly instead. A successful result is cached for a
-    /// bounded interval (see <see cref="SearchIndexValidationCacheDuration"/>) so repeated caller-side checks
-    /// (for example, a periodic health check) do not re-inspect the index on every call; pass
-    /// <paramref name="refresh"/><c>: true</c> to force a fresh check regardless of the cache.
-    /// </summary>
-    /// <param name="requireReady">
-    /// When <c>true</c> (the default), also requires the index to report <c>READY</c>/queryable status. A cached
-    /// result only satisfies this when it was itself validated with <paramref name="requireReady"/><c>: true</c>,
-    /// so a prior lenient check can never silently satisfy a later readiness-requiring one.
-    /// </param>
-    /// <param name="refresh">When <c>true</c>, bypasses the cache and re-inspects the index.</param>
-    /// <param name="cancellationToken">A token used to cancel the check.</param>
-    /// <exception cref="MongoDBCapabilityException">
-    /// The configured <see cref="MongoDBRetrieverOptions.SearchMode"/> does not use a Search index, or the
-    /// deployment/driver could not be inspected (for example, <c>$listSearchIndexes</c> is unsupported).
-    /// </exception>
-    /// <exception cref="MongoDBIndexMissingException">The configured Search index does not exist.</exception>
-    /// <exception cref="MongoDBIndexMismatchException">
-    /// The index is not a Search index, or does not map a configured text field to a text-compatible type.
-    /// </exception>
-    /// <exception cref="MongoDBIndexNotReadyException">
-    /// <paramref name="requireReady"/> is <c>true</c> and the index is not queryable.
-    /// </exception>
-    internal Task ValidateSearchIndexAsync(
-        bool requireReady = true,
-        bool refresh = false,
-        CancellationToken cancellationToken = default) =>
-        MongoDBTelemetry.TrackAsync(
-            _logger,
-            MongoDBTelemetryFeature.Rag,
-            MongoDBTelemetryOperation.ValidateIndex,
-            mode: null,
-            () => ValidateSearchIndexInnerAsync(requireReady, refresh, cancellationToken),
-            static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
-            cancellationToken);
-
-    private async Task ValidateSearchIndexInnerAsync(
-        bool requireReady,
-        bool refresh,
-        CancellationToken cancellationToken)
-    {
-        RequireSearchIndexMode();
-
-        if (!refresh &&
-            _searchIndexValidation is { } cached &&
-            (cached.RequireReady || !requireReady) &&
-            TimeProvider.GetUtcNow() - cached.ValidatedAt < SearchIndexValidationCacheDuration)
-        {
-            return;
-        }
-
-        BsonDocument index = await MongoDBSearchIndexes.FindAsync(
-            _collection.SearchIndexes,
-            _options.SearchIndexName,
-            MapSearchInspectionException,
-            cancellationToken).ConfigureAwait(false) ??
-            throw new MongoDBIndexMissingException(
-                $"Search index '{_options.SearchIndexName}' does not exist; create it explicitly.");
-
-        SearchIndexEquivalence.Validate(index, SearchIndexDefinition, requireReady);
-        _searchIndexValidation = (TimeProvider.GetUtcNow(), requireReady);
-    }
-
-    /// <summary>
     /// Validates the <see cref="MongoDBSearchMode.HybridRrf"/> capability matrix row: a MongoDB server new enough
     /// to support the <c>$rankFusion</c> aggregation stage (major version 8+), both the Vector Search index used
     /// by Hybrid's vector input branch and the Search index used by its text input branch, and -- when
     /// <see cref="MongoDBRetrieverOptions.MandatoryFilter"/> references any fields -- that every referenced
-    /// field is indexed compatibly with the operator it is used with in both branches. Unlike
-    /// <see cref="ValidateSearchIndexAsync"/>, <see cref="SearchAsync(string, CancellationToken)"/> calls this
+    /// field is indexed compatibly with the operator it is used with in both branches. <see cref="SearchAsync(string, CancellationToken)"/> calls this
     /// method before every Hybrid aggregation (never silently downgrading a missing/incapable deployment into a
     /// generic retrieval failure), but a successful result is cached for a bounded interval (see
     /// <see cref="HybridCapabilityValidationCacheDuration"/>) so a query does not pay for the extra round trips on
@@ -436,8 +350,7 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
             MongoDBTelemetryOperation.ValidateIndex,
             MongoDBTelemetryMode.HybridRrf,
             () => ValidateHybridSearchCapabilityInnerAsync(readiness, refresh, cancellationToken),
-            static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
-            cancellationToken);
+            static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null));
 
     private async Task ValidateHybridSearchCapabilityInnerAsync(
         IndexReadiness readiness,
@@ -556,8 +469,7 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
             MongoDBTelemetryOperation.ValidateIndex,
             mode: null,
             () => ValidateRerankCapabilityInnerAsync(refresh, cancellationToken),
-            static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
-            cancellationToken);
+            static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null));
 
     private async Task ValidateRerankCapabilityInnerAsync(bool refresh, CancellationToken cancellationToken)
     {
@@ -714,8 +626,7 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
                         await WriteAsync(token => StoreAsync(batch, token), cancellationToken).ConfigureAwait(false);
                     }
                 },
-                () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, all.Length, null),
-                cancellationToken);
+                () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, all.Length, null));
     }
 
     /// <summary>
@@ -773,8 +684,7 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
                 await WriteAsync(token => ReplaceAsync(source, all, documents, tenant, token), cancellationToken)
                     .ConfigureAwait(false);
             },
-            () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, all.Length, null),
-            cancellationToken);
+            () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, all.Length, null));
     }
 
     /// <summary>
@@ -809,8 +719,7 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
             static deleted => new MongoDBTelemetryResult(
                 deleted > 0 ? MongoDBTelemetryOutcome.Success : MongoDBTelemetryOutcome.Empty,
                 (int)Math.Min(deleted, int.MaxValue),
-                null),
-            cancellationToken);
+                null));
     }
 
     /// <summary>
@@ -918,7 +827,7 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
             MongoDBTelemetryFeature.Rag,
             MongoDBTelemetryOperation.Retrieve,
             mode,
-            () => WithDeadlineAsync(
+            () => TimeProvider.WithDeadlineAsync(
                 token => SearchOrReportOutageAsync(query, session, filter, token),
                 _options.RetrievalTimeout,
                 "MongoDB RAG retrieval deadline exceeded.",
@@ -926,8 +835,7 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
             results => new MongoDBTelemetryResult(
                 results.Count > 0 ? MongoDBTelemetryOutcome.Success : MongoDBTelemetryOutcome.Empty,
                 results.Count,
-                candidateBucket),
-            cancellationToken);
+                candidateBucket));
     }
 
     /// <summary>The bounded candidate-count concept for Hybrid's two input branches: the larger of the vector
@@ -973,7 +881,6 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
         // Before anything is sent: a search that has no tenant to limit itself to must not happen.
         IReadOnlyList<MongoDBSearchFilter> filters = FiltersFor(session, requested);
 
-        // Unlike the analogous FullText ValidateSearchIndexAsync seam (which a caller must invoke explicitly),
         // Hybrid's $rankFusion capability/field validation runs before every aggregation: an unsupported
         // deployment or a mandatory-filter field that is not indexed compatibly must never silently reach
         // MongoDB as a generic retrieval failure. The bounded cache (see ValidateHybridSearchCapabilityAsync)
@@ -993,13 +900,10 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
             await ValidateRerankCapabilityAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
         }
 
-        BsonDocument[] stages = _options.SearchMode switch
-        {
-            MongoDBSearchMode.FullText => BuildFullTextSearchStages(validQuery, filters),
-            MongoDBSearchMode.HybridRrf =>
-                await BuildHybridSearchStagesAsync(validQuery, filters, cancellationToken).ConfigureAwait(false),
-            _ => await BuildVectorSearchStagesAsync(validQuery, filters, cancellationToken).ConfigureAwait(false),
-        };
+        QueryVector? vector = _options.SearchMode == MongoDBSearchMode.FullText
+            ? null
+            : await QueryVectorAsync(validQuery, cancellationToken).ConfigureAwait(false);
+        BsonDocument[] stages = BuildPipeline(validQuery, vector, filters);
 
         // The vector is by far the largest part of a chunk and of no use to the reader, so it stays on the server.
         if (!ResultReads(_options.VectorFieldName))
@@ -1092,8 +996,8 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
             else
             {
                 // A hit proves the queried indexes are queryable: forget any earlier problem so a later regression warns again.
-                Volatile.Write(ref _diagnosedVectorProblem, ProblemNone);
-                Volatile.Write(ref _diagnosedSearchProblem, ProblemNone);
+                _vectorDiagnosis.FoundSomething();
+                _searchDiagnosis.FoundSomething();
             }
         }
 
@@ -1107,7 +1011,7 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
     }
 
     // Everything a search is filtered by. All of them have to hold, so none can widen what another leaves.
-    private List<MongoDBSearchFilter> FiltersFor(AgentSession? session, MongoDBSearchFilter? requested)
+    internal List<MongoDBSearchFilter> FiltersFor(AgentSession? session, MongoDBSearchFilter? requested)
     {
         session ??= AIAgent.CurrentRunContext?.Session;
         var filters = new List<MongoDBSearchFilter>(4);
@@ -1177,107 +1081,18 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
         bool usesSearch = _options.SearchMode is MongoDBSearchMode.FullText or MongoDBSearchMode.HybridRrf;
         if (usesVector)
         {
-            int? problem = await InspectIndexAsync(
-                _options.VectorIndexName, MapVectorInspectionException, "vector search index", cancellationToken)
-                .ConfigureAwait(false);
-            if (problem is { } found)
-            {
-                ReportProblem(found, "vector search index", ref _diagnosedVectorProblem);
-            }
+            await _vectorDiagnosis.InspectAsync(
+                token => MongoDBSearchIndexes.FindAsync(
+                    _collection.SearchIndexes, _options.VectorIndexName, MapVectorInspectionException, token),
+                cancellationToken).ConfigureAwait(false);
         }
 
         if (usesSearch)
         {
-            int? problem = await InspectIndexAsync(
-                _options.SearchIndexName, MapSearchInspectionException, "search index", cancellationToken)
-                .ConfigureAwait(false);
-            if (problem is { } found)
-            {
-                ReportProblem(found, "search index", ref _diagnosedSearchProblem);
-            }
-        }
-    }
-
-    /// <summary>
-    /// Lists one index and classifies it (a <c>Problem*</c> value), or returns <see langword="null"/> when the
-    /// inspection failed: every inspection failure is swallowed at debug level, never naming the index and never
-    /// changing the search outcome. Cancellation, including the retrieval deadline, still propagates.
-    /// </summary>
-    private async Task<int?> InspectIndexAsync(
-        string indexName,
-        Func<MongoException, Exception> mapException,
-        string kind,
-        CancellationToken cancellationToken)
-    {
-        int problem;
-        try
-        {
-            BsonDocument? index = await MongoDBSearchIndexes
-                .FindAsync(_collection.SearchIndexes, indexName, mapException, cancellationToken)
-                .ConfigureAwait(false);
-            // What matters is whether the index answers queries, so the listing's own queryable flag decides (a STALE
-            // index that is still queryable is not a problem); only a missing or FAILED index is judged by status.
-            problem = MongoDBSearchIndexes.Classify(index) switch
-            {
-                MongoDBIndexStatus.Missing => ProblemMissing,
-                MongoDBIndexStatus.Failed => ProblemFailed,
-                _ => index!.GetValue("queryable", false).ToBoolean() ? ProblemNone : ProblemNotQueryable,
-            };
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception exception) when (
-            exception is MongoException or MongoDBAgentFrameworkException or TimeoutException)
-        {
-            // Cancellation and the retrieval deadline win over a failure the driver reported because of them.
-            cancellationToken.ThrowIfCancellationRequested();
-            string reason = exception.GetType().Name;
-            if ((exception as MongoCommandException ?? exception.InnerException as MongoCommandException) is { } command)
-            {
-                reason += $" (code {command.Code.ToString(CultureInfo.InvariantCulture)})";
-            }
-
-            // The reason is a type name and a server code: never the exception message, which can name the index.
-            _logger.LogDebug(
-                "MongoDB RAG could not inspect the {Kind} after an empty search: {Reason}.",
-                kind,
-                reason);
-            return null;
-        }
-
-        return problem;
-    }
-
-    /// <summary>
-    /// Warns once per distinct problem (and again after the index was seen healthy in between), never naming the index.
-    /// </summary>
-    private void ReportProblem(int problem, string kind, ref int diagnosed)
-    {
-        int previous = Interlocked.Exchange(ref diagnosed, problem);
-        if (problem == previous)
-        {
-            return;
-        }
-
-        switch (problem)
-        {
-            case ProblemMissing:
-                _logger.LogWarning(
-                    "The configured MongoDB RAG {Kind} was not found; searches return no results until it exists.",
-                    kind);
-                break;
-            case ProblemNotQueryable:
-                _logger.LogWarning(
-                    "The configured MongoDB RAG {Kind} is not yet queryable; searches return no results until it is.",
-                    kind);
-                break;
-            case ProblemFailed:
-                _logger.LogWarning(
-                    "The configured MongoDB RAG {Kind} is in a failed state; searches may return no results until it is rebuilt.",
-                    kind);
-                break;
+            await _searchDiagnosis.InspectAsync(
+                token => MongoDBSearchIndexes.FindAsync(
+                    _collection.SearchIndexes, _options.SearchIndexName, MapSearchInspectionException, token),
+                cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -1314,125 +1129,64 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
             ? new((await EmbedAsync([query], cancellationToken).ConfigureAwait(false))[0])
             : new(query);
 
-    private async Task<BsonDocument[]> BuildVectorSearchStagesAsync(
-        string query,
-        IReadOnlyList<MongoDBSearchFilter> filters,
-        CancellationToken cancellationToken)
-    {
-        QueryVector vector = await QueryVectorAsync(query, cancellationToken).ConfigureAwait(false);
-        bool exact = _options.SearchMode == MongoDBSearchMode.VectorEnn;
-        RAGPipelineBuilder.RerankSpec? rerankSpec = CreateRerankSpec(query);
-        int? numCandidates = exact
-            ? null
-            : _options.NumCandidates ?? AnnCandidates.Default(rerankSpec?.CandidateCount ?? _options.MaxResults);
-        BsonDocument? filter = RAGFilterTranslator.TranslateVectorFilters(filters);
-        if (rerankSpec is { } rerank)
-        {
-            // The rerank candidate count, not MaxResults, becomes $vectorSearch.limit so the reranker re-sorts a real
-            // candidate pool; numCandidates (already >= MaxResults by validation) must also cover the wider limit,
-            // which $vectorSearch requires.
-            return RAGPipelineBuilder.BuildVectorSearchPipeline(
-                _options.VectorIndexName,
-                SearchedVectorField,
-                vector,
-                _options.MaxResults,
-                exact,
-                Math.Max(numCandidates ?? 0, rerank.CandidateCount),
-                filter,
-                rerank);
-        }
-
-        return RAGPipelineBuilder.BuildVectorSearchPipeline(
-            _options.VectorIndexName,
-            SearchedVectorField,
-            vector,
-            _options.MaxResults,
-            exact,
-            numCandidates,
-            filter);
-    }
-
-    private BsonDocument[] BuildFullTextSearchStages(string query, IReadOnlyList<MongoDBSearchFilter> filters)
-    {
-        BsonArray? filter = RAGFilterTranslator.TranslateSearchFilters(filters);
-        BsonDocument? guard = RAGFilterTranslator.TranslateVectorFilters(filters);
-        if (CreateRerankSpec(query) is { } rerank)
-        {
-            return RAGPipelineBuilder.BuildFullTextSearchPipeline(
-                _options.SearchIndexName,
-                _options.SearchTextFieldNames!,
-                query,
-                _options.MaxResults,
-                filter,
-                rerank,
-                guard);
-        }
-
-        return RAGPipelineBuilder.BuildFullTextSearchPipeline(
-            _options.SearchIndexName,
-            _options.SearchTextFieldNames!,
-            query,
-            _options.MaxResults,
-            filter,
-            guard);
-    }
-
     /// <summary>
-    /// Builds the <see cref="MongoDBSearchMode.HybridRrf"/> pipeline: the vector input always runs ANN (never ENN)
-    /// per rag.md's hybrid pipeline rules, and each input's filters are translated and placed
-    /// independently, matching the ordinary ANN/FullText translation used by their own single-mode pipelines.
+    /// The pipeline of a search. It calls nothing, so a test can look at where the filters go without a server.
     /// </summary>
-    private async Task<BsonDocument[]> BuildHybridSearchStagesAsync(
-        string query,
-        IReadOnlyList<MongoDBSearchFilter> filters,
-        CancellationToken cancellationToken)
+    /// <param name="query">The text searched for.</param>
+    /// <param name="vector">What the vector index is searched with; <see langword="null"/> in full-text mode.</param>
+    /// <param name="filters">Everything the search is filtered by, from <see cref="FiltersFor"/>.</param>
+    internal BsonDocument[] BuildPipeline(string query, QueryVector? vector, IReadOnlyList<MongoDBSearchFilter> filters)
     {
-        QueryVector vector = await QueryVectorAsync(query, cancellationToken).ConfigureAwait(false);
-        int vectorCandidateLimit = _options.EffectiveVectorCandidateLimit();
-        int vectorNumCandidates = _options.NumCandidates ?? AnnCandidates.Default(vectorCandidateLimit);
-        int textCandidateLimit = _options.EffectiveTextCandidateLimit();
-        BsonDocument? vectorFilter = RAGFilterTranslator.TranslateVectorFilters(filters);
-        BsonArray? searchFilter = RAGFilterTranslator.TranslateSearchFilters(filters);
-        BsonDocument? guard = RAGFilterTranslator.TranslateVectorFilters(filters);
-        if (CreateRerankSpec(query) is { } rerank)
+        RAGPipelineBuilder.RerankSpec? rerank = CreateRerankSpec(query);
+        BsonDocument? match = RAGFilterTranslator.TranslateVectorFilters(filters);
+        switch (_options.SearchMode)
         {
-            return RAGPipelineBuilder.BuildHybridRankFusionPipeline(
-                _options.VectorIndexName,
-                SearchedVectorField,
-                vector,
-                vectorNumCandidates,
-                vectorCandidateLimit,
-                vectorFilter,
-                _options.SearchIndexName,
-                _options.SearchTextFieldNames!,
-                query,
-                textCandidateLimit,
-                searchFilter,
-                _options.VectorWeight,
-                _options.TextWeight,
-                _options.IncludeScoreDetails,
-                _options.MaxResults,
-                rerank,
-                guard);
-        }
+            case MongoDBSearchMode.FullText:
+                return RAGPipelineBuilder.BuildFullTextSearchPipeline(
+                    _options.SearchIndexName,
+                    _options.SearchTextFieldNames!,
+                    query,
+                    _options.MaxResults,
+                    RAGFilterTranslator.TranslateSearchFilters(filters),
+                    guard: match,
+                    rerank);
 
-        return RAGPipelineBuilder.BuildHybridRankFusionPipeline(
-            _options.VectorIndexName,
-            SearchedVectorField,
-            vector,
-            vectorNumCandidates,
-            vectorCandidateLimit,
-            vectorFilter,
-            _options.SearchIndexName,
-            _options.SearchTextFieldNames!,
-            query,
-            textCandidateLimit,
-            searchFilter,
-            _options.VectorWeight,
-            _options.TextWeight,
-            _options.IncludeScoreDetails,
-            _options.MaxResults,
-            guard);
+            case MongoDBSearchMode.HybridRrf:
+                // The vector input is always approximate, as rag.md's hybrid rules say.
+                int vectorCandidateLimit = _options.EffectiveVectorCandidateLimit();
+                return RAGPipelineBuilder.BuildHybridRankFusionPipeline(
+                    _options.VectorIndexName,
+                    SearchedVectorField,
+                    vector!,
+                    _options.NumCandidates ?? AnnCandidates.Default(vectorCandidateLimit),
+                    vectorCandidateLimit,
+                    vectorFilter: match,
+                    _options.SearchIndexName,
+                    _options.SearchTextFieldNames!,
+                    query,
+                    _options.EffectiveTextCandidateLimit(),
+                    RAGFilterTranslator.TranslateSearchFilters(filters),
+                    _options.VectorWeight,
+                    _options.TextWeight,
+                    _options.IncludeScoreDetails,
+                    _options.MaxResults,
+                    guard: match,
+                    rerank);
+
+            default:
+                bool exact = _options.SearchMode == MongoDBSearchMode.VectorEnn;
+                int limit = rerank?.CandidateCount ?? _options.MaxResults;
+                return RAGPipelineBuilder.BuildVectorSearchPipeline(
+                    _options.VectorIndexName,
+                    SearchedVectorField,
+                    vector!,
+                    _options.MaxResults,
+                    exact,
+                    // $vectorSearch refuses fewer candidates than its limit, which reranking raises.
+                    exact ? null : Math.Max(_options.NumCandidates ?? AnnCandidates.Default(limit), limit),
+                    match,
+                    rerank);
+        }
     }
 
     /// <summary>
@@ -1459,16 +1213,6 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
         {
             throw new MongoDBCapabilityException(
                 $"Search mode '{_options.SearchMode}' is not implemented.");
-        }
-    }
-
-    private void RequireSearchIndexMode()
-    {
-        if (_options.SearchMode != MongoDBSearchMode.FullText)
-        {
-            throw new MongoDBCapabilityException(
-                $"{nameof(ValidateSearchIndexAsync)} validates the Search index used by " +
-                $"'{MongoDBSearchMode.FullText}'; the configured search mode is '{_options.SearchMode}'.");
         }
     }
 
@@ -2084,30 +1828,6 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
 
     private Task<T> WithPersistenceDeadlineAsync<T>(
         Func<CancellationToken, Task<T>> operation, CancellationToken cancellationToken) =>
-        WithDeadlineAsync(
+        TimeProvider.WithDeadlineAsync(
             operation, _options.PersistenceTimeout, "MongoDB RAG persistence deadline exceeded.", cancellationToken);
-
-    private async Task<T> WithDeadlineAsync<T>(
-        Func<CancellationToken, Task<T>> operation,
-        TimeSpan? timeout,
-        string message,
-        CancellationToken cancellationToken)
-    {
-        if (timeout is null)
-        {
-            return await operation(cancellationToken).ConfigureAwait(false);
-        }
-
-        using CancellationTokenSource deadline = TimeProvider.CreateDeadlineSource(timeout.Value);
-        using CancellationTokenSource linked =
-            CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
-        try
-        {
-            return await operation(linked.Token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
-        {
-            throw new MongoDBTimeoutException(message, exception);
-        }
-    }
 }

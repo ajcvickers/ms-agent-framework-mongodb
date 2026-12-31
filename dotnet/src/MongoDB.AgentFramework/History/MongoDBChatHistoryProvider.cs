@@ -114,8 +114,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
             static messages => new MongoDBTelemetryResult(
                 messages.Count > 0 ? MongoDBTelemetryOutcome.Success : MongoDBTelemetryOutcome.Empty,
                 messages.Count,
-                CandidateBucket: null),
-            cancellationToken);
+                CandidateBucket: null));
 
     private async Task<IReadOnlyList<ChatMessage>> GetMessagesInnerAsync(
         MongoDBSessionIdentity identity,
@@ -123,7 +122,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
     {
         BsonDocument scope = Scope(identity);
         cancellationToken.ThrowIfCancellationRequested();
-        return await WithDeadlineAsync(
+        return await TimeProvider.WithDeadlineAsync(
             async token =>
             {
                 await _indexCheck.RequireAsync(write: false, token).ConfigureAwait(false);
@@ -234,8 +233,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
             static count => new MongoDBTelemetryResult(
                 count > 0 ? MongoDBTelemetryOutcome.Success : MongoDBTelemetryOutcome.Empty,
                 count,
-                CandidateBucket: null),
-            cancellationToken);
+                CandidateBucket: null));
 
     private async Task<int> SaveMessagesInnerAsync(
         MongoDBSessionIdentity identity,
@@ -253,7 +251,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
 
         try
         {
-            await WithDeadlineAsync(
+            await TimeProvider.WithDeadlineAsync(
                 async token =>
                 {
                     await _indexCheck.RequireAsync(write: true, token).ConfigureAwait(false);
@@ -341,8 +339,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
             static count => new MongoDBTelemetryResult(
                 count > 0 ? MongoDBTelemetryOutcome.Success : MongoDBTelemetryOutcome.Empty,
                 (int)Math.Min(count, int.MaxValue),
-                CandidateBucket: null),
-            cancellationToken);
+                CandidateBucket: null));
 
     /// <summary>
     /// Clears every session of one user that this provider's application and agent hold, each as
@@ -374,8 +371,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
             static count => new MongoDBTelemetryResult(
                 count > 0 ? MongoDBTelemetryOutcome.Success : MongoDBTelemetryOutcome.Empty,
                 (int)Math.Min(count, int.MaxValue),
-                CandidateBucket: null),
-            cancellationToken);
+                CandidateBucket: null));
     }
 
     private async Task<long> ClearUserMessagesInnerAsync(
@@ -389,7 +385,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            string? sessionId = await WithDeadlineAsync(
+            string? sessionId = await TimeProvider.WithDeadlineAsync(
                 token => NextSessionAsync(UserScope(userId, tenantId), last, token),
                 _options.PersistenceTimeout,
                 "MongoDB History persistence deadline exceeded.",
@@ -442,7 +438,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
         var deletedFiles = new HashSet<string>(StringComparer.Ordinal);
         if (_files.IsOn)
         {
-            List<string> keys = await WithDeadlineAsync(
+            List<string> keys = await TimeProvider.WithDeadlineAsync(
                 async token =>
                 {
                     await _indexCheck.RequireAsync(write: true, token).ConfigureAwait(false);
@@ -465,7 +461,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
         // Those of messages that are saved between the two, which the transaction below deletes with the rest. Collected, because
         // the driver can run it again after a commit that was made, and then it finds none.
         var savedMeanwhile = new HashSet<string>(StringComparer.Ordinal);
-        long deleted = await WithDeadlineAsync(
+        long deleted = await TimeProvider.WithDeadlineAsync(
             async token =>
             {
                 await _indexCheck.RequireAsync(write: true, token).ConfigureAwait(false);
@@ -726,8 +722,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
                 await _files.EnsureStoreAsync(cancellationToken).ConfigureAwait(false);
                 _indexCheck.MarkPresent();
             },
-            static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
-            cancellationToken);
+            static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null));
 
     /// <summary>Validates required regular indexes without mutating MongoDB.</summary>
     public Task ValidateIndexesAsync(CancellationToken cancellationToken = default) =>
@@ -742,8 +737,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
                     .ConfigureAwait(false);
                 await _files.ValidateStoreAsync(cancellationToken).ConfigureAwait(false);
             },
-            static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null),
-            cancellationToken);
+            static () => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, null, null));
 
     /// <summary>
     /// Deletes the files in <see cref="MongoDBChatHistoryProviderOptions.Attachments"/> that no message of this History
@@ -780,8 +774,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
             static count => new MongoDBTelemetryResult(
                 count > 0 ? MongoDBTelemetryOutcome.Success : MongoDBTelemetryOutcome.Empty,
                 (int)Math.Min(count, int.MaxValue),
-                CandidateBucket: null),
-            cancellationToken);
+                CandidateBucket: null));
     }
 
     /// <summary>The keys of the files of the session's messages.</summary>
@@ -1535,47 +1528,6 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
         // the hash of the message as it was given, already says whether the content is the same.
         (existing.Contains(AttachmentFiles.Field) || candidate.Contains(AttachmentFiles.Field) ||
             JsonPayload.SameContent(existing.GetValue("message", BsonNull.Value), candidate["message"]));
-
-    private async Task<T> WithDeadlineAsync<T>(
-        Func<CancellationToken, Task<T>> operation,
-        TimeSpan? timeout,
-        string timeoutMessage,
-        CancellationToken cancellationToken)
-    {
-        if (timeout is null)
-        {
-            return await operation(cancellationToken).ConfigureAwait(false);
-        }
-
-        using CancellationTokenSource deadline = TimeProvider.CreateDeadlineSource(timeout.Value);
-        using CancellationTokenSource linked =
-            CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
-        try
-        {
-            return await operation(linked.Token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
-        {
-            throw new MongoDBTimeoutException(timeoutMessage, exception);
-        }
-    }
-
-    private async Task WithDeadlineAsync(
-        Func<CancellationToken, Task> operation,
-        TimeSpan? timeout,
-        string timeoutMessage,
-        CancellationToken cancellationToken)
-    {
-        await WithDeadlineAsync(
-            async token =>
-            {
-                await operation(token).ConfigureAwait(false);
-                return true;
-            },
-            timeout,
-            timeoutMessage,
-            cancellationToken).ConfigureAwait(false);
-    }
 
     /// <summary>A message on its way to the collection.</summary>
     private sealed record Candidate(

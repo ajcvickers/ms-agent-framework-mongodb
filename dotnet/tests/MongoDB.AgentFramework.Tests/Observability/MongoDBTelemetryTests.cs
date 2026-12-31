@@ -31,8 +31,7 @@ public sealed class MongoDBTelemetryTests
             static count => new MongoDBTelemetryResult(
                 count > 0 ? MongoDBTelemetryOutcome.Success : MongoDBTelemetryOutcome.Empty,
                 count,
-                MongoDBCandidateBucket.Bucket(25)),
-            CancellationToken.None);
+                MongoDBCandidateBucket.Bucket(25)));
 
         Assert.Equal(3, result);
         Assert.Single(activities.StoppedUnder(scope));
@@ -84,8 +83,7 @@ public sealed class MongoDBTelemetryTests
             MongoDBTelemetryOperation.Retrieve,
             MongoDBTelemetryMode.HybridRrf,
             () => Task.FromException<int>(new OperationCanceledException(cts.Token)),
-            static count => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, count, null),
-            cts.Token));
+            static count => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, count, null)));
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
         Assert.Equal(MongoDBTelemetryOutcome.Cancelled, activity.GetTagItem("mongodb.agentframework.outcome"));
@@ -144,8 +142,7 @@ public sealed class MongoDBTelemetryTests
             MongoDBTelemetryOperation.Persist,
             mode: null,
             () => Task.FromException<int>(exception),
-            static count => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, count, null),
-            CancellationToken.None));
+            static count => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, count, null)));
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
         Assert.Equal(MongoDBTelemetryOutcome.Failed, activity.GetTagItem("mongodb.agentframework.outcome"));
@@ -198,8 +195,7 @@ public sealed class MongoDBTelemetryTests
             MongoDBTelemetryOperation.Load,
             mode: null,
             static () => Task.FromResult(1),
-            static count => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, count, null),
-            CancellationToken.None);
+            static count => new MongoDBTelemetryResult(MongoDBTelemetryOutcome.Success, count, null));
 
         Assert.Equal(1, result);
         Assert.Empty(logger.Entries);

@@ -216,7 +216,7 @@ public sealed class MongoDBRetrieverTelemetryTests : RAGRealServerTestBase
     [Trait("Category", "Integration")]
     [Trait("Category", "integration-rag-search")]
     [FreshDatabase("It creates and waits for a search index.")]
-    public async Task ValidateSearchIndexAsync_RecordsValidateIndexOperationAndOmitsIndexName()
+    public async Task ValidateIndexesAsync_RecordsValidateIndexOperationAndOmitsIndexName()
     {
         // ProvisionAsync returns once the real search index is queryable, so validation (which requires readiness) passes.
         await ProvisionAsync(vector: false, search: true);
@@ -224,7 +224,7 @@ public sealed class MongoDBRetrieverTelemetryTests : RAGRealServerTestBase
         using var scope = new TelemetryTestScope();
         MongoDBRetriever provider = CreateFullTextProvider(FullTextOptions());
 
-        await provider.ValidateSearchIndexAsync();
+        await provider.ValidateIndexesAsync();
 
         Activity activity = Assert.Single(activities.StoppedUnder(scope));
         Assert.Equal(MongoDBTelemetryOperation.ValidateIndex, activity.GetTagItem("mongodb.agentframework.operation"));

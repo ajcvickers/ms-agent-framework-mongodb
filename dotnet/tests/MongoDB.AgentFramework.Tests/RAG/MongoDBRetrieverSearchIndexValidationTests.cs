@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Time.Testing;
 using MongoDB.AgentFramework.Internal.IndexManagement;
 using MongoDB.AgentFramework.Tests.Infrastructure;
 using MongoDB.Bson;
@@ -11,16 +10,15 @@ using System.Net;
 namespace MongoDB.AgentFramework.Tests.RAG;
 
 /// <summary>
-/// Exercises <see cref="MongoDBRetriever.ValidateSearchIndexAsync"/>, the read-only Search-index
-/// capability/validation seam for <see cref="MongoDBSearchMode.FullText"/> (rag.md 291-314), against a real Atlas Local
+/// Exercises <see cref="MongoDBRetriever.ValidateIndexesAsync"/>, for the Search index of
+/// <see cref="MongoDBSearchMode.FullText"/> (rag.md 291-314), against a real Atlas Local
 /// server. Every definition the server can hold is a real search index created with exactly that mapping; a
 /// <see cref="FaultInjector"/> over the real collection supplies call counts, and replaces only an index listing the
 /// server can't produce (a malformed definition it rejects at create, a long BUILDING phase). Each replacement says why.
 /// </summary>
 /// <remarks>
 /// Differences from the hand-written double these tests used before: a real index lists as PENDING at once and is
-/// queryable within about 0.1 to 1 s, so tests that expect a ready index wait for it; the fake clock only ever moves
-/// between sequential calls.
+/// queryable within about 0.1 to 1 s, so tests that expect a ready index wait for it.
 /// </remarks>
 [Trait("Category", "Integration")]
 [Trait("Category", "integration-rag-search")]
@@ -38,7 +36,7 @@ public sealed class MongoDBRetrieverSearchIndexValidationTests : RAGRealServerTe
         var injector = FaultInjector.Over(Collection);
         MongoDBRetriever provider = CreateSearchProvider(injector.Collection);
 
-        await Assert.ThrowsAsync<MongoDBIndexMissingException>(() => provider.ValidateSearchIndexAsync());
+        await Assert.ThrowsAsync<MongoDBIndexMissingException>(() => provider.ValidateIndexesAsync());
 
         Assert.Equal(1, injector.CallCount(List));
     }
@@ -55,7 +53,7 @@ public sealed class MongoDBRetrieverSearchIndexValidationTests : RAGRealServerTe
         MongoDBRetriever provider = CreateSearchProvider();
 
         MongoDBIndexMismatchException exception = await Assert.ThrowsAsync<MongoDBIndexMismatchException>(
-            () => provider.ValidateSearchIndexAsync());
+            () => provider.ValidateIndexesAsync());
         Assert.Contains(IndexName, exception.Message, StringComparison.Ordinal);
     }
 
@@ -65,7 +63,7 @@ public sealed class MongoDBRetrieverSearchIndexValidationTests : RAGRealServerTe
         await CreateRealSearchAsync(FieldMappings(("other", new BsonDocument("type", "string"))));
         MongoDBRetriever provider = CreateSearchProvider();
 
-        await Assert.ThrowsAsync<MongoDBIndexMismatchException>(() => provider.ValidateSearchIndexAsync());
+        await Assert.ThrowsAsync<MongoDBIndexMismatchException>(() => provider.ValidateIndexesAsync());
     }
 
     [Fact]
@@ -74,7 +72,7 @@ public sealed class MongoDBRetrieverSearchIndexValidationTests : RAGRealServerTe
         await CreateRealSearchAsync(FieldMappings(("text", new BsonDocument("type", "number"))));
         MongoDBRetriever provider = CreateSearchProvider();
 
-        await Assert.ThrowsAsync<MongoDBIndexMismatchException>(() => provider.ValidateSearchIndexAsync());
+        await Assert.ThrowsAsync<MongoDBIndexMismatchException>(() => provider.ValidateIndexesAsync());
     }
 
     [Fact]
@@ -89,7 +87,7 @@ public sealed class MongoDBRetrieverSearchIndexValidationTests : RAGRealServerTe
             })));
         MongoDBRetriever provider = CreateSearchProvider(textField: "chunk.text");
 
-        await provider.ValidateSearchIndexAsync();
+        await provider.ValidateIndexesAsync();
     }
 
     [Fact]
@@ -100,7 +98,7 @@ public sealed class MongoDBRetrieverSearchIndexValidationTests : RAGRealServerTe
 
         // A dynamic mapping indexes every field automatically, so listSearchIndexes provides no per-field
         // enumeration to check against; this is a documented limitation, not a failure to validate.
-        await provider.ValidateSearchIndexAsync();
+        await provider.ValidateIndexesAsync();
     }
 
     [Fact]
@@ -124,7 +122,7 @@ public sealed class MongoDBRetrieverSearchIndexValidationTests : RAGRealServerTe
         // Atlas Search accepts an object form of "dynamic" (e.g. selecting a named type set), not only a plain
         // boolean; ToBoolean() on a BsonDocument throws, so this must be recognized without crashing, and treated
         // the same as a boolean "true" -- every field is indexed automatically, so there is nothing to enumerate.
-        await provider.ValidateSearchIndexAsync();
+        await provider.ValidateIndexesAsync();
     }
 
     [Fact]
@@ -135,7 +133,7 @@ public sealed class MongoDBRetrieverSearchIndexValidationTests : RAGRealServerTe
         // Neither a boolean nor an object -- must fail with an actionable MongoDBIndexMismatchException rather
         // than an unhandled BsonException from ToBoolean().
         MongoDBIndexMismatchException exception = await Assert.ThrowsAsync<MongoDBIndexMismatchException>(
-            () => provider.ValidateSearchIndexAsync());
+            () => provider.ValidateIndexesAsync());
         Assert.Contains("dynamic", exception.Message, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -149,7 +147,7 @@ public sealed class MongoDBRetrieverSearchIndexValidationTests : RAGRealServerTe
 
         // Atlas Search supports mapping a single field to multiple type definitions simultaneously (e.g. both
         // "number" and "string"); this is text-compatible because at least one applicable definition is.
-        await provider.ValidateSearchIndexAsync();
+        await provider.ValidateIndexesAsync();
     }
 
     [Fact]
@@ -161,7 +159,7 @@ public sealed class MongoDBRetrieverSearchIndexValidationTests : RAGRealServerTe
         MongoDBRetriever provider = CreateSearchProvider();
 
         // Every definition in the multi-type array is confirmed non-text-compatible -- this must be rejected.
-        await Assert.ThrowsAsync<MongoDBIndexMismatchException>(() => provider.ValidateSearchIndexAsync());
+        await Assert.ThrowsAsync<MongoDBIndexMismatchException>(() => provider.ValidateIndexesAsync());
     }
 
     [Fact]
@@ -171,7 +169,7 @@ public sealed class MongoDBRetrieverSearchIndexValidationTests : RAGRealServerTe
             FieldMappings(("text", new BsonArray { "not-a-mapping-object" })));
 
         MongoDBIndexMismatchException exception = await Assert.ThrowsAsync<MongoDBIndexMismatchException>(
-            () => provider.ValidateSearchIndexAsync());
+            () => provider.ValidateIndexesAsync());
         Assert.Contains("text", exception.Message, StringComparison.Ordinal);
     }
 
@@ -182,7 +180,7 @@ public sealed class MongoDBRetrieverSearchIndexValidationTests : RAGRealServerTe
             FieldMappings(("text", "not-an-object-or-array")));
 
         // Neither a mapping document nor an array of mapping documents -- must fail actionably rather than crash.
-        await Assert.ThrowsAsync<MongoDBIndexMismatchException>(() => provider.ValidateSearchIndexAsync());
+        await Assert.ThrowsAsync<MongoDBIndexMismatchException>(() => provider.ValidateIndexesAsync());
     }
 
     [Fact]
@@ -195,37 +193,9 @@ public sealed class MongoDBRetrieverSearchIndexValidationTests : RAGRealServerTe
         injector.ReplaceResult(List, 1, Listing(Building()));
         MongoDBRetriever provider = CreateSearchProvider(injector.Collection);
 
-        await Assert.ThrowsAsync<MongoDBIndexNotReadyException>(() => provider.ValidateSearchIndexAsync());
+        await Assert.ThrowsAsync<MongoDBIndexNotReadyException>(() => provider.ValidateIndexesAsync());
 
         Assert.Equal(1, injector.CallCount(List));
-    }
-
-    [Fact]
-    public async Task ValidateAllowsANotReadyIndexWhenReadyIsNotRequired()
-    {
-        await CreateRealSearchAsync(DefaultMappings(), waitQueryable: false);
-        var injector = FaultInjector.Over(Collection);
-        // Simulates a BUILDING index: a long BUILDING phase cannot be produced on demand (a real index is queryable
-        // within about a second).
-        injector.ReplaceResult(List, 1, Listing(Building()));
-        MongoDBRetriever provider = CreateSearchProvider(injector.Collection);
-
-        await provider.ValidateSearchIndexAsync(requireReady: false);
-
-        Assert.Equal(1, injector.CallCount(List));
-    }
-
-    [Fact]
-    public async Task ValidateOnlyAppliesToFullTextMode()
-    {
-        var injector = FaultInjector.Over(Collection);
-        MongoDBRetriever provider = CreateProvider(
-            new MongoDBRetrieverOptions { SearchMode = MongoDBSearchMode.VectorAnn },
-            collection: injector.Collection);
-
-        await Assert.ThrowsAsync<MongoDBCapabilityException>(() => provider.ValidateSearchIndexAsync());
-
-        Assert.Equal(0, injector.CallCount(List));
     }
 
     [Fact(Timeout = 30_000)]
@@ -237,7 +207,7 @@ public sealed class MongoDBRetrieverSearchIndexValidationTests : RAGRealServerTe
         using var cancellation = new CancellationTokenSource();
 
         // The real listing is in flight (hung) when the caller cancels.
-        Task validate = provider.ValidateSearchIndexAsync(cancellationToken: cancellation.Token);
+        Task validate = provider.ValidateIndexesAsync(cancellation.Token);
         await injector.WaitUntilReachedAsync(List, 1, validate);
         cancellation.Cancel();
 
@@ -255,90 +225,15 @@ public sealed class MongoDBRetrieverSearchIndexValidationTests : RAGRealServerTe
             ServerErrors.CommandFailed(999, "InternalError", "boom"));
         MongoDBRetriever provider = CreateSearchProvider(injector.Collection);
 
-        await Assert.ThrowsAsync<MongoDBCapabilityException>(() => provider.ValidateSearchIndexAsync());
+        await Assert.ThrowsAsync<MongoDBCapabilityException>(() => provider.ValidateIndexesAsync());
 
         Assert.Equal(1, injector.CallCount(List));
-    }
-
-    [Fact]
-    public async Task ValidateReusesACachedResultWithinTheBoundedInterval()
-    {
-        await CreateRealSearchAsync(DefaultMappings());
-        var injector = FaultInjector.Over(Collection);
-        var clock = new FakeTimeProvider();
-        MongoDBRetriever provider = CreateSearchProvider(injector.Collection, clock: clock);
-
-        await provider.ValidateSearchIndexAsync();
-        Assert.Equal(1, injector.CallCount(List));
-
-        // The clock moves only here, between two sequential calls, never over an in-flight one.
-        clock.Advance(TimeSpan.FromSeconds(1));
-        await provider.ValidateSearchIndexAsync();
-
-        Assert.Equal(1, injector.CallCount(List));
-    }
-
-    [Fact]
-    public async Task ValidateRefreshBypassesTheCache()
-    {
-        await CreateRealSearchAsync(DefaultMappings());
-        var injector = FaultInjector.Over(Collection);
-        MongoDBRetriever provider = CreateSearchProvider(injector.Collection, clock: new FakeTimeProvider());
-
-        await provider.ValidateSearchIndexAsync();
-        Assert.Equal(1, injector.CallCount(List));
-        await provider.ValidateSearchIndexAsync(refresh: true);
-
-        Assert.Equal(2, injector.CallCount(List));
-    }
-
-    [Fact]
-    public async Task ValidateExpiresTheCacheAfterTheBoundedInterval()
-    {
-        await CreateRealSearchAsync(DefaultMappings());
-        var injector = FaultInjector.Over(Collection);
-        var clock = new FakeTimeProvider();
-        MongoDBRetriever provider = CreateSearchProvider(injector.Collection, clock: clock);
-
-        await provider.ValidateSearchIndexAsync();
-        // Still cached at 29 s (the clock only moves between sequential calls, never over an in-flight real call).
-        clock.Advance(TimeSpan.FromSeconds(29));
-        await provider.ValidateSearchIndexAsync();
-        Assert.Equal(1, injector.CallCount(List));
-
-        // Expired at 31 s: the bound is 30 s, so a longer cache constant fails here.
-        clock.Advance(TimeSpan.FromSeconds(2));
-        await provider.ValidateSearchIndexAsync();
-
-        Assert.Equal(2, injector.CallCount(List));
-    }
-
-    [Fact]
-    public async Task ValidateDoesNotServeAStaleNotReadyCacheWhenReadinessIsLaterRequired()
-    {
-        await CreateRealSearchAsync(DefaultMappings());
-        var injector = FaultInjector.Over(Collection);
-        // Call 1 simulates a BUILDING index (a long BUILDING phase cannot be produced on demand); call 2 is the real,
-        // queryable index.
-        injector.ReplaceResult(List, 1, Listing(Building()));
-        MongoDBRetriever provider = CreateSearchProvider(injector.Collection, clock: new FakeTimeProvider());
-
-        // A cached "not required to be ready" validation must not silently satisfy a later call that does require
-        // readiness -- otherwise a caller could observe a stale non-ready index as validated.
-        await provider.ValidateSearchIndexAsync(requireReady: false);
-        Assert.Equal(1, injector.CallCount(List));
-
-        await provider.ValidateSearchIndexAsync(requireReady: true);
-
-        Assert.Equal(2, injector.CallCount(List));
     }
 
     private MongoDBRetriever CreateSearchProvider(
         IMongoCollection<BsonDocument>? collection = null,
-        string textField = "text",
-        TimeProvider? clock = null)
-    {
-        var provider = new MongoDBRetriever(
+        string textField = "text") =>
+        new(
             collection ?? Collection,
             embeddingGenerator: null,
             new MongoDBRetrieverOptions
@@ -347,13 +242,6 @@ public sealed class MongoDBRetrieverSearchIndexValidationTests : RAGRealServerTe
                 SearchIndexName = IndexName,
                 SearchTextFieldNames = [textField],
             });
-        if (clock is not null)
-        {
-            provider.TimeProvider = clock;
-        }
-
-        return provider;
-    }
 
     /// <summary>
     /// A provider whose first index listing shows a READY search index with <paramref name="malformedMappings"/>. The

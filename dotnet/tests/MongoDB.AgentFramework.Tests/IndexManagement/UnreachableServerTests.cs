@@ -22,7 +22,7 @@ public sealed class UnreachableServerTests
         ["memory provider: validate"] = c => MemoryProvider(c).ValidateIndexesAsync(),
         ["rag provider: ensure"] = c => RagProvider(c, MongoDBSearchMode.HybridRrf).EnsureIndexesAsync(),
         ["rag provider: validate"] = c => RagProvider(c, MongoDBSearchMode.HybridRrf).ValidateIndexesAsync(),
-        ["rag provider: validate search"] = c => RagProvider(c, MongoDBSearchMode.FullText).ValidateSearchIndexAsync(),
+        ["rag provider: validate search"] = c => RagProvider(c, MongoDBSearchMode.FullText).ValidateIndexesAsync(),
         ["rag provider: validate hybrid"] =
             c => RagProvider(c, MongoDBSearchMode.HybridRrf).ValidateHybridSearchCapabilityAsync(),
     };

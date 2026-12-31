@@ -2319,3 +2319,15 @@ call. History's handling of a failing, stalling or slow store is now tested; no 
 - The constructor of `MongoDBSearchResult` is internal. A public one with optional parameters cannot get another without breaking
   compiled code. The price: an application cannot make one for its own tests.
 - Not changed: `ClearAsync` with only a user stays refused. The same user name in two applications can be two people.
+
+### L-208 · 2026-12-31 · change · Tidying (R-016, R-022 to R-024, R-069 to R-071, R-073)
+
+- One copy each of the deadline helper (was five), the diagnosis of an empty search (was two) and the pipelines with and without
+  reranking (were six methods, now three). `TrackAsync` lost a parameter it ignored, and internal methods their null checks.
+- The wait for an index attempt uses `WaitAsync` instead of a race with an endless delay, and disposes its token sources.
+- `ValidateSearchIndexAsync` is gone: only tests called it, and half of them tested its cache. The others now call `ValidateIndexesAsync`.
+- The retriever's pipeline is built by a method that calls nothing, so unit tests see where the filters go in every mode. Before,
+  a tenant filter lost from the text half of a hybrid search was noticed only by tests that need Docker.
+- What a run does when MongoDB fails stays different for each part (R-016), and the README says how and why.
+- Not done: Chat History and sessions parse a large payload several times for each save. It costs time only for large messages, and
+  nobody has measured that it matters.
