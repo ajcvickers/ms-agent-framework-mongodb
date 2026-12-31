@@ -31,7 +31,7 @@ public sealed class MongoDBMemoryProviderTelemetryTests : MemoryRealServerTestBa
     private const string Aggregate = "AggregateAsync";
     private const string Insert = "InsertManyAsync";
 
-    private static MongoDBMemoryScope UserScope => new("app", userId: "u");
+    private static MongoDBMemoryScope UserScope => new() { ApplicationId = "app", UserId = "u" };
 
     [Fact]
     public async Task StoreAsync_OnSuccess_RecordsPersistOutcomeAndCount()
@@ -273,7 +273,11 @@ public sealed class MongoDBMemoryProviderTelemetryTests : MemoryRealServerTestBa
             new RecordingEmbeddingGenerator(),
             new MongoDBMemoryProviderOptions
             {
-                StateFactory = _ => new MongoDBMemoryProvider.State(new MongoDBMemoryScope("app", userId: "u")),
+                StateFactory = _ => new MongoDBMemoryProvider.State(new MongoDBMemoryScope
+                {
+                    ApplicationId = "app",
+                    UserId = "u",
+                }),
                 NumCandidates = 10,
             },
             logger: logger);

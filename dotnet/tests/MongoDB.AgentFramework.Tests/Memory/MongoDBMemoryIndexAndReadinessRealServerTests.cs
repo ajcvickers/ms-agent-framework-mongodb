@@ -43,7 +43,11 @@ public sealed class MongoDBMemoryIndexAndReadinessRealServerTests : MemoryRealSe
         MongoDBMemoryProvider provider = CreateProvider(injector.Collection);
 
         // Storing a memory never creates an index.
-        await provider.StoreAsync([new ChatMessage(ChatRole.User, "blue preference")], new MongoDBMemoryScope("app", userId: "u"));
+        await provider.StoreAsync([new ChatMessage(ChatRole.User, "blue preference")], new MongoDBMemoryScope
+        {
+            ApplicationId = "app",
+            UserId = "u",
+        });
         Assert.Equal(0, injector.CallCount(Create));
         Assert.Empty(await ListRealIndexesAsync());
 

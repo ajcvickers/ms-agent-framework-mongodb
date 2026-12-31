@@ -54,8 +54,14 @@ public sealed class DeleteUserDataTests : IAsyncLifetime
 
         foreach (string user in new[] { User, OtherUser })
         {
-            var shared = new MongoDBMemoryScope("my-app", userId: user, tenantId: Tenant);
-            var own = new MongoDBMemoryScope("my-app", "assistant", user, tenantId: Tenant);
+            var shared = new MongoDBMemoryScope { ApplicationId = "my-app", UserId = user, TenantId = Tenant };
+            var own = new MongoDBMemoryScope
+            {
+                ApplicationId = "my-app",
+                AgentId = "assistant",
+                UserId = user,
+                TenantId = Tenant,
+            };
             await memory.StoreAsync([new ChatMessage(ChatRole.User, "I ride a bike")], shared);
             await memory.StoreAsync([new ChatMessage(ChatRole.User, "I like blue")], own);
             foreach (string session in new[] { "monday", "tuesday" })
@@ -71,7 +77,13 @@ public sealed class DeleteUserDataTests : IAsyncLifetime
         int before = await CountMentionsAsync(User);
         int others = await CountMentionsAsync(OtherUser);
 
-        await memory.ClearAsync(new MongoDBMemoryScope("my-app", userId: User, tenantId: Tenant) { AnyAgent = true });
+        await memory.ClearAsync(new MongoDBMemoryScope
+        {
+            ApplicationId = "my-app",
+            UserId = User,
+            TenantId = Tenant,
+            AnyAgent = true,
+        });
         await history.ClearUserMessagesAsync(User, Tenant);
         string? page = null;
         do

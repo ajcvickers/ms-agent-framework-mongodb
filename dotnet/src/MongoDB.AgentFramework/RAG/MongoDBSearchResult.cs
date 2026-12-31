@@ -44,7 +44,7 @@ public sealed record MongoDBSearchResult
     /// present it equals <see cref="Score"/> (reranking makes the rerank score the result's ranking score) and is
     /// also recorded in <see cref="ScoreDetails"/>.
     /// </param>
-    public MongoDBSearchResult(
+    internal MongoDBSearchResult(
         string id,
         string text,
         double score,

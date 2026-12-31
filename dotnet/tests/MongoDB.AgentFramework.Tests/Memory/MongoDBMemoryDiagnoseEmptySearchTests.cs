@@ -23,8 +23,8 @@ public sealed class MongoDBMemoryDiagnoseEmptySearchTests : MemoryRealServerTest
     // A name no log message could contain by accident.
     private const string DiagnosedIndex = "diag_idx_zq7";
 
-    private static readonly MongoDBMemoryScope Scope = new("app", userId: "u");
-    private static readonly MongoDBMemoryScope EmptyScope = new("app", userId: "nobody");
+    private static readonly MongoDBMemoryScope Scope = new() { ApplicationId = "app", UserId = "u" };
+    private static readonly MongoDBMemoryScope EmptyScope = new() { ApplicationId = "app", UserId = "nobody" };
 
     private static MongoDBMemoryProviderOptions Options(bool diagnose, TimeSpan? retrievalTimeout = null) =>
         new()

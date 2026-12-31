@@ -75,7 +75,7 @@ public sealed class MongoDBMemoryIdentityTests : MemoryRealServerTestBase
             (await SearchUntilAsync(
                 provider,
                 "blue",
-                new MongoDBMemoryScope("app") { AnyUser = true, AnyAgent = true, AnyTenant = true },
+                new MongoDBMemoryScope { ApplicationId = "app", AnyUser = true, AnyAgent = true, AnyTenant = true },
                 expected: count,
                 maxResults: 10)).Count);
 

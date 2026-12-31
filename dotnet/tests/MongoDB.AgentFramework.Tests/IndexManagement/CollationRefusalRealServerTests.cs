@@ -163,7 +163,7 @@ public sealed class CollationRefusalRealServerTests : IAsyncLifetime
                     Db.Database,
                     new RecordingEmbeddingGenerator(),
                     new MongoDBMemoryProviderOptions { CollectionName = name, ApplicationId = "app", VectorDimensions = 3 });
-                var scope = new MongoDBMemoryScope("app", userId: "user");
+                var scope = new MongoDBMemoryScope { ApplicationId = "app", UserId = "user" };
                 return (memory,
                     () => memory.ListAsync(scope, cancellationToken: Token),
                     () => memory.StoreAsync([new(ChatRole.User, "hello")], scope, Token));

@@ -864,8 +864,7 @@ answered without passages and nothing said why. Reproduced 2026-12-31.
 .NET restores the asynchronous context at each `yield`, so a `MongoDBRunReport` started in an iterator does not list what the
 model searched for with a tool. Reproduced 2026-12-31.
 
-**Partly resolved 2026-12-31 (L-206), by documentation:** start it in the method that reads the iterator. A method that carries the
-report through an iterator would be new API and is not decided.
+**Resolved 2026-12-31 (L-207):** `MongoDBRunReport.Follow` reads the run for the report.
 
 ### R-143: Search indexes that are being deleted, or that failed and still answer
 

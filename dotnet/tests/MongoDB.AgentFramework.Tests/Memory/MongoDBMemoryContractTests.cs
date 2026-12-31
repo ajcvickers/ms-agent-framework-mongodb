@@ -38,12 +38,12 @@ public sealed class MongoDBMemoryContractTests : MemoryRealServerTestBase
             string? sessionId = item.GetProperty("session_id").ValueKind == JsonValueKind.Null
                 ? null
                 : item.GetProperty("session_id").GetString();
-            var scope = new MongoDBMemoryScope(
-                Property(providerScope, "application_id"),
-                Property(providerScope, "agent_id"),
-                Property(providerScope, "user_id"),
-                sessionId)
+            var scope = new MongoDBMemoryScope
             {
+                ApplicationId = Property(providerScope, "application_id"),
+                AgentId = Property(providerScope, "agent_id"),
+                UserId = Property(providerScope, "user_id"),
+                SessionId = sessionId,
                 // The shared cases restrict only what they name.
                 AnyAgent = Property(providerScope, "agent_id") is null,
                 AnyTenant = true,

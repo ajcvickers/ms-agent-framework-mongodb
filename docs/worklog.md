@@ -2308,3 +2308,14 @@ call. History's handling of a failing, stalling or slow store is now tested; no 
   they are few once Chat History keeps the conversation.
 - The README shows how an agent gets Chat History, the support app's says where to run its commands, and
   `SessionPersistenceQuickstart` can be run again.
+
+### L-207 · 2026-12-31 · decision · Public API settled before a release
+
+- `MongoDBMemoryScope` is made with named properties, as the spec shows it. With a constructor of five optional strings
+  `new("my-app", "user-1")` stored memories under an agent `user-1`. A contradiction (`UserId` with `AnyUser`) still fails where it
+  is written. A scope that names no application, agent or user fails at its first use, before anything is embedded or sent.
+- `MongoDBRunReport.Follow` reads a stream with the report open, for iterators, where .NET drops it at each `yield`.
+- `DeleteUnreferencedAttachmentsAsync` returns `long`, as the other deletes of many documents do. `StoreAsync` stays `int`: its messages are in memory.
+- The constructor of `MongoDBSearchResult` is internal. A public one with optional parameters cannot get another without breaking
+  compiled code. The price: an application cannot make one for its own tests.
+- Not changed: `ClearAsync` with only a user stays refused. The same user name in two applications can be two people.

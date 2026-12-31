@@ -351,7 +351,7 @@ internal sealed class AttachmentFiles(
     }
 
     /// <summary>Deletes the files of this collection that no document in it lists, and returns how many.</summary>
-    public async Task<int> DeleteUnreferencedAsync(TimeSpan age, CancellationToken cancellationToken)
+    public async Task<long> DeleteUnreferencedAsync(TimeSpan age, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -364,7 +364,7 @@ internal sealed class AttachmentFiles(
                 return 0;
             }
 
-            int deleted = 0;
+            long deleted = 0;
             var keys = new List<string>(KeyBatchSize);
             await foreach (string key in store.ListAsync(prefix, now - age, cancellationToken).ConfigureAwait(false))
             {

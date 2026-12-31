@@ -141,7 +141,7 @@ public sealed class ConstructorTests
             var memory = new MongoDBMemoryProvider(MemoryCollection, model, Memory.With(o => o.VectorDimensions = configured));
             var rag = new MongoDBRetriever(Database, model, Rag.With(o => o.VectorDimensions = configured));
             string fromMemory = (await Assert.ThrowsAsync<MongoDBEmbeddingException>(
-                () => memory.SearchAsync("bike", new MongoDBMemoryScope("app", userId: "user")))).Message;
+                () => memory.SearchAsync("bike", new MongoDBMemoryScope { ApplicationId = "app", UserId = "user" }))).Message;
             string fromRag = (await Assert.ThrowsAsync<MongoDBEmbeddingException>(() => rag.SearchAsync("bike"))).Message;
             Assert.Equal(Number(fromMemory), Number(fromRag));
             return fromMemory;
@@ -164,7 +164,7 @@ public sealed class ConstructorTests
         ragOptions.SearchMode = (MongoDBSearchMode)9;
 
         MongoDBEmbeddingException exception = await Assert.ThrowsAsync<MongoDBEmbeddingException>(
-            () => provider.SearchAsync("bike", new MongoDBMemoryScope("app", userId: "user")));
+            () => provider.SearchAsync("bike", new MongoDBMemoryScope { ApplicationId = "app", UserId = "user" }));
         Assert.Contains("4", exception.Message, StringComparison.Ordinal);
         await Assert.ThrowsAsync<MongoDBEmbeddingException>(() => rag.SearchAsync("bike"));
     }
@@ -214,7 +214,7 @@ public sealed class ConstructorTests
                 TrustStoredIdentity = true,
                 DiagnoseEmptySearch = false,
             },
-            new MongoDBMemoryProviderOptions { StateFactory = static _ => new(new MongoDBMemoryScope("app")) });
+            new MongoDBMemoryProviderOptions { StateFactory = static _ => new(new MongoDBMemoryScope { ApplicationId = "app" }) });
         AllCopied(static o => o.Copy(), new MongoDBRetrieverOptions
         {
             CollectionName = "c", SearchMode = MongoDBSearchMode.HybridRrf, VectorIndexName = "v", SearchIndexName = "s",
@@ -321,7 +321,11 @@ public sealed class ConstructorCollectionTests
         await SetUpAsync(historyProvider, memoryProvider, sessionStore, checkpointStore);
 
         await historyProvider.SaveMessagesAsync(new("session"), [new ChatMessage(ChatRole.User, "hello")]);
-        await memoryProvider.StoreAsync([new ChatMessage(ChatRole.User, "hello")], new MongoDBMemoryScope("app", userId: "user"));
+        await memoryProvider.StoreAsync([new ChatMessage(ChatRole.User, "hello")], new MongoDBMemoryScope
+        {
+            ApplicationId = "app",
+            UserId = "user",
+        });
         await sessionStore.CreateAsync(new("session"), new Persistence.TestSession(), new Persistence.FakeSessionAgent());
         await checkpointStore.CreateCheckpointAsync("session", System.Text.Json.JsonSerializer.SerializeToElement("value"));
 

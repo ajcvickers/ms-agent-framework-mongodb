@@ -75,5 +75,5 @@ public sealed class CustomerData(
     }
 
     // AnyAgent also reaches memories that an agent keeps for itself, should the app get a second one.
-    private static MongoDBMemoryScope Memories(string customerId) => new(SupportAgent.ApplicationId, userId: customerId) { AnyAgent = true };
+    private static MongoDBMemoryScope Memories(string customerId) => new() { ApplicationId = SupportAgent.ApplicationId, UserId = customerId, AnyAgent = true };
 }

@@ -15,13 +15,13 @@ public sealed class MongoDBMemoryScopeReachTests : MemoryRealServerTestBase
     // Each memory's text names what it was stored under.
     private static readonly (string Text, MongoDBMemoryScope Scope)[] Memories =
     [
-        ("app", new("app")),
-        ("app user", new("app", userId: "user")),
-        ("app other-user", new("app", userId: "other-user")),
-        ("app agent user", new("app", "agent", "user")),
-        ("app user tenant", new("app", userId: "user", tenantId: "tenant")),
-        ("user", new(userId: "user")),
-        ("other-app user", new("other-app", userId: "user")),
+        ("app", new() { ApplicationId = "app" }),
+        ("app user", new() { ApplicationId = "app", UserId = "user" }),
+        ("app other-user", new() { ApplicationId = "app", UserId = "other-user" }),
+        ("app agent user", new() { ApplicationId = "app", AgentId = "agent", UserId = "user" }),
+        ("app user tenant", new() { ApplicationId = "app", UserId = "user", TenantId = "tenant" }),
+        ("user", new() { UserId = "user" }),
+        ("other-app user", new() { ApplicationId = "other-app", UserId = "user" }),
     ];
 
     public static TheoryData<string, string[]> Reaches => new()
@@ -37,13 +37,13 @@ public sealed class MongoDBMemoryScopeReachTests : MemoryRealServerTestBase
 
     private static MongoDBMemoryScope Scope(string name) => name switch
     {
-        "app" => new("app"),
-        "app + any user" => new("app") { AnyUser = true },
-        "app user" => new("app", userId: "user"),
-        "app user + any agent" => new("app", userId: "user") { AnyAgent = true },
-        "app user + any tenant" => new("app", userId: "user") { AnyTenant = true },
-        "app user + any agent, tenant" => new("app", userId: "user") { AnyAgent = true, AnyTenant = true },
-        "user" => new(userId: "user"),
+        "app" => new() { ApplicationId = "app" },
+        "app + any user" => new() { ApplicationId = "app", AnyUser = true },
+        "app user" => new() { ApplicationId = "app", UserId = "user" },
+        "app user + any agent" => new() { ApplicationId = "app", UserId = "user", AnyAgent = true },
+        "app user + any tenant" => new() { ApplicationId = "app", UserId = "user", AnyTenant = true },
+        "app user + any agent, tenant" => new() { ApplicationId = "app", UserId = "user", AnyAgent = true, AnyTenant = true },
+        "user" => new() { UserId = "user" },
         _ => throw new ArgumentOutOfRangeException(nameof(name)),
     };
 
@@ -77,10 +77,15 @@ public sealed class MongoDBMemoryScopeReachTests : MemoryRealServerTestBase
     public async Task ClearingASessionOfNoUserLeavesEveryUsersSessionOfThatName()
     {
         MongoDBMemoryProvider provider = CreateProvider();
-        await provider.StoreAsync([new ChatMessage(ChatRole.User, "nobody")], new("app", sessionId: "s"));
-        await provider.StoreAsync([new ChatMessage(ChatRole.User, "somebody")], new("app", userId: "user", sessionId: "s"));
+        await provider.StoreAsync([new ChatMessage(ChatRole.User, "nobody")], new() { ApplicationId = "app", SessionId = "s" });
+        await provider.StoreAsync([new ChatMessage(ChatRole.User, "somebody")], new()
+        {
+            ApplicationId = "app",
+            UserId = "user",
+            SessionId = "s",
+        });
 
-        Assert.Equal(1, await provider.ClearAsync(new("app", sessionId: "s")));
+        Assert.Equal(1, await provider.ClearAsync(new() { ApplicationId = "app", SessionId = "s" }));
 
         Assert.Equal(["somebody"], await TextsAsync());
     }
@@ -95,9 +100,9 @@ public sealed class MongoDBMemoryScopeReachTests : MemoryRealServerTestBase
         await StoreAllAsync();
         // Every memory of the application is searchable, so one that is missing below was left out.
         Assert.Equal(5, (await SearchUntilAsync(
-            provider, "q", new("app") { AnyUser = true, AnyAgent = true, AnyTenant = true }, expected: 5, maxResults: 10)).Count);
-        await SearchUntilAsync(provider, "q", new(userId: "user"));
-        await SearchUntilAsync(provider, "q", new("other-app", userId: "user"));
+            provider, "q", new() { ApplicationId = "app", AnyUser = true, AnyAgent = true, AnyTenant = true }, expected: 5, maxResults: 10)).Count);
+        await SearchUntilAsync(provider, "q", new() { UserId = "user" });
+        await SearchUntilAsync(provider, "q", new() { ApplicationId = "other-app", UserId = "user" });
 
         foreach ((string scope, string[] expected) in Reaches.Select(row => row.Data))
         {

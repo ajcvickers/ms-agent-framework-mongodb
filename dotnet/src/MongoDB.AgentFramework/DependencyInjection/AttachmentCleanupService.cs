@@ -22,7 +22,7 @@ internal sealed class AttachmentCleanupService(
             string name = component.GetType().Name;
             try
             {
-                int deleted = await component.DeleteUnreferencedAttachmentsAsync(olderThan: null, cancellationToken)
+                long deleted = await component.DeleteUnreferencedAttachmentsAsync(olderThan: null, cancellationToken)
                     .ConfigureAwait(false);
                 logger.LogInformation("Deleted {Count} unreferenced file(s) of {Component}.", deleted, name);
             }

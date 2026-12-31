@@ -102,7 +102,13 @@ Each store deletes what it holds about one user. Take the user and tenant from t
 
 ```csharp
 // Memory: AnyAgent reaches the memories that single agents keep.
-await memory.ClearAsync(new MongoDBMemoryScope("my-app", userId: userId, tenantId: tenantId) { AnyAgent = true });
+await memory.ClearAsync(new MongoDBMemoryScope
+{
+    ApplicationId = "my-app",
+    UserId = userId,
+    TenantId = tenantId,
+    AnyAgent = true,
+});
 
 // Chat History: every session of this provider's application and agent.
 await history.ClearUserMessagesAsync(userId, tenantId);
@@ -197,8 +203,15 @@ foreach (MongoDBRetrieval retrieval in report.Retrievals)
 Nothing needs setting up on the providers. A report follows the asynchronous flow of the code that started it, so with
 providers that serve every user each request sees only its own searches, including those the model asks for as tool calls.
 Start it in the method that runs the agent, or in one that calls that method. An iterator (a method with `yield`, as a
-streaming endpoint often is) loses it at the first `yield`, and does not list what the model searched for: start the report in
-the method that reads the iterator.
+streaming endpoint often is) loses it at the first `yield`, and does not list what the model searched for. Read the run through the report there:
+
+```csharp
+using MongoDBRunReport report = MongoDBRunReport.Start();
+await foreach (AgentResponseUpdate update in report.Follow(agent.RunStreamingAsync(question, session)))
+{
+    yield return update.Text;
+}
+```
 
 A search is listed once it completes, with its query and the results it returned. For the Memory search made before the
 model call, the results are the memories the model was given. A failed search is not listed, though

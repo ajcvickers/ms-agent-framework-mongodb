@@ -16,7 +16,7 @@ public sealed class MongoDBMemoryConcurrentStoreTests : MemoryRealServerTestBase
 
         await Task.WhenAll(Enumerable.Range(0, Users).Select(user => Task.Run(async () =>
         {
-            var scope = new MongoDBMemoryScope("app", userId: $"user-{user}");
+            var scope = new MongoDBMemoryScope { ApplicationId = "app", UserId = $"user-{user}" };
             for (int batch = 0; batch < Batches; batch++)
             {
                 IEnumerable<ChatMessage> withIds = Enumerable.Range(0, 200).Select(

@@ -15,7 +15,7 @@ namespace MongoDB.AgentFramework.Tests.Memory;
 [Trait("Category", "integration-memory")]
 public sealed class MongoDBMemoryWorkflowTests : MemoryRealServerTestBase
 {
-    private static readonly MongoDBMemoryScope UserScope = new("app", userId: "u");
+    private static readonly MongoDBMemoryScope UserScope = new() { ApplicationId = "app", UserId = "u" };
 
     private readonly Dictionary<string, ScriptedChatClient> _models = [];
 

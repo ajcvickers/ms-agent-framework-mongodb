@@ -3,6 +3,7 @@ using Microsoft.Agents.AI.Workflows;
 using Microsoft.Extensions.AI;
 using MongoDB.AgentFramework.Tests.EndToEnd;
 using MongoDB.AgentFramework.Tests.Infrastructure;
+using System.Runtime.CompilerServices;
 using static MongoDB.AgentFramework.Tests.RAG.RAGChunkDocuments;
 
 namespace MongoDB.AgentFramework.Tests.RAG;
@@ -75,6 +76,96 @@ public sealed class MongoDBRetrieverRunReportTests : RAGRealServerTestBase
 
         Assert.EndsWith("second", Assert.Single(later.Retrievals).Query, StringComparison.Ordinal);
     }
+
+    // A search without an index finds nothing, and is listed.
+    [Theory(Timeout = 60_000)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AReportInAnIteratorListsToolSearchesWhenItFollowsTheRun(bool follow)
+    {
+        ChatClientAgent agent = ToolAgent();
+        var reports = new List<MongoDBRunReport>();
+
+        await foreach (string _ in AnswerAsync())
+        {
+        }
+
+        // Without it .NET drops the report at the first yield. If that ever changes, Follow is not needed any more.
+        Assert.Equal(follow ? ["blue widgets"] : [], Assert.Single(reports).Retrievals.Select(static r => r.Query));
+
+        async IAsyncEnumerable<string> AnswerAsync()
+        {
+            using MongoDBRunReport report = MongoDBRunReport.Start();
+            reports.Add(report);
+            IAsyncEnumerable<AgentResponseUpdate> run = agent.RunStreamingAsync("what colour are widgets?");
+            await foreach (AgentResponseUpdate update in follow ? report.Follow(run) : run)
+            {
+                yield return update.Text;
+            }
+        }
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task FollowingARunWhereItsReportIsOpenListsEachSearchOnceInEveryReportAroundIt()
+    {
+        using MongoDBRunReport outer = MongoDBRunReport.Start();
+        using MongoDBRunReport inner = MongoDBRunReport.Start();
+
+        await foreach (AgentResponseUpdate _ in outer.Follow(ToolAgent().RunStreamingAsync("what colour are widgets?")))
+        {
+        }
+
+        Assert.Single(inner.Retrievals);
+        Assert.Single(outer.Retrievals);
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task AReportThatIsNotOpenHereFollowsOnlyWhatItIsGiven()
+    {
+        // An async helper keeps what it changes to itself, so this report is not open here.
+        MongoDBRunReport report = await StartElsewhereAsync();
+        MongoDBRetriever rag = CreateFullTextProvider();
+
+        await foreach (AgentResponseUpdate _ in report.Follow(ToolAgent().RunStreamingAsync("what colour are widgets?")))
+        {
+            await rag.SearchAsync("by the reader");
+        }
+
+        await rag.SearchAsync("afterwards");
+        Assert.Equal(["blue widgets"], report.Retrievals.Select(static r => r.Query));
+
+        static async Task<MongoDBRunReport> StartElsewhereAsync()
+        {
+            await Task.Yield();
+            return MongoDBRunReport.Start();
+        }
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task FollowingPassesCancellationOn()
+    {
+        using MongoDBRunReport report = MongoDBRunReport.Start();
+        using var cancellation = new CancellationTokenSource();
+        CancellationToken seen = default;
+
+        await foreach (int _ in report.Follow(NumbersAsync(), cancellation.Token))
+        {
+        }
+
+        cancellation.Cancel();
+        Assert.True(seen.IsCancellationRequested);
+
+        async IAsyncEnumerable<int> NumbersAsync([EnumeratorCancellation] CancellationToken token = default)
+        {
+            seen = token;
+            await Task.Yield();
+            yield return 1;
+        }
+    }
+
+    private ChatClientAgent ToolAgent() =>
+        Agent(new ToolCallingChatClient("Search", "answer"), CreateFullTextProvider().CreateTextSearchProvider(static options =>
+            options.SearchTime = TextSearchProviderOptions.TextSearchBehavior.OnDemandFunctionCalling));
 
     private static ChatClientAgent Agent(IChatClient model, AIContextProvider search) =>
         new(model, new ChatClientAgentOptions { AIContextProviders = [search] });

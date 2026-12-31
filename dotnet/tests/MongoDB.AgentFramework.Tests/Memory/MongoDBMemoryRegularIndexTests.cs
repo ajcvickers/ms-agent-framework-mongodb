@@ -106,7 +106,7 @@ public sealed class MongoDBMemoryRegularIndexTests : MemoryRealServerTestBase
     [Fact]
     public async Task ExpiredMemoriesAreDeletedAndTheOthersStay()
     {
-        var scope = new MongoDBMemoryScope("app", userId: "u");
+        var scope = new MongoDBMemoryScope { ApplicationId = "app", UserId = "u" };
         await StoreAsync("short", TimeSpan.FromMilliseconds(1));
         await StoreAsync("long", TimeSpan.FromDays(1));
         await StoreAsync("permanent", retention: null);
@@ -140,10 +140,10 @@ public sealed class MongoDBMemoryRegularIndexTests : MemoryRealServerTestBase
         {
             await provider.StoreAsync(
                 Enumerable.Range(0, own).Select(i => new ChatMessage(ChatRole.User, $"m{i}") { MessageId = $"m{i}" }),
-                new MongoDBMemoryScope("app", userId: user, sessionId: "s"));
+                new MongoDBMemoryScope { ApplicationId = "app", UserId = user, SessionId = "s" });
         }
 
-        var scope = new MongoDBMemoryScope("app", userId: "b");
+        var scope = new MongoDBMemoryScope { ApplicationId = "app", UserId = "b" };
         recorder.Clear();
         Assert.Equal(own, (await provider.ListAsync(scope)).Items.Count);
         await AssertExaminesAtMostAsync(own, "find");

@@ -43,7 +43,7 @@ public sealed class ExceptionContractTests
         var retriever = new MongoDBRetriever(
             database, new RecordingEmbeddingGenerator(), new MongoDBRetrieverOptions { CollectionName = "c" });
         var checkpoints = new MongoDBCheckpointStore(database, new MongoDBCheckpointStoreOptions { WorkflowId = "w" });
-        var scope = new MongoDBMemoryScope("app", userId: "user");
+        var scope = new MongoDBMemoryScope { ApplicationId = "app", UserId = "user" };
         Func<Task>[] calls =
         [
             () => history.GetMessagesAsync(identity, token),
@@ -70,7 +70,7 @@ public sealed class ExceptionContractTests
         Assert.Throws<ArgumentException>("sessionId", () => new MongoDBSessionIdentity(""));
         Assert.Throws<ArgumentNullException>("sessionId", () => new MongoDBSessionIdentity(null!));
         Assert.Throws<ArgumentException>("userId", () => new MongoDBSessionIdentity("session", " "));
-        Assert.Throws<ArgumentException>(() => new MongoDBMemoryScope());
+        Assert.Throws<ArgumentException>(() => new MongoDBMemoryProvider.State(new MongoDBMemoryScope()));
         Assert.Throws<ArgumentException>("fieldPath", () => MongoDBSearchFilter.Equal("a..b", 1));
         Assert.Throws<ArgumentException>(() => MongoDBSearchFilter.In("field", []));
         Assert.Throws<ArgumentException>(() => MongoDBSearchFilter.And());
@@ -83,7 +83,7 @@ public sealed class ExceptionContractTests
         var memory = new MongoDBMemoryProvider(
             LazyCollection.Create(), new RecordingEmbeddingGenerator(),
             new MongoDBMemoryProviderOptions { ApplicationId = "app" });
-        var scope = new MongoDBMemoryScope("app", userId: "user");
+        var scope = new MongoDBMemoryScope { ApplicationId = "app", UserId = "user" };
 
         await Assert.ThrowsAsync<ArgumentException>("query", () => memory.SearchAsync(" ", scope, cancellationToken: token));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(

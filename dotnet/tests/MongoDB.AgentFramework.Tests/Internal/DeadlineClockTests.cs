@@ -31,7 +31,7 @@ public sealed class DeadlineClockTests : MemoryRealServerTestBase
 
         Task<int> store = provider.StoreAsync(
             [new ChatMessage(ChatRole.User, "blue preference")],
-            new MongoDBMemoryScope(userId: "u"),
+            new MongoDBMemoryScope { UserId = "u" },
             cancellation.Token);
         await injector.WaitUntilReachedAsync(Insert, 1, store);
         cancellation.Cancel();
@@ -54,7 +54,7 @@ public sealed class DeadlineClockTests : MemoryRealServerTestBase
 
         await Assert.ThrowsAsync<MongoDBTimeoutException>(() => provider.StoreAsync(
             [new ChatMessage(ChatRole.User, "blue preference")],
-            new MongoDBMemoryScope(userId: "u")));
+            new MongoDBMemoryScope { UserId = "u" }));
 
         // No assertion on the insert call count: the persistence deadline also covers embedding and the work before the
         // insert, so under load a 50 ms deadline can expire before the insert is reached.

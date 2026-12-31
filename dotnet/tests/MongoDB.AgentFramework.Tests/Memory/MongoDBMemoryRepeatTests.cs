@@ -11,7 +11,7 @@ namespace MongoDB.AgentFramework.Tests.Memory;
 [Trait("Category", "integration-memory")]
 public sealed class MongoDBMemoryRepeatTests : MemoryRealServerTestBase
 {
-    private static readonly MongoDBMemoryScope Scope = new("app", userId: "u", sessionId: "s");
+    private static readonly MongoDBMemoryScope Scope = new() { ApplicationId = "app", UserId = "u", SessionId = "s" };
 
     private static MongoDBMemoryProviderOptions Keeping(TimeSpan? retention) => new() { NumCandidates = 10, Retention = retention };
 
@@ -50,8 +50,14 @@ public sealed class MongoDBMemoryRepeatTests : MemoryRealServerTestBase
         MongoDBMemoryProvider provider = CreateProvider();
         ChatMessage[] messages = [new(ChatRole.User, "ok") { MessageId = "m" }];
 
-        await provider.StoreAsync(messages, new("app", userId: "u", sessionId: "s|tenant_id=t"));
-        Assert.Equal(1, await provider.StoreAsync(messages, new("app", userId: "u", sessionId: "s", tenantId: "t")));
+        await provider.StoreAsync(messages, new() { ApplicationId = "app", UserId = "u", SessionId = "s|tenant_id=t" });
+        Assert.Equal(1, await provider.StoreAsync(messages, new()
+        {
+            ApplicationId = "app",
+            UserId = "u",
+            SessionId = "s",
+            TenantId = "t",
+        }));
     }
 
     [Fact]

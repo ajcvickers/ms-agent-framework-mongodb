@@ -71,7 +71,7 @@ Check("IMongoDBIndexSetup + MongoDBIndexSetupOptions", () =>
 Check("MongoDBSessionIdentity + MongoDBMemoryScope", () =>
 {
     _ = new MongoDBSessionIdentity("smoke-session", "smoke-user", "smoke-tenant");
-    _ = new MongoDBMemoryScope(applicationId: "smoke-test", userId: "smoke-user");
+    _ = new MongoDBMemoryScope { ApplicationId = "smoke-test", UserId = "smoke-user" };
 });
 
 // ---- Exact Chat History ----

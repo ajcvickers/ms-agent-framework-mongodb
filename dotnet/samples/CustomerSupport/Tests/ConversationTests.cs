@@ -66,7 +66,7 @@ public sealed class ConversationTests(SupportDatabase database) : SupportAppTest
         // Not through a conversation: what it asks would become a memory too. With only two, both would fit in the answer, so
         // only the minimum score can leave one out.
         await EventuallyAsync(
-            () => App.Memory.SearchAsync("bike", new MongoDBMemoryScope("customer-support", userId: ines.Id)),
+            () => App.Memory.SearchAsync("bike", new MongoDBMemoryScope { ApplicationId = "customer-support", UserId = ines.Id }),
             static found => found.Count == 2);
 
         SupportConversation asking = Open(App, new ScriptedModel(new TextContent("ok")), ines, "asking");

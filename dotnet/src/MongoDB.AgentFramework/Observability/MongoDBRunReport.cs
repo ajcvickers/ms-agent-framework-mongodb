@@ -1,5 +1,6 @@
 using MongoDB.Bson;
 using MongoDB.Driver;
+using System.Runtime.CompilerServices;
 
 namespace MongoDB.AgentFramework;
 
@@ -13,7 +14,7 @@ namespace MongoDB.AgentFramework;
 /// including the searches the model asks for as tool calls. Start it in the method that runs the agent, or in one that
 /// calls that method: a report that an <see langword="async"/> helper starts and returns collects nothing for its caller.
 /// An iterator, a method with <see langword="yield"/>, loses it at the first one, and with it the searches the model asks for:
-/// start the report in the method that reads the iterator.
+/// read the agent's updates through <see cref="Follow"/> there.
 /// </para>
 /// <para>
 /// A search is listed once it has completed, with the results its caller got. A search that failed is not listed. Reports
@@ -51,6 +52,61 @@ public sealed class MongoDBRunReport : IDisposable
         var report = new MongoDBRunReport(outer);
         Current.Value = report;
         return report;
+    }
+
+    /// <summary>
+    /// Passes on the items of a stream, such as an agent's updates, and lists the searches made while they are read. A method
+    /// with <see langword="yield"/> needs it, because .NET forgets there after each one which report is open. So does a method
+    /// that got the report from an <see langword="async"/> helper. Elsewhere it changes nothing.
+    /// </summary>
+    /// <example>
+    /// <code>
+    /// using MongoDBRunReport report = MongoDBRunReport.Start();
+    /// await foreach (AgentResponseUpdate update in report.Follow(agent.RunStreamingAsync(question, session)))
+    /// {
+    ///     yield return update.Text;
+    /// }
+    /// </code>
+    /// </example>
+    /// <param name="stream">What to read. It must not have started yet.</param>
+    /// <param name="cancellationToken">Cancels the reading.</param>
+    public IAsyncEnumerable<T> Follow<T>(IAsyncEnumerable<T> stream, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        return FollowCoreAsync(stream, cancellationToken);
+    }
+
+    private async IAsyncEnumerable<T> FollowCoreAsync<T>(
+        IAsyncEnumerable<T> stream, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        await using ConfiguredCancelableAsyncEnumerable<T>.Enumerator items =
+            stream.WithCancellation(cancellationToken).ConfigureAwait(false).GetAsyncEnumerator();
+        while (true)
+        {
+            // Each step starts with what its caller has open, which may be nothing, or a report inside this one.
+            if (!IsOpenHere())
+            {
+                Current.Value = this;
+            }
+
+            if (!await items.MoveNextAsync())
+            {
+                yield break;
+            }
+
+            yield return items.Current;
+        }
+    }
+
+    private bool IsOpenHere()
+    {
+        MongoDBRunReport? report = Current.Value;
+        while (report is not null && report != this)
+        {
+            report = report._outer;
+        }
+
+        return report is not null;
     }
 
     /// <summary>Closes the report. It lists nothing more, and can still be read.</summary>

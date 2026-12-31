@@ -17,7 +17,7 @@ namespace MongoDB.AgentFramework.Tests.Memory;
 [Trait("Category", "integration-memory")]
 public sealed class MongoDBMemoryProviderRealServerTests : MemoryRealServerTestBase
 {
-    private static readonly MongoDBMemoryScope UserScope = new(userId: "user");
+    private static readonly MongoDBMemoryScope UserScope = new() { UserId = "user" };
 
     // ---- What a stored document holds ----
 
@@ -105,7 +105,7 @@ public sealed class MongoDBMemoryProviderRealServerTests : MemoryRealServerTestB
         ChatMessage[] messages = [new(ChatRole.User, "blue") { MessageId = "msg-1" }];
 
         int one = await provider.StoreAsync(messages, UserScope);
-        int other = await provider.StoreAsync(messages, new MongoDBMemoryScope(userId: "someone-else"));
+        int other = await provider.StoreAsync(messages, new MongoDBMemoryScope { UserId = "someone-else" });
 
         Assert.Equal(1, one);
         Assert.Equal(1, other);

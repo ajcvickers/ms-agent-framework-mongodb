@@ -17,8 +17,8 @@ public sealed class MongoDBMemoryAutomatedEmbeddingTests : IAsyncLifetime
     private const int Timeout = 180_000;
     private const string Model = "voyage-4";
 
-    private static readonly MongoDBMemoryScope Ann = new("app", userId: "ann");
-    private static readonly MongoDBMemoryScope Bob = new("app", userId: "bob");
+    private static readonly MongoDBMemoryScope Ann = new() { ApplicationId = "app", UserId = "ann" };
+    private static readonly MongoDBMemoryScope Bob = new() { ApplicationId = "app", UserId = "bob" };
 
     private RealDatabase Db { get; set; } = null!;
 

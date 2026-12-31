@@ -43,7 +43,7 @@ MongoDB.AgentFramework.MongoDBAgentSessionStore
 MongoDB.AgentFramework.MongoDBAgentSessionStore.CreateAsync(MongoDB.AgentFramework.MongoDBSessionIdentity! identity, Microsoft.Agents.AI.AgentSession! session, Microsoft.Agents.AI.AIAgent! agent, System.DateTimeOffset? expiresAt = null, System.Text.Json.JsonSerializerOptions? serializerOptions = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBAgentSessionRecord!>!
 MongoDB.AgentFramework.MongoDBAgentSessionStore.DeleteAsync(MongoDB.AgentFramework.MongoDBSessionIdentity! identity, string? expectedVersion = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 override MongoDB.AgentFramework.MongoDBAgentSessionStore.DeleteSessionAsync(Microsoft.Agents.AI.AIAgent! agent, Microsoft.Agents.AI.AgentSessionStoreKey! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
-MongoDB.AgentFramework.MongoDBAgentSessionStore.DeleteUnreferencedAttachmentsAsync(System.TimeSpan? olderThan = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
+MongoDB.AgentFramework.MongoDBAgentSessionStore.DeleteUnreferencedAttachmentsAsync(System.TimeSpan? olderThan = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<long>!
 MongoDB.AgentFramework.MongoDBAgentSessionStore.EnsureIndexesAsync(MongoDB.AgentFramework.MongoDBIndexSetupOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 MongoDB.AgentFramework.MongoDBAgentSessionStore.GetAsync(MongoDB.AgentFramework.MongoDBSessionIdentity! identity, Microsoft.Agents.AI.AIAgent! agent, System.Text.Json.JsonSerializerOptions? serializerOptions = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MongoDB.AgentFramework.MongoDBAgentSessionRecord?>!
 override MongoDB.AgentFramework.MongoDBAgentSessionStore.GetOrCreateSessionAsync(Microsoft.Agents.AI.AIAgent! agent, Microsoft.Agents.AI.AgentSessionStoreKey! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Microsoft.Agents.AI.AgentSession!>
@@ -134,7 +134,7 @@ MongoDB.AgentFramework.MongoDBCheckpointStore
 override MongoDB.AgentFramework.MongoDBCheckpointStore.CreateCheckpointAsync(string! sessionId, System.Text.Json.JsonElement value, Microsoft.Agents.AI.Workflows.CheckpointInfo? parent = null) -> System.Threading.Tasks.ValueTask<Microsoft.Agents.AI.Workflows.CheckpointInfo!>
 MongoDB.AgentFramework.MongoDBCheckpointStore.DeleteCheckpointsAsync(string! sessionId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<long>!
 MongoDB.AgentFramework.MongoDBCheckpointStore.DeleteAllCheckpointsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<long>!
-MongoDB.AgentFramework.MongoDBCheckpointStore.DeleteUnreferencedAttachmentsAsync(System.TimeSpan? olderThan = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
+MongoDB.AgentFramework.MongoDBCheckpointStore.DeleteUnreferencedAttachmentsAsync(System.TimeSpan? olderThan = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<long>!
 MongoDB.AgentFramework.MongoDBCheckpointStore.EnsureIndexesAsync(MongoDB.AgentFramework.MongoDBIndexSetupOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 MongoDB.AgentFramework.MongoDBCheckpointStore.ForUser(string! userId, string? tenantId = null) -> MongoDB.AgentFramework.MongoDBCheckpointStore!
 MongoDB.AgentFramework.MongoDBCheckpointStore.MongoDBCheckpointStore(MongoDB.Driver.IMongoDatabase! database, MongoDB.AgentFramework.MongoDBCheckpointStoreOptions! options, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null) -> void
@@ -301,6 +301,7 @@ MongoDB.AgentFramework.MongoDBMemoryProviderOptions.TrustStoredIdentity.get -> b
 MongoDB.AgentFramework.MongoDBMemoryProviderOptions.TrustStoredIdentity.set -> void
 MongoDB.AgentFramework.MongoDBMemoryScope
 MongoDB.AgentFramework.MongoDBMemoryScope.AgentId.get -> string?
+MongoDB.AgentFramework.MongoDBMemoryScope.AgentId.init -> void
 MongoDB.AgentFramework.MongoDBMemoryScope.AnyAgent.get -> bool
 MongoDB.AgentFramework.MongoDBMemoryScope.AnyAgent.init -> void
 MongoDB.AgentFramework.MongoDBMemoryScope.AnyTenant.get -> bool
@@ -308,10 +309,14 @@ MongoDB.AgentFramework.MongoDBMemoryScope.AnyTenant.init -> void
 MongoDB.AgentFramework.MongoDBMemoryScope.AnyUser.get -> bool
 MongoDB.AgentFramework.MongoDBMemoryScope.AnyUser.init -> void
 MongoDB.AgentFramework.MongoDBMemoryScope.ApplicationId.get -> string?
-MongoDB.AgentFramework.MongoDBMemoryScope.MongoDBMemoryScope(string? applicationId = null, string? agentId = null, string? userId = null, string? sessionId = null, string? tenantId = null) -> void
+MongoDB.AgentFramework.MongoDBMemoryScope.ApplicationId.init -> void
+MongoDB.AgentFramework.MongoDBMemoryScope.MongoDBMemoryScope() -> void
 MongoDB.AgentFramework.MongoDBMemoryScope.SessionId.get -> string?
+MongoDB.AgentFramework.MongoDBMemoryScope.SessionId.init -> void
 MongoDB.AgentFramework.MongoDBMemoryScope.TenantId.get -> string?
+MongoDB.AgentFramework.MongoDBMemoryScope.TenantId.init -> void
 MongoDB.AgentFramework.MongoDBMemoryScope.UserId.get -> string?
+MongoDB.AgentFramework.MongoDBMemoryScope.UserId.init -> void
 MongoDB.AgentFramework.MongoDBMemoryScope.WithSession(string? sessionId) -> MongoDB.AgentFramework.MongoDBMemoryScope!
 MongoDB.AgentFramework.MongoDBMemorySearchResult
 MongoDB.AgentFramework.MongoDBMemorySearchResult.<Clone>$() -> MongoDB.AgentFramework.MongoDBMemorySearchResult!
@@ -449,7 +454,6 @@ override MongoDB.AgentFramework.MongoDBSearchResult.Equals(object? obj) -> bool
 override MongoDB.AgentFramework.MongoDBSearchResult.GetHashCode() -> int
 MongoDB.AgentFramework.MongoDBSearchResult.Id.get -> string!
 MongoDB.AgentFramework.MongoDBSearchResult.Metadata.get -> System.Collections.Generic.IReadOnlyDictionary<string!, MongoDB.Bson.BsonValue!>!
-MongoDB.AgentFramework.MongoDBSearchResult.MongoDBSearchResult(string! id, string! text, double score, string? sourceName = null, string? sourceUrl = null, System.Collections.Generic.IReadOnlyDictionary<string!, MongoDB.Bson.BsonValue!>? metadata = null, MongoDB.Bson.BsonDocument? rawDocument = null, MongoDB.Bson.BsonDocument? scoreDetails = null, double? rerankScore = null) -> void
 MongoDB.AgentFramework.MongoDBSearchResult.RawDocument.get -> MongoDB.Bson.BsonDocument!
 MongoDB.AgentFramework.MongoDBSearchResult.RerankScore.get -> double?
 MongoDB.AgentFramework.MongoDBSearchResult.Score.get -> double
@@ -541,6 +545,7 @@ MongoDB.AgentFramework.MongoDBRetrieval.SearchMode.get -> MongoDB.AgentFramework
 MongoDB.AgentFramework.MongoDBRetrieval.SearchMode.init -> void
 MongoDB.AgentFramework.MongoDBRunReport
 MongoDB.AgentFramework.MongoDBRunReport.Dispose() -> void
+MongoDB.AgentFramework.MongoDBRunReport.Follow<T>(System.Collections.Generic.IAsyncEnumerable<T>! stream, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<T>!
 MongoDB.AgentFramework.MongoDBRunReport.MemoryRecalls.get -> System.Collections.Generic.IReadOnlyList<MongoDB.AgentFramework.MongoDBMemoryRecall!>!
 MongoDB.AgentFramework.MongoDBRunReport.Retrievals.get -> System.Collections.Generic.IReadOnlyList<MongoDB.AgentFramework.MongoDBRetrieval!>!
 override MongoDB.AgentFramework.MongoDBMemoryRecall.Equals(object? obj) -> bool
@@ -556,7 +561,7 @@ static MongoDB.AgentFramework.MongoDBRetrieval.operator ==(MongoDB.AgentFramewor
 static MongoDB.AgentFramework.MongoDBRunReport.Start() -> MongoDB.AgentFramework.MongoDBRunReport!
 MongoDB.AgentFramework.MongoDBAttachmentStore
 MongoDB.AgentFramework.MongoDBAttachmentStore.MongoDBAttachmentStore() -> void
-MongoDB.AgentFramework.MongoDBChatHistoryProvider.DeleteUnreferencedAttachmentsAsync(System.TimeSpan? olderThan = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
+MongoDB.AgentFramework.MongoDBChatHistoryProvider.DeleteUnreferencedAttachmentsAsync(System.TimeSpan? olderThan = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<long>!
 MongoDB.AgentFramework.MongoDBChatHistoryProviderOptions.Attachments.get -> MongoDB.AgentFramework.MongoDBAttachmentStore?
 MongoDB.AgentFramework.MongoDBChatHistoryProviderOptions.Attachments.set -> void
 MongoDB.AgentFramework.MongoDBChatHistoryProviderOptions.MaxInlineAttachmentBytes.get -> int

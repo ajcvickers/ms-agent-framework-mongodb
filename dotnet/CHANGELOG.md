@@ -30,6 +30,7 @@ establish a public API compatibility baseline in the SemVer sense -- see
 - A hybrid search works with an index whose last change failed, while the version before it still answers.
 - `EnsureIndexesAsync` waits for a search index that is being deleted and then creates it.
 - `MongoDBRunReport` lists what Memory recalled and RAG retrieved while it is open: each query and its scored results.
+  `Follow` reads a stream of updates for it inside an iterator.
 - A retriever filters each search by its request: `TenantFieldName` (the tenant of the session's identity), `FilterFactory`
   and a `SearchAsync` overload that takes a session and a filter, over the fields in `FilterFieldNames`. `MinScore` leaves
   out low results.
@@ -237,6 +238,11 @@ establish a public API compatibility baseline in the SemVer sense -- see
 - `MongoDBChatHistoryProvider.ClearMessagesAsync` no longer deletes the `_kind: "reservation"` documents that pre-release builds wrote
   before saves used transactions: deleting them scanned the whole collection on every clear. Reads and indexes ignore them; delete
   them by hand if you want the space back.
+- `MongoDBMemoryScope` has no constructor that takes the identities. Name them:
+  `new MongoDBMemoryScope { ApplicationId = "my-app", UserId = userId }`. The second argument was the agent, so
+  `new("my-app", userId)` compiled and filed the memories under an agent.
+- `DeleteUnreferencedAttachmentsAsync` returns a `long`, as the other deletes of many documents do.
+- Applications cannot create a `MongoDBSearchResult` any more, so that it can get more properties.
 - A `MongoDBMemoryScope` that leaves out the user, agent, tenant or application now matches only memories stored without
   one. It used to match everyone's, in deletes as well. Set `AnyUser`, `AnyAgent` or `AnyTenant` to reach them all.
 - `MongoDBMemoryProvider` no longer stores or recalls system messages. Ones stored earlier are not shown but still take up

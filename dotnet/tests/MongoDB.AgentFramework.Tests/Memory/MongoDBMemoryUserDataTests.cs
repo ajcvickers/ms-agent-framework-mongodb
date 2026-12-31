@@ -16,7 +16,7 @@ namespace MongoDB.AgentFramework.Tests.Memory;
 [Trait("Category", "integration-memory")]
 public sealed class MongoDBMemoryUserDataTests : MemoryRealServerTestBase
 {
-    private static readonly MongoDBMemoryScope UserScope = new("app", userId: "u");
+    private static readonly MongoDBMemoryScope UserScope = new() { ApplicationId = "app", UserId = "u" };
 
     // ---- Listing ----
 
@@ -56,7 +56,7 @@ public sealed class MongoDBMemoryUserDataTests : MemoryRealServerTestBase
     {
         MongoDBMemoryProvider provider = CreateProvider();
         await provider.StoreAsync([Said("one", "m1"), Said("two", "m2"), Said("three", "m3")], UserScope);
-        await provider.StoreAsync([Said("theirs", "m1")], new("app", userId: "v"));
+        await provider.StoreAsync([Said("theirs", "m1")], new() { ApplicationId = "app", UserId = "v" });
         await provider.StoreAsync([Said("without an id")], UserScope);
 
         Assert.Equal(2, await provider.DeleteByMessageIdAsync(["m1", "m3", "missing"], UserScope));
@@ -96,11 +96,11 @@ public sealed class MongoDBMemoryUserDataTests : MemoryRealServerTestBase
     public async Task DeletingByMessageIdNeedsAScopeNarrowEnoughToClear(bool anyUser)
     {
         MongoDBMemoryProvider provider = CreateProvider();
-        await provider.StoreAsync([Said("shared", "m")], new("app"));
+        await provider.StoreAsync([Said("shared", "m")], new() { ApplicationId = "app" });
         await provider.StoreAsync([Said("theirs", "m")], UserScope);
 
         await Assert.ThrowsAsync<ArgumentException>(
-            () => provider.DeleteByMessageIdAsync(["m"], new("app") { AnyUser = anyUser }));
+            () => provider.DeleteByMessageIdAsync(["m"], new() { ApplicationId = "app", AnyUser = anyUser }));
 
         Assert.Equal(["shared", "theirs"], await TextsAsync());
     }
@@ -182,7 +182,7 @@ public sealed class MongoDBMemoryUserDataTests : MemoryRealServerTestBase
         MongoDBMemoryProvider provider = await StoreAtAsync(("noon", Noon));
 
         await Assert.ThrowsAsync<ArgumentException>(
-            () => provider.ClearAsync(new MongoDBMemoryScope("app"), createdBefore: Noon.AddDays(1)));
+            () => provider.ClearAsync(new MongoDBMemoryScope { ApplicationId = "app" }, createdBefore: Noon.AddDays(1)));
 
         Assert.Equal(["noon"], await TextsAsync());
     }
@@ -199,7 +199,7 @@ public sealed class MongoDBMemoryUserDataTests : MemoryRealServerTestBase
         });
         IMongoCollection<BsonDocument> collated = Db.Collection("collated");
         MongoDBMemoryProvider provider = CreateProvider(collated);
-        var shouted = new MongoDBMemoryScope("app", userId: "U");
+        var shouted = new MongoDBMemoryScope { ApplicationId = "app", UserId = "U" };
         await provider.StoreAsync([Said("mine", "m")], UserScope);
         await provider.StoreAsync([Said("theirs", "M")], shouted);
         string theirId = Assert.Single(

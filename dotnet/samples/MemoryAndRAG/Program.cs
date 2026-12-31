@@ -12,9 +12,7 @@ MemoryAndRagSettings settings = MemoryAndRagSettings.Load();
 using var client = new MongoClient(settings.ConnectionString);
 IMongoDatabase database = client.GetDatabase(settings.DatabaseName);
 var embeddingGenerator = new SampleEmbeddingGenerator();
-var retrievalScope = new MongoDBMemoryScope(
-    applicationId: "memory-rag-sample",
-    userId: settings.MemoryUserId);
+var retrievalScope = new MongoDBMemoryScope { ApplicationId = "memory-rag-sample", UserId = settings.MemoryUserId };
 
 // The provider leaves out memories of the current session, so the seeded one belongs to an earlier session.
 string earlierSessionId = $"{settings.MemorySessionId}-earlier";

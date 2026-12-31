@@ -228,7 +228,7 @@ public sealed class AgentRunTests : IAsyncLifetime
             await SeedAndProvisionRagAsync();
         {
             const string RememberedText = "Remember that the customer prefers blue.";
-            var scope = new MongoDBMemoryScope("end-to-end", userId: "user-a");
+            var scope = new MongoDBMemoryScope { ApplicationId = "end-to-end", UserId = "user-a" };
             var memory = new MongoDBMemoryProvider(
                 _client.GetDatabase(_databaseName).GetCollection<BsonDocument>("memories"),
                 new MemoryEmbeddings(),
@@ -362,7 +362,7 @@ public sealed class AgentRunTests : IAsyncLifetime
         MongoDBMemoryProvider? memory = null;
         if (useMemory)
         {
-            var scope = new MongoDBMemoryScope("end-to-end", userId: "user-a");
+            var scope = new MongoDBMemoryScope { ApplicationId = "end-to-end", UserId = "user-a" };
             memory = new MongoDBMemoryProvider(
                 _client.GetDatabase(_databaseName).GetCollection<BsonDocument>("memories"),
                 new MemoryEmbeddings(),

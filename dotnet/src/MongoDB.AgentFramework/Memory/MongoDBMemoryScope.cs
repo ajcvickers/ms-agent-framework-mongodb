@@ -8,45 +8,44 @@ namespace MongoDB.AgentFramework;
 /// and the same goes for the application, the agent and the tenant. <see cref="AnyUser"/>, <see cref="AnyAgent"/> and
 /// <see cref="AnyTenant"/> ask for more. The session is different: a scope without one covers every session. Like
 /// <see cref="MongoDBSessionIdentity"/>, a scope removes the white space around every value except the session id.
+/// A scope has to name an application, an agent or a user before it can be used. A tenant or a session alone is not enough.
 /// </remarks>
 public sealed class MongoDBMemoryScope
 {
-    /// <summary>
-    /// Creates a scope with at least one durable application, agent, or user identity. A tenant or session alone is not
-    /// enough.
-    /// </summary>
-    public MongoDBMemoryScope(
-        string? applicationId = null,
-        string? agentId = null,
-        string? userId = null,
-        string? sessionId = null,
-        string? tenantId = null)
+    /// <summary>Gets the application identity.</summary>
+    public string? ApplicationId
     {
-        ApplicationId = Normalize(applicationId, nameof(applicationId));
-        AgentId = Normalize(agentId, nameof(agentId));
-        UserId = Normalize(userId, nameof(userId));
-        SessionId = NotBlank(sessionId, nameof(sessionId));
-        TenantId = Normalize(tenantId, nameof(tenantId));
-        if (ApplicationId is null && AgentId is null && UserId is null)
-        {
-            throw new ArgumentException("At least one of applicationId, agentId, or userId is required.");
-        }
+        get;
+        init => field = Normalize(value, nameof(ApplicationId));
     }
 
-    /// <summary>Gets the application identity.</summary>
-    public string? ApplicationId { get; }
-
     /// <summary>Gets the agent identity.</summary>
-    public string? AgentId { get; }
+    public string? AgentId
+    {
+        get;
+        init => field = OnlyWithoutAny(Normalize(value, nameof(AgentId)), AnyAgent, nameof(AnyAgent));
+    }
 
     /// <summary>Gets the user identity.</summary>
-    public string? UserId { get; }
+    public string? UserId
+    {
+        get;
+        init => field = OnlyWithoutAny(Normalize(value, nameof(UserId)), AnyUser, nameof(AnyUser));
+    }
 
     /// <summary>Gets the optional session restriction.</summary>
-    public string? SessionId { get; }
+    public string? SessionId
+    {
+        get;
+        init => field = NotBlank(value, nameof(SessionId));
+    }
 
     /// <summary>Gets the tenant the other identities belong to.</summary>
-    public string? TenantId { get; }
+    public string? TenantId
+    {
+        get;
+        init => field = OnlyWithoutAny(Normalize(value, nameof(TenantId)), AnyTenant, nameof(AnyTenant));
+    }
 
     /// <summary>
     /// Gets whether the scope covers the memories of every user, and those stored without one. It is for administration, or
@@ -80,16 +79,32 @@ public sealed class MongoDBMemoryScope
 
     /// <summary>Creates this scope with a different session restriction.</summary>
     public MongoDBMemoryScope WithSession(string? sessionId) =>
-        new(ApplicationId, AgentId, UserId, sessionId, TenantId)
+        new()
         {
+            ApplicationId = ApplicationId,
+            AgentId = AgentId,
+            UserId = UserId,
+            SessionId = sessionId,
+            TenantId = TenantId,
             AnyUser = AnyUser,
             AnyAgent = AnyAgent,
             AnyTenant = AnyTenant,
         };
 
+    /// <summary>What a constructor would check if the scope had one that takes the identities.</summary>
+    internal void RequireNamed()
+    {
+        if (ApplicationId is null && AgentId is null && UserId is null)
+        {
+            throw new ArgumentException(
+                $"A {nameof(MongoDBMemoryScope)} needs at least one of {nameof(ApplicationId)}, {nameof(AgentId)} and {nameof(UserId)}.");
+        }
+    }
+
     /// <summary>A memory belongs to someone, so it cannot be stored under a scope that covers any of them.</summary>
     internal void RequireStorable()
     {
+        RequireNamed();
         string? any = AnyUser ? nameof(AnyUser) : AnyAgent ? nameof(AnyAgent) : AnyTenant ? nameof(AnyTenant) : null;
         if (any is not null)
         {
@@ -100,6 +115,7 @@ public sealed class MongoDBMemoryScope
     /// <summary>The filter for the memories this scope reaches.</summary>
     internal BsonDocument ToFilter()
     {
+        RequireNamed();
         var filter = new BsonDocument();
         AddIdentity("tenant_id", TenantId, AnyTenant);
         AddIdentity("application_id", ApplicationId, any: false);
@@ -149,6 +165,13 @@ public sealed class MongoDBMemoryScope
         any && identity is not null
             ? throw new ArgumentException($"{name} contradicts the one the scope names.", name)
             : any;
+
+    // The same check for an initializer that sets them in the other order.
+    private static string? OnlyWithoutAny(string? identity, bool any, string name)
+    {
+        OnlyWithout(identity, any, name);
+        return identity;
+    }
 
     private static string? Normalize(string? value, string name) => NotBlank(value, name)?.Trim();
 

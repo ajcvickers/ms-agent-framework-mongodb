@@ -29,7 +29,7 @@ public sealed class MongoDBMemoryProviderOfflineTests
     private const string DeleteMany = "DeleteManyAsync";
     private const string ListIndexes = "SearchIndexes.ListAsync";
 
-    private static readonly MongoDBMemoryScope Scope = new(userId: "user");
+    private static readonly MongoDBMemoryScope Scope = new() { UserId = "user" };
 
     private static (MongoDBMemoryProvider Provider, FaultInjector Injector, RecordingEmbeddingGenerator Embeddings) Create(
         Action<FaultInjector>? rules = null,
@@ -327,7 +327,7 @@ public sealed class MongoDBMemoryProviderOfflineTests
     public async Task ClearingBeyondOneSessionNeedsAUserAndAnApplicationOrAnAgent(string? application, string? agent, string? user)
     {
         (MongoDBMemoryProvider provider, FaultInjector injector, _) = Create();
-        var scope = new MongoDBMemoryScope(application, agent, user);
+        var scope = new MongoDBMemoryScope { ApplicationId = application, AgentId = agent, UserId = user };
 
         await Assert.ThrowsAsync<ArgumentException>(() => provider.ClearAsync(scope));
 
@@ -343,7 +343,7 @@ public sealed class MongoDBMemoryProviderOfflineTests
             Create(rules: rules => rules.FailBefore(DeleteMany, 1, Offline()));
 
         await Assert.ThrowsAsync<MongoDBUnavailableException>(
-            () => provider.ClearAsync(new MongoDBMemoryScope(application, agent, "user")));
+            () => provider.ClearAsync(new MongoDBMemoryScope { ApplicationId = application, AgentId = agent, UserId = "user" }));
 
         Assert.Equal(1, injector.CallCount(DeleteMany));
     }
@@ -499,7 +499,7 @@ public sealed class MongoDBMemoryProviderOfflineTests
         // A different scope is a different memory, so it must not collide.
         var third = Create(Rules);
         await Assert.ThrowsAsync<MongoDBUnavailableException>(
-            () => third.Provider.StoreAsync(messages, new MongoDBMemoryScope(userId: "someone-else")));
+            () => third.Provider.StoreAsync(messages, new MongoDBMemoryScope { UserId = "someone-else" }));
         Assert.NotEqual(attempts[0], attempts[2]);
     }
 

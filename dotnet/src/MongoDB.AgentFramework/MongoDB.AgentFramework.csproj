@@ -29,6 +29,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="MongoDB.AgentFramework.Tests" Key="$(MongoPublicKey)" />
+    <InternalsVisibleTo Include="IngestionSamples.Tests" Key="$(MongoPublicKey)" />
   </ItemGroup>
 
   <ItemGroup>

@@ -1085,7 +1085,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup, IKeep
     /// </param>
     /// <param name="cancellationToken">Cancels the call.</param>
     /// <exception cref="MongoDBConfigurationException">No <c>Attachments</c> is set.</exception>
-    public Task<int> DeleteUnreferencedAttachmentsAsync(
+    public Task<long> DeleteUnreferencedAttachmentsAsync(
         TimeSpan? olderThan = null,
         CancellationToken cancellationToken = default)
     {
@@ -1102,7 +1102,7 @@ public sealed partial class MongoDBAgentSessionStore : IMongoDBIndexSetup, IKeep
             },
             static count => new MongoDBTelemetryResult(
                 count > 0 ? MongoDBTelemetryOutcome.Success : MongoDBTelemetryOutcome.Empty,
-                count,
+                (int)Math.Min(count, int.MaxValue),
                 CandidateBucket: null),
             cancellationToken);
     }

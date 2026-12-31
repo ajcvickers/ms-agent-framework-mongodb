@@ -13,7 +13,7 @@ namespace MongoDB.AgentFramework.Tests.Memory;
 [FreshDatabase("Its tests create and wait for a vector search index.")]
 public sealed class MongoDBMemoryRunReportTests : MemoryRealServerTestBase
 {
-    private static readonly MongoDBMemoryScope Customer = new("app", userId: "user");
+    private static readonly MongoDBMemoryScope Customer = new() { ApplicationId = "app", UserId = "user" };
 
     // The stand-in model gives "blue" texts one direction and all others another: cosine scores 1 and 0.5.
     [Fact]

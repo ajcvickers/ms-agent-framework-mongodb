@@ -35,7 +35,7 @@ scope defaults to the storage scope.
 A tenant, application, agent or user left out of a `MongoDBMemoryScope` matches only memories stored without one
 (`user_id: { $exists: false }`), in the hooks and in every direct API (since 2026-12-24, L-107). An application that
 forgets the user or the tenant therefore finds and deletes nothing of anyone's. To reach every user, agent or tenant, say
-so: `new MongoDBMemoryScope(applicationId: "app") { AnyUser = true }`, and `AnyAgent` and `AnyTenant` likewise. A scope
+so: `new MongoDBMemoryScope { ApplicationId = "app", AnyUser = true }`, and `AnyAgent` and `AnyTenant` likewise. A scope
 can't both name an identity and ask for any, and nothing can be stored under such a scope. A session left out still means
 every session.
 

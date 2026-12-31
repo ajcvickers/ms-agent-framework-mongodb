@@ -20,11 +20,8 @@ var memory = new MongoDBMemoryProvider(
 
 // An agent run takes the user from its session: session.SetMongoDBIdentity(new("session-1", "user-123")). The methods
 // called here take a scope.
-var storageScope = new MongoDBMemoryScope(
-    applicationId: "quickstart",
-    userId: "user-123",
-    sessionId: "session-1");
-var retrievalScope = new MongoDBMemoryScope(applicationId: "quickstart", userId: "user-123");
+var storageScope = new MongoDBMemoryScope { ApplicationId = "quickstart", UserId = "user-123", SessionId = "session-1" };
+var retrievalScope = new MongoDBMemoryScope { ApplicationId = "quickstart", UserId = "user-123" };
 // Once, at deployment: creates the indexes and waits until the search index answers queries.
 await memory.EnsureIndexesAsync();
 await memory.StoreAsync(

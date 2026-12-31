@@ -25,7 +25,14 @@ public sealed class MongoDBMemoryConfigurationTests
         // The framework hook stores under a MongoDBSessionIdentity. A scope built from the same strings must reach it.
         var identity = new MongoDBSessionIdentity(" session ", " user ", " tenant ");
 
-        var scope = new MongoDBMemoryScope(" app ", " agent ", " user ", " session ", " tenant ");
+        var scope = new MongoDBMemoryScope
+        {
+            ApplicationId = " app ",
+            AgentId = " agent ",
+            UserId = " user ",
+            SessionId = " session ",
+            TenantId = " tenant ",
+        };
 
         Assert.Equal(
             (identity.SessionId, identity.UserId, identity.TenantId, "app", "agent"),
@@ -47,21 +54,28 @@ public sealed class MongoDBMemoryConfigurationTests
     public void ScopeRequiresDurableIdentity()
     {
         Assert.Throws<ArgumentException>(
-            () => new MongoDBMemoryScope());
+            () => new MongoDBMemoryProvider.State(new MongoDBMemoryScope()));
         Assert.Throws<ArgumentException>(
-            () => new MongoDBMemoryScope(userId: " "));
+            () => new MongoDBMemoryScope { UserId = " " });
         // Everyone's memories in a tenant are not one durable identity.
         Assert.Throws<ArgumentException>(
-            () => new MongoDBMemoryScope(tenantId: "tenant"));
+            () => new MongoDBMemoryProvider.State(new MongoDBMemoryScope { TenantId = "tenant" }));
         Assert.Throws<ArgumentException>(
-            () => new MongoDBMemoryScope(userId: "user", tenantId: " "));
+            () => new MongoDBMemoryScope { UserId = "user", TenantId = " " });
     }
 
     [Fact]
     public void AScopeWithAnotherSessionKeepsEverythingElse()
     {
         MongoDBMemoryScope scope =
-            new MongoDBMemoryScope("app", "agent", "user", "session", "tenant").WithSession("other");
+            new MongoDBMemoryScope
+            {
+                ApplicationId = "app",
+                AgentId = "agent",
+                UserId = "user",
+                SessionId = "session",
+                TenantId = "tenant",
+            }.WithSession("other");
 
         Assert.Equal(
             ("app", "agent", "user", "other", "tenant"),
@@ -71,8 +85,8 @@ public sealed class MongoDBMemoryConfigurationTests
     [Fact]
     public void StateTakesTheStorageScopeFirstAndSearchesItByDefault()
     {
-        var storage = new MongoDBMemoryScope("app", userId: "user", sessionId: "session");
-        var search = new MongoDBMemoryScope("app", userId: "user");
+        var storage = new MongoDBMemoryScope { ApplicationId = "app", UserId = "user", SessionId = "session" };
+        var search = new MongoDBMemoryScope { ApplicationId = "app", UserId = "user" };
 
         var both = new MongoDBMemoryProvider.State(storage, search);
         var one = new MongoDBMemoryProvider.State(storage);
@@ -85,7 +99,10 @@ public sealed class MongoDBMemoryConfigurationTests
     [Fact]
     public void OptionsSayWhoseMemoriesTheseAreInExactlyOneWay()
     {
-        static MongoDBMemoryProvider.State Factory(AgentSession? session) => new(new MongoDBMemoryScope("app"));
+        static MongoDBMemoryProvider.State Factory(AgentSession? session) => new(new MongoDBMemoryScope
+        {
+            ApplicationId = "app",
+        });
 
         AssertRejected(new MongoDBMemoryProviderOptions());
         AssertRejected(new MongoDBMemoryProviderOptions { AgentId = "agent" });

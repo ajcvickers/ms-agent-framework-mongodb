@@ -18,7 +18,7 @@ namespace MongoDB.AgentFramework.Tests.Memory;
 [FreshDatabase("Its tests create and wait for a vector search index.")]
 public sealed class MongoDBMemoryRecallTests : MemoryRealServerTestBase
 {
-    private static readonly MongoDBMemoryScope Customer = new("app", userId: "user");
+    private static readonly MongoDBMemoryScope Customer = new() { ApplicationId = "app", UserId = "user" };
 
     [Fact]
     public async Task RecalledMemoriesArriveAsOneLabelledUserMessageAfterTheInput()

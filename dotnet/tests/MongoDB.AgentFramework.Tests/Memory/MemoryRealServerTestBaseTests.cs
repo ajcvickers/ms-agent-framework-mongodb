@@ -20,9 +20,9 @@ public sealed class MemoryRealServerTestBaseTests : MemoryRealServerTestBase
 
         await provider.StoreAsync(
             [new ChatMessage(ChatRole.User, "blue is preferred")],
-            new MongoDBMemoryScope("app", userId: "u", sessionId: "s"));
+            new MongoDBMemoryScope { ApplicationId = "app", UserId = "u", SessionId = "s" });
         IReadOnlyList<MongoDBMemorySearchResult> results = await SearchUntilAsync(
-            provider, "blue", new MongoDBMemoryScope("app", userId: "u"));
+            provider, "blue", new MongoDBMemoryScope { ApplicationId = "app", UserId = "u" });
 
         Assert.Single(results);
         Assert.Single(await AllDocumentsAsync());
@@ -35,8 +35,8 @@ public sealed class MemoryRealServerTestBaseTests : MemoryRealServerTestBase
         await Collection.InsertOneAsync(new BsonDocument("_id", "seed"));
         await Collection.DeleteOneAsync(Builders<BsonDocument>.Filter.Eq("_id", "seed"));
         await EnsureQueryableIndexAsync(provider);
-        var scopeA = new MongoDBMemoryScope("app", userId: "a");
-        var scopeB = new MongoDBMemoryScope("app", userId: "b");
+        var scopeA = new MongoDBMemoryScope { ApplicationId = "app", UserId = "a" };
+        var scopeB = new MongoDBMemoryScope { ApplicationId = "app", UserId = "b" };
 
         await AssertSearchEmptyAsync(provider, "blue", scopeA);
 

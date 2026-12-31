@@ -30,7 +30,7 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
     private const string CreateIndex = "SearchIndexes.CreateOneAsync";
     private const string UpdateIndex = "SearchIndexes.UpdateAsync";
 
-    private static readonly MongoDBMemoryScope UserScope = new(userId: "user");
+    private static readonly MongoDBMemoryScope UserScope = new() { UserId = "user" };
 
     // ---- Storage ----
 
@@ -141,7 +141,14 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
     public async Task SearchPlacesScopeInsideAnnOrEnnStage(bool exact, string option)
     {
         await PrepareAsync();
-        var scope = new MongoDBMemoryScope("app", "agent", "user", "session", "tenant");
+        var scope = new MongoDBMemoryScope
+        {
+            ApplicationId = "app",
+            AgentId = "agent",
+            UserId = "user",
+            SessionId = "session",
+            TenantId = "tenant",
+        };
         using Recording recording = StartRecording();
         MongoDBMemoryProvider provider = CreateProvider(recording.Collection, scope: scope);
         await EnsureQueryableIndexAsync(provider);
@@ -268,8 +275,8 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
     public async Task SearchOnAnEmptyCollectionAndForANonMatchingScopeReturnsNothing()
     {
         await PrepareAsync();
-        var scopeA = new MongoDBMemoryScope("app-a", userId: "user-a");
-        var scopeB = new MongoDBMemoryScope("app-b", userId: "user-b");
+        var scopeA = new MongoDBMemoryScope { ApplicationId = "app-a", UserId = "user-a" };
+        var scopeB = new MongoDBMemoryScope { ApplicationId = "app-b", UserId = "user-b" };
         MongoDBMemoryProvider provider = CreateProvider(scope: scopeA);
         await EnsureQueryableIndexAsync(provider);
 
@@ -286,8 +293,8 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
     public async Task TwoScopesInOneCollectionNeverCrossViaSearchListOrDelete()
     {
         await PrepareAsync();
-        var scopeA = new MongoDBMemoryScope("app", userId: "user-a");
-        var scopeB = new MongoDBMemoryScope("app", userId: "user-b");
+        var scopeA = new MongoDBMemoryScope { ApplicationId = "app", UserId = "user-a" };
+        var scopeB = new MongoDBMemoryScope { ApplicationId = "app", UserId = "user-b" };
         MongoDBMemoryProvider providerA = CreateProvider(scope: scopeA);
         MongoDBMemoryProvider providerB = CreateProvider(scope: scopeB);
         await EnsureQueryableIndexAsync(providerA);
@@ -406,7 +413,7 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
     public async Task ADeleteStopsAtThePersistenceDeadline(string by)
     {
         var clock = new FakeTimeProvider();
-        var scope = new MongoDBMemoryScope("app", userId: "user");
+        var scope = new MongoDBMemoryScope { ApplicationId = "app", UserId = "user" };
         FaultInjector injector = FaultInjector.Over(Collection).Hang("DeleteManyAsync", 1);
         MongoDBMemoryProvider provider = CreateProvider(
             injector.Collection,
@@ -430,9 +437,9 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
     [Fact]
     public async Task ClearingASessionScopeKeepsOtherSessionsAndOtherUsers()
     {
-        var scopeA = new MongoDBMemoryScope("app", userId: "user-a", sessionId: "s");
-        var scopeB = new MongoDBMemoryScope("app", userId: "user-b", sessionId: "s");
-        var scopeAOther = new MongoDBMemoryScope("app", userId: "user-a", sessionId: "t");
+        var scopeA = new MongoDBMemoryScope { ApplicationId = "app", UserId = "user-a", SessionId = "s" };
+        var scopeB = new MongoDBMemoryScope { ApplicationId = "app", UserId = "user-b", SessionId = "s" };
+        var scopeAOther = new MongoDBMemoryScope { ApplicationId = "app", UserId = "user-a", SessionId = "t" };
         MongoDBMemoryProvider provider = CreateProvider(scope: scopeA);
         await provider.StoreAsync([new ChatMessage(ChatRole.User, "a in s")], scopeA);
         await provider.StoreAsync([new ChatMessage(ChatRole.User, "b in s")], scopeB);
@@ -450,8 +457,8 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
     [Fact]
     public async Task ClearingAndListingAUserNeverReachesTheSameUserOfAnotherTenant()
     {
-        var tenantA = new MongoDBMemoryScope("app", userId: "user", tenantId: "tenant-a");
-        var tenantB = new MongoDBMemoryScope("app", userId: "user", tenantId: "tenant-b");
+        var tenantA = new MongoDBMemoryScope { ApplicationId = "app", UserId = "user", TenantId = "tenant-a" };
+        var tenantB = new MongoDBMemoryScope { ApplicationId = "app", UserId = "user", TenantId = "tenant-b" };
         MongoDBMemoryProvider provider = CreateProvider(scope: tenantA);
         await provider.StoreAsync([new ChatMessage(ChatRole.User, "a") { MessageId = "same" }], tenantA);
         await provider.StoreAsync([new ChatMessage(ChatRole.User, "b") { MessageId = "same" }], tenantB);
@@ -468,8 +475,8 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
     public async Task LifecycleDeletionAlwaysCombinesIdAndAuthorizationScope()
     {
         using Recording recording = StartRecording();
-        var right = new MongoDBMemoryScope(applicationId: "app", userId: "user");
-        var wrong = new MongoDBMemoryScope(applicationId: "other-app", userId: "user");
+        var right = new MongoDBMemoryScope { ApplicationId = "app", UserId = "user" };
+        var wrong = new MongoDBMemoryScope { ApplicationId = "other-app", UserId = "user" };
         MongoDBMemoryProvider provider = CreateProvider(recording.Collection, scope: right);
         await provider.StoreAsync([new ChatMessage(ChatRole.User, "blue")], right);
         await CreateProvider(recording.Collection, scope: wrong).StoreAsync([new ChatMessage(ChatRole.User, "blue")], wrong);
@@ -521,7 +528,7 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
     public async Task ListReturnsBoundedPagesAndNeverReadsTheEmbeddings()
     {
         using Recording recording = StartRecording();
-        var scope = new MongoDBMemoryScope(applicationId: "app", userId: "user");
+        var scope = new MongoDBMemoryScope { ApplicationId = "app", UserId = "user" };
         // Real documents with content and an embedding: the page may carry neither.
         await Collection.InsertManyAsync(
             Enumerable.Range(1, 5).Select(number => new BsonDocument
@@ -566,7 +573,7 @@ public sealed class MongoDBMemoryBehaviorTests : MemoryRealServerTestBase
         {
             { "_id", "foreign" }, { "role", 7 }, { "application_id", "app" }, { "user_id", "user" },
         });
-        var scope = new MongoDBMemoryScope(applicationId: "app", userId: "user");
+        var scope = new MongoDBMemoryScope { ApplicationId = "app", UserId = "user" };
         MongoDBMemoryProvider provider = CreateProvider(scope: scope);
 
         MongoDBMemoryEntry listed = Assert.Single((await provider.ListAsync(scope)).Items);

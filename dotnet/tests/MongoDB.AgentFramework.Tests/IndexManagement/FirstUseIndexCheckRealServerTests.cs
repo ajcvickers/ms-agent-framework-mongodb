@@ -20,7 +20,7 @@ namespace MongoDB.AgentFramework.Tests.IndexManagement;
 public sealed class FirstUseIndexCheckRealServerTests : IAsyncLifetime
 {
     private static readonly MongoDBSessionIdentity Identity = new("conversation", "user");
-    private static readonly MongoDBMemoryScope Scope = new("app", userId: "user");
+    private static readonly MongoDBMemoryScope Scope = new() { ApplicationId = "app", UserId = "user" };
     private static readonly ChatMessage[] Messages = [new(ChatRole.User, "hello")];
 
     private RealDatabase Db { get; set; } = null!;

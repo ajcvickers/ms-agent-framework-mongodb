@@ -5,5 +5,5 @@ internal interface IKeepsAttachments
 {
     bool KeepsAttachments { get; }
 
-    Task<int> DeleteUnreferencedAttachmentsAsync(TimeSpan? olderThan, CancellationToken cancellationToken);
+    Task<long> DeleteUnreferencedAttachmentsAsync(TimeSpan? olderThan, CancellationToken cancellationToken);
 }

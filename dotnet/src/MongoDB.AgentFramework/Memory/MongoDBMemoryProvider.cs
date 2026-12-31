@@ -82,6 +82,7 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
             StorageScope = storageScope ?? throw new ArgumentNullException(nameof(storageScope));
             storageScope.RequireStorable();
             SearchScope = searchScope ?? storageScope;
+            SearchScope.RequireNamed();
         }
 
         /// <summary>Gets the persistence authorization scope.</summary>
@@ -337,6 +338,7 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
     {
         query = WholeCharacters.Repair(OptionChecks.RequireArgument(query, nameof(query)));
         ArgumentNullException.ThrowIfNull(scope);
+        scope.RequireNamed();
         int limit = maxResults ?? _options.MaxResults;
         if (limit is < 1 or > 100)
         {
@@ -863,8 +865,13 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
                 "no single user.");
         }
 
-        var user = new MongoDBMemoryScope(
-            _options.ApplicationId, _options.AgentId, identity.UserId, tenantId: identity.TenantId);
+        var user = new MongoDBMemoryScope
+        {
+            ApplicationId = _options.ApplicationId,
+            AgentId = _options.AgentId,
+            UserId = identity.UserId,
+            TenantId = identity.TenantId,
+        };
         return new State(user.WithSession(identity.SessionId), user);
     }
 

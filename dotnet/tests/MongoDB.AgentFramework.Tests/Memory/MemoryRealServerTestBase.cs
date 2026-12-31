@@ -59,7 +59,7 @@ public abstract class MemoryRealServerTestBase : IAsyncLifetime
         if (options.ApplicationId is null)
         {
             options.StateFactory ??=
-                _ => new MongoDBMemoryProvider.State(scope ?? new MongoDBMemoryScope("app", userId: "u"));
+                _ => new MongoDBMemoryProvider.State(scope ?? new MongoDBMemoryScope { ApplicationId = "app", UserId = "u" });
         }
 
         var provider = new MongoDBMemoryProvider(

@@ -14,7 +14,7 @@ namespace MongoDB.AgentFramework.Tests.StoredFormat;
 public sealed class StoredMemoryFormatTests : MemoryRealServerTestBase
 {
     private static readonly MongoDBMemoryScope Scope =
-        new("app", agentId: "agent", userId: "user", sessionId: "session", tenantId: "tenant");
+        new() { ApplicationId = "app", AgentId = "agent", UserId = "user", SessionId = "session", TenantId = "tenant" };
 
     [Fact]
     public async Task MemoryWritesTheStoredFormat()
