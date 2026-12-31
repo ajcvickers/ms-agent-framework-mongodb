@@ -88,6 +88,7 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
     private readonly int? _vectorDimensions;
     private readonly string[] _filterFieldPaths;
     private readonly ILogger<MongoDBRetriever> _logger;
+    private readonly ILoggerFactory? _loggerFactory;
     private (DateTimeOffset ValidatedAt, bool RequireReady)? _searchIndexValidation;
     private HybridValidation? _hybridCapabilityValidation;
 
@@ -134,6 +135,7 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
             options,
             loggerFactory?.CreateLogger<MongoDBRetriever>())
     {
+        _loggerFactory = loggerFactory;
     }
 
     /// <summary>For tests, which wrap the collection. It ignores <see cref="MongoDBRetrieverOptions.CollectionName"/>.</summary>
@@ -829,7 +831,8 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
     /// </param>
     /// <param name="loggerFactory">
     /// Where the framework logs a failed search before a model call, with the whole exception, which can name the server. For
-    /// any failure but cancellation the agent then answers without passages. A failed tool call is not logged here: it is
+    /// any failure but cancellation the agent then answers without passages. Without one it is the factory this retriever was
+    /// created with. A failed tool call is not logged here: it is
     /// reported to the model, and after a few in a row the framework throws it out of the run.
     /// </param>
     /// <returns>A provider that uses this instance for as long as the agent runs; it does not dispose it.</returns>
@@ -863,7 +866,7 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
                 : (await SearchAsync(EndOf(query), cancellationToken).ConfigureAwait(false))
                     .Select(MongoDBRetrieverPassages.ToSearchResult),
             options,
-            loggerFactory);
+            loggerFactory ?? _loggerFactory);
     }
 
     /// <summary>

@@ -248,6 +248,27 @@ public sealed class MongoDBRetrieverTextSearchProviderTests : RAGRealServerTestB
         Assert.IsType<MongoDBUnavailableException>(Assert.Single(log.Errors));
     }
 
+    // Hybrid search refuses to run without its indexes, and there are none.
+    [Theory(Timeout = 60_000)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AFailedSearchIsLoggedWhereTheRetrieverLogsUnlessGivenAnother(bool another)
+    {
+        var own = new ErrorLog();
+        var other = new ErrorLog();
+        var rag = new MongoDBRetriever(
+            Db.Database,
+            new RecordingEmbeddingGenerator(),
+            new MongoDBRetrieverOptions { CollectionName = CollectionName, SearchMode = MongoDBSearchMode.HybridRrf },
+            own);
+
+        await RunAsync(
+            new RecordingChatClient("answer"), rag.CreateTextSearchProvider(loggerFactory: another ? other : null), "blue widgets");
+
+        Assert.IsType<MongoDBIndexMissingException>(Assert.Single(another ? other.Errors : own.Errors));
+        Assert.Empty(another ? own.Errors : other.Errors);
+    }
+
     [Fact(Timeout = 60_000)]
     public async Task CancellingTheRunCancelsTheSearch()
     {
