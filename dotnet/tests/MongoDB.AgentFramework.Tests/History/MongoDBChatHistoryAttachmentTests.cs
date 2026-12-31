@@ -729,6 +729,26 @@ public sealed class MongoDBChatHistoryAttachmentTests : HistoryRealServerTestBas
         Assert.Empty(await AllDocumentsAsync());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheStorageFilterRunsOnceForARunWithoutFiles(bool attachments)
+    {
+        await PrepareAsync();
+        int calls = 0;
+        MongoDBChatHistoryProviderOptions options = attachments ? WithAttachments() : Options();
+        options.StorageInputRequestMessageFilter = messages =>
+        {
+            calls++;
+            return messages;
+        };
+        (AIAgent agent, AgentSession session) = await AgentAsync(new RecordingChatClient("ok"), CreateProvider(options: options));
+
+        await agent.RunAsync("hi", session);
+
+        Assert.Equal(1, calls);
+    }
+
     [Fact]
     public async Task AFileThatTheStorageFilterLeavesOutIsNotRefused()
     {

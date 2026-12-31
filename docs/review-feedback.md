@@ -873,8 +873,8 @@ report through an iterator would be new API and is not decided.
 
 MongoDB lists an index it is deleting as `DELETING`. Setup compared it with the options and called it a mismatch, or took it for
 the index it was to create, though our own advice is to drop an index and run setup again. An index listed as `DOES_NOT_EXIST`
-was not created. A hybrid search refused a `FAILED` index that still answers from the version before. Atlas Local shows none of
-these, so the tests replace the listing.
+was not created. A hybrid search refused a `FAILED` index that still answers from the version before. Atlas Local shows the
+last, after a change to an unknown type set, and not the other two, so their tests replace the listing.
 
 **Resolved 2026-12-31 (L-206).**
 

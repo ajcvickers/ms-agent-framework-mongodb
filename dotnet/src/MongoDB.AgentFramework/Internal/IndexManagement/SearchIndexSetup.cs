@@ -48,6 +48,7 @@ internal static class SearchIndexSetup
         long start = timeProvider.GetTimestamp();
         var reported = new Dictionary<string, string>(StringComparer.Ordinal);
         var created = new HashSet<string>(StringComparer.Ordinal);
+        var deleting = new HashSet<string>(StringComparer.Ordinal);
 
         void Report(RequiredSearchIndex index, string state)
         {
@@ -125,9 +126,15 @@ internal static class SearchIndexSetup
             // Whoever changes an index by dropping it and running this again can get here before the old one is gone.
             if (MongoDBSearchIndexes.IsBeingDeleted(found))
             {
+                if (!options.WaitUntilReady)
+                {
+                    throw BeingDeleted(index);
+                }
+
+                // It is created again below, when the other indexes are on their way.
+                deleting.Add(index.Name);
                 Report(index, found["status"].AsString);
-                throw new MongoDBIndexNotReadyException(
-                    $"{index.Kind} index '{index.Name}' is being deleted; run EnsureIndexesAsync again once it is gone.");
+                return;
             }
 
             try
@@ -163,9 +170,28 @@ internal static class SearchIndexSetup
         {
             await WaitAsync(index, async token =>
             {
-                BsonDocument found = await MongoDBSearchIndexes
+                BsonDocument? found = await MongoDBSearchIndexes
                     .FindAsync(collection.SearchIndexes, index.Name, mapInspectionException, token)
-                    .ConfigureAwait(false) ?? throw Missing(index);
+                    .ConfigureAwait(false);
+                if (found is null && deleting.Remove(index.Name))
+                {
+                    await CreateOrCheckAsync(index, token).ConfigureAwait(false);
+                    throw new MongoDBIndexNotReadyException($"{index.Kind} index '{index.Name}' was just created.");
+                }
+
+                if (found is null)
+                {
+                    throw Missing(index);
+                }
+
+                if (MongoDBSearchIndexes.IsBeingDeleted(found))
+                {
+                    // Also when it was listed too late to be seen before the create, which then changed nothing.
+                    deleting.Add(index.Name);
+                    Report(index, found["status"].AsString);
+                    throw BeingDeleted(index);
+                }
+
                 Report(index, found.GetValue("status", "UNKNOWN").AsString);
                 index.Validate(found, true);
             }).ConfigureAwait(false);
@@ -192,6 +218,9 @@ internal static class SearchIndexSetup
             index.Validate(found, true);
         }
     }
+
+    private static MongoDBIndexNotReadyException BeingDeleted(RequiredSearchIndex index) =>
+        new($"{index.Kind} index '{index.Name}' is being deleted; run EnsureIndexesAsync again once it is gone.");
 
     private static MongoDBIndexMissingException Missing(RequiredSearchIndex index) =>
         new($"{index.Kind} index '{index.Name}' is missing; run EnsureIndexesAsync.");

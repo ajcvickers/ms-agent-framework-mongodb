@@ -25,6 +25,10 @@ establish a public API compatibility baseline in the SemVer sense -- see
   and `DeleteUnreferencedAttachmentsAsync` removes files that no message names. Without it, a run whose files are too
   large to store now fails before the model is called, and so does a run with one file over about 125,000,000 bytes, with or
   without it.
+- `CreateTextSearchProvider` logs to the retriever's logger factory unless it is given one: failed searches as errors, and the
+  number of results of each search at `Information`.
+- A hybrid search works with an index whose last change failed, while the version before it still answers.
+- `EnsureIndexesAsync` waits for a search index that is being deleted and then creates it.
 - `MongoDBRunReport` lists what Memory recalled and RAG retrieved while it is open: each query and its scored results.
 - A retriever filters each search by its request: `TenantFieldName` (the tenant of the session's identity), `FilterFactory`
   and a `SearchAsync` overload that takes a session and a filter, over the fields in `FilterFieldNames`. `MinScore` leaves

@@ -13,7 +13,10 @@ public interface IMongoDBIndexSetup
     /// </summary>
     /// <param name="options">How long to wait, and who is told about it. The default waits up to five minutes.</param>
     /// <param name="cancellationToken">Cancels the calls and the wait.</param>
-    /// <exception cref="MongoDBIndexException">An index exists with another definition, or has failed to build.</exception>
+    /// <exception cref="MongoDBIndexException">
+    /// An index exists with another definition, or has failed to build. Without a wait also when a search index of that name
+    /// is still being deleted (<see cref="MongoDBIndexErrorReason.NotReady"/>).
+    /// </exception>
     /// <exception cref="MongoDBUnavailableException">A search index was not ready in time.</exception>
     Task EnsureIndexesAsync(MongoDBIndexSetupOptions? options = null, CancellationToken cancellationToken = default);
 

@@ -224,8 +224,8 @@ public sealed class MongoDBRetrieverOptions
     /// <summary>
     /// Gets or sets the field that holds the tenant of a chunk. When set, every search is limited to the tenant of the
     /// identity of its session (see <see cref="MongoDBAgentSessionExtensions.SetMongoDBIdentity"/>), and a search without
-    /// one fails. A search before a model call that fails leaves the model without passages; the failure is in the log that
-    /// <see cref="MongoDBRetriever.CreateTextSearchProvider"/> was given.
+    /// one fails. A search before a model call that fails leaves the model without passages; <see cref="MongoDBRetriever.CreateTextSearchProvider"/>
+    /// says where the failure is logged.
     /// </summary>
     public string? TenantFieldName { get; set; }
 

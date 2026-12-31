@@ -843,6 +843,12 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
     // paid for. The files alone are counted, as base64, so nothing is refused that would have fitted.
     private void RefuseFilesTooLargeToKeep(IEnumerable<ChatMessage> requestMessages)
     {
+        // The filter is the application's and runs again when the run is saved, so it is called here only for files.
+        if (!requestMessages.Any(static message => Files(message.Contents).Any()))
+        {
+            return;
+        }
+
         foreach (ChatMessage message in (_options.StorageInputRequestMessageFilter ?? ExternalMessagesOnly)(requestMessages))
         {
             DataContent[] files = Files(message.Contents).ToArray();

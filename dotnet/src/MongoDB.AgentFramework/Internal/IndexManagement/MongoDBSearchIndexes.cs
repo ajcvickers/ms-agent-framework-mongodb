@@ -175,11 +175,12 @@ internal static class MongoDBSearchIndexes
 
     /// <summary>
     /// Classifies an inspected index document's lifecycle status. A <see langword="null"/> <paramref name="index"/>
-    /// (not found) classifies as <see cref="MongoDBIndexStatus.Missing"/>.
+    /// (not found) classifies as <see cref="MongoDBIndexStatus.Missing"/>, and so does one that is being deleted: it will
+    /// never answer again.
     /// </summary>
     public static MongoDBIndexStatus Classify(BsonDocument? index)
     {
-        if (index is null)
+        if (index is null || IsBeingDeleted(index))
         {
             return MongoDBIndexStatus.Missing;
         }
@@ -211,6 +212,23 @@ internal static class MongoDBSearchIndexes
     /// <summary>Gets an inspected index's definition document (<c>latestDefinition</c>, falling back to <c>definition</c>).</summary>
     public static BsonDocument GetDefinition(BsonDocument index) =>
         index.GetValue("latestDefinition", index.GetValue("definition", new BsonDocument())).AsBsonDocument;
+
+    /// <summary>
+    /// Gets the definitions that searches are answered from, one for each search process. While a changed index is built, and
+    /// when that failed, it is the one before the change. A listing that does not say has only the latest.
+    /// </summary>
+    public static IReadOnlyList<BsonDocument> GetAnsweringDefinitions(BsonDocument index)
+    {
+        BsonDocument[] answering = index.GetValue("statusDetail", BsonNull.Value) is BsonArray details
+            ? details.OfType<BsonDocument>()
+                .Select(static detail => detail.GetValue("mainIndex", BsonNull.Value))
+                .OfType<BsonDocument>()
+                .Select(static main => main.GetValue("definition", BsonNull.Value))
+                .OfType<BsonDocument>()
+                .ToArray()
+            : [];
+        return answering.Length > 0 ? answering : [GetDefinition(index)];
+    }
 
     /// <summary>
     /// Detects a server command failure indicating the index already exists (server error code 68/"IndexAlreadyExists",

@@ -131,6 +131,51 @@ public sealed class MongoDBRetrieverHybridSearchTests : RAGRealServerTestBase
         await Assert.ThrowsAsync<MongoDBIndexNotReadyException>(() => provider.ValidateHybridSearchCapabilityAsync());
     }
 
+    // A change to an unknown type set makes the server list the index as FAILED and queryable. No listing is replaced here.
+    [Theory(Timeout = 90_000)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AfterAFailedChangeASearchGoesByTheVersionThatStillAnswers(bool answersTheFilter)
+    {
+        await TestServerVersion.SkipWithoutRankFusionAsync();
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await SeedAsync(Chunk("chunk-1"));
+        const string name = "agent_framework_rag_search";
+        BsonDocument with = BsonDocument.Parse(
+            """{"mappings":{"dynamic":false,"fields":{"text":{"type":"string"},"tenant_id":{"type":"token"}}}}""");
+        BsonDocument without = BsonDocument.Parse(
+            """{"mappings":{"dynamic":false,"fields":{"text":{"type":"string"}}}}""");
+        await ProvisionAsync(vector: true, search: false);
+        await Collection.SearchIndexes.CreateOneAsync(
+            new CreateSearchIndexModel(name, SearchIndexType.Search, answersTheFilter ? with : without), token);
+        await RAGSearchHelpers.WaitForIndexAsync(Collection, name, queryable: true, Deadline);
+
+        // The version that fails has the filter's field when the one that answers has not.
+        BsonDocument broken = answersTheFilter ? without : with;
+        broken["mappings"]["dynamic"] = new BsonDocument("typeSet", "nope");
+        await Collection.SearchIndexes.UpdateAsync(name, broken, token);
+        BsonDocument index;
+        do
+        {
+            await Task.Delay(200, token);
+            index = (await RAGSearchHelpers.ListIndexesAsync(Collection)).Single(i => i["name"] == name);
+        }
+        while (index["status"] != "FAILED");
+
+        Assert.True(index["queryable"].ToBoolean());
+        MongoDBRetriever provider = CreateProvider(Options());
+        if (answersTheFilter)
+        {
+            Assert.Single(await RAGSearchHelpers.SearchUntilCountAsync(provider, "blue widgets", 1, Deadline));
+        }
+        else
+        {
+            MongoDBIndexMismatchException mismatch =
+                await Assert.ThrowsAsync<MongoDBIndexMismatchException>(() => provider.SearchAsync("blue widgets"));
+            Assert.Contains("tenant_id", mismatch.Message, StringComparison.Ordinal);
+        }
+    }
+
     // MongoDB documents that a FAILED index may be queryable: a change to it failed, and it answers from the version before.
     [Fact(Timeout = 90_000)]
     public async Task ASearchWorksWithIndexesWhoseChangeFailedWhileTheyStillAnswer()

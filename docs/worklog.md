@@ -2298,7 +2298,10 @@ call. History's handling of a failing, stalling or slow store is now tested; no 
 - Setup waits for a search index that is being deleted and then creates it; without waiting it fails with `NotReady`. Not chosen:
   to go on as if it were created, because then nothing would be there afterwards. Validation calls it missing.
 - A hybrid search uses a `FAILED` index that is queryable, as it does one that is rebuilding. `ValidateIndexesAsync` and setup still
-  report it.
+  report it. For both, the filter fields are looked for in the version that answers, which `statusDetail.mainIndex` has;
+  `latestDefinition` is the one that failed or is being built.
+- A review found that, and that the text search provider then also logs each search at `Information`. That is documented: the
+  provider is the framework's, and an application sets the level by its category.
 - A run report does not survive a `yield`. Documented; whether it gets API for that is open.
 - Left: Memory after an agent that ends without a reply (R-144), and that every save of a session stores its files again
   (ADR 0036). A conditional save could keep the files of the session it replaces, but only sessions that hold files gain by it, and

@@ -317,6 +317,36 @@ public sealed class SearchIndexSetupFaultTests : RAGRealServerTestBase
         Assert.True((await RealIndexAsync(VectorName))["queryable"].ToBoolean());
     }
 
+    // The listing lagged behind the drop, and the create said that the index exists.
+    [Fact(Timeout = 60_000)]
+    public async Task AnIndexSeenToBeDeletedOnlyAfterTheCreateIsCreatedAgain()
+    {
+        var injector = FaultInjector.Over(Collection);
+        injector.FailBefore(Create, 1, ServerErrors.CommandFailed(68, "IndexAlreadyExists", "index already exists"));
+        injector.ReplaceResult(List, 2, Listing(Vector("DELETING", dimensions: 99)));
+
+        await Retriever(injector.Collection).EnsureIndexesAsync(cancellationToken: Token);
+
+        Assert.Equal(2, injector.CallCount(Create));
+        Assert.True((await RealIndexAsync(VectorName))["queryable"].ToBoolean());
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task TheOtherIndexIsCreatedWhileOneIsStillBeingDeleted()
+    {
+        // Call 1 looks the vector index up and call 2 the search index, which is not there. The rest wait for the first.
+        var injector = FaultInjector.Over(Collection);
+        injector.ReplaceResult(List, 1, Listing(Vector("DELETING")));
+        injector.ReplaceResultFromCall(List, 3, Listing(Vector("DELETING")));
+
+        MongoDBTimeoutException timeout = await Assert.ThrowsAsync<MongoDBTimeoutException>(
+            () => Retriever(injector.Collection, MongoDBSearchMode.HybridRrf)
+                .EnsureIndexesAsync(new() { Timeout = TimeSpan.FromSeconds(2) }, Token));
+
+        Assert.Contains(VectorName, timeout.Message, StringComparison.Ordinal);
+        await RealIndexAsync(SearchName);
+    }
+
     [Fact]
     public async Task WithoutWaitingAnIndexThatIsBeingDeletedIsNotTakenForOneThatIsThere()
     {

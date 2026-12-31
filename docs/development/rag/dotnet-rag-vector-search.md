@@ -155,7 +155,7 @@ Cite the source of each passage you use, with its URL when it has one.
   models refuse a very long text, full-text search finds nothing for it, and it would stay among the last three things for three
   more turns.
 - **Nothing found:** no message, or "Nothing was found." as the tool's result.
-- **A failed search** before a model call is logged to `loggerFactory`, whatever the reason, and the agent answers without
+- **A failed search** before a model call is logged to `loggerFactory`, or else to the retriever's own, whatever the reason, and the agent answers without
   passages. That includes a wrong option or index, and field names that match no document, so call a `Validate*` method at
   startup. The framework logs the whole exception, which can name the server. A failed tool call is not logged there: the
   model gets "Error: Function failed.", and after a few failures in a row the framework's function calling throws the exception

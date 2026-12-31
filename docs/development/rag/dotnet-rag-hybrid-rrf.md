@@ -142,8 +142,9 @@ CancellationToken)` seam, mirroring `ValidateSearchIndexAsync`'s
   below). A dynamic Search mapping cannot be statically verified per field, so it is accepted **without** being
   treated as verified.
 - `requireReady` (default `true`) requires both indexes to report queryable/`READY`.
-- The check before a search asks only that both indexes report `queryable: true`, whatever their status, except FAILED (R-067). An
-  index that was changed keeps answering from its old version while the new one is built. The explicit check still says it is
+- The check before a search asks only that both indexes report `queryable: true`, whatever their status (R-067, R-143). An
+  index that was changed keeps answering from its old version while the new one is built, and when that fails. The filter fields
+  are looked for in the version that answers (`statusDetail.mainIndex`), not in `latestDefinition`. The explicit check still says it is
   not ready, and does not accept the search's cached result.
 - `SearchAsync` runs a lighter check before a `HybridRrf` aggregation (L-154): both indexes exist, are of the right type,
   are queryable and index the fields of `MandatoryFilter`. An analyzer, a similarity, a dimension or a text field that

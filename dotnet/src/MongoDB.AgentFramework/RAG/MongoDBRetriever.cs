@@ -830,7 +830,7 @@ public sealed class MongoDBRetriever : IMongoDBIndexSetup
     /// <see cref="TextSearchProviderOptions.FunctionToolName"/>.
     /// </param>
     /// <param name="loggerFactory">
-    /// Where the framework logs a failed search before a model call, with the whole exception, which can name the server. For
+    /// Where the framework logs the number of results of every search (at <c>Information</c>) and a failed search before a model call, with the whole exception, which can name the server. For
     /// any failure but cancellation the agent then answers without passages. Without one it is the factory this retriever was
     /// created with. A failed tool call is not logged here: it is
     /// reported to the model, and after a few in a row the framework throws it out of the run.

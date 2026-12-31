@@ -148,7 +148,11 @@ internal static class SearchIndexEquivalence
                 "recreate); it will never become ready on its own.");
         }
 
-        MongoDBIndexComparison result = Compare(MongoDBSearchIndexes.GetDefinition(index), expected, filterFieldsOnly);
+        // A search needs the filter fields in the version that answers it, not in a newer one that is not ready or failed.
+        MongoDBIndexComparison[] comparisons = filterFieldsOnly
+            ? [.. MongoDBSearchIndexes.GetAnsweringDefinitions(index).Select(definition => Compare(definition, expected, true))]
+            : [Compare(MongoDBSearchIndexes.GetDefinition(index), expected)];
+        MongoDBIndexComparison result = comparisons.FirstOrDefault(static one => !one.IsCompatible) ?? comparisons[0];
         if (!result.IsCompatible)
         {
             throw new MongoDBIndexMismatchException(

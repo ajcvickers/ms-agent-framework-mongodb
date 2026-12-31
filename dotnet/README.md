@@ -166,7 +166,8 @@ builder.Services.AddOpenTelemetry()
 Tags are `mongodb.agentframework.*`, and `error.type` for a failure's category. They never carry content, identifiers or
 index names. Each completed operation is logged at
 `Debug`, with its outcome. A failure reaches you once: as the exception, or, where an agent goes on without the result, as
-a `Warning`.
+a `Warning`. The exception is a retriever's `TextSearchProvider`, which is Agent Framework's and logs in its own way: see
+[RAG in an agent](#rag-in-an-agent).
 
 ## What a run recalled and retrieved
 
@@ -1033,7 +1034,8 @@ var agent = new ChatClientAgent(chatClient, new ChatClientAgentOptions
   kept in the session. `RecentMessageMemoryLimit` changes that. Of a very long text, such as a pasted log, only the last 4,000
   characters are searched for.
 - When a search before a model call fails, for any reason, the framework logs it as an error and the agent answers without
-  passages. It logs to `loggerFactory`, or without one to the factory that the retriever was created with. To find a wrong option or index, call `ValidateIndexesAsync` when the application starts. The log gets the whole
+  passages. It logs to `loggerFactory`, or without one to the factory that the retriever was created with, and also writes the
+  number of results of every search there, at `Information`. Set the log level of `Microsoft.Agents.AI` to change that. To find a wrong option or index, call `ValidateIndexesAsync` when the application starts. The log gets the whole
   exception, which can name the server. A failed tool call is reported to the model instead; after a few in a row the run
   fails.
 - An agent with two of these needs a different `StateKey` for each, and with tools a different `FunctionToolName`.
