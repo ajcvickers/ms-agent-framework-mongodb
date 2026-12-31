@@ -2364,3 +2364,4 @@ call. History's handling of a failing, stalling or slow store is now tested; no 
 - `TextWeight` stays 1. L-202 expected that a higher one might be needed for part numbers: it made questions in other words worse.
   The library's default limit stays: this is about a collection hardly larger than the limit.
 - When a customer cancels a refund, the model is told so. It read only "rejected", and told the customer that the shop could not do it.
+- A citation gets a space before its link. gpt-oss writes 【…】 right behind a word, and the link then ran into the text.

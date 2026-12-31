@@ -53,8 +53,14 @@ public static partial class Answer
         return document.ToHtml(Pipeline);
     }
 
-    private static string CitationsToLinks(string answer) => Bracketed().Replace(answer, static match =>
-        Links.TryGetValue(Plain(match.Groups[1].Value), out (string Name, string Url) cited) ? $"[{cited.Name}]({cited.Url})" : match.Value);
+    private static string CitationsToLinks(string answer) => Bracketed().Replace(answer, match =>
+        Links.TryGetValue(Plain(match.Groups[1].Value), out (string Name, string Url) cited)
+            ? $"{(FollowsText(answer, match.Index) ? " " : "")}[{cited.Name}]({cited.Url})"
+            : match.Value);
+
+    // Models often write a citation right behind a word or another citation. The brackets kept them apart, and a link has none.
+    private static bool FollowsText(string answer, int index) =>
+        index > 0 && (char.IsLetterOrDigit(answer[index - 1]) || ".,;:!?%)]】".Contains(answer[index - 1]));
 
     private static bool IsArticle(string? url) => Links.Values.Any(link => link.Url == url);
 

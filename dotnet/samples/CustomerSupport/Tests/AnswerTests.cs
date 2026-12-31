@@ -39,6 +39,16 @@ public sealed class AnswerTests
     [InlineData("See [Refunds] and [Shipping times]", """<a href="/help/refunds">Refunds</a> and <a href="/help/shipping">Shipping times</a>""")]
     public void CitationsWorkInsideMarkdown(string answer, string expected) => Assert.Contains(expected, Html(answer), StringComparison.Ordinal);
 
+    [Theory]
+    [InlineData("used normally【Refunds】.", "used normally <a")]
+    [InlineData("used normally.【Refunds】", "used normally. <a")]
+    [InlineData("used normally[Refunds]", "used normally <a")]
+    [InlineData("【Refunds】【Shipping times】", "Refunds</a> <a")]
+    [InlineData("used normally 【Refunds】", "used normally <a")]
+    [InlineData("used normally (【Refunds】)", "used normally (<a")]
+    public void ACitationStandsApartFromWhatIsBeforeIt(string answer, string expected) =>
+        Assert.Contains(expected, Html(answer), StringComparison.Ordinal);
+
     [Fact]
     public void WhatIsNotAnArticleStaysText() => Assert.Equal("<p>Not an article: [your order] 【1】</p>", Html("Not an article: [your order] 【1】"));
 
