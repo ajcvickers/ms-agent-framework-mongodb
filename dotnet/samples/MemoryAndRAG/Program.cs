@@ -1,322 +1,72 @@
-#pragma warning disable MAAI001 // AIContextProvider is an evaluation-purposes-only API in this package version.
-
-using System.Runtime.CompilerServices;
-using System.Text.Json;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using MongoDB.AgentFramework;
 using MongoDB.Driver;
 
-MemoryAndRagOptions command = MemoryAndRagOptions.Parse(args);
-MemoryAndRagSettings settings = MemoryAndRagSettings.Load();
-using var client = new MongoClient(settings.ConnectionString);
-IMongoDatabase database = client.GetDatabase(settings.DatabaseName);
-var embeddingGenerator = new SampleEmbeddingGenerator();
-var retrievalScope = new MongoDBMemoryScope { ApplicationId = "memory-rag-sample", UserId = settings.MemoryUserId };
+// Memory and RAG in one agent. Memory is what this user said. RAG is what the shop says, the same for everyone.
+// Neither writes to the other: what a user claims never becomes one of the shop's rules.
 
-// The provider leaves out memories of the current session, so the seeded one belongs to an earlier session.
-string earlierSessionId = $"{settings.MemorySessionId}-earlier";
+IMongoDatabase database = SampleSettings.Database();
+IEmbeddingGenerator<string, Embedding<float>> embeddings = SampleSettings.EmbeddingGenerator();
 
-var memoryProvider = new MongoDBMemoryProvider(
-    database,
-    embeddingGenerator,
-    new MongoDBMemoryProviderOptions
-    {
-        CollectionName = settings.MemoryCollectionName,
-        VectorDimensions = 3,
-        ApplicationId = "memory-rag-sample",
-        MaxResults = 3,
-        PersistenceFailFast = true,
-    });
-
-var ragOptions = new MongoDBRetrieverOptions
+var memory = new MongoDBMemoryProvider(database, embeddings, new MongoDBMemoryProviderOptions
 {
-    CollectionName = settings.RagCollectionName,
-    VectorDimensions = 3,
-    SearchMode = MongoDBSearchMode.VectorAnn,
-    VectorIndexName = settings.RagVectorIndexName,
+    CollectionName = "memory_and_rag_memories",
+    ApplicationId = "memory-and-rag",
+    VectorDimensions = SampleSettings.EmbeddingDimensions,
     MaxResults = 3,
-    MandatoryFilter = MongoDBSearchFilter.Equal("tenant_id", settings.RagTenantId),
-};
-
-var ragProvider = new MongoDBRetriever(
-    database,
-    embeddingGenerator,
-    ragOptions);
-
-TextSearchProvider ragContextProvider = ragProvider.CreateTextSearchProvider();
-var agent = new FixtureAgent(memoryProvider, ragContextProvider);
-
-if (command.ValidateOnly)
+});
+var rag = new MongoDBRetriever(database, embeddings, new MongoDBRetrieverOptions
 {
-    Console.WriteLine("Validated Memory plus RAG configuration.");
-    return;
+    CollectionName = "memory_and_rag_rules",
+    VectorDimensions = SampleSettings.EmbeddingDimensions,
+    MaxResults = 2,
+});
+
+// Text is added before the index is made, so the index has it once it is ready.
+await rag.AddChunksAsync(
+[
+    new MongoDBChunk { Id = "returns#1", SourceId = "returns", SourceName = "Returns policy", Text = "A helmet can be returned within 30 days." },
+    new MongoDBChunk { Id = "delivery#1", SourceId = "delivery", SourceName = "Delivery", Text = "Orders placed before noon are sent the same day." },
+]);
+await MongoDBIndexSetup.EnsureIndexesAsync([memory, rag]);   // Once, at deployment.
+
+// All that is remembered of one user. An earlier run of this sample left some, so start again.
+var user = new MongoDBMemoryScope { ApplicationId = "memory-and-rag", UserId = "user-123" };
+await memory.ClearAsync(user);
+
+var agent = new ChatClientAgent(SampleSettings.ChatClient(), new ChatClientAgentOptions
+{
+    ChatOptions = new ChatOptions
+    {
+        Instructions = "You help the customers of a bicycle shop. The shop's rules come only from the passages. Answer in one sentence.",
+    },
+    AIContextProviders = [memory, rag.CreateTextSearchProvider()],
+});
+
+await AskAsync("conversation-1", "By the way, my helmet is a size M.");
+await SampleSettings.WaitUntilFoundAsync(async () => (await memory.SearchAsync("helmet", user)).Count > 0);
+
+using (MongoDBRunReport report = MongoDBRunReport.Start())
+{
+    await AskAsync("conversation-2", "Can my helmet be returned, and what size was it?");
+    foreach (MongoDBMemorySearchResult recalled in report.MemoryRecalls.SelectMany(static recall => recall.Results))
+    {
+        Console.WriteLine($"  Remembered: {recalled.Message.Text}");
+    }
+
+    foreach (MongoDBSearchResult passage in report.Retrievals.SelectMany(static retrieval => retrieval.Results))
+    {
+        Console.WriteLine($"  Read: {passage.SourceName}: {passage.Text}");
+    }
 }
 
-long cleaned = 0;
-try
+async Task AskAsync(string conversationId, string question)
 {
-    // The sample owns the Memory collection, so it sets that up. Someone else loads the knowledge: only check it.
-    await memoryProvider.EnsureIndexesAsync();
-    await ragProvider.ValidateIndexesAsync();
-
-    int seeded = await memoryProvider.StoreAsync(
-        [
-            new ChatMessage(
-                ChatRole.User,
-                "A prior conversation established that approvals require tenant-scoped access controls.")
-        ],
-        retrievalScope.WithSession(earlierSessionId));
-    Console.WriteLine($"Seeded {seeded} scoped memory message(s).");
-    await WaitUntilSearchableAsync(memoryProvider, retrievalScope.WithSession(earlierSessionId));
-
-    // The Memory provider takes the user, and the session to store under, from here.
     AgentSession session = await agent.CreateSessionAsync();
-    session.SetMongoDBIdentity(new MongoDBSessionIdentity(settings.MemorySessionId, settings.MemoryUserId));
-    AgentResponse response = await agent.RunAsync(
-        "What do prior context and authoritative sources say about access?",
-        session,
-        options: null,
-        cancellationToken: default);
 
-    Console.WriteLine(response.Text);
-}
-finally
-{
-    if (!command.KeepMemory)
-    {
-        cleaned = await memoryProvider.ClearAsync(retrievalScope.WithSession(settings.MemorySessionId))
-            + await memoryProvider.ClearAsync(retrievalScope.WithSession(earlierSessionId));
-        Console.WriteLine($"Cleared {cleaned} memory record(s) from sessions '{settings.MemorySessionId}' and '{earlierSessionId}'.");
-    }
-}
-
-// A stored memory becomes searchable a moment later, when the search index has picked it up.
-static async Task WaitUntilSearchableAsync(MongoDBMemoryProvider memory, MongoDBMemoryScope scope)
-{
-    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-    try
-    {
-        while ((await memory.SearchAsync("access", scope, exact: true, cancellationToken: timeout.Token)).Count == 0)
-        {
-            await Task.Delay(TimeSpan.FromMilliseconds(500), timeout.Token);
-        }
-    }
-    catch (OperationCanceledException) when (timeout.IsCancellationRequested)
-    {
-        throw new TimeoutException("The seeded memory did not become searchable within 30 seconds.");
-    }
-}
-
-internal sealed record MemoryAndRagOptions(bool ValidateOnly, bool KeepMemory)
-{
-    public static MemoryAndRagOptions Parse(string[] args)
-    {
-        bool validateOnly = false;
-        bool keepMemory = false;
-        foreach (string arg in args)
-        {
-            switch (arg)
-            {
-                case "--validate-only":
-                    validateOnly = true;
-                    break;
-                case "--keep":
-                    keepMemory = true;
-                    break;
-                default:
-                    throw new ArgumentException("Usage: dotnet run --project ... -- [--validate-only] [--keep]");
-            }
-        }
-
-        return new(validateOnly, keepMemory);
-    }
-}
-
-internal sealed record MemoryAndRagSettings(
-    string ConnectionString,
-    string DatabaseName,
-    string MemoryCollectionName,
-    string MemoryUserId,
-    string MemorySessionId,
-    string RagCollectionName,
-    string RagVectorIndexName,
-    string RagTenantId)
-{
-    public static MemoryAndRagSettings Load() =>
-        new(
-            Required("MONGODB_URI"),
-            Required("MONGODB_DATABASE"),
-            Required("MONGODB_MEMORY_COLLECTION"),
-            Required("MONGODB_MEMORY_USER_ID"),
-            Required("MONGODB_MEMORY_SESSION_ID"),
-            Required("MONGODB_RAG_COLLECTION"),
-            Required("MONGODB_RAG_VECTOR_INDEX"),
-            Required("MONGODB_RAG_TENANT"));
-
-    private static string Required(string name)
-    {
-        string? value = Environment.GetEnvironmentVariable(name)?.Trim();
-        return !string.IsNullOrWhiteSpace(value)
-            ? value
-            : throw new InvalidOperationException($"Set {name} before running Memory plus RAG.");
-    }
-}
-
-internal sealed class FixtureSession : AgentSession
-{
-    public FixtureSession()
-    {
-    }
-
-    public FixtureSession(AgentSessionStateBag stateBag)
-        : base(stateBag)
-    {
-    }
-}
-
-internal sealed class FixtureAgent : AIAgent
-{
-    private readonly MongoDBMemoryProvider _memoryProvider;
-    private readonly TextSearchProvider _ragContextProvider;
-
-    public FixtureAgent(
-        MongoDBMemoryProvider memoryProvider,
-        TextSearchProvider ragContextProvider)
-    {
-        _memoryProvider = memoryProvider;
-        _ragContextProvider = ragContextProvider;
-    }
-
-    protected override ValueTask<AgentSession> CreateSessionCoreAsync(CancellationToken cancellationToken) =>
-        ValueTask.FromResult<AgentSession>(new FixtureSession());
-
-    protected override ValueTask<JsonElement> SerializeSessionCoreAsync(
-        AgentSession session,
-        JsonSerializerOptions? jsonSerializerOptions,
-        CancellationToken cancellationToken) =>
-        ValueTask.FromResult(session.StateBag.Serialize());
-
-    protected override ValueTask<AgentSession> DeserializeSessionCoreAsync(
-        JsonElement serializedSession,
-        JsonSerializerOptions? jsonSerializerOptions,
-        CancellationToken cancellationToken) =>
-        ValueTask.FromResult<AgentSession>(new FixtureSession(AgentSessionStateBag.Deserialize(serializedSession)));
-
-    protected override async Task<AgentResponse> RunCoreAsync(
-        IEnumerable<ChatMessage> messages,
-        AgentSession? session,
-        AgentRunOptions? options,
-        CancellationToken cancellationToken)
-    {
-        List<ChatMessage> requestMessages = messages.ToList();
-        var invokingContext = new AIContextProvider.InvokingContext(
-            this,
-            session,
-            new AIContext { Messages = requestMessages });
-
-        AIContext memoryContext = await _memoryProvider.InvokingAsync(invokingContext, cancellationToken);
-        AIContext ragContext = await _ragContextProvider.InvokingAsync(invokingContext, cancellationToken);
-        string memorySummary = FormatMemoryContext(memoryContext.Messages);
-        string ragSummary = FormatRagContext(ragContext.Messages);
-
-        if (memorySummary.Contains("no conversational memory", StringComparison.Ordinal))
-        {
-            throw new InvalidOperationException("The Memory provider returned no context for the seeded sample turn.");
-        }
-
-        if (ragSummary.Contains("no authoritative RAG context", StringComparison.Ordinal))
-        {
-            throw new InvalidOperationException(
-                "The RAG provider returned no context. Preload tenant-scoped vector-search documents before running " +
-                "Memory plus RAG.");
-        }
-
-        var response = new AgentResponse(
-            new ChatMessage(
-                ChatRole.Assistant,
-                $"Memory context: {memorySummary}{Environment.NewLine}RAG context: {ragSummary}"));
-
-        await _memoryProvider.InvokedAsync(
-            new AIContextProvider.InvokedContext(
-                this,
-                session,
-                requestMessages,
-                response.Messages),
-            cancellationToken);
-
-        return response;
-    }
-
-    protected override async IAsyncEnumerable<AgentResponseUpdate> RunCoreStreamingAsync(
-        IEnumerable<ChatMessage> messages,
-        AgentSession? session,
-        AgentRunOptions? options,
-        [EnumeratorCancellation] CancellationToken cancellationToken)
-    {
-        AgentResponse response = await RunCoreAsync(messages, session, options, cancellationToken);
-        foreach (AgentResponseUpdate update in response.ToAgentResponseUpdates())
-        {
-            yield return update;
-        }
-    }
-
-    private static string FormatMemoryContext(IEnumerable<ChatMessage>? messages)
-    {
-        // The recalled memories arrive as one User message with a text part per memory.
-        List<string> recalled = (messages ?? [])
-            .SelectMany(static message => message.Contents)
-            .OfType<TextContent>()
-            .Where(static memory => memory.AdditionalProperties?.ContainsKey("_memory_id") is true)
-            .Select(static memory => memory.Text.Trim())
-            .ToList();
-        return recalled.Count == 0
-            ? "no conversational memory"
-            : string.Join(" | ", recalled);
-    }
-
-    private static string FormatRagContext(IEnumerable<ChatMessage>? messages)
-    {
-        // The passages arrive as one User message, one JSON object per line.
-        List<string> passages = (messages ?? [])
-            .Where(static message => message.GetAgentRequestMessageSourceType() == AgentRequestMessageSourceType.AIContextProvider)
-            .SelectMany(static message => message.Text.Split('\n'))
-            .Where(static line => line.StartsWith('{'))
-            .ToList();
-        return passages.Count == 0
-            ? "no authoritative RAG context"
-            : string.Join(" | ", passages);
-    }
-}
-
-internal sealed class SampleEmbeddingGenerator : IEmbeddingGenerator<string, Embedding<float>>
-{
-    public Task<GeneratedEmbeddings<Embedding<float>>> GenerateAsync(
-        IEnumerable<string> values,
-        EmbeddingGenerationOptions? options = null,
-        CancellationToken cancellationToken = default)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(
-            new GeneratedEmbeddings<Embedding<float>>(
-                values.Select(static value => new Embedding<float>(ToVector(value)))));
-    }
-
-    public object? GetService(Type serviceType, object? serviceKey = null) => null;
-
-    public void Dispose()
-    {
-    }
-
-    private static float[] ToVector(string value)
-    {
-        string normalized = value.ToLowerInvariant();
-        return normalized.Contains("access", StringComparison.Ordinal) ||
-            normalized.Contains("tenant", StringComparison.Ordinal) ||
-            normalized.Contains("approval", StringComparison.Ordinal)
-            ? [1.0f, 0.0f, 0.0f]
-            : normalized.Contains("memory", StringComparison.Ordinal)
-                ? [0.0f, 1.0f, 0.0f]
-                : [0.0f, 0.0f, 1.0f];
-    }
+    // Whose memories these are. In an application, the user comes from the authenticated caller.
+    session.SetMongoDBIdentity(new MongoDBSessionIdentity(conversationId, userId: "user-123"));
+    Console.WriteLine($"User: {question}");
+    Console.WriteLine($"Agent: {await agent.RunAsync(question, session)}");
 }

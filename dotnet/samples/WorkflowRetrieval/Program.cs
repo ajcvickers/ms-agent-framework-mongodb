@@ -1,109 +1,54 @@
+using Microsoft.Agents.AI;
 using Microsoft.Agents.AI.Workflows;
+using Microsoft.Extensions.AI;
 using MongoDB.AgentFramework;
-using MongoDB.Driver;
 
-WorkflowRetrievalOptions command = WorkflowRetrievalOptions.Parse(args);
-WorkflowRetrievalSettings settings = WorkflowRetrievalSettings.Load();
-var providerOptions = new MongoDBRetrieverOptions
+// Retrieval as a step of a workflow: it always runs, with the question as it is. No model decides whether to search.
+
+var rag = new MongoDBRetriever(SampleSettings.Database(), embeddingGenerator: null, new MongoDBRetrieverOptions
 {
-    CollectionName = settings.CollectionName,
-    SearchMode = MongoDBSearchMode.FullText,
-    SearchIndexName = settings.SearchIndexName,
-    SearchTextFieldNames = ["text"],
+    CollectionName = "workflow_retrieval",
+    SearchMode = MongoDBSearchMode.FullText,   // Needs no embedding model.
     MaxResults = 3,
-    MandatoryFilter = MongoDBSearchFilter.Equal("tenant_id", settings.TenantId),
-};
+});
 
-var provider = new MongoDBRetriever(
-    new MongoClient(settings.ConnectionString).GetDatabase(settings.DatabaseName),
-    embeddingGenerator: null,
-    providerOptions);
+// Text is added before the index is made, so the index has it once it is ready.
+await rag.AddChunksAsync(
+[
+    new MongoDBChunk { Id = "returns#1", SourceId = "returns", SourceName = "Returns policy", Text = "Unused items can be returned within 30 days." },
+    new MongoDBChunk { Id = "delivery#1", SourceId = "delivery", SourceName = "Delivery", Text = "Orders placed before noon are sent the same day." },
+]);
+await rag.EnsureIndexesAsync();   // Once, at deployment.
 
-async ValueTask<string> RetrieveAsync(string query, CancellationToken cancellationToken)
+AIAgent agent = new ChatClientAgent(
+    SampleSettings.ChatClient(),
+    instructions: "Answer the question from the passages, and name the source in brackets. If they do not say, say so.");
+
+ExecutorBinding retrieve = ((Func<string, CancellationToken, ValueTask<string>>)RetrieveAsync).BindAsExecutor("retrieve");
+ExecutorBinding answer = ((Func<string, CancellationToken, ValueTask<string>>)AnswerAsync).BindAsExecutor("answer");
+Workflow workflow = new WorkflowBuilder(retrieve)
+    .AddEdge(retrieve, answer)
+    .WithOutputFrom(answer)
+    .Build();
+
+const string Question = "How long do I have until an item can no longer be returned?";
+Console.WriteLine($"Question: {Question}");
+await using Run run = await InProcessExecution.RunAsync(workflow, Question);
+
+// A step that fails is reported as an event, not as an exception.
+if (run.OutgoingEvents.OfType<WorkflowErrorEvent>().FirstOrDefault() is { } error)
 {
-    IReadOnlyList<MongoDBSearchResult> results = await provider.SearchAsync(query, cancellationToken);
-    if (results.Count == 0)
-    {
-        throw new InvalidOperationException(
-            "No authorized knowledge matched the workflow query. Preload tenant-scoped Search documents before " +
-            "running this sample.");
-    }
-
-    return string.Join(
-        Environment.NewLine + Environment.NewLine,
-        results.Select(static result => $"[{result.SourceName ?? result.Id}] {result.Text}"));
+    throw new InvalidOperationException("The workflow failed.", error.Exception);
 }
 
-ExecutorBinding retrievalStep =
-    ((Func<string, CancellationToken, ValueTask<string>>)RetrieveAsync)
-    .BindAsExecutor(id: "mongodb-retrieval-step", threadsafe: true);
+Console.WriteLine($"Answer: {run.OutgoingEvents.OfType<WorkflowOutputEvent>().Last().As<string>()}");
 
-Workflow workflow = new WorkflowBuilder(retrievalStep)
-    .WithName("workflow-retrieval")
-    .WithDescription("Deterministic direct MongoDB retrieval inside a workflow step.")
-    .WithOutputFrom(retrievalStep)
-    .Build(validateOrphans: true);
-
-if (command.ValidateOnly)
+async ValueTask<string> RetrieveAsync(string question, CancellationToken cancellationToken)
 {
-    Console.WriteLine("Validated workflow retrieval configuration.");
-    return;
+    IReadOnlyList<MongoDBSearchResult> passages = await rag.SearchAsync(question, cancellationToken);
+    Console.WriteLine($"  Found {passages.Count} passage(s).");
+    return $"Question: {question}\n\nPassages:\n{string.Join('\n', passages.Select(static passage => $"[{passage.SourceName}] {passage.Text}"))}";
 }
 
-await provider.ValidateIndexesAsync();
-await using Run run = await InProcessExecution.RunAsync(
-    workflow,
-    settings.QueryText,
-    sessionId: "workflow-retrieval-sample");
-
-string output = run.OutgoingEvents
-    .OfType<WorkflowOutputEvent>()
-    .Select(static workflowEvent => workflowEvent.As<string>())
-    .FirstOrDefault(static value => !string.IsNullOrWhiteSpace(value))
-    ?? throw new InvalidOperationException("The workflow completed without yielding a retrieval result.");
-
-Console.WriteLine(output);
-
-internal sealed record WorkflowRetrievalOptions(bool ValidateOnly)
-{
-    public static WorkflowRetrievalOptions Parse(string[] args)
-    {
-        if (args.Length == 0)
-        {
-            return new(false);
-        }
-
-        if (args.Length == 1 && string.Equals(args[0], "--validate-only", StringComparison.Ordinal))
-        {
-            return new(true);
-        }
-
-        throw new ArgumentException("Usage: dotnet run --project ... -- [--validate-only]");
-    }
-}
-
-internal sealed record WorkflowRetrievalSettings(
-    string ConnectionString,
-    string DatabaseName,
-    string CollectionName,
-    string SearchIndexName,
-    string TenantId,
-    string QueryText)
-{
-    public static WorkflowRetrievalSettings Load() =>
-        new(
-            Required("MONGODB_URI"),
-            Required("MONGODB_DATABASE"),
-            Required("MONGODB_RAG_COLLECTION"),
-            Required("MONGODB_RAG_SEARCH_INDEX"),
-            Required("MONGODB_RAG_TENANT"),
-            "How is tenant access enforced?");
-
-    private static string Required(string name)
-    {
-        string? value = Environment.GetEnvironmentVariable(name)?.Trim();
-        return !string.IsNullOrWhiteSpace(value)
-            ? value
-            : throw new InvalidOperationException($"Set {name} before running workflow retrieval.");
-    }
-}
+async ValueTask<string> AnswerAsync(string prompt, CancellationToken cancellationToken) =>
+    (await agent.RunAsync(prompt, cancellationToken: cancellationToken)).Text;

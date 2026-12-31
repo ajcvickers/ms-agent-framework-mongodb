@@ -1,77 +1,97 @@
+using System.Globalization;
 using Microsoft.Agents.AI.Workflows;
 using MongoDB.AgentFramework;
-using MongoDB.Driver;
-using System.Text.Json;
 
-string uri = Environment.GetEnvironmentVariable("MONGODB_URI") ??
-    throw new InvalidOperationException("Set MONGODB_URI.");
-string database = Environment.GetEnvironmentVariable("MONGODB_DATABASE") ??
-    throw new InvalidOperationException("Set MONGODB_DATABASE.");
-string collection = Environment.GetEnvironmentVariable("MONGODB_CHECKPOINT_COLLECTION") ??
-    "workflow_checkpoints";
-string workflowId = Environment.GetEnvironmentVariable("MONGODB_CHECKPOINT_WORKFLOW_ID") ??
-    "checkpoint-quickstart-workflow";
-string sessionId = Environment.GetEnvironmentVariable("MONGODB_CHECKPOINT_SESSION_ID") ??
-    "checkpoint-quickstart-run";
+// Workflow Checkpoint Store: a workflow waits for a manager's approval, its process ends, and another one resumes it.
 
-var store = new MongoDBCheckpointStore(
-    new MongoClient(uri).GetDatabase(database),
-    new MongoDBCheckpointStoreOptions
-    {
-        CollectionName = collection,
-        TenantId = Environment.GetEnvironmentVariable("MONGODB_CHECKPOINT_TENANT_ID"),
-        WorkflowId = workflowId,
-        Retention = TimeSpan.FromDays(30),
-    });
-
-// EnsureIndexesAsync requires a deployment that supports multi-document transactions (a replica set,
-// sharded cluster, or mongos) -- CreateCheckpointAsync uses a transaction to allocate
-// each checkpoint's monotonic sequence number atomically with its write. Against a standalone mongod this
-// throws MongoDBCapabilityException rather than silently giving up the ordering guarantee.
-await store.EnsureIndexesAsync();
-
-// CheckpointManager.CreateJson accepts any ICheckpointStore<JsonElement>: this is the real, public
-// Microsoft.Agents.AI.Workflows manager type wrapping MongoDBCheckpointStore, proving the store is a drop-in
-// JsonCheckpointStore rather than a custom substitute.
-CheckpointManager manager = CheckpointManager.CreateJson(store);
-Console.WriteLine($"CheckpointManager created over MongoDBCheckpointStore: {manager}.");
-
-// Simulate a small workflow run: root -> step -> a pending-approval branch point -> resumed-after-approval.
-CheckpointInfo root = await store.CreateCheckpointAsync(
-    sessionId,
-    JsonSerializer.SerializeToElement(new { step = "start", pending_approval = false }));
-Console.WriteLine($"Committed root checkpoint '{root.CheckpointId}'.");
-
-CheckpointInfo running = await store.CreateCheckpointAsync(
-    sessionId,
-    JsonSerializer.SerializeToElement(new { step = "processing", pending_approval = false }),
-    root);
-
-CheckpointInfo pendingApproval = await store.CreateCheckpointAsync(
-    sessionId,
-    JsonSerializer.SerializeToElement(new { step = "awaiting_manager_approval", pending_approval = true }),
-    running);
-Console.WriteLine($"Committed pending-approval checkpoint '{pendingApproval.CheckpointId}'.");
-
-// ... time passes; the workflow host process may even restart here before approval arrives ...
-
-CheckpointInfo approved = await store.CreateCheckpointAsync(
-    sessionId,
-    JsonSerializer.SerializeToElement(new { step = "approved_and_completed", pending_approval = false }),
-    pendingApproval);
-
-// Resume: find the head of the lineage and reload its exact payload through the framework hook.
-IEnumerable<CheckpointInfo> index = await store.RetrieveIndexAsync(sessionId);
-CheckpointInfo latest = index.Last();
-JsonElement resumedPayload = await store.RetrieveCheckpointAsync(sessionId, latest);
-Console.WriteLine(
-    $"Resumed at checkpoint '{latest.CheckpointId}', step='{resumedPayload.GetProperty("step").GetString()}'.");
-
-if (string.Equals(
-    Environment.GetEnvironmentVariable("MONGODB_CHECKPOINT_CLEAR"),
-    "true",
-    StringComparison.OrdinalIgnoreCase))
+var store = new MongoDBCheckpointStore(SampleSettings.Database(), new MongoDBCheckpointStoreOptions
 {
-    long deleted = await store.DeleteCheckpointsAsync(sessionId);
-    Console.WriteLine($"Deleted {deleted} checkpoint(s) for session '{sessionId}'.");
+    CollectionName = "checkpoint_quickstart",
+    WorkflowId = "expense-approval",
+    Retention = TimeSpan.FromDays(60),
+});
+await store.EnsureIndexesAsync();   // Once, at deployment.
+
+// Only this user's view reaches these checkpoints. In an application, the user comes from the authenticated caller.
+MongoDBCheckpointStore mine = store.ForUser("user-123");
+CheckpointManager checkpoints = CheckpointManager.CreateJson(mine);
+string sessionId = $"expense-{Guid.NewGuid():N}";
+
+// The run stops at the request port. A checkpoint is saved after each step, so nothing is lost when the process ends here.
+await using (Run run = await InProcessExecution.RunAsync(BuildWorkflow(), new Expense("Conference", 480m), checkpoints, sessionId))
+{
+    ThrowIfFailed(run);
+    ApprovalNeeded waiting = PendingRequest(run).Data.As<ApprovalNeeded>()!;
+    Console.WriteLine($"Waiting for approval of {Format(waiting.Amount)} for '{waiting.Purpose}'.");
+}
+
+// As in another process, days later: the session id is all that is needed. The checkpoints are listed in the order in which
+// they were saved, each with the one it followed.
+List<CheckpointInfo> saved = [.. await mine.RetrieveIndexAsync(sessionId)];
+Console.WriteLine($"Found {saved.Count} checkpoint(s). Resuming from the latest.");
+await using (Run run = await InProcessExecution.ResumeAsync(BuildWorkflow(), saved[^1], checkpoints))
+{
+    await run.ResumeAsync([PendingRequest(run).CreateResponse(new Decision(Approved: true, "manager-7"))]);
+    ThrowIfFailed(run);
+    Console.WriteLine($"Result: {run.OutgoingEvents.OfType<WorkflowOutputEvent>().Last().As<string>()}");
+}
+
+// The run is over, so its checkpoints are of no more use.
+Console.WriteLine($"Deleted {await mine.DeleteCheckpointsAsync(sessionId)} checkpoints.");
+
+static Workflow BuildWorkflow()
+{
+    var request = new RequestApproval();
+    RequestPort approval = RequestPort.Create<ApprovalNeeded, Decision>(RequestApproval.Port);
+    var pay = new Pay();
+    return new WorkflowBuilder(request)
+        .AddEdge(request, approval)
+        .AddEdge(approval, pay)
+        .WithOutputFrom(pay)
+        .Build();
+}
+
+static ExternalRequest PendingRequest(Run run) => run.OutgoingEvents.OfType<RequestInfoEvent>().Single().Request;
+
+// A step that fails is reported as an event, not as an exception.
+static void ThrowIfFailed(Run run)
+{
+    if (run.OutgoingEvents.OfType<WorkflowErrorEvent>().FirstOrDefault() is { } error)
+    {
+        throw new InvalidOperationException("The workflow failed.", error.Exception);
+    }
+}
+
+static string Format(decimal amount) => amount.ToString("0.00", CultureInfo.InvariantCulture);
+
+internal sealed record Expense(string Purpose, decimal Amount);
+
+internal sealed record ApprovalNeeded(string Purpose, decimal Amount);
+
+internal sealed record Decision(bool Approved, string By);
+
+[SendsMessage(typeof(ApprovalNeeded))]
+internal sealed class RequestApproval() : Executor<Expense>("request-approval")
+{
+    public const string Port = "manager-approval";
+    public const string AmountKey = "amount";
+
+    public override async ValueTask HandleAsync(Expense message, IWorkflowContext context, CancellationToken cancellationToken = default)
+    {
+        // Workflow state is part of the checkpoint: the paying step reads the amount from it after the resume.
+        await context.QueueStateUpdateAsync(AmountKey, message.Amount, scopeName: "expense", cancellationToken);
+        await context.SendMessageAsync(new ApprovalNeeded(message.Purpose, message.Amount), Port, cancellationToken);
+    }
+}
+
+[YieldsOutput(typeof(string))]
+internal sealed class Pay() : Executor<Decision>("pay")
+{
+    public override async ValueTask HandleAsync(Decision message, IWorkflowContext context, CancellationToken cancellationToken = default)
+    {
+        decimal amount = await context.ReadStateAsync<decimal>(RequestApproval.AmountKey, scopeName: "expense", cancellationToken);
+        string total = amount.ToString("0.00", CultureInfo.InvariantCulture);
+        await context.YieldOutputAsync(
+            message.Approved ? $"{total} paid, approved by {message.By}" : $"{total} refused by {message.By}", cancellationToken);
+    }
 }

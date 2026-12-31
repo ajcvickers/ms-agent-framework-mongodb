@@ -1,175 +1,77 @@
-using System.Text.Json;
+using System.ComponentModel;
 using System.Text.Json.Serialization;
+using Microsoft.Agents.AI;
+using Microsoft.Extensions.AI;
 using MongoDB.AgentFramework;
 using MongoDB.Bson;
-using MongoDB.Driver;
 
-StructuredMetadataOptions command = StructuredMetadataOptions.Parse(args);
-StructuredMetadataSettings settings = StructuredMetadataSettings.Load();
-RetrievalPlan plan = RetrievalPlan.Parse();
-var providerOptions = new MongoDBRetrieverOptions
+// From a plain question to a safe filter: the model fills in a small plan, and the application's code makes the filter.
+
+var rag = new MongoDBRetriever(SampleSettings.Database(), embeddingGenerator: null, new MongoDBRetrieverOptions
 {
-    CollectionName = settings.CollectionName,
-    SearchMode = MongoDBSearchMode.FullText,
-    SearchIndexName = settings.SearchIndexName,
-    SearchTextFieldNames = ["text"],
-    MetadataFieldNames = ["metadata.category", "visibility"],
-    MaxResults = 3,
-    MandatoryFilter = plan.ToMandatoryFilter(settings.TenantId),
+    CollectionName = "structured_metadata",
+    SearchMode = MongoDBSearchMode.FullText,         // Needs no embedding model.
+    FilterFieldNames = ["category", "price"],        // What the filter of one search may use. Index setup declares them.
+    MetadataFieldNames = ["category", "price"],      // What a result brings along.
+    MandatoryFilter = MongoDBSearchFilter.Equal("published", true),   // Holds whatever the plan says.
+});
+
+// Text is added before the index is made, so the index has it once it is ready.
+await rag.AddChunksAsync(
+[
+    Chunk("Brake adjustment", "We adjust and centre your brakes while you wait.", Category.Repair, 25),
+    Chunk("Brake overhaul", "New cables, new hoses and bled brakes.", Category.Repair, 140),
+    Chunk("Brake pads", "Pads for rim and disc brakes.", Category.Part, 18),
+]);
+await rag.EnsureIndexesAsync();   // Once, at deployment.
+
+const string Question = "Can someone fix my brakes for less than 50 euros?";
+var planner = new ChatClientAgent(
+    SampleSettings.ChatClient(),
+    instructions: "Turn the customer's question into a search. Leave out what the question does not say.");
+SearchPlan plan = (await planner.RunAsync<SearchPlan>(Question)).Result;
+Console.WriteLine($"Question: {Question}");
+Console.WriteLine($"Plan: {plan}");
+
+foreach (MongoDBSearchResult result in await rag.SearchAsync(plan.Query, session: null, ToFilter(plan)))
+{
+    Console.WriteLine($"  {result.SourceName} ({result.Metadata["category"]}, {result.Metadata["price"]} euros): {result.Text}");
+}
+
+// The model chooses values. Field names and operators are written here, and a category that does not exist is no Category.
+static MongoDBSearchFilter? ToFilter(SearchPlan plan)
+{
+    List<MongoDBSearchFilter> filters = [];
+    if (plan.Category is { } category)
+    {
+        filters.Add(MongoDBSearchFilter.Equal("category", $"{category}"));
+    }
+
+    if (plan.MaxPrice is { } price)
+    {
+        filters.Add(MongoDBSearchFilter.Range("price", minimum: null, maximum: (double)price));
+    }
+
+    return filters.Count switch { 0 => null, 1 => filters[0], _ => MongoDBSearchFilter.And([.. filters]) };
+}
+
+static MongoDBChunk Chunk(string name, string text, Category category, int price) => new()
+{
+    Id = name,
+    SourceId = name,
+    SourceName = name,
+    Text = text,
+    Metadata = new Dictionary<string, BsonValue> { ["category"] = $"{category}", ["price"] = price, ["published"] = true },
 };
 
-var provider = new MongoDBRetriever(
-    new MongoClient(settings.ConnectionString).GetDatabase(settings.DatabaseName),
-    embeddingGenerator: null,
-    providerOptions);
+internal sealed record SearchPlan(
+    [property: Description("The words to search for.")] string Query,
+    [property: Description("Repair for work on a bicycle, Part for something to buy.")] Category? Category,
+    [property: Description("The most the customer wants to pay, in euros.")] int? MaxPrice);
 
-if (command.ValidateOnly)
+[JsonConverter(typeof(JsonStringEnumConverter<Category>))]
+internal enum Category
 {
-    Console.WriteLine("Validated structured metadata retrieval configuration.");
-    return;
-}
-
-await provider.ValidateIndexesAsync();
-IReadOnlyList<MongoDBSearchResult> results = await provider.SearchAsync(plan.Query);
-if (results.Count == 0)
-{
-    throw new InvalidOperationException(
-        "No structured-match knowledge was found. Preload tenant-scoped Search documents with metadata.category " +
-        "and visibility fields before running this sample.");
-}
-
-foreach (MongoDBSearchResult result in results)
-{
-    string category = result.Metadata.TryGetValue("metadata.category", out BsonValue? categoryValue)
-        ? categoryValue.ToString() ?? "n/a"
-        : "n/a";
-    string visibility = result.Metadata.TryGetValue("visibility", out BsonValue? visibilityValue)
-        ? visibilityValue.ToString() ?? "n/a"
-        : "n/a";
-    Console.WriteLine(
-        $"[{result.SourceName ?? result.Id}] category={category} visibility={visibility} {result.Text}");
-}
-
-internal sealed record StructuredMetadataOptions(bool ValidateOnly)
-{
-    public static StructuredMetadataOptions Parse(string[] args)
-    {
-        if (args.Length == 0)
-        {
-            return new(false);
-        }
-
-        if (args.Length == 1 && string.Equals(args[0], "--validate-only", StringComparison.Ordinal))
-        {
-            return new(true);
-        }
-
-        throw new ArgumentException("Usage: dotnet run --project ... -- [--validate-only]");
-    }
-}
-
-internal sealed record StructuredMetadataSettings(
-    string ConnectionString,
-    string DatabaseName,
-    string CollectionName,
-    string SearchIndexName,
-    string TenantId)
-{
-    public static StructuredMetadataSettings Load() =>
-        new(
-            Required("MONGODB_URI"),
-            Required("MONGODB_DATABASE"),
-            Required("MONGODB_RAG_COLLECTION"),
-            Required("MONGODB_RAG_SEARCH_INDEX"),
-            Required("MONGODB_RAG_TENANT"));
-
-    private static string Required(string name)
-    {
-        string? value = Environment.GetEnvironmentVariable(name)?.Trim();
-        return !string.IsNullOrWhiteSpace(value)
-            ? value
-            : throw new InvalidOperationException($"Set {name} before running structured metadata retrieval.");
-    }
-}
-
-internal sealed class RetrievalPlan
-{
-    private const string SamplePlanJson = """
-        {
-          "query": "How is tenant access enforced?",
-          "category": "security",
-          "visibility": ["public"]
-        }
-        """;
-
-    public string Query { get; init; } = string.Empty;
-
-    public string Category { get; init; } = string.Empty;
-
-    public List<VisibilityLevel> Visibility { get; init; } = [];
-
-    public static RetrievalPlan Parse()
-    {
-        RetrievalPlan? plan = JsonSerializer.Deserialize<RetrievalPlan>(
-            SamplePlanJson,
-            new JsonSerializerOptions
-            {
-                PropertyNameCaseInsensitive = true,
-                Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
-            });
-
-        if (plan is null)
-        {
-            throw new InvalidOperationException("The sample retrieval plan could not be deserialized.");
-        }
-
-        plan.Validate();
-        return plan;
-    }
-
-    public MongoDBSearchFilter ToMandatoryFilter(string tenantId)
-    {
-        Validate();
-        return MongoDBSearchFilter.And(
-            MongoDBSearchFilter.Equal("tenant_id", tenantId),
-            MongoDBSearchFilter.Equal("metadata.category", Category),
-            MongoDBSearchFilter.In(
-                "visibility",
-                Visibility.Select(static value => (object)value.ToFilterValue()).ToArray()));
-    }
-
-    private void Validate()
-    {
-        if (string.IsNullOrWhiteSpace(Query))
-        {
-            throw new InvalidOperationException("The retrieval plan query must not be empty.");
-        }
-
-        if (string.IsNullOrWhiteSpace(Category))
-        {
-            throw new InvalidOperationException("The retrieval plan category must not be empty.");
-        }
-
-        if (Visibility.Count == 0)
-        {
-            throw new InvalidOperationException("The retrieval plan must contain at least one approved visibility.");
-        }
-    }
-}
-
-internal enum VisibilityLevel
-{
-    Public,
-    Internal,
-}
-
-internal static class VisibilityLevelExtensions
-{
-    public static string ToFilterValue(this VisibilityLevel visibility) =>
-        visibility switch
-        {
-            VisibilityLevel.Public => "public",
-            VisibilityLevel.Internal => "internal",
-            _ => throw new ArgumentOutOfRangeException(nameof(visibility)),
-        };
+    Repair,
+    Part,
 }

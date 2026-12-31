@@ -1,52 +1,46 @@
+using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using MongoDB.AgentFramework;
-using MongoDB.Driver;
 
-string uri = Environment.GetEnvironmentVariable("MONGODB_URI") ??
-    throw new InvalidOperationException("Set MONGODB_URI.");
-string database = Environment.GetEnvironmentVariable("MONGODB_DATABASE") ??
-    throw new InvalidOperationException("Set MONGODB_DATABASE.");
-string collection = Environment.GetEnvironmentVariable("MONGODB_HISTORY_COLLECTION") ??
-    "chat_history";
-// Whose conversation this is. In an application, the user comes from the authenticated caller. For an agent run, set it
-// on the session instead: session.SetMongoDBIdentity(conversation).
-var conversation = new MongoDBSessionIdentity(
-    Environment.GetEnvironmentVariable("MONGODB_HISTORY_SESSION_ID") ?? "history-quickstart-session",
-    userId: "user-123");
+// Exact Chat History: an agent that is created anew for every question still knows the whole conversation.
 
-var history = new MongoDBChatHistoryProvider(
-    new MongoClient(uri).GetDatabase(database),
-    new MongoDBChatHistoryProviderOptions
-    {
-        CollectionName = collection,
-        ApplicationId = Environment.GetEnvironmentVariable("MONGODB_HISTORY_APPLICATION_ID") ??
-            "history-quickstart",
-        AgentId = Environment.GetEnvironmentVariable("MONGODB_HISTORY_AGENT_ID") ??
-            "sample-agent",
-        MaxMessages = 20,
-    });
-
-// SaveMessagesAsync and ClearMessagesAsync use a transaction, so MONGODB_URI must point at a replica set, sharded
-// cluster or mongos (Atlas Local works). Against a standalone mongod they throw MongoDBCapabilityException.
-await history.EnsureIndexesAsync();
-await history.SaveMessagesAsync(
-    conversation,
-    [
-        new ChatMessage(ChatRole.User, "Hello from MongoDB Chat History.")
-        {
-            MessageId = $"sample-{Guid.NewGuid():N}",
-        },
-    ]);
-
-foreach (ChatMessage message in await history.GetMessagesAsync(conversation))
+IChatClient chatClient = SampleSettings.ChatClient();
+var history = new MongoDBChatHistoryProvider(SampleSettings.Database(), new MongoDBChatHistoryProviderOptions
 {
-    Console.WriteLine($"{message.Role}: {message.Text}");
+    CollectionName = "history_quickstart",
+    ApplicationId = "history-quickstart",
+    AgentId = "assistant",
+    MaxMessages = 100,
+});
+await history.EnsureIndexesAsync();   // Once, at deployment.
+
+// Whose conversation this is. In an application, the user comes from the authenticated caller.
+var conversation = new MongoDBSessionIdentity("conversation-1", userId: "user-123");
+
+// An earlier run of this sample left its conversation, so start again.
+await history.ClearMessagesAsync(conversation);
+
+await AskAsync("My order is SW-1042, and it has not arrived.");
+await AskAsync("Which order was I asking about?");
+
+IReadOnlyList<ChatMessage> stored = await history.GetMessagesAsync(conversation);
+Console.WriteLine($"Stored {stored.Count} messages:");
+foreach (ChatMessage message in stored)
+{
+    Console.WriteLine($"  {message.Role}: {message.Text}");
 }
 
-if (string.Equals(
-    Environment.GetEnvironmentVariable("MONGODB_HISTORY_CLEAR"),
-    "true",
-    StringComparison.OrdinalIgnoreCase))
+async Task AskAsync(string question)
 {
-    Console.WriteLine($"Cleared {await history.ClearMessagesAsync(conversation)} messages.");
+    // A new agent and a new session, as after a restart or on another server. Only the identity is the same.
+    var agent = new ChatClientAgent(chatClient, new ChatClientAgentOptions
+    {
+        ChatOptions = new ChatOptions { Instructions = "You help the customers of a bicycle shop. Answer in one sentence." },
+        ChatHistoryProvider = history,
+    });
+    AgentSession session = await agent.CreateSessionAsync();
+    session.SetMongoDBIdentity(conversation);
+
+    Console.WriteLine($"User: {question}");
+    Console.WriteLine($"Agent: {await agent.RunAsync(question, session)}");
 }

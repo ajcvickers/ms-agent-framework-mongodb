@@ -1,0 +1,7 @@
+<Project>
+  <!-- The library's own versions, plus the packages only the samples use, so the library's dependency policy is untouched. -->
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Packages.props', '$(MSBuildThisFileDirectory)../'))" />
+  <ItemGroup>
+    <PackageVersion Include="Microsoft.Extensions.AI.OpenAI" Version="11.0.1" />
+  </ItemGroup>
+</Project>

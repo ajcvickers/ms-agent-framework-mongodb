@@ -36,4 +36,13 @@
     <ProjectReference Include="..\..\samples\IngestionSamples\IngestionSamples.csproj" />
     <ProjectReference Include="..\..\src\MongoDB.AgentFramework\MongoDB.AgentFramework.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <!-- SampleProgramTests runs these as they are, each in a process of its own: built with the tests, not referenced. -->
+    <SampleProgram Include="HistoryQuickstart;SessionPersistenceQuickstart;WorkflowCheckpointResumeQuickstart" />
+    <SampleProgram Include="OnDemandRetrievalTool;WorkflowRetrieval;StructuredMetadataRetrieval;MongoDBDocumentLoader" />
+    <SampleProgram Include="MemoryQuickstart;RAGQuickstart;MemoryAndRAG" />
+    <SampleProgram Include="IncrementalIngestionQuickstart;ParentDocumentRAGQuickstart" />
+    <ProjectReference Include="@(SampleProgram->'..\..\samples\%(Identity)\%(Identity).csproj')" ReferenceOutputAssembly="false" />
+  </ItemGroup>
 </Project>
