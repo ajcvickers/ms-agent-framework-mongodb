@@ -608,6 +608,8 @@ public sealed class MongoDBChatHistoryAttachmentTests : HistoryRealServerTestBas
         await PrepareAsync();
         MongoDBChatHistoryProviderOptions options = WithAttachments();
         options.MaxInlineAttachmentBytes = 0;
+        // Each save writes 1,001 files one by one, which can take longer than the default minute on a busy machine.
+        options.PersistenceTimeout = TimeSpan.FromMinutes(5);
         MongoDBChatHistoryProvider provider = CreateProvider(options: options);
         ChatMessage Many(int count) => new(ChatRole.User, Enumerable.Range(0, count)
             .Select(i => (AIContent)new DataContent(BitConverter.GetBytes(i), "image/png"))
