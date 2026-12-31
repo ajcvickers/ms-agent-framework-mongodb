@@ -366,10 +366,16 @@ public sealed class SearchIndexSetupFaultTests : RAGRealServerTestBase
         injector.ReplaceResult(List, 1, Listing(Vector("DELETING")));
         injector.ReplaceResultFromCall(List, 3, Listing(Vector("DELETING")));
 
-        MongoDBTimeoutException timeout = await Assert.ThrowsAsync<MongoDBTimeoutException>(
-            () => Retriever(injector.Collection, MongoDBSearchMode.HybridRrf)
-                .EnsureIndexesAsync(new() { Timeout = TimeSpan.FromSeconds(2) }, Token));
+        var clock = new ObservedClock();
 
+        Task ensure = Retriever(injector.Collection, MongoDBSearchMode.HybridRrf, clock)
+            .EnsureIndexesAsync(new() { Timeout = TimeSpan.FromSeconds(100) }, Token);
+        // The first wait between two looks. Only then does the time run out.
+        await ObservedClock.WaitForPollDelayAsync(clock, TimeSpan.FromSeconds(1));
+        clock.Advance(TimeSpan.FromSeconds(101));
+        await HangGuard.WaitAsync(Task.WhenAny(ensure), "the deadline", TimeSpan.FromSeconds(10));
+
+        MongoDBTimeoutException timeout = await Assert.ThrowsAsync<MongoDBTimeoutException>(() => ensure);
         Assert.Contains(VectorName, timeout.Message, StringComparison.Ordinal);
         await RealIndexAsync(SearchName);
     }
