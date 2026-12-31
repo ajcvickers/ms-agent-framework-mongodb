@@ -12,6 +12,8 @@ namespace MongoDB.AgentFramework;
 /// that started it, so a provider that serves every user reports a run's searches to that run's report and to no other,
 /// including the searches the model asks for as tool calls. Start it in the method that runs the agent, or in one that
 /// calls that method: a report that an <see langword="async"/> helper starts and returns collects nothing for its caller.
+/// An iterator, a method with <see langword="yield"/>, loses it at the first one, and with it the searches the model asks for:
+/// start the report in the method that reads the iterator.
 /// </para>
 /// <para>
 /// A search is listed once it has completed, with the results its caller got. A search that failed is not listed. Reports

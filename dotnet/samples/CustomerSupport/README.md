@@ -79,6 +79,8 @@ You need Docker, and a server with an OpenAI-compatible API for a chat model tha
 
 `Models__MinMemoryScore` is how close an earlier message must be to be recalled. The right value depends on the embedding model: 0.77 was picked from a few examples for the default one, and with another model it may recall nothing. Set it to 0 to recall the closest messages however far they are, look at the scores under "Remembered", and choose from there.
 
+Run the commands on this page in the repository's `dotnet` folder.
+
 ```powershell
 dotnet run --project samples\CustomerSupport\AppHost\CustomerSupport.AppHost.csproj
 ```

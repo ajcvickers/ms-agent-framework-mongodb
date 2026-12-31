@@ -195,7 +195,9 @@ foreach (MongoDBRetrieval retrieval in report.Retrievals)
 
 Nothing needs setting up on the providers. A report follows the asynchronous flow of the code that started it, so with
 providers that serve every user each request sees only its own searches, including those the model asks for as tool calls.
-Start it in the method that runs the agent, or in one that calls that method.
+Start it in the method that runs the agent, or in one that calls that method. An iterator (a method with `yield`, as a
+streaming endpoint often is) loses it at the first `yield`, and does not list what the model searched for: start the report in
+the method that reads the iterator.
 
 A search is listed once it completes, with its query and the results it returned. For the Memory search made before the
 model call, the results are the memories the model was given. A failed search is not listed, though
@@ -396,6 +398,17 @@ IReadOnlyList<ChatMessage> messages =
     await history.GetMessagesAsync(conversation);
 ```
 
+Give it to an agent as its `ChatHistoryProvider`. Each run then loads the conversation before the model call and saves the
+new messages after it:
+
+```csharp
+var agent = new ChatClientAgent(chatClient, new ChatClientAgentOptions { ChatHistoryProvider = history });
+AgentSession session = await agent.CreateSessionAsync();
+session.SetMongoDBIdentity(conversation);
+
+await agent.RunAsync("What did I say first?", session);
+```
+
 By default the provider stores only messages whose source type is `External`: messages injected by context
 providers (RAG chunks, recalled memories), messages replayed from history and messages with a custom source type are
 left out. Set `StorageInputRequestMessageFilter` to change that. Agent Framework's own `InMemoryChatHistoryProvider`
@@ -438,6 +451,8 @@ With [dependency injection](#dependency-injection), add `.StoreAttachmentsInGrid
 - A copy of a collection (a restored backup, say) takes the original's files for its own: do not clean up from the copy
   against a store the original still uses.
 - A file that is no longer in the store is replaced in the loaded message by a text that says so.
+- One file can have at most about 125,000,000 bytes, because Agent Framework writes it as one string of JSON. A run with a
+  larger one fails before the model is called. Keep such a file yourself and send a link.
 - To use a blob service instead, derive from `MongoDBAttachmentStore`: save, open, delete and list by key.
 - Files count towards `RetrievalTimeout` and `PersistenceTimeout`, and loading a history downloads every file in it.
 
@@ -1017,8 +1032,8 @@ var agent = new ChatClientAgent(chatClient, new ChatClientAgentOptions
 - A search before a model call also uses the last three things the user said, so a follow-up question finds something. They are
   kept in the session. `RecentMessageMemoryLimit` changes that. Of a very long text, such as a pasted log, only the last 4,000
   characters are searched for.
-- When a search before a model call fails, for any reason, the framework logs it to `loggerFactory` and the agent answers without
-  passages. To find a wrong option or index, call `ValidateIndexesAsync` when the application starts. The log gets the whole
+- When a search before a model call fails, for any reason, the framework logs it as an error and the agent answers without
+  passages. It logs to `loggerFactory`, or without one to the factory that the retriever was created with. To find a wrong option or index, call `ValidateIndexesAsync` when the application starts. The log gets the whole
   exception, which can name the server. A failed tool call is reported to the model instead; after a few in a row the run
   fails.
 - An agent with two of these needs a different `StateKey` for each, and with tools a different `FunctionToolName`.
@@ -1057,7 +1072,8 @@ await MongoDBIndexSetup.ValidateIndexesAsync([history, memory, sessions, checkpo
 ```
 
 - An existing index is never changed. One that differs is a `MongoDBIndexException` (reason `Mismatch`) that says how: change it
-  yourself, or drop it and run setup again.
+  yourself, or drop it and run setup again. Setup waits until a dropped search index is gone and then creates the new one; with
+  `WaitUntilReady = false` it fails with reason `NotReady` instead, and has to be run again.
 - History, Memory, Sessions and Checkpoints refuse a collection that was created with a collation, with
   `MongoDBConfigurationException`: under any collation MongoDB takes some different names for the same one (`Alice` for
   `alice`, or a name with an invisible character in it), so one user could reach another's data. `EnsureIndexesAsync`

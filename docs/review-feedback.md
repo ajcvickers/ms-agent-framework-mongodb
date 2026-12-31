@@ -166,6 +166,11 @@ Optional: a line or two, only if the title isn't enough.
 | [R-137](#r-137-one-registration-puts-anothers-files-in-its-own-database) | One registration puts another's files in its own database | major |
 | [R-138](#r-138-some-reads-and-writes-have-no-deadline) | Some reads and writes have no deadline | minor |
 | [R-139](#r-139-checkpoint-retention-can-end-a-conversation-for-good) | Checkpoint retention can end a conversation for good | major |
+| [R-140](#r-140-a-very-large-file-is-refused-only-after-the-model-call) | A very large file is refused only after the model call | minor |
+| [R-141](#r-141-a-failed-search-before-a-model-call-is-logged-nowhere) | A failed search before a model call is logged nowhere | major |
+| [R-142](#r-142-a-run-report-started-in-an-iterator-misses-tool-searches) | A run report started in an iterator misses tool searches | minor |
+| [R-143](#r-143-search-indexes-that-are-being-deleted-or-that-failed-and-still-answer) | Search indexes that are being deleted, or that failed and still answer | minor |
+| [R-144](#r-144-memory-misses-the-users-words-after-an-agent-that-ends-without-a-reply) | Memory misses the user's words after an agent that ends without a reply | minor |
 
 ## Cross-cutting
 
@@ -832,6 +837,56 @@ A workflow hosted as an agent goes on from the checkpoint its session names. Onc
 fails, and the README recommended `Retention` without saying so. Reproduced 2026-12-29.
 
 **Resolved 2026-12-29 (L-205), by documentation:** checkpoints have to outlast the session. The exception names the cause.
+
+### R-140: A very large file is refused only after the model call
+
+**Severity:** minor
+
+With `Attachments`, a run with a file over about 125,000,000 bytes was not refused at first. `System.Text.Json` writes no longer
+string, so the save failed after the model had answered. Reproduced 2026-12-31. The report also named base64 in an unusual form;
+`DataContent` does not accept that.
+
+**Resolved 2026-12-31 (L-206):** the run is refused before the model is called.
+
+### R-141: A failed search before a model call is logged nowhere
+
+**Severity:** major
+
+`CreateTextSearchProvider()` without a logger factory gave the framework none, though the retriever had one. The agent then
+answered without passages and nothing said why. Reproduced 2026-12-31.
+
+**Resolved 2026-12-31 (L-206):** the retriever's own factory is the default.
+
+### R-142: A run report started in an iterator misses tool searches
+
+**Severity:** minor
+
+.NET restores the asynchronous context at each `yield`, so a `MongoDBRunReport` started in an iterator does not list what the
+model searched for with a tool. Reproduced 2026-12-31.
+
+**Partly resolved 2026-12-31 (L-206), by documentation:** start it in the method that reads the iterator. A method that carries the
+report through an iterator would be new API and is not decided.
+
+### R-143: Search indexes that are being deleted, or that failed and still answer
+
+**Severity:** minor
+
+MongoDB lists an index it is deleting as `DELETING`. Setup compared it with the options and called it a mismatch, or took it for
+the index it was to create, though our own advice is to drop an index and run setup again. An index listed as `DOES_NOT_EXIST`
+was not created. A hybrid search refused a `FAILED` index that still answers from the version before. Atlas Local shows none of
+these, so the tests replace the listing.
+
+**Resolved 2026-12-31 (L-206).**
+
+### R-144: Memory misses the user's words after an agent that ends without a reply
+
+**Severity:** minor
+
+When an agent of a workflow gets a tool call approved and then ends without any message, Memory on the agent after it does not
+store what the user said. Reproduced 2026-12-31.
+
+**Not changed (L-206):** the messages are the same as those of an earlier turn whose memory may have been deleted, and storing
+that again is worse than missing one. Memory around the workflow, which the README recommends, is not affected.
 
 ### R-019: Checkpoint store requires transactions
 

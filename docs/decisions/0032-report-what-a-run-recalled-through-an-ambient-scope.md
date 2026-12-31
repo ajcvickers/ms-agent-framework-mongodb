@@ -38,7 +38,7 @@ Chosen option: "a report around a run", because the application needs no setup o
 - Good, because tool searches and agents inside hosted workflows are included.
 - Neutral: History, sessions and checkpoints are not listed; they are not searches.
 - Bad, because what is ambient is not visible in a signature. A report started by an `async` helper collects nothing for its
-  caller.
+  caller, and one started in an iterator loses the searches made after the first `yield`.
 
 ## Validation
 

@@ -2288,3 +2288,20 @@ call. History's handling of a failing, stalling or slow store is now tested; no 
 - A hosted workflow resumes from its session's latest checkpoint and needs no other (tested). `Retention` therefore has to be
   longer than the session's. Documented, and the `KeyNotFoundException` says that a checkpoint may have expired.
 - Not chosen: to keep the latest checkpoint of a session for good. Retention is also how an application promises to delete data.
+
+### L-206 · 2026-12-31 · fix · The rest of the state review (R-140 to R-144)
+
+- A run with a file that JSON cannot hold (over about 125,000,000 bytes) is refused before the model is called, with or without
+  `Attachments`. The limit is that of `System.Text.Json` for one string; a file just under it was stored and read back.
+- The text search provider logs to the retriever's logger factory unless it is given another. A search that fails leaves the
+  agent to answer without passages, so silence there hides a missing index.
+- Setup waits for a search index that is being deleted and then creates it; without waiting it fails with `NotReady`. Not chosen:
+  to go on as if it were created, because then nothing would be there afterwards. Validation calls it missing.
+- A hybrid search uses a `FAILED` index that is queryable, as it does one that is rebuilding. `ValidateIndexesAsync` and setup still
+  report it.
+- A run report does not survive a `yield`. Documented; whether it gets API for that is open.
+- Left: Memory after an agent that ends without a reply (R-144), and that every save of a session stores its files again
+  (ADR 0036). A conditional save could keep the files of the session it replaces, but only sessions that hold files gain by it, and
+  they are few once Chat History keeps the conversation.
+- The README shows how an agent gets Chat History, the support app's says where to run its commands, and
+  `SessionPersistenceQuickstart` can be run again.

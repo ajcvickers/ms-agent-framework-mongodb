@@ -23,7 +23,8 @@ establish a public API compatibility baseline in the SemVer sense -- see
 - Large attachments: `Attachments = new MongoDBGridFSAttachments(database)` on Chat History (`StoreAttachmentsInGridFS()`
   in DI) keeps files over `MaxInlineAttachmentBytes` in GridFS, or in a `MongoDBAttachmentStore` of the application's own,
   and `DeleteUnreferencedAttachmentsAsync` removes files that no message names. Without it, a run whose files are too
-  large to store now fails before the model is called.
+  large to store now fails before the model is called, and so does a run with one file over about 125,000,000 bytes, with or
+  without it.
 - `MongoDBRunReport` lists what Memory recalled and RAG retrieved while it is open: each query and its scored results.
 - A retriever filters each search by its request: `TenantFieldName` (the tenant of the session's identity), `FilterFactory`
   and a `SearchAsync` overload that takes a session and a filter, over the fields in `FilterFieldNames`. `MinScore` leaves

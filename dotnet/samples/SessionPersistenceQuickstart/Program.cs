@@ -40,6 +40,9 @@ var bag = new AgentSessionStateBag();
 bag.SetValue("turn_count", (object)1);
 bag.SetValue("last_message", "Hello from MongoDB Session Store.");
 
+// CreateAsync refuses a session that is there with other content, as an earlier run of this sample leaves it.
+await store.DeleteAsync(identity);
+
 MongoDBAgentSessionRecord created = await store.CreateAsync(identity, new DemoSession(bag), agent);
 Console.WriteLine($"Created session '{created.SessionId}' at version {created.Version}.");
 
