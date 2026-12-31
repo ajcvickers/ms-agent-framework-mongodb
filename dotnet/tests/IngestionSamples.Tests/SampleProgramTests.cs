@@ -210,11 +210,13 @@ public sealed class ParentDocumentRAGQuickstartTests
     [Fact]
     public Task The_model_reads_the_whole_document_of_a_chunk_that_matched() => SampleRun.TwiceAsync(
         "ParentDocumentRAGQuickstart",
-        // The exception is in another chunk than the words of the question.
-        static request => request.AllText.Contains("except on race bikes") ? "Yes, but not on race bikes." : "I do not know.",
+        // The rule and its exception are in different chunks.
+        static request => request.AllText.Contains("Worn brake pads are replaced") && request.AllText.Contains("except on race bikes")
+            ? "No, not on race bikes."
+            : "I do not know.",
         static (output, _) =>
         {
-            Assert.Contains("Agent: Yes, but not on race bikes.", output);
+            Assert.Contains("Agent: No, not on race bikes.", output);
             Assert.Contains("Matched a chunk of", output);
         });
 }

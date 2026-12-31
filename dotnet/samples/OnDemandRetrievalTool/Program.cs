@@ -29,7 +29,9 @@ var agent = new ChatClientAgent(SampleSettings.ChatClient(), new ChatClientAgent
 {
     ChatOptions = new ChatOptions
     {
-        Instructions = "You help the customers of a bicycle shop. Search for the shop's rules before you state one, and name the source.",
+        // A model that is not told when to search may do so for a greeting as well.
+        Instructions = "You help the customers of a bicycle shop. When a customer asks about a rule of the shop, search for it before "
+            + "you answer, and name the source. Answer anything else, such as a greeting, without a search.",
     },
     AIContextProviders =
     [

@@ -59,7 +59,8 @@ var agent = new ChatClientAgent(SampleSettings.ChatClient(), new ChatClientAgent
     AIContextProviders = [new TextSearchProvider(SearchAsync)],
 });
 
-const string Question = "Are worn brake pads replaced free of charge?";
+// No chunk has the whole answer: the rule is at the start of the document and its exception at the end.
+const string Question = "I have a race bike. Are worn brake pads replaced free of charge?";
 Console.WriteLine($"User: {Question}");
 Console.WriteLine($"Agent: {await agent.RunAsync(Question)}");
 

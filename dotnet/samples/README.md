@@ -88,7 +88,7 @@ The model words its answers in its own way. The rest is what you should see:
 | StructuredMetadataRetrieval | The plan, then only `Brake adjustment (Repair, 25 euros)` | `structured_metadata` | text |
 | MongoDBDocumentLoader | 25 documents, `Loaded 25 documents.`, `Stopped after 12.` | `document_loader_articles` | none |
 | IncrementalIngestionQuickstart | `Same documents: 0 stored`, `Removed: delivery`, `Found: … 60 days …` | `incremental_ingestion` | vector |
-| ParentDocumentRAGQuickstart | `Matched a chunk of 'Brake service'`, and an answer that leaves out race bikes | `parent_document_rag` | vector |
+| ParentDocumentRAGQuickstart | `Matched a chunk of 'Brake service'`, and the answer no: race bikes are the exception | `parent_document_rag` | vector |
 
 `EnsureIndexesAsync` makes the indexes that the options of each component ask for: a vector index over `embedding`, or a text
 index over `text`, both with the fields that the sample filters on. It also makes the ordinary indexes that Memory, Chat
