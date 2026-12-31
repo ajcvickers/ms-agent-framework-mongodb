@@ -168,7 +168,10 @@ public sealed class SupportConversation
             throw new InvalidOperationException("Every pending confirmation needs an answer.");
         }
 
-        var message = new ChatMessage(ChatRole.User, [.. pending.Select(request => request.CreateResponse(answers[request.RequestId]))]);
+        // The model reads the reason. Without one, it tells the customer that the shop cannot do it, or asks again.
+        var message = new ChatMessage(ChatRole.User, [.. pending.Select(request => answers[request.RequestId]
+            ? request.CreateResponse(true)
+            : request.CreateResponse(false, "The customer cancelled this request. Do not ask again unless they bring it up."))]);
         await foreach (AgentResponseUpdate update in RunAsync(message, cancellationToken).ConfigureAwait(false))
         {
             yield return update;

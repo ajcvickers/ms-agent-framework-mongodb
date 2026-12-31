@@ -2352,3 +2352,15 @@ call. History's handling of a failing, stalling or slow store is now tested; no 
 - All 12 were run several times with real models (gpt-oss-20b and nomic-embed-text-v1.5 in llama.cpp). It changed two of them:
   `OnDemandRetrievalTool` often searched for the greeting too, so its instructions say when to search. `ParentDocumentRAGQuickstart`
   often answered without the exception that it is about, so the question names a race bike.
+
+### L-210 · 2026-12-31 · fix · The support app with a real model (L-202)
+
+- Run with gpt-oss-20b and nomic-embed-text-v1.5 in llama.cpp: conversations, a refund across a restart, memory, and the web app in a
+  browser with two processes. Two things changed.
+- The help search fuses the best 5 of each search, not 100. There are 116 passages, so with 100 a passage that shared only a common
+  word with the question counted in both searches. Of 32 questions in other words than the article's, half of them written after the first
+  measurement, the right section was among the five results for 21 before and 29 now, as with vectors alone. All 28 questions with a part
+  number and all 12 ordinary ones find theirs, before and after.
+- `TextWeight` stays 1. L-202 expected that a higher one might be needed for part numbers: it made questions in other words worse.
+  The library's default limit stays: this is about a collection hardly larger than the limit.
+- When a customer cancels a refund, the model is told so. It read only "rejected", and told the customer that the shop could not do it.

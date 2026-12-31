@@ -27,6 +27,9 @@ public static class CustomerSupportServices
                 // The page links a citation itself: a model that also sees a URL may cite that instead of the title.
                 rag.SourceUrlFieldName = null;
                 rag.MaxResults = 5;
+                // Only the best few of each search are fused. By default it is 100, nearly every passage here: one that shares no
+                // more than "still" or "off" with the question would then count in both searches, and win over the closest in meaning.
+                rag.VectorCandidateLimit = rag.TextCandidateLimit = 5;
             })
             .AddCheckpointStore(checkpoints => checkpoints.WorkflowId = "refund")
             // One of each serves every customer: whose conversation a run belongs to comes from the identity on its session.

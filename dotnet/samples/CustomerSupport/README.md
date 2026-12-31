@@ -47,6 +47,7 @@ The articles are Markdown files in `Core/HelpCentre`, about a fictional shop. At
 - An article is replaced in one transaction (`ReplaceSourceAsync`), so it is never half the old one and half the new. The search indexes follow a moment later.
 - The app that started last decides what the articles are. When an old and a new version run side by side for a while, start the new one last.
 - The search combines vectors, which find what means the same, with words, which find part numbers such as QL-12F.
+- Only the best five of each search are combined. With the default of 100, nearly every passage of this small help centre takes part, and one that only shares a word such as "still" with the question can push out the right one.
 
 To see it work, change a number in an article, start the app again and ask about it.
 

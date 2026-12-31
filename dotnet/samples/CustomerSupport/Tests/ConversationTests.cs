@@ -100,6 +100,22 @@ public sealed class ConversationTests(SupportDatabase database) : SupportAppTest
     }
 
     [Fact]
+    public async Task TheModelIsToldThatTheCustomerCancelledARefund()
+    {
+        var model = new ScriptedModel(RefundCall("call-1", "SW-1002"), new TextContent("Nothing was requested."));
+        SupportConversation conversation = Open(App, model, Ines, NewId());
+        await conversation.SendAsync("Please refund my wheels").ToAgentResponseAsync();
+        ToolApprovalRequestContent request = Assert.Single(await conversation.GetPendingConfirmationsAsync());
+
+        await conversation.ConfirmAsync(new Dictionary<string, bool> { [request.RequestId] = false }).ToAgentResponseAsync();
+
+        Assert.Empty(await RefundedOrdersAsync());
+        // Without it, a model takes the refusal for one of the shop.
+        FunctionResultContent result = model.Requests[1].SelectMany(static message => message.Contents).OfType<FunctionResultContent>().Single();
+        Assert.Contains("The customer cancelled", result.Result?.ToString());
+    }
+
+    [Fact]
     public async Task TwoRefundsAskedForInOneAnswerAreAnsweredTogether()
     {
         var model = new ScriptedModel(new AIContent[] { RefundCall("call-1", "SW-1002"), RefundCall("call-2", "SW-1001") }, new TextContent("Done"));
