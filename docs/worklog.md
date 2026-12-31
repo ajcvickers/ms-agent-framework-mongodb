@@ -2344,4 +2344,4 @@ call. History's handling of a failing, stalling or slow store is now tested; no 
 - Data stays after a run, to look at. The README says how to remove it. The two samples about deletion delete theirs.
 - `IndexManagementQuickstart` and `RAGReranking` are gone, as planned: the README has index setup and reranking. A runnable sample of
   reranking waits for the workshop manual app and a real Atlas cluster.
-- Left: `GeneratedIndexProvisioner` and `SampleCleanupOrchestration` in `IngestionSamples` are now used only by tests.
+- `GeneratedIndexProvisioner` and `SampleCleanupOrchestration` are gone from `IngestionSamples`: no sample used them any more.
