@@ -823,10 +823,7 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
         InvokingContext context,
         CancellationToken cancellationToken)
     {
-        if (!_files.IsOn)
-        {
-            RefuseFilesTooLargeToKeep(context.RequestMessages);
-        }
+        RefuseFilesTooLargeToKeep(context.RequestMessages);
 
         IReadOnlyList<ChatMessage> history = await GetMessagesAsync(Identity(context.Session), cancellationToken)
             .ConfigureAwait(false);
@@ -848,7 +845,17 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
     {
         foreach (ChatMessage message in (_options.StorageInputRequestMessageFilter ?? ExternalMessagesOnly)(requestMessages))
         {
-            long size = FileCharacters(message.Contents);
+            DataContent[] files = Files(message.Contents).ToArray();
+            if (files.FirstOrDefault(static file => DataUriLength(file) > MaxJsonStringLength) is { } tooLarge)
+            {
+                throw new MongoDBPersistenceException(
+                    $"A file ({tooLarge.MediaType}) in a message of this run is {tooLarge.Data.Length:N0} bytes long. History " +
+                    "cannot keep one of more than about 125,000,000 bytes, with or without Attachments, because Agent " +
+                    "Framework writes a file as one string of JSON. The model was not called. Keep the file yourself and " +
+                    "send a link to it.");
+            }
+
+            long size = _files.IsOn ? 0 : files.Sum(static file => Base64Length(file));
             if (size > BsonDocumentLimits.MaxDocumentBytes)
             {
                 throw BsonDocumentLimits.Oversized(
@@ -859,14 +866,22 @@ public sealed class MongoDBChatHistoryProvider : ChatHistoryProvider, IMongoDBIn
         }
     }
 
-    // The length of the files in the contents, tool results among them, as base64.
-    private static long FileCharacters(IEnumerable<AIContent> contents) =>
-        contents.Sum(static content => content switch
+    // The longest string that System.Text.Json writes.
+    private const int MaxJsonStringLength = 166_666_666;
+
+    private static long Base64Length(DataContent file) => (file.Data.Length + 2L) / 3 * 4;
+
+    private static long DataUriLength(DataContent file) =>
+        "data:".Length + file.MediaType.Length + ";base64,".Length + Base64Length(file);
+
+    // The files in the contents, tool results among them.
+    private static IEnumerable<DataContent> Files(IEnumerable<AIContent> contents) =>
+        contents.SelectMany(static content => content switch
         {
-            DataContent data => (data.Data.Length + 2L) / 3 * 4,
-            FunctionResultContent { Result: DataContent data } => (data.Data.Length + 2L) / 3 * 4,
-            FunctionResultContent { Result: IEnumerable<AIContent> results } => FileCharacters(results),
-            _ => 0L,
+            DataContent data => [data],
+            FunctionResultContent { Result: DataContent data } => [data],
+            FunctionResultContent { Result: IEnumerable<AIContent> results } => Files(results),
+            _ => Enumerable.Empty<DataContent>(),
         });
 
     /// <inheritdoc />

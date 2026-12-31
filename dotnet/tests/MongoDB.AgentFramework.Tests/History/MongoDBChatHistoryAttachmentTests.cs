@@ -706,6 +706,29 @@ public sealed class MongoDBChatHistoryAttachmentTests : HistoryRealServerTestBas
         Assert.Single(await FilesAsync());
     }
 
+    // System.Text.Json writes no string of more than 166,666,666 characters, and the file is one of a third more than its bytes.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ARunWithAFileTooLargeForJsonFailsBeforeTheModelIsCalledAlsoWithAttachments(bool inAToolResult)
+    {
+        await PrepareAsync();
+        var model = new RecordingChatClient("ok");
+        (AIAgent agent, AgentSession session) = await AgentAsync(model, Provider());
+        var video = new DataContent(new byte[125_000_000], "video/mp4");
+        ChatMessage message = inAToolResult
+            ? new(ChatRole.Tool, [new FunctionResultContent("call", new List<AIContent> { video })])
+            : new(ChatRole.User, [video]);
+
+        MongoDBPersistenceException refused =
+            await Assert.ThrowsAsync<MongoDBPersistenceException>(() => agent.RunAsync(message, session));
+
+        Assert.Contains("The model was not called", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("video/mp4", refused.Message, StringComparison.Ordinal);
+        Assert.Empty(model.Requests);
+        Assert.Empty(await AllDocumentsAsync());
+    }
+
     [Fact]
     public async Task AFileThatTheStorageFilterLeavesOutIsNotRefused()
     {
