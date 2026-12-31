@@ -517,8 +517,11 @@ public sealed class PageTests(SupportDatabase database) : SupportAppTest(databas
         IRenderedComponent<Chat> chat = OpenChat(page);
         chat.WaitForAssertion(() => Assert.Contains("SW-1002", chat.Markup, StringComparison.Ordinal), Patience);
         hold = 1;
-        // As every page does when the feed starts.
-        using RefundFeed feed = await StartFeedAsync(app);
+        // As every page does when the feed starts. Not StartFeedAsync, which waits until the feed has told everyone: a read that is
+        // answered at once is held on the feed's own thread. That is rare, and the page then hangs until the hold runs out, so the test
+        // shows nothing, but it does not fail.
+        using RefundFeed feed = app.Feed;
+        await feed.StartAsync(CancellationToken.None);
         Assert.True(await read.WaitAsync(Patience));
 
         await chat.InvokeAsync(() => chat.Find("#customer").ChangeAsync(Tomasz.Id));
