@@ -298,6 +298,63 @@ public sealed class SearchIndexSetupFaultTests : RAGRealServerTestBase
         Assert.Equal(1, injector.CallCount(Create));
     }
 
+    // ---- DELETING and DOES_NOT_EXIST, which MongoDB documents and Atlas Local, where a drop is over at once, never shows.
+
+    // The advice about an index that differs is to drop it and run the setup again, so the old definition can still be listed.
+    [Fact(Timeout = 60_000)]
+    public async Task SetupWaitsForAnIndexThatIsBeingDeletedAndCreatesItAgain()
+    {
+        var injector = FaultInjector.Over(Collection);
+        injector.ReplaceResult(List, 1, Listing(Vector("DELETING", dimensions: 99)));
+        var states = new List<string>();
+        var progress = new Recorder(states);
+
+        await Retriever(injector.Collection).EnsureIndexesAsync(new() { Progress = progress }, Token);
+
+        Assert.Equal(1, injector.CallCount(Create));
+        Assert.Equal("DELETING", states[0]);
+        Assert.Equal("READY", states[^1]);
+        Assert.True((await RealIndexAsync(VectorName))["queryable"].ToBoolean());
+    }
+
+    [Fact]
+    public async Task WithoutWaitingAnIndexThatIsBeingDeletedIsNotTakenForOneThatIsThere()
+    {
+        var injector = FaultInjector.Over(Collection);
+        injector.ReplaceResult(List, 1, Listing(Vector("DELETING", dimensions: 99)));
+
+        MongoDBIndexNotReadyException deleting = await Assert.ThrowsAsync<MongoDBIndexNotReadyException>(
+            () => Retriever(injector.Collection).EnsureIndexesAsync(NoWait, Token));
+
+        Assert.Contains("being deleted", deleting.Message, StringComparison.Ordinal);
+        Assert.Equal(0, injector.CallCount(Create));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnIndexListedAsNotExistingIsCreated(bool wait)
+    {
+        var injector = FaultInjector.Over(Collection);
+        injector.ReplaceResult(List, 1, Listing(Vector("DOES_NOT_EXIST")));
+
+        await Retriever(injector.Collection).EnsureIndexesAsync(new() { WaitUntilReady = wait }, Token);
+
+        Assert.Equal(1, injector.CallCount(Create));
+    }
+
+    [Theory]
+    [InlineData("DOES_NOT_EXIST")]
+    [InlineData("DELETING")]
+    public async Task ValidationReportsAnIndexThatIsGoneOrGoingAsMissing(string status)
+    {
+        var injector = FaultInjector.Over(Collection);
+        injector.ReplaceResult(List, 1, Listing(Vector(status, dimensions: 99)));
+
+        await Assert.ThrowsAsync<MongoDBIndexMissingException>(
+            () => Retriever(injector.Collection).ValidateIndexesAsync(Token));
+    }
+
     // The manager this replaces called this an error. The listing can lag behind the create, so it is not one.
     [Fact]
     public async Task WithoutWaitingAListingThatLagsBehindTheCreateIsNotAnError()
@@ -506,5 +563,10 @@ public sealed class SearchIndexSetupFaultTests : RAGRealServerTestBase
         public void Leap(TimeSpan by) => Interlocked.Add(ref _offsetTicks, (long)(by.TotalSeconds * TimestampFrequency));
 
         public override long GetTimestamp() => System.GetTimestamp() + Interlocked.Read(ref _offsetTicks);
+    }
+
+    private sealed class Recorder(List<string> states) : IProgress<MongoDBIndexSetupProgress>
+    {
+        public void Report(MongoDBIndexSetupProgress value) => states.Add(value.State);
     }
 }

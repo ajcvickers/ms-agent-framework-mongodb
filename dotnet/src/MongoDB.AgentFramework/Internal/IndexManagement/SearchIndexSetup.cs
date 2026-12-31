@@ -122,6 +122,14 @@ internal static class SearchIndexSetup
                 }
             }
 
+            // Whoever changes an index by dropping it and running this again can get here before the old one is gone.
+            if (MongoDBSearchIndexes.IsBeingDeleted(found))
+            {
+                Report(index, found["status"].AsString);
+                throw new MongoDBIndexNotReadyException(
+                    $"{index.Kind} index '{index.Name}' is being deleted; run EnsureIndexesAsync again once it is gone.");
+            }
+
             try
             {
                 index.Validate(found, false);
@@ -176,6 +184,11 @@ internal static class SearchIndexSetup
             BsonDocument found = await MongoDBSearchIndexes
                 .FindAsync(collection.SearchIndexes, index.Name, mapInspectionException, cancellationToken)
                 .ConfigureAwait(false) ?? throw Missing(index);
+            if (MongoDBSearchIndexes.IsBeingDeleted(found))
+            {
+                throw Missing(index);
+            }
+
             index.Validate(found, true);
         }
     }

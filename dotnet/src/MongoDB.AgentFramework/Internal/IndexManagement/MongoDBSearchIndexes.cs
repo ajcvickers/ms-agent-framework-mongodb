@@ -15,7 +15,10 @@ namespace MongoDB.AgentFramework.Internal.IndexManagement;
 /// </summary>
 internal static class MongoDBSearchIndexes
 {
-    /// <summary>Finds a single named index, or <see langword="null"/> if it does not exist.</summary>
+    /// <summary>
+    /// Finds a single named index, or <see langword="null"/> if it does not exist, which the server can also say by
+    /// listing it as <c>DOES_NOT_EXIST</c>.
+    /// </summary>
     public static async Task<BsonDocument?> FindAsync(
         IMongoSearchIndexManager manager,
         string indexName,
@@ -30,7 +33,7 @@ internal static class MongoDBSearchIndexes
             while (await cursor.MoveNextAsync(cancellationToken).ConfigureAwait(false))
             {
                 BsonDocument? match = cursor.Current.FirstOrDefault(
-                    index => index.GetValue("name", "").AsString == indexName);
+                    index => index.GetValue("name", "").AsString == indexName && !HasStatus(index, "DOES_NOT_EXIST"));
                 if (match is not null)
                 {
                     return match;
@@ -196,6 +199,14 @@ internal static class MongoDBSearchIndexes
             ? MongoDBIndexStatus.Ready
             : MongoDBIndexStatus.ReadyNotQueryable;
     }
+
+    /// <summary>
+    /// Whether the server is still deleting the index. It answers no searches any more, and its name is not free yet.
+    /// </summary>
+    public static bool IsBeingDeleted(BsonDocument index) => HasStatus(index, "DELETING");
+
+    private static bool HasStatus(BsonDocument index, string status) =>
+        string.Equals(index.GetValue("status", "").AsString, status, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Gets an inspected index's definition document (<c>latestDefinition</c>, falling back to <c>definition</c>).</summary>
     public static BsonDocument GetDefinition(BsonDocument index) =>

@@ -131,6 +131,32 @@ public sealed class MongoDBRetrieverHybridSearchTests : RAGRealServerTestBase
         await Assert.ThrowsAsync<MongoDBIndexNotReadyException>(() => provider.ValidateHybridSearchCapabilityAsync());
     }
 
+    // MongoDB documents that a FAILED index may be queryable: a change to it failed, and it answers from the version before.
+    [Fact(Timeout = 90_000)]
+    public async Task ASearchWorksWithIndexesWhoseChangeFailedWhileTheyStillAnswer()
+    {
+        await TestServerVersion.SkipWithoutRankFusionAsync();
+        MongoDBRetriever provider = (await CreateProviderSeeingAsync("FAILED", vectorQueryable: true, searchQueryable: true)).Provider;
+
+        Assert.Equal("chunk-1", Assert.Single(await provider.SearchAsync("blue widgets")).Id);
+
+        await Assert.ThrowsAsync<MongoDBIndexFailedException>(() => provider.ValidateHybridSearchCapabilityAsync());
+    }
+
+    [Theory(Timeout = 90_000)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task ASearchFailsAtOnceWhenAFailedIndexCannotAnswer(bool vectorQueryable, bool searchQueryable)
+    {
+        await TestServerVersion.SkipWithoutRankFusionAsync();
+        (MongoDBRetriever provider, FaultInjector injector) =
+            await CreateProviderSeeingAsync("FAILED", vectorQueryable, searchQueryable);
+
+        await Assert.ThrowsAsync<MongoDBIndexFailedException>(() => provider.SearchAsync("blue widgets"));
+
+        Assert.Equal(0, injector.CallCount("AggregateAsync"));
+    }
+
     [Theory(Timeout = 90_000)]
     [InlineData(false, true)]
     [InlineData(true, false)]
