@@ -2340,8 +2340,12 @@ call. History's handling of a failing, stalling or slow store is now tested; no 
   asked for collections and indexes that nobody had made.
 - `SampleProgramTests` runs each program unchanged in a process of its own, twice, on real MongoDB. Only the models are scripted, over
   HTTP (`ModelStandIn`). It does not show that a real model answers well, which is still to be tried.
-- Samples add text before they make the index. Setup waits until the index has everything that is there, so nothing has to poll.
+- Samples add text before they make the index, and setup waits until the index has it. Only the three that write after that poll.
 - Data stays after a run, to look at. The README says how to remove it. The two samples about deletion delete theirs.
 - `IndexManagementQuickstart` and `RAGReranking` are gone, as planned: the README has index setup and reranking. A runnable sample of
   reranking waits for the workshop manual app and a real Atlas cluster.
 - `GeneratedIndexProvisioner` and `SampleCleanupOrchestration` are gone from `IngestionSamples`: no sample used them any more.
+- Two reviews. Text search with the standard analyzer found nothing for "return a helmet" or "brake repair", and the scripted
+  searches hid it, because they used the words of the texts: the samples now set `lucene.english`. A plan that does not fit no longer
+  ends `StructuredMetadataRetrieval`. `run-sample.ps1` lost its settings after the first run in a session.
+- `MongoChunkStore` has an `EnsureIndexesAsync`: without it each ingested document read the whole collection.

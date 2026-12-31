@@ -6,14 +6,15 @@ can be run again. [CustomerSupport](CustomerSupport/README.md) is a larger app t
 
 ## What you need
 
-- The .NET 10 SDK or later.
+- The .NET 11 SDK, which `dotnet/global.json` asks for, and the .NET 10 runtime.
 - **MongoDB** that has MongoDB Search and transactions: Atlas, or Atlas Local in a container:
 
   ```powershell
   docker run -d --name samples -p 127.0.0.1:27017:27017 mongodb/mongodb-atlas-local
   ```
 
-  The user needs to read and write the database and to create indexes, search indexes included.
+  The user needs to read and write the database and to create indexes, search indexes included. A free Atlas cluster can have
+  three search indexes, and the samples make nine: drop the collections of one sample before you run the next.
 - **Models**, for the samples that use them: any server with an OpenAI-compatible API, such as LM Studio, Ollama or OpenAI. The
   chat model has to be able to call tools for `OnDemandRetrievalTool`, and to follow a JSON schema for
   `StructuredMetadataRetrieval`.
@@ -33,7 +34,8 @@ Environment variables, the same for all samples:
 | `OPENAI_EMBEDDING_DIMENSIONS` | `768`, the length of that model's vectors |
 
 With another embedding model, use another database as well: an index is made for one length, and the vectors of two models
-cannot be compared.
+cannot be compared. The same goes for a length that was wrong at first: the index was made for it, so drop the sample's
+collection.
 
 ## Run
 
@@ -79,7 +81,7 @@ The model words its answers in its own way. The rest is what you should see:
 | MemoryQuickstart | The last answer has to do with blue or size 56, then `Remembered (…): I like blue, …` | `memory_quickstart` | vector |
 | RAGQuickstart | 30 days, then the passages read, `Returns policy` among them | `rag_quickstart` | vector |
 | SessionPersistenceQuickstart | The second answer names SW-1042, `The older copy was refused`, `Another user finds a session: False`, `Deleted: True` | `session_quickstart` | none |
-| WorkflowCheckpointResumeQuickstart | `Waiting for approval of 480.00`, `Result: 480.00 paid, approved by manager-7` | `checkpoint_quickstart` | none |
+| WorkflowCheckpointResumeQuickstart | `Waiting for approval of 480.00`, `Result: 480.00 paid, approved by manager-7`, `… checkpoint(s) followed the one it resumed from` | `checkpoint_quickstart` | none |
 | MemoryAndRAG | An answer with size M and 30 days, then one memory and the passages read | `memory_and_rag_memories`, `memory_and_rag_rules` | vector, vector |
 | OnDemandRetrievalTool | `The model searched for: …` for the question, but not for the greeting; 30 days, never 90 | `on_demand_retrieval` | text |
 | WorkflowRetrieval | 30 days, with `[Returns policy]` | `workflow_retrieval` | text |
@@ -91,6 +93,9 @@ The model words its answers in its own way. The rest is what you should see:
 `EnsureIndexesAsync` makes the indexes that the options of each component ask for: a vector index over `embedding`, or a text
 index over `text`, both with the fields that the sample filters on. It also makes the ordinary indexes that Memory, Chat
 History and the stores need.
+
+On the first run, setup waits until the search index has the sample's texts. If you add a text and run a sample again, the index
+is ready already and may get the new text a moment after the search.
 
 ## Clean up
 

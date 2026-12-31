@@ -11,6 +11,7 @@ const string Collection = "incremental_ingestion";
 
 IMongoDatabase database = SampleSettings.Database();
 var store = new MongoChunkStore(database.GetCollection<BsonDocument>(Collection));
+await store.EnsureIndexesAsync();   // Once, at deployment, as for the search index below.
 var pipeline = new IncrementalIngestionPipeline(
     store,
     new BatchEmbedder(SampleSettings.EmbeddingGenerator(), SampleSettings.EmbeddingDimensions),

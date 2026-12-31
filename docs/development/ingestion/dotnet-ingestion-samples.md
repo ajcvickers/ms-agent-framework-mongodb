@@ -17,7 +17,7 @@ non-production sample. This slice adds **no new public type to
 lives in a separate, non-packable class library,
 `dotnet/samples/IngestionSamples/IngestionSamples.csproj`
 (`MongoDB.AgentFramework.Samples.Ingestion` namespace,
-`IsPackable=false`), referenced only by the two console samples and the test
+`IsPackable=false`), referenced only by three console samples and the test
 project -- never by `MongoDB.AgentFramework.csproj` itself. `dotnet pack` on
 the runtime project's `.nupkg` contains only `MongoDB.AgentFramework.dll`
 (verified for `net8.0`/`net9.0`/`net10.0`); no ingestion sample type is ever
@@ -216,7 +216,7 @@ tenant's operations.
 ## Verification
 
 Offline, deterministic unit tests are under
-`dotnet/tests/IngestionSamples.Tests/` (110 tests, no network access):
+`dotnet/tests/IngestionSamples.Tests/` (no network access):
 
 - `DeterministicIdTests`, `ContentHashTests`, `CanonicalFramingTests` --
   stability, distinctness by index/tenant/source, parent-vs-chunk
@@ -265,14 +265,13 @@ Offline, deterministic unit tests are under
   null-text rejection, surrogate-pair safety on both sides of the cut,
   bounds validation.
 
-Credential-gated integration tests (skip cleanly, not a failure, without
-`MONGODB_URI`/`MONGODB_DATABASE`; each uses its own private
-`MongoIntegrationFactAttribute`, matching the existing repo convention):
+Integration tests, which run on Atlas Local in a container, or on the deployment
+that `MONGODB_URI` names. Each has a database of its own, dropped afterwards:
 
 - `MongoChunkStoreIntegrationTests` exercises `IncrementalIngestionPipeline`
   + `MongoChunkStore` end-to-end against live MongoDB: first-run,
   unchanged-rerun, and shrink-with-stale-deletion, verifying remaining
-  document counts and cleaning up in a `finally` block; plus a case seeding
+  document counts; the index that lookups by source use; plus a case seeding
   more than one `MaxBatchSize` (500) worth of records for one source and
   asserting `DeleteSourceAsync` deletes all of them while leaving another
   source and another tenant's same-named source untouched.
@@ -281,13 +280,7 @@ Credential-gated integration tests (skip cleanly, not a failure, without
   `ParentDocumentIngestionPipeline`, searches via
   `MongoDBRetrieverChildChunkSearcher`+`MongoDBRetriever`, hydrates via
   `MongoParentLookup`+`ParentDocumentRetriever`, bounded-polls for Atlas
-  indexing lag, asserts hydrated parent content/source attribution, and
-  tears down both data and the index in a `finally` block.
-
-These integration tests were **not executed against a live MongoDB
-deployment** in this change (no `MONGODB_URI`/`MONGODB_DATABASE` were
-available in the implementing environment) and remain deferred; they were
-verified to compile, run, and skip cleanly.
+  indexing lag, and asserts hydrated parent content/source attribution.
 
 The runnable samples are `dotnet/samples/IncrementalIngestionQuickstart` (a first load, the same documents again, one that
 changed, one that is gone, then a search), `dotnet/samples/ParentDocumentRAGQuickstart` (an agent answers from the whole document

@@ -71,11 +71,12 @@ Implementation-owned .NET scenarios are also available for
 
 ## Configuration and safety
 
-Samples use `MONGODB_URI`, `MONGODB_DATABASE`, and feature-specific collection,
-scope, and index variables documented in the
-[Python samples guide](python/samples/README.md) and
-[.NET samples guide](dotnet/samples/README.md). They validate setup before
-network access and contain no credentials. Use separate least-privilege runtime,
+Samples use `MONGODB_URI` and `MONGODB_DATABASE`, and contain no credentials. The
+Python samples also need feature-specific collection, scope, and index variables,
+and validate them before network access: see the
+[Python samples guide](python/samples/README.md). The .NET samples have defaults for
+servers on the same machine, add their own data and create their own indexes: see the
+[.NET samples guide](dotnet/samples/README.md). Use separate least-privilege runtime,
 index-provisioning, and sample-ingestion identities. Runtime RAG is read-only;
 it does not ingest documents or accept model-generated BSON, filters, field
 names, index names, or pipelines.

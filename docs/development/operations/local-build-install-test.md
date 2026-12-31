@@ -23,9 +23,10 @@ checkout.
 - Docker, for the .NET integration tests and package smoke tests
 
 The build and credential-free tests do not require MongoDB credentials.
-MongoDB-backed samples and integration tests require the deployment,
+MongoDB-backed Python samples and integration tests require the deployment,
 credentials, collections, and indexes documented in the
-[Python samples guide](../../../python/samples/README.md) and
+[Python samples guide](../../../python/samples/README.md). The .NET samples require
+a deployment and a model server, and make their own collections and indexes: see the
 [.NET samples guide](../../../dotnet/samples/README.md).
 
 ## Python
@@ -181,8 +182,8 @@ pushed, or published.
 
 ## Run MongoDB-backed samples
 
-Set `MONGODB_URI`, `MONGODB_DATABASE`, and the feature-specific variables in
-the applicable samples guide. Never commit connection strings.
+Set `MONGODB_URI`, `MONGODB_DATABASE`, and the other variables in the applicable
+samples guide. The .NET samples have a default for each. Never commit connection strings.
 
 For example, after configuring Chat History:
 
@@ -197,6 +198,6 @@ cd <repository-root>\dotnet
 dotnet run --project .\samples\HistoryQuickstart
 ```
 
-MongoDB Search and Vector Search samples require compatible deployments,
-pre-created indexes, and the documented least-privilege identities. Runtime
-RAG samples are read-only.
+MongoDB Search and Vector Search samples require compatible deployments and the
+documented identities. The Python ones also require pre-created indexes, and their
+runtime RAG samples are read-only. The .NET ones add data and create indexes.

@@ -24,9 +24,9 @@ any client-certificate/mTLS configuration a connection string or `MongoClientSet
   production connection string; state the requirement in the connection string itself so a misconfigured
   non-TLS client fails to connect rather than silently connecting in the clear.
 - Never embed credentials directly in a connection string checked into source control, CI configuration, or a
-  sample's committed files. Every sample and integration test in this repository reads connection strings only
-  from an environment variable (for example `MONGODB_URI`) documented in `dotnet/README.md`; this predates and is
-  unchanged by this slice, and the [threat-model](dotnet-threat-model.md) and
+  sample's committed files. Every sample and integration test in this repository reads its connection string
+  from an environment variable (`MONGODB_URI`; the samples' own guide is `dotnet/samples/README.md`). Without one, the samples use a
+  server on the same machine, without credentials. The [threat-model](dotnet-threat-model.md) and
   [telemetry](dotnet-telemetry.md) documents both confirm connection strings are never logged.
 - When a deployment requires a client certificate (mTLS) or a custom certificate authority, configure it through
   `MongoClientSettings.SslSettings`/the connection string's `tlsCertificateKeyFile`/`tlsCAFile` options before

@@ -360,7 +360,7 @@ await memory.EnsureIndexesAsync();   // creates an index that embeds the text
   so the old index does not find it.
 - It works with every search mode but `FullText`, which embeds nothing.
 
-Run `samples/MemoryQuickstart` to see it: [the samples](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/dotnet/samples/README.md) say what they need. See also the
+`samples/MemoryQuickstart` shows Memory with an embedding generator: [the samples](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/dotnet/samples/README.md) say what they need. See also the
 [.NET Memory developer guide](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/development/memory/dotnet-memory.md) and the
 [implementation specifications](https://github.com/mongodb/ms-agent-framework-mongodb/blob/main/docs/spec/README.md).
 

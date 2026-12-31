@@ -13,32 +13,47 @@ internal static class SampleRun
     /// <summary>The length of the embeddings of <see cref="ModelStandIn"/>.</summary>
     public const int Dimensions = 256;
 
-    private static readonly TimeSpan s_limit = TimeSpan.FromMinutes(2);
+    // For both runs together. Longer than a sample waits for an index, so that its own message about the index is what is seen.
+    private static readonly TimeSpan s_limit = TimeSpan.FromMinutes(7);
 
-    /// <summary>Runs the sample twice, and gives each run's output and what the chat model was sent to <paramref name="check"/>.</summary>
+    /// <summary>Runs the sample twice, and gives each run's output and what the chat model was sent to <paramref name="check"/>, and the
+    /// texts that were embedded to <paramref name="checkEmbedded"/>.</summary>
     public static async Task TwiceAsync(
-        string sample, Func<ModelRequest, ModelReply> script, Action<string, IReadOnlyList<ModelRequest>> check)
+        string sample,
+        Func<ModelRequest, ModelReply> script,
+        Action<string, IReadOnlyList<ModelRequest>> check,
+        Action<IReadOnlyList<string>>? checkEmbedded = null)
     {
         await AtlasLocalFixture.EnsureStartedAsync();
         string database = MongoTestEnvironment.CreateDatabaseName(sample);
+        using var limit = new CancellationTokenSource(s_limit);
         try
         {
             for (int run = 1; run <= 2; run++)
             {
                 using var model = new ModelStandIn(script);
-                (int exitCode, string output) = await StartAsync(sample, database, model.Endpoint);
+                (int exitCode, string output) = await StartAsync(sample, database, model.Endpoint, limit.Token);
                 Assert.True(exitCode == 0, $"Run {run} of {sample} ended with {exitCode}:\n{output}");
                 check(output, [.. model.Requests]);
+                checkEmbedded?.Invoke([.. model.Embedded]);
             }
         }
         finally
         {
-            using var client = new MongoClient(MongoTestEnvironment.Uri);
-            await client.DropDatabaseAsync(database);
+            try
+            {
+                using var client = new MongoClient(MongoTestEnvironment.Uri);
+                await client.DropDatabaseAsync(database);
+            }
+            catch (Exception exception) when (exception is MongoException or TimeoutException)
+            {
+                // Thrown from here, it would hide why the sample failed.
+                Console.Error.WriteLine($"{database} was not dropped: {exception.Message}");
+            }
         }
     }
 
-    private static async Task<(int ExitCode, string Output)> StartAsync(string sample, string database, string modelEndpoint)
+    private static async Task<(int ExitCode, string Output)> StartAsync(string sample, string database, string modelEndpoint, CancellationToken limit)
     {
         var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet", [PathOf(sample)])
         {
@@ -56,10 +71,9 @@ internal static class SampleRun
         using Process process = Process.Start(start)!;
         Task<string> output = process.StandardOutput.ReadToEndAsync();
         Task<string> errors = process.StandardError.ReadToEndAsync();
-        using var limit = new CancellationTokenSource(s_limit);
         try
         {
-            await process.WaitForExitAsync(limit.Token);
+            await process.WaitForExitAsync(limit);
         }
         catch (OperationCanceledException)
         {

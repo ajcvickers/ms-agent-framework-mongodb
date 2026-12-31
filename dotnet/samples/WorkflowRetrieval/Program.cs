@@ -9,6 +9,7 @@ var rag = new MongoDBRetriever(SampleSettings.Database(), embeddingGenerator: nu
 {
     CollectionName = "workflow_retrieval",
     SearchMode = MongoDBSearchMode.FullText,   // Needs no embedding model.
+    SearchAnalyzer = "lucene.english",         // "return" also finds "returned".
     MaxResults = 3,
 });
 

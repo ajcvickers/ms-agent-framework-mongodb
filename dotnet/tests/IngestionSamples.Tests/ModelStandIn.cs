@@ -27,6 +27,9 @@ internal sealed class ModelStandIn : IDisposable
     /// <summary>What the chat model was sent, in order.</summary>
     public ConcurrentQueue<ModelRequest> Requests { get; } = new();
 
+    /// <summary>The texts that the embedding model was sent.</summary>
+    public ConcurrentQueue<string> Embedded { get; } = new();
+
     public void Dispose() => _listener.Close();
 
     // HttpListener cannot choose a free port itself, and another process can take the one found here first.
@@ -123,12 +126,17 @@ internal sealed class ModelStandIn : IDisposable
         };
     }
 
-    private static object Embed(JsonElement request)
+    private object Embed(JsonElement request)
     {
         JsonElement input = request.GetProperty("input");
         string[] texts = input.ValueKind == JsonValueKind.Array
             ? [.. input.EnumerateArray().Select(static text => text.GetString()!)]
             : [input.GetString()!];
+        foreach (string text in texts)
+        {
+            Embedded.Enqueue(text);
+        }
+
         return new
         {
             @object = "list",

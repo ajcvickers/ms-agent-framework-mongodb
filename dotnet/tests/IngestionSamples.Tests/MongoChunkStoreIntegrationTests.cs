@@ -35,6 +35,26 @@ public sealed class MongoChunkStoreIntegrationTests : IAsyncLifetime
     [Fact]
     [Trait("Category", "integration-ingestion")]
     [Trait("Category", "Integration")]
+    public async Task EnsureIndexesAsyncMakesTheIndexThatLookupsBySourceUse()
+    {
+        _databaseName = MongoTestEnvironment.CreateDatabaseName(nameof(EnsureIndexesAsyncMakesTheIndexThatLookupsBySourceUse));
+        IMongoDatabase database = _client.GetDatabase(_databaseName);
+        var store = new MongoChunkStore(database.GetCollection<BsonDocument>("chunks"));
+
+        await store.EnsureIndexesAsync();
+        await store.EnsureIndexesAsync();
+
+        BsonDocument plan = await database.RunCommandAsync<BsonDocument>(new BsonDocument("explain", new BsonDocument
+        {
+            ["find"] = "chunks",
+            ["filter"] = new BsonDocument { [ChunkRecord.TenantIdFieldName] = "t", [ChunkRecord.SourceIdFieldName] = "s" },
+        }));
+        Assert.Contains("IXSCAN", plan["queryPlanner"]["winningPlan"].ToJson());
+    }
+
+    [Fact]
+    [Trait("Category", "integration-ingestion")]
+    [Trait("Category", "Integration")]
     public async Task IncrementalIngestionReconcilesUnchangedChangedAndStaleAgainstLiveMongo()
     {
         _databaseName = MongoTestEnvironment.CreateDatabaseName(nameof(IncrementalIngestionReconcilesUnchangedChangedAndStaleAgainstLiveMongo));

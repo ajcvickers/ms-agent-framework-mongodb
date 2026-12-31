@@ -1,16 +1,20 @@
 using System.Globalization;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Logging;
 using MongoDB.AgentFramework;
 
 // RAG: an agent answers from texts of the application, which are searched by meaning before each call of the model.
+
+// A search that fails does not end the agent's run: it answers without passages. The log is where it shows.
+using ILoggerFactory logging = LoggerFactory.Create(static log => log.AddConsole().SetMinimumLevel(LogLevel.Warning));
 
 var rag = new MongoDBRetriever(SampleSettings.Database(), SampleSettings.EmbeddingGenerator(), new MongoDBRetrieverOptions
 {
     CollectionName = "rag_quickstart",
     VectorDimensions = SampleSettings.EmbeddingDimensions,
     MaxResults = 2,
-});
+}, logging);
 
 // Text is added before the index is made, so the index has it once it is ready.
 await rag.AddChunksAsync(

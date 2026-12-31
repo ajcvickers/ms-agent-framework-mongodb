@@ -26,7 +26,7 @@ await using (Run run = await InProcessExecution.RunAsync(BuildWorkflow(), new Ex
 }
 
 // As in another process, days later: the session id is all that is needed. The checkpoints are listed in the order in which
-// they were saved, each with the one it followed.
+// they were saved.
 List<CheckpointInfo> saved = [.. await mine.RetrieveIndexAsync(sessionId)];
 Console.WriteLine($"Found {saved.Count} checkpoint(s). Resuming from the latest.");
 await using (Run run = await InProcessExecution.ResumeAsync(BuildWorkflow(), saved[^1], checkpoints))
@@ -35,6 +35,9 @@ await using (Run run = await InProcessExecution.ResumeAsync(BuildWorkflow(), sav
     ThrowIfFailed(run);
     Console.WriteLine($"Result: {run.OutgoingEvents.OfType<WorkflowOutputEvent>().Last().As<string>()}");
 }
+
+// Each checkpoint knows the one that it followed, so the history of a run can be told apart from that of another resume.
+Console.WriteLine($"{(await mine.RetrieveIndexAsync(sessionId, withParent: saved[^1])).Count()} checkpoint(s) followed the one it resumed from.");
 
 // The run is over, so its checkpoints are of no more use.
 Console.WriteLine($"Deleted {await mine.DeleteCheckpointsAsync(sessionId)} checkpoints.");

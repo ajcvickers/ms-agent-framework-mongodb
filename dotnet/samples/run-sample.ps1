@@ -41,7 +41,7 @@ try {
         }
 
         $name = $Matches[1]
-        if ($null -eq [Environment]::GetEnvironmentVariable($name)) {
+        if ([string]::IsNullOrEmpty([Environment]::GetEnvironmentVariable($name))) {
             [Environment]::SetEnvironmentVariable($name, $Matches[2].Trim().Trim('"', "'"))
             $added += $name
         }
@@ -50,8 +50,8 @@ try {
     & dotnet run --project (Join-Path $PSScriptRoot $Sample)
 }
 finally {
-    # Otherwise they would stay in this PowerShell session and win over a changed file.
-    $added | ForEach-Object { [Environment]::SetEnvironmentVariable($_, $null) }
+    # Otherwise they would stay in this PowerShell session and win over a changed file. $null would arrive as an empty text.
+    $added | ForEach-Object { [Environment]::SetEnvironmentVariable($_, [NullString]::Value) }
 }
 
 exit $LASTEXITCODE

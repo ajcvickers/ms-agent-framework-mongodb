@@ -16,8 +16,10 @@ IMongoDatabase database = SampleSettings.Database();
 IMongoCollection<BsonDocument> collection = database.GetCollection<BsonDocument>(Collection);
 IEmbeddingGenerator<string, Embedding<float>> embeddings = SampleSettings.EmbeddingGenerator();
 
+var store = new MongoChunkStore(collection);
+await store.EnsureIndexesAsync();   // Once, at deployment, as for the search index below.
 var pipeline = new ParentDocumentIngestionPipeline(
-    new MongoChunkStore(collection),
+    store,
     new BatchEmbedder(embeddings, SampleSettings.EmbeddingDimensions),
     new ChunkingOptions { WindowSize = 80, OverlapSize = 15 });
 

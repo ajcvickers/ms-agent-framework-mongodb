@@ -6,6 +6,7 @@
   <ItemGroup>
     <Compile Include="..\SampleSettings.cs" Link="SampleSettings.cs" />
     <PackageReference Include="Microsoft.Extensions.AI.OpenAI" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Console" />
     <ProjectReference Include="..\..\src\MongoDB.AgentFramework\MongoDB.AgentFramework.csproj" />
   </ItemGroup>
 </Project>

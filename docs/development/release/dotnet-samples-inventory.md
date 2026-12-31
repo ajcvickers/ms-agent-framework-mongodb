@@ -41,6 +41,6 @@ documented (prerequisites, settings, indexes, expected output, cleanup) in
 Index setup is in [Index Management](../../../dotnet/README.md#index-management). There is no sample of reranking, which needs a
 real Atlas cluster.
 
-`IngestionSamples.Tests` runs every sample above as a user does, in a process of its own: on a database that does not exist, and
+`IngestionSamples.Tests` runs the 12 samples of the tables above as a user does, in a process of its own: on a database that does not exist, and
 again on what the first run left. MongoDB is real, and the models are answers from a script (`ModelStandIn`). How good a real
 model's answers are is not tested.

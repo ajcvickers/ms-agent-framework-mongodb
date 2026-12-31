@@ -8,6 +8,7 @@ var rag = new MongoDBRetriever(SampleSettings.Database(), embeddingGenerator: nu
 {
     CollectionName = "on_demand_retrieval",
     SearchMode = MongoDBSearchMode.FullText,   // Needs no embedding model.
+    SearchAnalyzer = "lucene.english",         // The model's "return" also finds "returned".
     TenantFieldName = "tenant_id",             // Every search is limited to the tenant of the session.
     MaxResults = 3,
 });

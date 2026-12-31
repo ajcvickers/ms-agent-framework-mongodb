@@ -660,11 +660,8 @@ packaging engineering itself:
    an owner, but that has not been done here.
 4. **Session Store: resolved.** `MongoDBAgentSessionStore` derives from the framework's `AgentSessionStore` since R-045 (L-106).
    The contract is still marked experimental upstream.
-5. **Samples inventory gap.** See
-   [.NET samples inventory](dotnet-samples-inventory.md) for the specific
-   scenarios from `docs/spec/samples.md` not yet implemented; documented as
-   an out-of-scope gap for this packaging-only branch, not silently
-   dropped.
+5. **Samples inventory: resolved (L-209).** Every scenario of `docs/spec/samples.md` has a sample: see the
+   [.NET samples inventory](dotnet-samples-inventory.md).
 6. **`dotnet-release-attestation` GitHub Environment not yet configured.**
    `dotnet-release-attestation.yml`'s `provenance-attestation` job references
    a `dotnet-release-attestation` GitHub Environment as an owner-configurable

@@ -50,6 +50,7 @@ public sealed class WorkflowCheckpointResumeQuickstartTests
         {
             Assert.Contains("Waiting for approval of 480.00", output);
             Assert.Contains("Result: 480.00 paid, approved by manager-7", output);
+            Assert.Matches("[1-9][0-9]* checkpoint\\(s\\) followed the one it resumed from", output);
             Assert.Matches("Deleted [1-9][0-9]* checkpoints", output);
         });
 }
@@ -64,12 +65,12 @@ public sealed class OnDemandRetrievalToolTests
         {
             "tool" => $"Read: {request.Last.Text}",
             _ when request.Last.Text.Contains("return") =>
-                ModelReply.Call(Assert.Single(request.Tools), new { userQuestion = "How long can a helmet be returned?" }),
+                ModelReply.Call(Assert.Single(request.Tools), new { userQuestion = "How long do I have to return a helmet?" }),
             _ => "Hello!",
         },
         static (output, requests) =>
         {
-            Assert.Contains("The model searched for: How long can a helmet be returned?", output);
+            Assert.Contains("The model searched for: How long do I have to return a helmet?", output);
             Assert.Contains("within 30 days", output);
             Assert.DoesNotContain("within 90 days", string.Concat(requests.Select(static request => request.AllText)));
             // A greeting needs no search: one request for it, two for the question.
@@ -97,22 +98,34 @@ public sealed class StructuredMetadataRetrievalTests
     [Fact]
     public Task A_plan_of_the_model_becomes_a_filter() => SampleRun.TwiceAsync(
         "StructuredMetadataRetrieval",
-        static _ => """{"query":"brakes","category":"Repair","maxPrice":50}""",
+        // "repair" is in none of the texts, and a price need not be a whole number.
+        static _ => """{"query":"brake repair","category":"Repair","maxPrice":49.99}""",
         static (output, requests) =>
         {
             Assert.Contains("Brake adjustment", output);
             // The category and the price each leave one out.
             Assert.DoesNotContain("Brake pads", output);
             Assert.DoesNotContain("Brake overhaul", output);
+            // Not published, though the plan would have it.
+            Assert.DoesNotContain("Brake conversion", output);
             Assert.Contains("json_schema", Assert.Single(requests).Json);
         });
+
+    [Theory]
+    [InlineData("""{"query":"","category":"Repair","maxPrice":50}""")]   // No words to search for.
+    [InlineData("""{"query":"brakes","category":"Service","maxPrice":50}""")]   // Not a category.
+    [InlineData("You could ask a mechanic.")]
+    public Task A_plan_that_cannot_be_used_does_not_end_the_program(string plan) => SampleRun.TwiceAsync(
+        "StructuredMetadataRetrieval",
+        _ => plan,
+        static (output, _) => Assert.Contains("Brake adjustment", output));
 }
 
 [Trait("Category", "Integration")]
 public sealed class MongoDBDocumentLoaderTests
 {
     [Fact]
-    public Task Documents_are_read_in_pages() => SampleRun.TwiceAsync(
+    public Task Every_published_article_of_the_tenant_is_read_across_pages() => SampleRun.TwiceAsync(
         "MongoDBDocumentLoader",
         static _ => throw new InvalidOperationException("This sample has no model."),
         static (output, _) =>
@@ -120,6 +133,7 @@ public sealed class MongoDBDocumentLoaderTests
             Assert.Contains("article-01: Article 1", output);
             Assert.Contains("article-25: Article 25", output);
             Assert.DoesNotContain("Draft", output);
+            Assert.DoesNotContain("wheelhouse", output);
             Assert.Contains("Loaded 25 documents", output);
             Assert.Contains("Stopped after 12", output);
         });
@@ -159,7 +173,8 @@ public sealed class MemoryAndRAGTests
     [Fact]
     public Task The_model_is_given_both_what_the_user_said_and_what_the_shop_says() => SampleRun.TwiceAsync(
         "MemoryAndRAG",
-        static request => request.AllText.Contains("my helmet is a size M") && request.AllText.Contains("within 30 days")
+        static request => request.AllText.Contains("what size was it")
+            && request.AllText.Contains("my helmet is a size M") && request.AllText.Contains("within 30 days")
             ? "Your size M can go back within 30 days."
             : "Noted.",
         static (output, _) =>
@@ -184,7 +199,9 @@ public sealed class IncrementalIngestionQuickstartTests
             Assert.Matches("Returns policy changed: [1-9][0-9]* stored, [0-9]+ unchanged, [1-9][0-9]* deleted", output);
             Assert.Contains("Removed: delivery", output);
             Assert.Contains("Found: Unused items can be returned within 60 days.", output);
-        });
+        },
+        // It was in the first two loads, and did not change.
+        static embedded => Assert.Single(embedded, static text => text.Contains("Orders placed before noon")));
 }
 
 [Trait("Category", "Integration")]

@@ -1,9 +1,14 @@
 using System.Globalization;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Logging;
 using MongoDB.AgentFramework;
 
-// Semantic Memory: what a user says in one conversation is recalled in a later one, when it has to do with the question.
+// Semantic Memory: what a user says in one conversation is recalled in a later one. The memories closest to the question are
+// recalled, however far from it they are, unless MinScore sets a limit.
+
+// A search or a save that fails does not end the agent's run. The log is where it shows.
+using ILoggerFactory logging = LoggerFactory.Create(static log => log.AddConsole().SetMinimumLevel(LogLevel.Warning));
 
 var memory = new MongoDBMemoryProvider(
     SampleSettings.Database(),
@@ -14,7 +19,8 @@ var memory = new MongoDBMemoryProvider(
         ApplicationId = "memory-quickstart",
         VectorDimensions = SampleSettings.EmbeddingDimensions,
         MaxResults = 3,
-    });
+    },
+    logging);
 await memory.EnsureIndexesAsync();   // Once, at deployment.
 
 // All that is remembered of one user. An earlier run of this sample left some, so start again.

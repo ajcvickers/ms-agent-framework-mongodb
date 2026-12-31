@@ -26,6 +26,17 @@ public sealed class MongoChunkStore : IChunkStore
         _collection = collection ?? throw new ArgumentNullException(nameof(collection));
     }
 
+    /// <summary>
+    /// Creates the index that the lookups by tenant and source use. Without it, each ingested document reads the whole
+    /// collection. Does nothing when the index exists.
+    /// </summary>
+    public Task EnsureIndexesAsync(CancellationToken cancellationToken = default) =>
+        _collection.Indexes.CreateOneAsync(
+            new CreateIndexModel<BsonDocument>(Builders<BsonDocument>.IndexKeys
+                .Ascending(ChunkRecord.TenantIdFieldName)
+                .Ascending(ChunkRecord.SourceIdFieldName)),
+            cancellationToken: cancellationToken);
+
     /// <inheritdoc />
     public async Task<IReadOnlyDictionary<string, string>> GetExistingHashesAsync(
         string tenantId,
