@@ -122,7 +122,6 @@ public sealed class MongoDBRetrieverRunReportTests : RAGRealServerTestBase
     [Fact(Timeout = 60_000)]
     public async Task AReportThatIsNotOpenHereFollowsOnlyWhatItIsGiven()
     {
-        // An async helper keeps what it changes to itself, so this report is not open here.
         MongoDBRunReport report = await StartElsewhereAsync();
         MongoDBRetriever rag = CreateFullTextProvider();
 
@@ -133,12 +132,95 @@ public sealed class MongoDBRetrieverRunReportTests : RAGRealServerTestBase
 
         await rag.SearchAsync("afterwards");
         Assert.Equal(["blue widgets"], report.Retrievals.Select(static r => r.Query));
+    }
 
-        static async Task<MongoDBRunReport> StartElsewhereAsync()
+    [Fact(Timeout = 60_000)]
+    public async Task FollowingTakesNoSearchFromAReportThatWasStartedApart()
+    {
+        MongoDBRunReport followed = await StartElsewhereAsync();
+        using MongoDBRunReport here = MongoDBRunReport.Start();
+
+        await foreach (AgentResponseUpdate _ in followed.Follow(ToolAgent().RunStreamingAsync("what colour are widgets?")))
         {
-            await Task.Yield();
-            return MongoDBRunReport.Start();
         }
+
+        Assert.Single(followed.Retrievals);
+        Assert.Single(here.Retrievals);
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task AReportAroundTheFollowedOneInAnIteratorListsItsSearchesToo()
+    {
+        ChatClientAgent agent = ToolAgent();
+        MongoDBRunReport? outer = null;
+
+        await foreach (string _ in AnswerAsync())
+        {
+        }
+
+        Assert.Single(outer!.Retrievals);
+
+        async IAsyncEnumerable<string> AnswerAsync()
+        {
+            using MongoDBRunReport around = outer = MongoDBRunReport.Start();
+            using MongoDBRunReport report = MongoDBRunReport.Start();
+            await foreach (AgentResponseUpdate update in report.Follow(agent.RunStreamingAsync("what colour are widgets?")))
+            {
+                yield return update.Text;
+            }
+        }
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task AStreamThatWorksBeforeItIsReadIsFollowedAndOneLeftEarlyIsDisposed()
+    {
+        MongoDBRetriever rag = CreateFullTextProvider();
+        MongoDBRunReport report = await StartElsewhereAsync();
+        var stream = new EagerStream(() => rag.SearchAsync("early"));
+
+        await foreach (int _ in report.Follow(stream))
+        {
+            break;
+        }
+
+        await rag.SearchAsync("afterwards");
+        Assert.True(stream.Disposed);
+        Assert.Equal(["early"], report.Retrievals.Select(static r => r.Query));
+    }
+
+    // Its work starts when it is asked for an enumerator, as a producer behind a channel would.
+    private sealed class EagerStream(Func<Task> work) : IAsyncEnumerable<int>, IAsyncEnumerator<int>
+    {
+        private Task? _work;
+
+        public bool Disposed { get; private set; }
+
+        public int Current => 1;
+
+        public IAsyncEnumerator<int> GetAsyncEnumerator(CancellationToken cancellationToken = default)
+        {
+            _work = work();
+            return this;
+        }
+
+        public async ValueTask<bool> MoveNextAsync()
+        {
+            await _work!;
+            return true;
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            Disposed = true;
+            return default;
+        }
+    }
+
+    // An async helper keeps what it changes to itself, so the report is not open for its caller.
+    private static async Task<MongoDBRunReport> StartElsewhereAsync()
+    {
+        await Task.Yield();
+        return MongoDBRunReport.Start();
     }
 
     [Fact(Timeout = 60_000)]

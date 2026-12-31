@@ -24,15 +24,15 @@ namespace MongoDB.AgentFramework;
 /// </remarks>
 public sealed class MongoDBRunReport : IDisposable
 {
-    private static readonly AsyncLocal<MongoDBRunReport?> Current = new();
+    private static readonly AsyncLocal<OpenReport?> Current = new();
 
     private readonly object _gate = new();
     private readonly List<MongoDBMemoryRecall> _memoryRecalls = [];
     private readonly List<MongoDBRetrieval> _retrievals = [];
-    private readonly MongoDBRunReport? _outer;
+    private readonly OpenReport? _outer;
     private volatile bool _disposed;
 
-    private MongoDBRunReport(MongoDBRunReport? outer) => _outer = outer;
+    private MongoDBRunReport(OpenReport? outer) => _outer = outer;
 
     /// <summary>Gets the Memory searches, in the order they completed.</summary>
     public IReadOnlyList<MongoDBMemoryRecall> MemoryRecalls => Snapshot(_memoryRecalls);
@@ -43,14 +43,14 @@ public sealed class MongoDBRunReport : IDisposable
     /// <summary>Opens a report on the searches made from here on.</summary>
     public static MongoDBRunReport Start()
     {
-        MongoDBRunReport? outer = Current.Value;
-        while (outer is { _disposed: true })
+        OpenReport? open = Current.Value;
+        while (open is { Report._disposed: true })
         {
-            outer = outer._outer;
+            open = open.Around;
         }
 
-        var report = new MongoDBRunReport(outer);
-        Current.Value = report;
+        var report = new MongoDBRunReport(open);
+        Current.Value = new(report, open);
         return report;
     }
 
@@ -79,16 +79,14 @@ public sealed class MongoDBRunReport : IDisposable
     private async IAsyncEnumerable<T> FollowCoreAsync<T>(
         IAsyncEnumerable<T> stream, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
+        // Before the enumerator too: a stream may start its work when it is asked for one.
+        OpenHere();
         await using ConfiguredCancelableAsyncEnumerable<T>.Enumerator items =
             stream.WithCancellation(cancellationToken).ConfigureAwait(false).GetAsyncEnumerator();
         while (true)
         {
-            // Each step starts with what its caller has open, which may be nothing, or a report inside this one.
-            if (!IsOpenHere())
-            {
-                Current.Value = this;
-            }
-
+            // Each step starts with the reports that its caller has open, and this one need not be among them.
+            OpenHere();
             if (!await items.MoveNextAsync())
             {
                 yield break;
@@ -98,15 +96,34 @@ public sealed class MongoDBRunReport : IDisposable
         }
     }
 
-    private bool IsOpenHere()
+    private void OpenHere()
     {
-        MongoDBRunReport? report = Current.Value;
-        while (report is not null && report != this)
+        if (!OpenReports().Contains(this))
         {
-            report = report._outer;
+            Current.Value = new(this, Current.Value);
         }
+    }
 
-        return report is not null;
+    /// <summary>
+    /// The reports a search is listed in: those open here, and those that were open where each of them was started, which an
+    /// iterator loses as it does the report itself.
+    /// </summary>
+    private static HashSet<MongoDBRunReport> OpenReports()
+    {
+        var reports = new HashSet<MongoDBRunReport>();
+        Add(Current.Value);
+        return reports;
+
+        void Add(OpenReport? open)
+        {
+            for (; open is not null; open = open.Around)
+            {
+                if (reports.Add(open.Report))
+                {
+                    Add(open.Report._outer);
+                }
+            }
+        }
     }
 
     /// <summary>Closes the report. It lists nothing more, and can still be read.</summary>
@@ -117,7 +134,7 @@ public sealed class MongoDBRunReport : IDisposable
             _disposed = true;
         }
 
-        if (Current.Value == this)
+        if (Current.Value?.Report == this)
         {
             Current.Value = _outer;
         }
@@ -133,13 +150,13 @@ public sealed class MongoDBRunReport : IDisposable
 
     internal static void AddMemoryRecall(string query, IReadOnlyList<MongoDBMemorySearchResult> results)
     {
-        if (Current.Value is not { } innermost)
+        if (Current.Value is null)
         {
             return;
         }
 
         var recall = new MongoDBMemoryRecall { Query = query, Results = [.. results] };
-        for (MongoDBRunReport? report = innermost; report is not null; report = report._outer)
+        foreach (MongoDBRunReport report in OpenReports())
         {
             report.Add(report._memoryRecalls, recall);
         }
@@ -152,7 +169,7 @@ public sealed class MongoDBRunReport : IDisposable
         Task<IReadOnlyList<MongoDBSearchResult>> search)
     {
         IReadOnlyList<MongoDBSearchResult> results = await search.ConfigureAwait(false);
-        if (Current.Value is { } innermost)
+        if (Current.Value is not null)
         {
             var retrieval = new MongoDBRetrieval
             {
@@ -161,7 +178,7 @@ public sealed class MongoDBRunReport : IDisposable
                 Query = query,
                 Results = [.. results],
             };
-            for (MongoDBRunReport? report = innermost; report is not null; report = report._outer)
+            foreach (MongoDBRunReport report in OpenReports())
             {
                 report.Add(report._retrievals, retrieval);
             }
@@ -169,6 +186,9 @@ public sealed class MongoDBRunReport : IDisposable
 
         return results;
     }
+
+    /// <summary>An open report and what was open around it.</summary>
+    private sealed record OpenReport(MongoDBRunReport Report, OpenReport? Around);
 
     private void Add<T>(List<T> list, T item)
     {

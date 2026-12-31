@@ -646,10 +646,11 @@ public sealed class MongoDBMemoryProvider : MessageAIContextProvider, IMongoDBIn
     private static void RequireNarrow(MongoDBMemoryScope scope)
     {
         ArgumentNullException.ThrowIfNull(scope);
+        scope.RequireNamed();
         if (scope.SessionId is null && (scope.UserId is null || (scope.ApplicationId is null && scope.AgentId is null)))
         {
             throw new ArgumentException(
-                "Deleting more than one memory requires a sessionId, or a userId and an applicationId or agentId.",
+                "Deleting more than one memory requires a scope with a SessionId, or with a UserId and an ApplicationId or AgentId.",
                 nameof(scope));
         }
     }
