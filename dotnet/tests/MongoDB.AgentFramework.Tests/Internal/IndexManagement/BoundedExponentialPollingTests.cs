@@ -247,7 +247,9 @@ public sealed class BoundedExponentialPollingTests
             TimeProvider.System,
             cancellation.Token);
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task);
+        OperationCanceledException canceled = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task);
+        // The caller's own token, so that the caller can tell its cancellation from another one.
+        Assert.Equal(cancellation.Token, canceled.CancellationToken);
         Assert.False(onTimeoutCalled);
     }
 
@@ -351,7 +353,9 @@ public sealed class BoundedExponentialPollingTests
             clock,
             cancellation.Token);
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task);
+        OperationCanceledException canceled = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task);
+        // The caller's own token, so that the caller can tell its cancellation from another one.
+        Assert.Equal(cancellation.Token, canceled.CancellationToken);
         Assert.False(onTimeoutCalled);
     }
 
